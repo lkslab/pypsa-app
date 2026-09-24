@@ -1,18 +1,21 @@
 /**
- * The sidebar's project switcher, a dropdown on the header's project row. On a
- * project route the trigger shows that project's tile and name; off one it
- * reads "Open a project". The menu lists the URL project plus recents, up to
- * five (recent-projects.ts, shared with the sidebar's off-project body). Each
- * item navigates on click, the URL one marked and the personal one badged. On
- * a project route the menu also gets a Project settings item that opens the
- * edit dialog on its own default tab (EditProjectTabs' own General/Members
- * split by role), then an escape hatch to the full list and a way to
- * start a new one. Collapsed, the trigger shrinks to the tile alone and opens
- * the same menu.
+ * The sidebar header's project switcher: the name/trigger part of the row,
+ * the logo living beside it in Sidebar.tsx. On a project route the trigger is
+ * two parts, a text button carrying the project name that opens the overview,
+ * and a separate chevron button ("Switch project") that opens the menu; off
+ * one, a single "Open a project" trigger opens the same menu. Collapsed, both
+ * collapse into the initials tile alone. The menu lists the URL project plus
+ * recents, up to five (recent-projects.ts, shared with the switcher's list).
+ * Each item navigates on click, the URL one marked and the personal one
+ * badged. On a project route the menu also gets a Project settings item that
+ * opens the edit dialog on its own default tab (EditProjectTabs' own
+ * General/Members split by role), then an escape hatch to the full list and a
+ * way to start a new one.
  */
 import { Check, ChevronsUpDown, FolderPlus, Loader2 } from "lucide-react"
 import { matchPath, useLocation, useNavigate } from "react-router"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,8 +23,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { useNewProject } from "@/features/projects"
+import { overviewPath } from "@/lib/open"
 import { showDialog } from "@/stores/dialogs"
 import { initials, useRecentProjects } from "./recent-projects"
 
@@ -60,55 +63,84 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
 
   const label = current?.name ?? "Open a project"
 
-  return (
-    <SidebarMenuItem>
+  const menu = (
+    <DropdownMenuContent side="right" align="start" className="min-w-56">
+      {menuProjects.map((p) => (
+        <DropdownMenuItem
+          key={p.id}
+          aria-current={p.id === urlProjectId ? "true" : undefined}
+          onClick={() => navigate(`/projects/${p.id}`)}
+        >
+          {p.id === urlProjectId ? <Check className="size-4" /> : <span className="size-4" />}
+          <span className="truncate">{p.name}</span>
+          {p.isPersonal && (
+            <Badge variant="secondary" className="ml-auto">
+              Personal
+            </Badge>
+          )}
+        </DropdownMenuItem>
+      ))}
+      {menuProjects.length > 0 && <DropdownMenuSeparator />}
+      {urlProjectId && (
+        <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: urlProjectId })}>
+          Project settings…
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={() => navigate("/projects")}>All projects</DropdownMenuItem>
+      <DropdownMenuItem disabled={starting} onClick={start}>
+        {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
+        New project
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  )
+
+  // Collapsed: the tile alone is the sole trigger, on or off a project.
+  if (!expanded) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={label} />}>
+          <Tile name={current?.name} />
+        </DropdownMenuTrigger>
+        {menu}
+      </DropdownMenu>
+    )
+  }
+
+  // Off a project: one trigger, "Open a project", opens the same menu.
+  if (!current) {
+    return (
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <SidebarMenuButton
-              size="lg"
-              aria-label={label}
-              className="data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
-            />
+            <Button variant="ghost" size="sm" aria-label="Open a project" className="min-w-0 justify-start gap-1" />
           }
         >
-          <Tile name={current?.name} />
-          {expanded && (
-            <>
-              <span className="truncate text-left text-sm font-medium">{label}</span>
-              <ChevronsUpDown className="ml-auto size-4 shrink-0" />
-            </>
-          )}
+          <span className="truncate">Open a project</span>
+          <ChevronsUpDown className="size-4 shrink-0" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="min-w-56">
-          {menuProjects.map((p) => (
-            <DropdownMenuItem
-              key={p.id}
-              aria-current={p.id === urlProjectId ? "true" : undefined}
-              onClick={() => navigate(`/projects/${p.id}`)}
-            >
-              {p.id === urlProjectId ? <Check className="size-4" /> : <span className="size-4" />}
-              <span className="truncate">{p.name}</span>
-              {p.isPersonal && (
-                <Badge variant="secondary" className="ml-auto">
-                  Personal
-                </Badge>
-              )}
-            </DropdownMenuItem>
-          ))}
-          {menuProjects.length > 0 && <DropdownMenuSeparator />}
-          {urlProjectId && (
-            <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: urlProjectId })}>
-              Project settings…
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onClick={() => navigate("/projects")}>All projects</DropdownMenuItem>
-          <DropdownMenuItem disabled={starting} onClick={start}>
-            {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
-            New project
-          </DropdownMenuItem>
-        </DropdownMenuContent>
+        {menu}
       </DropdownMenu>
-    </SidebarMenuItem>
+    )
+  }
+
+  // On a project: the name navigates to the overview, a separate chevron
+  // trigger opens the switcher menu.
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="min-w-0 justify-start"
+        onClick={() => navigate(overviewPath(current.id))}
+      >
+        <span className="truncate">{current.name}</span>
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Switch project" />}>
+          <ChevronsUpDown className="size-4" />
+        </DropdownMenuTrigger>
+        {menu}
+      </DropdownMenu>
+    </>
   )
 }

@@ -224,14 +224,14 @@ describe("AppRoutes sidebar", () => {
     }
   })
 
-  it("reads Open a project off a project route, with no category heading and the All runs row still there", async () => {
+  it("reads Open a project off a project route, with no category heading and the Runs row still there", async () => {
     setup("/settings", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
+    expect(within(sidebar).getByRole("link", { name: "Runs" })).toBeInTheDocument()
     for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
