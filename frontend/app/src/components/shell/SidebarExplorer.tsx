@@ -15,11 +15,10 @@ import { RunStatusDot } from "@/components/run-status"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
-import { openRunInPane } from "@/features/runs"
 import { createProjectReport, usePendingImports, useProject, useProjectContents } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { isTypingTarget } from "@/lib/keys"
-import { overviewPath, useOpenInProject } from "@/lib/open"
+import { overviewPath, runPath, useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
 import {
@@ -138,8 +137,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
   const editorEmpty = useTabStore(isEditorEmpty)
-  const runsOpen = useWorkspaceLayout((s) => s.runs)
-  const activePaneRun = useWorkspaceLayout((s) => (projectId ? s.paneRuns[projectId]?.active : undefined))
 
   const [query, setQuery] = useState("")
   const filterRef = useRef<HTMLInputElement>(null)
@@ -246,8 +243,8 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           return (
             <Row
               key={run.id}
-              active={runsOpen && activePaneRun === run.id}
-              onClick={() => openRunInPane(projectId, run.id)}
+              active={resolvedPage?.page.kind === "run" && resolvedPage.page.runId === run.id}
+              onClick={() => navigate(runPath(projectId, run.id))}
               icon={<RunStatusDot status={run.status} />}
               label={<Highlight text={label} query={trimmedQuery} />}
               subtitle={formatRelative(run.created_at)}

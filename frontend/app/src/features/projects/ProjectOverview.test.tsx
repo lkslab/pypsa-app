@@ -6,7 +6,7 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes } from "react-router"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
@@ -86,7 +86,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
   useDialogStore.setState({ open: null })
   useNewChatIntent.setState({ projectId: null })
-  useWorkspaceLayout.setState({ chat: false, runs: false, paneRuns: {} })
+  useWorkspaceLayout.setState({ chat: false })
   fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
   fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
 })
@@ -107,6 +107,10 @@ const AUTH: AuthState = {
   isAdmin: false,
   canAdminister: false,
   sharing: { instanceVisible: false, memberLookup: false },
+}
+
+function LocationProbe() {
+  return <div data-testid="path">{useLocation().pathname}</div>
 }
 
 function renderOverview(
@@ -404,20 +408,26 @@ describe("ProjectOverview", () => {
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
   })
 
-  it("opens a run row in the runs pane instead of navigating", async () => {
+  it("navigates a run row to the run page", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
       ...EMPTY_CONTENTS,
       runs: [runSummary()],
     })
-    renderOverview()
+    render(
+      <MemoryRouter initialEntries={[`/projects/${ALPHA}`]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <AuthContext.Provider value={AUTH}>
+            <ProjectOverview projectId={ALPHA} />
+            <LocationProbe />
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
 
     await userEvent.click(await screen.findByText("a.yaml"))
 
-    expect(useWorkspaceLayout.getState().paneRuns[ALPHA]?.active).toBe("run-1")
-    expect(useWorkspaceLayout.getState().runs).toBe(true)
-    // Still on the overview, nothing navigated away.
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByTestId("path")).toHaveTextContent(`/projects/${ALPHA}/runs/run-1`)
   })
 
   it("shows the run's relative creation time as a subtitle", async () => {
@@ -432,22 +442,6 @@ describe("ProjectOverview", () => {
 
     expect(await screen.findByText("3 minutes ago")).toBeInTheDocument()
     vi.useRealTimers()
-  })
-
-  it("marks the run row active once its pane tab is the one showing", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
-      ...EMPTY_CONTENTS,
-      runs: [runSummary()],
-    })
-    useWorkspaceLayout.setState({
-      runs: true,
-      paneRuns: { [ALPHA]: { active: "run-1", opened: ["run-1"], dismissed: [] } },
-    })
-    renderOverview()
-
-    const row = await screen.findByRole("button", { name: /a\.yaml/i })
-    expect(row).toHaveAttribute("aria-current", "true")
   })
 
   it("fires the not-implemented toast for Launch run", async () => {
