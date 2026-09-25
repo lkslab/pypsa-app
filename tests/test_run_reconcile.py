@@ -10,6 +10,7 @@ pure ``reconcile_runs`` behavior.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -21,12 +22,14 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
+from sqlalchemy import select
 
 import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunStatus,
@@ -37,6 +40,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.runs import reconcile
+from pypsa_app.backend.services.runs.backends_file import BackendsFileError
 from pypsa_app.backend.services.runs.callback import PendingCallback
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.runs.spawners import SpawnerMismatchError
@@ -51,6 +55,8 @@ from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -122,7 +128,10 @@ def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]
     """A project (for the probe's workdir) and a backend row to resolve."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     backend = SnakedispatchBackend(
-        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+        name=f"b-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://backend.invalid",
+        is_active=True,
     )
     db.add_all([project, backend])
     db.commit()
@@ -999,6 +1008,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
+    tmp_path: Path,
 ) -> None:
     """`ensure_run_limits` raising during the lifespan (server mode, a
     configured backend) must stop the app from ever serving, the same
@@ -1007,10 +1017,14 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     real backend HTTP health) are faked out, since only the run-VM-limits
     gate is under test here.
     """
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text(
+        "backends:\n  - name: fake\n    type: launcher\n    url: http://backend.invalid\n"
+    )
     app_factory(
         mode="server",
         ratelimit_enabled=False,
-        snakedispatch_backends="fake=http://backend.invalid",
+        backends_file=str(backends_path),
     )
     monkeypatch.setattr(
         main_module,
@@ -1037,4 +1051,145 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         pytest.raises(RuntimeError, match="Prefect API unreachable"),
         TestClient(app),
     ):
+        pass
+
+
+def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+    tmp_path: Path,
+) -> None:
+    """A one-entry BACKENDS_FILE syncs into a single launcher row, and the
+    registry the lifespan builds carries exactly that row."""
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text(
+        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+    )
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+        backends_file=str(backends_path),
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+
+    async def _noop_run_limits(**_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+
+    app = create_app(settings_module.settings)
+    with TestClient(app):
+        backends = app.state.backend_registry.all_backends()
+        assert len(backends) == 1
+        [backend_id] = backends
+        assert app.state.backend_registry.get_name(backend_id) == "cluster"
+
+    with new_session() as db:
+        row = db.scalars(
+            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "cluster")
+        ).one()
+        assert row.type == BackendType.LAUNCHER
+        assert row.is_active is True
+
+
+def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No BACKENDS_FILE on disk still calls `sync_backends(db, [])`, so a row
+    from a previous boot's file deactivates instead of lingering active, and
+    the registry ends up empty."""
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+    )
+    with new_session() as db:
+        db.add(
+            SnakedispatchBackend(
+                name="stale", type=BackendType.LAUNCHER, url="http://stale.invalid"
+            )
+        )
+        db.commit()
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+
+    app = create_app(settings_module.settings)
+    with caplog.at_level(logging.INFO, logger=main_module.__name__), TestClient(app):
+        assert app.state.backend_registry.all_backends() == {}
+    assert "No compute backends configured" in caplog.text
+
+    with new_session() as db:
+        row = db.scalars(
+            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "stale")
+        ).one()
+        assert row.is_active is False
+
+
+def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_launcher(
+    app_factory,
+    tmp_path: Path,
+) -> None:
+    """Local mode's sentinel and a file-configured launcher are not mutually
+    exclusive, both land in the registry."""
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text(
+        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+    )
+    app_factory(backends_file=str(backends_path))
+
+    app = create_app(settings_module.settings)
+    with TestClient(app):
+        names = {
+            app.state.backend_registry.get_name(backend_id)
+            for backend_id in app.state.backend_registry.all_backends()
+        }
+    assert names == {"local", "cluster"}
+
+
+def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
+    app_factory,
+    tmp_path: Path,
+) -> None:
+    """A malformed BACKENDS_FILE fails boot the same way a bad setting does,
+    local mode included even though its own sentinel needs no file at all."""
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text("not-a-backends-document: true\n")
+    app_factory(backends_file=str(backends_path))
+
+    app = create_app(settings_module.settings)
+    with pytest.raises(BackendsFileError, match="backends"), TestClient(app):
+        pass
+
+
+def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_boot(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+    tmp_path: Path,
+) -> None:
+    """An explicitly configured BACKENDS_FILE that does not exist on disk
+    must fail boot rather than silently run with no backends. Unlike the
+    default path (unset setting), a caller who names a path this way
+    almost certainly typoed it or forgot to mount it."""
+    missing_path = tmp_path / "does-not-exist.yaml"
+    app_factory(mode="server", ratelimit_enabled=False, backends_file=str(missing_path))
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+
+    app = create_app(settings_module.settings)
+    with pytest.raises(BackendsFileError, match=str(missing_path)), TestClient(app):
         pass

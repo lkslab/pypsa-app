@@ -23,6 +23,7 @@ from prefect.exceptions import ObjectNotFound
 from pydantic import ValidationError
 
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunStatus,
@@ -257,6 +258,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
     suffix = uuid.uuid4().hex[:6]
     backend = SnakedispatchBackend(
         name=f"b-{suffix}",
+        type=BackendType.LAUNCHER,
         url=f"http://backend-{suffix}.invalid",
         is_active=True,
     )

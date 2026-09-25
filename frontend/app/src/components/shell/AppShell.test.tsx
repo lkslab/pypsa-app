@@ -27,9 +27,9 @@ describe("ShellBreadcrumbs", () => {
     expect(root).toHaveAttribute("href", "/projects")
   })
 
-  it("roots the runs section at All runs", () => {
+  it("roots the runs section at Runs", () => {
     renderCrumbs("/runs")
-    expect(screen.getByRole("link", { name: "All runs" })).toHaveAttribute("href", "/runs")
+    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs")
   })
 
   it("falls back to Home for unknown sections", () => {
@@ -79,7 +79,7 @@ describe("ShellBreadcrumbs", () => {
     useBreadcrumbStore.setState({
       segments: [
         { label: "A very long project name that would overflow a narrow viewport", href: "/projects/p1" },
-        { label: "Runs", href: "/projects/p1/overview?section=runs" },
+        { label: "Runs", href: "/runs?project=p1" },
         { label: "config.validator.yaml" },
       ],
     })

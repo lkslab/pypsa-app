@@ -16,9 +16,9 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import SnakedispatchBackend
     from snakedispatch.control import Stream
     from snakedispatch.models import (
         HealthResponse,
@@ -113,26 +113,29 @@ def validate_workdir(workdir: str) -> None:
 
 
 def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
-    """The `ComputeBackend` for a `SnakedispatchBackend` row.
+    """The `ComputeBackend` for a `SnakedispatchBackend` row, matched on its type.
 
-    The local sentinel URL resolves to the in-process adapter, everything
-    else to the HTTP one. `LOCAL_BACKEND_URL` is imported inside the function
-    body: `backend_registry` imports this module at the top level, so a
-    top-level import back the other way would be a cycle.
+    `local` builds the in-process adapter, `launcher` the HTTP one against
+    `row.url`. `slurm-ssh` has no adapter yet (#120). Syncing one into an
+    active row is fine, only dispatch refuses it.
     """
-    from pypsa_app.backend.services.runs.backend_registry import (  # noqa: PLC0415
-        LOCAL_BACKEND_URL,
-    )
-
-    if row.url == LOCAL_BACKEND_URL:
+    if row.type == BackendType.LOCAL:
         from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
             LocalComputeBackend,
         )
 
         return LocalComputeBackend.from_settings()
 
-    from pypsa_app.backend.services.runs.compute.http import (  # noqa: PLC0415
-        HttpComputeBackend,
-    )
+    if row.type == BackendType.LAUNCHER:
+        if row.url is None:
+            msg = f"launcher backend {row.name!r} has no url"
+            raise ComputeError(500, msg)
 
-    return HttpComputeBackend.from_url(row.url)
+        from pypsa_app.backend.services.runs.compute.http import (  # noqa: PLC0415
+            HttpComputeBackend,
+        )
+
+        return HttpComputeBackend.from_url(row.url)
+
+    msg = f"backend type {row.type} is not available yet"
+    raise ComputeError(501, msg)

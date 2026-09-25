@@ -32,7 +32,6 @@ EXPECTED_SERVER_ONLY = {
     "run_max_queue_age",
     "run_max_duration",
     "run_vm_slots",
-    "snakedispatch_backends",
     "callback_url_allowed_domains",
     "workflow_default_config",
     "prefect_api_url",

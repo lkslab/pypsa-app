@@ -25,6 +25,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentSession,
+    BackendType,
     MonitorKind,
     Network,
     Project,
@@ -41,7 +42,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import dispatch, logs, storage
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse
@@ -71,7 +71,9 @@ def backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(select(SnakedispatchBackend))
     if existing:
         return existing
-    b = SnakedispatchBackend(name="local", url="http://backend.invalid")
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://backend.invalid"
+    )
     db.add(b)
     db.commit()
     return b
@@ -410,7 +412,10 @@ def test_get_run_monitored_matches_the_list_value(app: FastAPI, db: Session) -> 
 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
-        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+        name=f"hpc-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://hpc.invalid",
+        is_active=True,
     )
     db.add(b)
     db.commit()
@@ -603,10 +608,13 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 # --- local-backend creation: dispatches the run flow ----------------------
 
 
-def add_local_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LOCAL, url=None, is_active=True
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -621,7 +629,7 @@ def add_allowlist_row(db: Session, backend: SnakedispatchBackend, user: User) ->
 def test_member_sees_and_uses_an_unrestricted_backend(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend = add_local_backend(db)
+    backend = add_local_backend(app, db)
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
     member = add_user(db)
@@ -643,7 +651,7 @@ def test_allowlisting_another_user_restricts_the_backend(
     """A second, unrestricted backend keeps ``available`` non-empty, so the
     request lands on the specific-backend 403 branch rather than the
     no-backends-at-all 503."""
-    backend = add_local_backend(db)
+    backend = add_local_backend(app, db)
     _add_hpc_backend(db)
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
@@ -670,7 +678,7 @@ def test_allowlisting_another_user_restricts_the_backend(
 def test_member_on_the_allowlist_sees_and_uses_the_backend(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend = add_local_backend(db)
+    backend = add_local_backend(app, db)
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
     member = add_user(db)
@@ -693,7 +701,7 @@ def test_member_on_the_allowlist_sees_and_uses_the_backend(
 def test_admin_uses_a_restricted_backend_without_being_allowlisted(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    backend = add_local_backend(db)
+    backend = add_local_backend(app, db)
     other = add_user(db)
     add_allowlist_row(db, backend, other)
     admin = admin_user(db)
@@ -716,7 +724,7 @@ def test_inactive_backend_stays_hidden_regardless_of_allowlist(
     app: FastAPI, db: Session
 ) -> None:
     backend = SnakedispatchBackend(
-        name="off", url="http://off.invalid", is_active=False
+        name="off", type=BackendType.LAUNCHER, url="http://off.invalid", is_active=False
     )
     db.add(backend)
     db.commit()
@@ -735,7 +743,7 @@ def test_inactive_backend_stays_hidden_regardless_of_allowlist(
 def test_create_by_viewer_is_403(app: FastAPI, db: Session) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
-    add_local_backend(db)
+    add_local_backend(app, db)
     viewer = add_user(db)
     add_member(db, project, viewer, ProjectRole.VIEWER)
     authenticate_as(app, viewer)
@@ -750,7 +758,7 @@ def test_create_by_viewer_is_403(app: FastAPI, db: Session) -> None:
 def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) -> None:
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(db)
+    add_local_backend(app, db)
     editor = add_user(db)
     add_member(db, project, editor, ProjectRole.EDITOR)
     authenticate_as(app, editor)
@@ -786,7 +794,7 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
     """
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(db)
+    add_local_backend(app, db)
 
     res = TestClient(app).post(
         "/runs/", headers=JSON, json={"project_id": str(project.id)}
@@ -815,7 +823,7 @@ def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
 ) -> None:
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(db)
+    add_local_backend(app, db)
 
     async def _not_found(*args: object, **kwargs: object) -> None:
         raise ObjectNotFound(Exception("no deployment"))
@@ -837,7 +845,7 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
     landing in that window cannot connect at all."""
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(db)
+    add_local_backend(app, db)
 
     async def _unreachable(*args: object, **kwargs: object) -> None:
         raise httpx.ConnectError("All connection attempts failed")
@@ -852,13 +860,58 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
     assert "starting up" in res.json()["detail"]
 
 
+# --- a backend with no registered adapter refuses at request time --------
+
+
+def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
+    """An active row ``BackendRegistry.load`` skips: slurm-ssh has no adapter
+    yet (#120), so it syncs and lists like any other backend but is never
+    registered. Deliberately not registered here, mirroring the app's own
+    lifespan so a run request against it exercises the same gap.
+    """
+    b = SnakedispatchBackend(
+        name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True
+    )
+    db.add(b)
+    db.commit()
+    return b
+
+
+def test_create_on_a_backend_with_no_registered_adapter_is_503(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    backend = add_slurm_ssh_backend(db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
+    )
+
+    assert res.status_code == 503
+    assert res.json()["detail"] == "Run backend is not available"
+    with new_session() as session:
+        row = session.scalar(select(Run).where(Run.backend_id == backend.id))
+        assert row is None
+
+
 # --- HPC-backend creation: dispatches the snakedispatch wrapper flow -----
 
 
-def add_hpc_backend(db: Session, name: str = "hpc") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid", is_active=True)
+def add_hpc_backend(
+    app: FastAPI, db: Session, name: str = "hpc"
+) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name=name,
+        type=BackendType.LAUNCHER,
+        url=f"http://{name}.invalid",
+        is_active=True,
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -874,7 +927,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
     project = add_pinned_project(db, owner, workflow)
-    backend = add_hpc_backend(db)
+    backend = add_hpc_backend(app, db)
     submitted = threading.Event()
     release = threading.Event()
 
@@ -1104,11 +1157,11 @@ def _new_local_flow_run_id() -> uuid.UUID:
     return flow_run.id
 
 
-def add_non_terminal_local_run(db: Session, project: Project) -> Run:
+def add_non_terminal_local_run(app: FastAPI, db: Session, project: Project) -> Run:
     """A RUNNING run backed by a real, never-executed flow run."""
     run = Run(
         id=_new_local_flow_run_id(),
-        backend_id=add_local_backend(db).id,
+        backend_id=add_local_backend(app, db).id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         status=RunStatus.RUNNING,
@@ -1120,7 +1173,7 @@ def add_non_terminal_local_run(db: Session, project: Project) -> Run:
 
 def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
-    run = add_non_terminal_local_run(db, project)
+    run = add_non_terminal_local_run(app, db, project)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
@@ -1139,7 +1192,7 @@ def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
     from prefect.client.orchestration import get_client
 
     project = add_project(db, admin_user(db))
-    run = add_non_terminal_local_run(db, project)
+    run = add_non_terminal_local_run(app, db, project)
     run_id = run.id
 
     res = TestClient(app).delete(f"/runs/{run_id}")
@@ -1168,7 +1221,7 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
         monkeypatch,
         FakeComputeBackend(statuses=[JobStatusResponse(job_id="x", state="running")]),
     )
-    app.state.backend_registry.register(b.id, b.name, b.url)
+    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1202,7 +1255,7 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
             statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),
     )
-    app.state.backend_registry.register(b.id, b.name, b.url)
+    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1272,10 +1325,13 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
     return project
 
 
-def remote_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="cluster", url="http://cluster.invalid")
+def remote_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name="cluster", type=BackendType.LAUNCHER, url="http://cluster.invalid"
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -1298,7 +1354,7 @@ def test_registered_project_runs_its_directory_in_place(
     """The flow records the user's HEAD and dirtiness, touches nothing, and
     leaves the registration pin alone. No pixi here, so it ends FAILED after
     preparation, which is exactly the point where in-place state is written."""
-    add_local_backend(db)
+    add_local_backend(app, db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
     head = git("rev-parse", "HEAD", cwd=repo)
@@ -1325,7 +1381,7 @@ def test_registered_project_ignores_a_workflow_and_git_ref_in_the_body(
     """``workflow`` and ``git_ref`` no longer exist on ``RunCreate``, so a body
     still carrying them (an older client) changes nothing: pydantic drops the
     unknown fields and the run executes the checkout in place regardless."""
-    add_local_backend(db)
+    add_local_backend(app, db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
@@ -1348,7 +1404,7 @@ def test_registered_project_rejects_extra_files(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """Injected files would land as writes inside the user's own checkout."""
-    add_local_backend(db)
+    add_local_backend(app, db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
@@ -1368,7 +1424,7 @@ def test_registered_project_rejects_a_non_local_backend(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """A path on this machine means nothing to a remote executor."""
-    remote_backend(db)
+    remote_backend(app, db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 
     res = TestClient(app).post(
@@ -1382,7 +1438,7 @@ def test_registered_project_rejects_a_non_local_backend(
 def test_registered_project_with_a_vanished_directory_is_409(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    add_local_backend(db)
+    add_local_backend(app, db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
     # Any reason the directory is gone yields the same 409.

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunStatus,
@@ -89,7 +90,9 @@ def _backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(select(SnakedispatchBackend))
     if existing:
         return existing
-    b = SnakedispatchBackend(name="local", url="http://backend.invalid")
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://backend.invalid"
+    )
     db.add(b)
     db.commit()
     return b

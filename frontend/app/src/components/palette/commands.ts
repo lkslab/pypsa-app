@@ -39,7 +39,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath, runPath } from "@/lib/open"
+import { projectPath, runPath, runsPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -136,11 +136,12 @@ export const commands: Command[] = [
 
   {
     id: "nav.runs",
-    label: "All runs",
+    label: "Runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
-    run: (c) => c.navigate("/runs"),
+    run: (c) =>
+      c.navigate(inWorkspace(c) ? runsPath(useTabStore.getState().activeProjectId ?? undefined) : runsPath()),
   },
   {
     id: "nav.projects",

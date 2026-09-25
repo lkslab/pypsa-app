@@ -7,7 +7,7 @@ import { lazy } from "react"
 import { useLocation, useParams } from "react-router"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { UrlSync } from "@/components/shell/UrlSync"
-import { overviewPath, useProjectMembership } from "@/lib/open"
+import { runsPath, useProjectMembership } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { resolvePage } from "@/stores/tabs"
 import { WorkspaceFrame } from "./WorkspaceFrame"
@@ -31,14 +31,14 @@ export function ProjectUrlSync() {
 
 export default function WorkspaceShell() {
   const { projectId } = useParams()
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
   const { data: project } = useProject(projectId)
   const { runsEnabled } = useAuth()
 
   // A child's useBreadcrumb would be overwritten by this effect, so every
   // workspace page's crumbs are published from here, the one place that owns
   // the header breadcrumb for the whole workspace route.
-  const page = resolvePage(pathname, search)
+  const page = resolvePage(pathname)
   const runId = page?.page.kind === "run" ? page.page.runId : undefined
   const { data: run } = useRun(runsEnabled ? runId : undefined)
 
@@ -47,7 +47,7 @@ export default function WorkspaceShell() {
     crumbs = runId
       ? [
           { label: project.name, href: `/projects/${projectId}` },
-          { label: "Runs", href: overviewPath(projectId, "runs") },
+          { label: "Runs", href: runsPath(projectId) },
           { label: run ? runLabel(run.configfile, run.workflow) : "…" },
         ]
       : [{ label: project.name }]

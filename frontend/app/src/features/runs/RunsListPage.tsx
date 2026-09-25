@@ -112,7 +112,10 @@ export default function RunsListPage() {
     )
 
   return (
-    <ListShell title="All runs" description="Workflow runs executed on a compute backend.">
+    <ListShell
+      title={list.project.length > 0 ? "Runs" : "All runs"}
+      description="Workflow runs executed on a compute backend."
+    >
       <ListBody
         list={list}
         setList={setList}

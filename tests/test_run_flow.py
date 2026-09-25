@@ -23,6 +23,7 @@ from prefect.exceptions import TerminationSignal
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunJobStatus,
@@ -81,7 +82,10 @@ def _make_clone_dir(project: Project) -> None:
 
 def _backend(db: Session) -> SnakedispatchBackend:
     backend = SnakedispatchBackend(
-        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+        name=f"b-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://backend.invalid",
+        is_active=True,
     )
     db.add(backend)
     db.commit()

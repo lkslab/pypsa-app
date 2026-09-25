@@ -2,16 +2,16 @@
  * The app shell's sidebar, built on the shadcn sidebar block. One column that
  * grows from an icon rail to a labeled column. The zustand layout store stays
  * the source of truth for the collapse state. The SidebarProvider in AppShell is
- * wired to it as a controlled component. The header carries the brand, the
- * project switcher and Search. The body shows the current project's explorer,
- * or, off a project route, its recents. The footer ends in the account
- * profile. Collapsed, labels move into right-side tooltips.
+ * wired to it as a controlled component. The header carries the logo, a "/"
+ * separator and the project switcher, then Search. The body shows the current
+ * project's explorer, nothing off a project route. The footer ends in the
+ * account profile. Collapsed, labels move into right-side tooltips.
  */
 import { useEffect, type ComponentType, type ReactNode } from "react"
 import { ChevronsUpDown, LogOut, Play, Search, Settings, Shield } from "lucide-react"
 import { NavLink, Link, matchPath, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -35,17 +35,18 @@ import {
 } from "@/components/ui/sidebar"
 import { useActiveRunCount } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
+import { runsPath } from "@/lib/open"
 import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { shortVersion } from "./version"
 import { cn } from "@/lib/utils"
 import { ProjectSwitcher } from "./ProjectSwitcher"
-import { RecentProjects } from "./RecentProjects"
 import { SidebarExplorer } from "./SidebarExplorer"
 
-/** One global-nav entry, a link with a right-side tooltip when collapsed. */
+/** One global-nav entry, a link with a right-side tooltip when collapsed. Active
+ *  matches on the pathname part of `to`, so a query (a project scope) never
+ *  keeps a link from highlighting on its own page. */
 function NavItem({
   to,
   icon: Icon,
@@ -60,7 +61,8 @@ function NavItem({
   badge?: ReactNode
 }) {
   const { pathname } = useLocation()
-  const active = end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`)
+  const base = to.split("?")[0]
+  const active = end ? pathname === base : pathname === base || pathname.startsWith(`${base}/`)
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -77,13 +79,15 @@ function NavItem({
 }
 
 /**
- * Active-run count, an absolutely-positioned pill on the All runs row. A menu badge
+ * Active-run count, an absolutely-positioned pill on the Runs row. A menu badge
  * hides when the rail collapses, which is exactly when the count matters most,
  * so it overlays the icon corner instead and stays visible in both states.
+ * `projectId` scopes the count to the footer link's own project, or the whole
+ * instance off one.
  */
-function RunsBadge() {
+function RunsBadge({ projectId }: { projectId?: string }) {
   const { runsEnabled } = useAuth()
-  const runs = useActiveRunCount({ enabled: runsEnabled })
+  const runs = useActiveRunCount({ enabled: runsEnabled, projectId })
   if (runs.active === 0 && !runs.failed) return null
   const label = `${runs.active} active run(s)${runs.failed ? ", latest run failed" : ""}`
   return (
@@ -117,10 +121,11 @@ const isCachedVersion = (v: unknown): v is CachedVersion =>
 const readCachedVersion = (): CachedVersion | null => readJson(VERSION_CACHE_KEY, isCachedVersion)
 
 /**
- * Version chip beside the brand. Shows the app version, hovering reveals the
- * pypsa version too. Paints the cached payload first so it never flashes empty.
+ * The brand mark: the favicon, linking home. Hovering reveals the app and
+ * PyPSA versions on one line, painting the cached payload first so it never
+ * flashes empty.
  */
-function VersionBadge() {
+function LogoLink() {
   const { version: freshVersion } = useAuth()
   const version = freshVersion ?? readCachedVersion()
 
@@ -130,27 +135,18 @@ function VersionBadge() {
     writeJson(VERSION_CACHE_KEY, { version: v, pypsa_version })
   }, [freshVersion])
 
-  if (!version) return null
-  const short = shortVersion(version.version)
+  const trigger = (
+    <Button variant="ghost" size="icon" aria-label="PyPSA App" render={<Link to="/projects" />}>
+      <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
+    </Button>
+  )
+
+  if (!version) return trigger
+
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <Badge
-            variant="default"
-            size="sm"
-            className="ml-auto group-data-[collapsible=icon]:hidden"
-          >
-            v{short}
-          </Badge>
-        }
-      />
-      <TooltipContent side="right">
-        <div className="flex flex-col gap-0.5">
-          <span>App {version.version}</span>
-          <span>PyPSA {version.pypsa_version}</span>
-        </div>
-      </TooltipContent>
+      <TooltipTrigger render={trigger} />
+      <TooltipContent side="right">{`App ${version.version} · PyPSA ${version.pypsa_version}`}</TooltipContent>
     </Tooltip>
   )
 }
@@ -212,7 +208,7 @@ export function Sidebar() {
   const { runsEnabled, canAdminister } = useAuth()
   const expanded = useWorkspaceLayout((s) => s.sidebar)
   const { pathname } = useLocation()
-  const onProject = !!matchPath("/projects/:projectId/*", pathname)
+  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
 
   // App-wide mod+B toggles the sidebar, mirroring the frame's mac/ctrl guard.
   // The block's built-in shortcut is left off so this stays the only handler and
@@ -233,13 +229,11 @@ export function Sidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton aria-label="PyPSA App" render={<Link to="/projects" />}>
-              <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-              <span className="font-medium whitespace-nowrap">PyPSA App</span>
-              <VersionBadge />
-            </SidebarMenuButton>
+            <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+              <LogoLink />
+              <ProjectSwitcher expanded={expanded} />
+            </div>
           </SidebarMenuItem>
-          <ProjectSwitcher expanded={expanded} />
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-label="Search commands"
@@ -255,12 +249,19 @@ export function Sidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {onProject ? <SidebarExplorer expanded={expanded} /> : <RecentProjects expanded={expanded} />}
+        <SidebarExplorer expanded={expanded} />
       </SidebarContent>
 
       <SidebarFooter>
         <SidebarMenu>
-          {runsEnabled && <NavItem to="/runs" icon={Play} label="All runs" badge={<RunsBadge />} />}
+          {runsEnabled && (
+            <NavItem
+              to={runsPath(projectId)}
+              icon={Play}
+              label="Runs"
+              badge={<RunsBadge projectId={projectId} />}
+            />
+          )}
           <NavItem to="/settings" icon={Settings} label="Settings" />
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />

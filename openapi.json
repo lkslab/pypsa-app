@@ -2854,8 +2854,15 @@
       "title": "Updated At"
      },
      "url": {
-      "title": "Url",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
      }
     },
     "required": [
@@ -5737,6 +5744,18 @@
    },
    "ProjectNetworkRef": {
     "properties": {
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -5777,6 +5796,11 @@
    },
    "ProjectReportRef": {
     "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -5785,11 +5809,18 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
      }
     },
     "required": [
      "id",
-     "name"
+     "name",
+     "created_at",
+     "updated_at"
     ],
     "title": "ProjectReportRef",
     "type": "object"

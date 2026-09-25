@@ -309,17 +309,7 @@ describe("resolveTab", () => {
 describe("resolvePage", () => {
   it("recognises the overview route", () => {
     const r = resolvePage("/projects/p1/overview")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: null } })
-  })
-
-  it("reads a valid ?section param", () => {
-    const r = resolvePage("/projects/p1/overview", "?section=runs")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: "runs" } })
-  })
-
-  it("drops an unknown ?section value", () => {
-    const r = resolvePage("/projects/p1/overview", "?section=bogus")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: null } })
+    expect(r).toEqual({ projectId: "p1", page: { kind: "overview" } })
   })
 
   it("returns null for tab routes and the bare project root", () => {
@@ -332,11 +322,6 @@ describe("resolvePage", () => {
 
   it("recognises a run route", () => {
     const r = resolvePage("/projects/p1/runs/r1")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "run", runId: "r1" } })
-  })
-
-  it("ignores the run route's own query string, which addresses the page's section/job", () => {
-    const r = resolvePage("/projects/p1/runs/r1", "?section=logs")
     expect(r).toEqual({ projectId: "p1", page: { kind: "run", runId: "r1" } })
   })
 })

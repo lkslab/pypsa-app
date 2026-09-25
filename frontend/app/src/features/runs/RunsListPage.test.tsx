@@ -11,6 +11,17 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunsListPage from "./RunsListPage"
 
+function renderPage(path = "/runs") {
+  const Wrapper = wrapper(testQueryClient(), [path])
+  return render(
+    <Wrapper>
+      <AuthProvider>
+        <RunsListPage />
+      </AuthProvider>
+    </Wrapper>,
+  )
+}
+
 function LocationProbe() {
   const { pathname } = useLocation()
   return <div data-testid="location">{pathname}</div>
@@ -39,19 +50,21 @@ const setup = (mode: "local" | "server") => {
 }
 
 describe("RunsListPage title", () => {
-  it("titles the page All runs", async () => {
+  it("titles the page All runs with no project facet", async () => {
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route("/api/v1/projects/", { data: [], meta: LIST_META })
     http.route("/api/v1/runs/", { data: [], meta: { ...LIST_META, statuses: [], backends: [] } })
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <AuthProvider>
-          <RunsListPage />
-        </AuthProvider>
-      </Wrapper>,
-    )
+    renderPage("/runs")
     expect(await screen.findByText("All runs")).toBeInTheDocument()
+  })
+
+  it("titles the page Runs when scoped to a project", async () => {
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/", { data: [], meta: { ...LIST_META, statuses: [], backends: [] } })
+    renderPage("/runs?project=p1")
+    expect(await screen.findByText("Runs")).toBeInTheDocument()
+    expect(screen.queryByText("All runs")).not.toBeInTheDocument()
   })
 })
 

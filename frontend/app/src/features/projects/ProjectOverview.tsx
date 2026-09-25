@@ -1,18 +1,14 @@
 /**
- * The bare project route, and the target of the /overview workspace page,
- * what a project holds and the controls to grow it, one screen above the
- * workspace tabs. Reuses the sidebar's row vocabulary (`Row`, `EmptyList`)
- * for Networks/Runs/Reports rather than a table, since these are the same
- * three lists `SidebarExplorer` renders, just wider. A non-null `section`
- * scrolls that section into view.
+ * The bare project route, and the target of the /overview workspace page: the
+ * project's title, description, key-value details (Workflow, Role) and the
+ * controls to grow it, plus a Recent runs section (the first five, newest
+ * first) one screen above the workspace tabs.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react"
-import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
+import { type ReactNode, useState } from "react"
+import { MessageSquare, Upload } from "lucide-react"
 import { useNavigate } from "react-router"
-import { toast } from "sonner"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
-import { PypsaIcon } from "@/components/PypsaIcon"
 import { RenameInput } from "@/components/rename-input"
 import { RunStatusDot } from "@/components/run-status"
 import { DetailSkeleton } from "@/components/skeletons"
@@ -23,7 +19,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { requestNewChat } from "@/features/assistant"
 import type { ProjectResponse, WorkflowStatusResponse } from "@/lib/api/client"
 import {
-  createProjectReport,
   useCloneWorkflow,
   useProject,
   useProjectContents,
@@ -31,28 +26,17 @@ import {
   useWorkflowStatus,
 } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
-import { runPath, useOpenInProject } from "@/lib/open"
+import { runPath, runsPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
 
-function Section({
-  id,
-  sectionRef,
-  title,
-  action,
-  children,
-}: {
-  id: string
-  sectionRef?: (el: HTMLDivElement | null) => void
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) {
+const RECENT_RUNS = 5
+
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div id={id} ref={sectionRef} className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <h2 className="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
         {action}
@@ -180,13 +164,7 @@ function ProjectTitle({ project }: { project: ProjectResponse }) {
   return <>{project.name}</>
 }
 
-export default function ProjectOverview({
-  projectId,
-  section,
-}: {
-  projectId: string
-  section?: OverviewSection | null
-}) {
+export default function ProjectOverview({ projectId }: { projectId: string }) {
   const {
     data: project,
     isLoading: projectLoading,
@@ -205,19 +183,8 @@ export default function ProjectOverview({
     refetch: refetchWorkflowStatus,
   } = useWorkflowStatus(projectId)
   const cloneWorkflow = useCloneWorkflow(projectId)
-  const open = useOpenInProject(projectId)
-  const visible = useVisibleTabKeys()
   const navigate = useNavigate()
   const { deploymentMode } = useAuth()
-  const sectionEls = useRef<Partial<Record<OverviewSection, HTMLDivElement | null>>>({})
-
-  // Scrolls the addressed section into view on mount and whenever it changes.
-  // Also re-runs once loading settles, since the sections (and their refs)
-  // only exist in the DOM once the content they hold has arrived.
-  useEffect(() => {
-    if (!section) return
-    sectionEls.current[section]?.scrollIntoView()
-  }, [section, projectLoading, contentsLoading, workflowStatusLoading])
 
   if (projectError || contentsError) {
     return (
@@ -236,16 +203,15 @@ export default function ProjectOverview({
 
   // The workflow status query settling with no data (a failed fetch) is not
   // an overview-blocking error the way project/contents are. The rest of the
-  // page (networks, runs, reports) still renders, and the Workflow row below
-  // falls back to its own inline retry instead of a full-page ErrorState.
+  // page (recent runs) still renders, and the Workflow row below falls back
+  // to its own inline retry instead of a full-page ErrorState.
   if (projectLoading || contentsLoading || workflowStatusLoading || !project) {
     return <DetailSkeleton />
   }
 
   const editable = canEdit(project.effective_role)
-  const networks = contents?.networks ?? []
   const runs = contents?.runs ?? []
-  const reports = contents?.reports ?? []
+  const recentRuns = runs.slice(0, RECENT_RUNS)
 
   return (
     <ListShell
@@ -261,12 +227,6 @@ export default function ProjectOverview({
             <Button variant="outline" onClick={() => requestNewChat(projectId)}>
               <MessageSquare className="size-4" />
               Start chat
-            </Button>
-            <Button
-              onClick={() => toast("Not implemented yet. Ask the assistant to launch a run.")}
-            >
-              <Play className="size-4" />
-              Launch run
             </Button>
           </>
         )
@@ -309,90 +269,34 @@ export default function ProjectOverview({
         )}
       </dl>
 
-      <div className="flex flex-col gap-6">
-        <Section id="overview-networks" sectionRef={(el) => (sectionEls.current.networks = el)} title="Networks">
-          {networks.length === 0 ? (
-            <EmptyList>No networks yet</EmptyList>
-          ) : (
-            networks.map((n) => {
-              const desc: TabDescriptor = { kind: "network", networkId: n.id }
-              const key = tabKey(desc)
-              const label = n.name ?? n.id
-              return (
-                <Row
-                  key={key}
-                  active={visible.has(key)}
-                  onClick={() => open(desc)}
-                  icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-                  label={label}
-                  title={label}
-                />
-              )
-            })
-          )}
-        </Section>
-
-        <Section id="overview-runs" sectionRef={(el) => (sectionEls.current.runs = el)} title="Runs">
-          {runs.length === 0 ? (
-            <EmptyList>No runs yet</EmptyList>
-          ) : (
-            runs.map((run) => {
-              const label = runLabel(run.configfile, run.workflow)
-              return (
-                <Row
-                  key={run.id}
-                  onClick={() => navigate(runPath(projectId, run.id))}
-                  icon={<RunStatusDot status={run.status} />}
-                  label={label}
-                  subtitle={formatRelative(run.created_at)}
-                  title={label}
-                />
-              )
-            })
-          )}
-        </Section>
-
-        <Section
-          id="overview-reports"
-          sectionRef={(el) => (sectionEls.current.reports = el)}
-          title="Reports"
-          action={
-            editable && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  void createProjectReport(projectId).then((report) => {
-                    if (report) open({ kind: "report", reportId: report.id })
-                  })
-                }}
-              >
-                <Plus />
-                Create report
-              </Button>
+      <Section
+        title="Recent runs"
+        action={
+          runs.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => navigate(runsPath(projectId))}>
+              View all
+            </Button>
+          )
+        }
+      >
+        {recentRuns.length === 0 ? (
+          <EmptyList>No runs yet</EmptyList>
+        ) : (
+          recentRuns.map((run) => {
+            const label = runLabel(run.configfile, run.workflow)
+            return (
+              <Row
+                key={run.id}
+                onClick={() => navigate(runPath(projectId, run.id))}
+                icon={<RunStatusDot status={run.status} />}
+                label={label}
+                subtitle={formatRelative(run.created_at)}
+                title={label}
+              />
             )
-          }
-        >
-          {reports.length === 0 ? (
-            <EmptyList>No reports yet</EmptyList>
-          ) : (
-            reports.map((r) => {
-              const desc: TabDescriptor = { kind: "report", reportId: r.id }
-              const key = tabKey(desc)
-              return (
-                <Row
-                  key={key}
-                  active={visible.has(key)}
-                  onClick={() => open(desc)}
-                  icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
-                  label={r.name}
-                  title={r.name}
-                />
-              )
-            })
-          )}
-        </Section>
-      </div>
+          })
+        )}
+      </Section>
     </ListShell>
   )
 }

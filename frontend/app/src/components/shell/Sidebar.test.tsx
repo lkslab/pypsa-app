@@ -1,10 +1,11 @@
 /**
  * The app shell's expanding sidebar. Fixed blocks divide it, the header's
- * brand, switcher and Search, the body's explorer or recents, and the footer
- * ending in the account profile. These tests pin the block order, the gating,
- * the edge rail toggle, and the collapsed rail a refactor could quietly break.
+ * logo, separator and project switcher, then Search, the body's explorer
+ * (nothing off a project route), and the footer ending in the account
+ * profile. These tests pin the block order, the gating, the edge rail
+ * toggle, and the collapsed rail a refactor could quietly break.
  */
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -34,8 +35,10 @@ vi.mock("@/stores/auth", () => ({
 let activeRunCount = { active: 0, failed: false }
 let projectRows: { id: string; name: string; effective_role: string; is_personal?: boolean }[] = []
 
+const { useActiveRunCount } = vi.hoisted(() => ({ useActiveRunCount: vi.fn() }))
+
 vi.mock("@/lib/api/queries", () => ({
-  useActiveRunCount: () => activeRunCount,
+  useActiveRunCount,
   useProjects: () => ({
     data: {
       data: projectRows,
@@ -64,6 +67,8 @@ beforeEach(() => {
   }
   activeRunCount = { active: 0, failed: false }
   projectRows = []
+  useActiveRunCount.mockReset()
+  useActiveRunCount.mockImplementation(() => activeRunCount)
   localStorage.removeItem("pypsa-version-cache")
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
 })
@@ -88,10 +93,8 @@ function renderSidebar(path = "/projects") {
   )
 }
 
-const currentPath = () => screen.getByTestId("sidebar-test-path").textContent
-
 describe("Sidebar blocks", () => {
-  it("orders brand, switcher, Search, then footer All runs, Settings, Admin, account", () => {
+  it("orders logo, switcher, Search, then footer Runs, Settings, Admin, account", () => {
     authState = {
       ...authState,
       mode: "authenticated",
@@ -99,24 +102,24 @@ describe("Sidebar blocks", () => {
     }
     renderSidebar("/projects/A")
 
-    const brand = screen.getByRole("link", { name: "PyPSA App" })
+    const logo = screen.getByRole("link", { name: "PyPSA App" })
     const switcher = screen.getByRole("button", { name: "Open a project" })
     const search = screen.getByRole("button", { name: "Search commands" })
-    const allRuns = screen.getByRole("link", { name: "All runs" })
+    const runs = screen.getByRole("link", { name: "Runs" })
     const settings = screen.getByRole("link", { name: "Settings" })
     const admin = screen.getByRole("link", { name: "Admin" })
     const account = screen.getByRole("button", { name: "Account" })
 
     const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    expect(before(brand, switcher)).toBe(true)
+    expect(before(logo, switcher)).toBe(true)
     expect(before(switcher, search)).toBe(true)
-    expect(before(search, allRuns)).toBe(true)
-    expect(before(allRuns, settings)).toBe(true)
+    expect(before(search, runs)).toBe(true)
+    expect(before(runs, settings)).toBe(true)
     expect(before(settings, admin)).toBe(true)
     expect(before(admin, account)).toBe(true)
   })
 
-  it("keeps the footer order All runs, Settings, Admin, account", () => {
+  it("keeps the footer order Runs, Settings, Admin, account", () => {
     authState = {
       ...authState,
       mode: "authenticated",
@@ -125,7 +128,7 @@ describe("Sidebar blocks", () => {
     renderSidebar("/projects/A")
     const footer = document.querySelector('[data-slot="sidebar-footer"]')!
     const names = [...footer.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"))
-    expect(names).toEqual(["All runs", "Settings", "Admin", "Account"])
+    expect(names).toEqual(["Runs", "Settings", "Admin", "Account"])
   })
 
   it("has no flat Projects nav item", () => {
@@ -142,16 +145,16 @@ describe("Sidebar blocks", () => {
 })
 
 describe("Sidebar content", () => {
-  it("shows the explorer, not recents, on a project route", () => {
+  it("shows the explorer on a project route", () => {
     renderSidebar("/projects/A")
     expect(screen.getByText("Networks")).toBeInTheDocument()
-    expect(screen.queryByText("Recent projects")).not.toBeInTheDocument()
   })
 
-  it("shows recents, not the explorer, off a project route", () => {
+  it("renders nothing off a project route", () => {
     renderSidebar("/runs")
     expect(screen.queryByText("Networks")).not.toBeInTheDocument()
-    expect(screen.getByTitle("All projects")).toBeInTheDocument()
+    expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
+    expect(screen.queryByText("Recent projects")).not.toBeInTheDocument()
   })
 })
 
@@ -206,36 +209,41 @@ describe("Sidebar edge rail", () => {
   })
 })
 
-describe("Sidebar version badge", () => {
-  it("paints the cached version before /version resolves", () => {
-    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
+describe("Sidebar logo", () => {
+  const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
+
+  const hoverLogo = async () => {
+    await userEvent.hover(screen.getByRole("link", { name: "PyPSA App" }))
+    await waitFor(() => expect(tooltip()).not.toBeNull())
+    return tooltip()!
+  }
+
+  it("links to /projects", () => {
     renderSidebar()
-    expect(screen.getByText("v1.0.0")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "PyPSA App" })).toHaveAttribute("href", "/projects")
   })
 
-  it("replaces the cached version once fresh data arrives and recaches it", () => {
+  it("shows the cached version in the tooltip before /version resolves", async () => {
+    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.2.3", pypsa_version: "0.30.0" }))
+    renderSidebar()
+    expect(await hoverLogo()).toHaveTextContent("App 1.2.3 · PyPSA 0.30.0")
+  })
+
+  it("replaces the cached version with fresh data and recaches it", async () => {
     localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
     authState = { ...authState, version: { version: "2.0.0", pypsa_version: "0.35" } }
     renderSidebar()
-    expect(screen.getByText("v2.0.0")).toBeInTheDocument()
-    expect(screen.queryByText("v1.0.0")).not.toBeInTheDocument()
+    expect(await hoverLogo()).toHaveTextContent("App 2.0.0 · PyPSA 0.35")
     expect(JSON.parse(localStorage.getItem("pypsa-version-cache")!)).toMatchObject({
       version: "2.0.0",
       pypsa_version: "0.35",
     })
   })
 
-  it("renders no badge without fresh data or a cache", () => {
-    authState = { ...authState, version: null }
-    renderSidebar()
-    expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
-  })
-
-  it("trims the local segment, keeping the release and an abbreviated dev count", () => {
+  it("renders no v… badge text anywhere", () => {
     authState = { ...authState, version: { version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" } }
     renderSidebar()
-    expect(screen.getByText("v0.1.0a2.d362")).toBeInTheDocument()
-    expect(screen.queryByText(/g1f07f5db/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
   })
 })
 
@@ -254,27 +262,29 @@ describe("shortVersion", () => {
 })
 
 describe("Sidebar collapsed rail", () => {
-  it("carries brand, search, All runs (with badge), one switcher tile, settings, account and the rail, no explorer", () => {
+  it("carries logo, one project tile, Search, Runs with its badge, Settings, Account and the rail, no explorer", () => {
     activeRunCount = { active: 2, failed: false }
     authState = {
       ...authState,
       mode: "authenticated",
       user: { username: "ada", email: "ada@example.com", avatar_url: null },
     }
-    useWorkspaceLayout.setState({ sidebar: false })
+    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner", is_personal: false }]
+    useWorkspaceLayout.setState({ sidebar: false, currentProjectId: "A", recentProjects: [] })
     renderSidebar("/projects/A")
+
     const present = (name: string | RegExp) =>
       screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
-    for (const name of ["PyPSA App", /search/i, "All runs", "Settings", "Account", "Sidebar rail"]) {
+    for (const name of ["PyPSA App", /search/i, "Runs", "Settings", "Account", "Sidebar rail"]) {
       expect(present(name)).toBeInTheDocument()
     }
-    // The one project switcher tile.
-    expect(screen.getAllByRole("button", { name: "Open a project" })).toHaveLength(1)
+    // The one project switcher tile, no separate name button.
+    expect(screen.getAllByRole("button", { name: "Alpha" })).toHaveLength(1)
     expect(screen.getByRole("status", { name: "2 active run(s)" })).toBeInTheDocument()
-    expect(present("Networks")).not.toBeInTheDocument()
+    expect(screen.queryByText("Networks")).not.toBeInTheDocument()
   })
 
-  it("shows no recents body when collapsed off a project", () => {
+  it("renders no body content when collapsed off a project", () => {
     useWorkspaceLayout.setState({ sidebar: false })
     renderSidebar("/runs")
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
@@ -289,11 +299,30 @@ describe("Sidebar runs badge", () => {
   })
 })
 
+describe("Sidebar Runs footer item", () => {
+  it("scopes Runs to the project on a project route and queries that project's count", () => {
+    renderSidebar("/projects/A")
+    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=A")
+    expect(useActiveRunCount).toHaveBeenCalledWith({ enabled: true, projectId: "A" })
+  })
+
+  it("links to /runs off a project route", () => {
+    renderSidebar("/settings")
+    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs")
+    expect(useActiveRunCount).toHaveBeenCalledWith({ enabled: true, projectId: undefined })
+  })
+
+  it("stays active on /runs?project=A", () => {
+    renderSidebar("/runs?project=A")
+    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("data-active")
+  })
+})
+
 describe("Sidebar gating", () => {
-  it("hides All runs when runs are disabled", () => {
+  it("hides Runs when runs are disabled", () => {
     authState = { ...authState, runsEnabled: false }
     renderSidebar()
-    expect(screen.queryByRole("link", { name: "All runs" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 
   it("hides Admin unless the user may administer", () => {
@@ -306,51 +335,5 @@ describe("Sidebar gating", () => {
     authState = { ...authState, canAdminister: true }
     renderSidebar()
     expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument()
-  })
-})
-
-describe("Sidebar recents", () => {
-  it("shows recent projects with role subtitles, an All projects link, and navigates on click", async () => {
-    projectRows = [
-      { id: "P1", name: "Alpha", effective_role: "owner", is_personal: false },
-      { id: "P2", name: "Beta", effective_role: "viewer", is_personal: true },
-    ]
-    useWorkspaceLayout.setState({ recentProjects: ["P1", "P2"] })
-    renderSidebar("/runs")
-
-    expect(screen.getByText("Recent projects")).toBeInTheDocument()
-    const alpha = screen.getByTitle("Alpha")
-    expect(within(alpha).getByText("Owner")).toBeInTheDocument()
-    const beta = screen.getByTitle("Beta")
-    expect(within(beta).getByText("Viewer, personal")).toBeInTheDocument()
-
-    await userEvent.click(alpha)
-    expect(currentPath()).toBe("/projects/P1")
-  })
-
-  it("navigates to all projects from the recents link", async () => {
-    projectRows = [{ id: "P1", name: "Alpha", effective_role: "owner", is_personal: false }]
-    useWorkspaceLayout.setState({ recentProjects: ["P1"] })
-    renderSidebar("/runs")
-
-    await userEvent.click(screen.getByTitle("All projects"))
-    expect(currentPath()).toBe("/projects")
-  })
-
-  it("shows only the All projects link when there are no recents", () => {
-    renderSidebar("/runs")
-    expect(screen.queryByText("Recent projects")).not.toBeInTheDocument()
-    expect(screen.getByTitle("All projects")).toBeInTheDocument()
-  })
-
-  it("omits the role in local mode but keeps the personal marker", () => {
-    authState = { ...authState, deploymentMode: "local" }
-    projectRows = [{ id: "P1", name: "Alpha", effective_role: "owner", is_personal: true }]
-    useWorkspaceLayout.setState({ recentProjects: ["P1"] })
-    renderSidebar("/runs")
-
-    const alpha = screen.getByTitle("Alpha")
-    expect(within(alpha).queryByText(/Owner/)).not.toBeInTheDocument()
-    expect(within(alpha).getByText("personal")).toBeInTheDocument()
   })
 })

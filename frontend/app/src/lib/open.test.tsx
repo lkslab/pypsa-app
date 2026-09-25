@@ -5,7 +5,7 @@ import type { ProjectContentsResponse } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
-import { memberOf, projectPath, runPath, useOpenInProject } from "./open"
+import { memberOf, overviewPath, projectPath, runPath, runsPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
   networks: [],
@@ -40,6 +40,12 @@ describe("projectPath", () => {
   })
 })
 
+describe("overviewPath", () => {
+  it("addresses the project's overview page", () => {
+    expect(overviewPath("p1")).toBe("/projects/p1/overview")
+  })
+})
+
 describe("runPath", () => {
   it("addresses a run inside the project", () => {
     expect(runPath("p1", "r1")).toBe("/projects/p1/runs/r1")
@@ -53,6 +59,16 @@ describe("runPath", () => {
 
   it("omits empty opts", () => {
     expect(runPath("p1", "r1", {})).toBe("/projects/p1/runs/r1")
+  })
+})
+
+describe("runsPath", () => {
+  it("scopes the runs list to a project", () => {
+    expect(runsPath("p1")).toBe("/runs?project=p1")
+  })
+
+  it("addresses the unscoped runs list without an id", () => {
+    expect(runsPath()).toBe("/runs")
   })
 })
 

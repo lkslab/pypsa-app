@@ -76,6 +76,7 @@ async def create_run(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
@@ -102,6 +103,7 @@ async def create_run(
         project=project,
         backend_id=body.backend_id,
         extra_files=body.extra_files,
+        registry=registry,
     )
 
     params = RunCreateParams(

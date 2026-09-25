@@ -458,7 +458,13 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
 
     assert res.status_code == 200
     body = res.json()
-    assert body["networks"] == [{"id": str(network.id), "name": "in-net"}]
+    assert len(body["networks"]) == 1
+    network_body = body["networks"][0]
+    assert network_body["created_at"]
+    assert {k: v for k, v in network_body.items() if k != "created_at"} == {
+        "id": str(network.id),
+        "name": "in-net",
+    }
     assert len(body["runs"]) == 1
     run_body = body["runs"][0]
     assert run_body["created_at"]
@@ -468,7 +474,13 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
         "configfile": None,
         "status": "QUEUED",
     }
-    assert body["reports"] == [{"id": str(report.id), "name": "in-rep"}]
+    assert len(body["reports"]) == 1
+    report_body = body["reports"][0]
+    assert report_body["created_at"]
+    assert report_body["updated_at"]
+    assert {
+        k: v for k, v in report_body.items() if k not in {"created_at", "updated_at"}
+    } == {"id": str(report.id), "name": "in-rep"}
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
 
 

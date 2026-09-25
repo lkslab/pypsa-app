@@ -27,7 +27,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -69,10 +69,13 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
 
 
-def add_backend(db) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url="http://local.invalid")
+def add_backend(app: FastAPI, db) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -107,7 +110,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     sits at. A ``workflow_sha`` pin alone (no ``workflow_url``, the shape a
     run-pinned-but-never-cloned project can be in) still fails the
     resolver's workflow check, same as an entirely unpinned project."""
-    add_backend(db)
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -125,7 +128,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     """``git_ref`` is gone from ``RunCreate``: a body still carrying one (an
     older client, or one naming a ref that would have conflicted with the
     pin under the old guard) is ignored outright."""
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -412,7 +415,7 @@ def test_run_creation_succeeds_after_workflow_cloned(
     app: FastAPI, db, clone_stub: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Agent-first flow. Clone the workflow, then a run needs no workflow body."""
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)

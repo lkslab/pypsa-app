@@ -84,14 +84,16 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
     )
     .toBe("ready")
 
-  // The test stack registers exactly one backend (SNAKEDISPATCH_BACKENDS in
-  // compose/compose.test.yaml). Resolve its id so the run names the backend the
-  // way the API expects.
+  // The test stack registers exactly one backend (compose/backends.yaml).
+  // Resolve its id so the run names the backend the way the API expects.
   const backendsRes = await page.request.get("/api/v1/runs/backends")
   expect(backendsRes.ok(), await backendsRes.text()).toBeTruthy()
   const backends = (await backendsRes.json()) as { id: string; name: string }[]
-  const localBackend = backends.find((b) => b.name === "local")
-  expect(localBackend, `no 'local' backend among ${backends.map((b) => b.name).join(", ")}`).toBeTruthy()
+  const localBackend = backends.find((b) => b.name === "launcher")
+  expect(
+    localBackend,
+    `no 'launcher' backend among ${backends.map((b) => b.name).join(", ")}`,
+  ).toBeTruthy()
 
   // The project already has its workflow, so the run needs only its config and backend.
   const runRes = await page.request.post("/api/v1/runs/", {
@@ -108,14 +110,10 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
 test("a run launched from a new project reaches completed", async ({ page }) => {
   const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
-  // The sidebar's run row opens the same run page a direct link would - drive
+  // The Overview's run row opens the same run page a direct link would - drive
   // it through the row once here, since the other test just proves the URL.
   await page.goto(`/projects/${projectId}`)
-  // `sidebar-inner` is the desktop branch only, same scoping as journey 3's
-  // workspace test - the header crumb publishes the same project name as a
-  // second element with role=link, so the row must be scoped to the rail.
-  const sidebar = page.locator('[data-slot="sidebar-inner"]')
-  await sidebar.getByRole("button", { name: "config.yaml" }).click()
+  await page.getByRole("main").last().getByRole("button", { name: "config.yaml" }).click()
 
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
 

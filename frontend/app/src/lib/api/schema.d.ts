@@ -3857,7 +3857,7 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
             /** Url */
-            url: string;
+            url: string | null;
         };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {
@@ -4888,6 +4888,8 @@ export interface components {
         };
         /** ProjectNetworkRef */
         ProjectNetworkRef: {
+            /** Created At */
+            created_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4908,12 +4910,22 @@ export interface components {
         /** ProjectReportRef */
         ProjectReportRef: {
             /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
             /** Name */
             name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * ProjectResponse

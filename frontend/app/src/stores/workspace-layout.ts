@@ -9,6 +9,18 @@ import { persist } from "zustand/middleware"
 
 export type LayoutPanel = "sidebar" | "chat"
 
+/** Explorer sort order. Also the menu order. */
+export type ExplorerSort = "name" | "newest" | "modified"
+
+export const EXPLORER_SORT_LABEL: Record<ExplorerSort, string> = {
+  name: "Name",
+  newest: "Newest first",
+  modified: "Recently modified",
+}
+
+/** Every explorer sort order, in menu order. Built from EXPLORER_SORT_LABEL so the two never drift. */
+export const EXPLORER_SORTS = Object.keys(EXPLORER_SORT_LABEL) as ExplorerSort[]
+
 /** Recent-project list length. */
 const RECENT_CAP = 5
 
@@ -20,6 +32,8 @@ export interface WorkspaceLayoutState {
   recentProjects: string[]
   /** Explorer category names folded shut, global across projects. Empty means all open. */
   foldedCategories: string[]
+  /** Explorer sort order, global across projects. */
+  explorerSort: ExplorerSort
   /**
    * The last visited project, the freshest recents entry. The sidebar shows a
    * project's tree only on its URL, so this drives recency ordering, nothing more.
@@ -35,8 +49,9 @@ export interface WorkspaceLayoutState {
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
   visitProject: (projectId: string) => void
-  /** Fold or unfold an explorer category (Networks/Runs/Reports) for every project. */
+  /** Fold or unfold an explorer category (Networks/Reports) for every project. */
   toggleCategory: (category: string) => void
+  setExplorerSort: (sort: ExplorerSort) => void
   /** null forgets the project's session. Also clears the project's open child pointer. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
   /** Open a child session, overwriting any pointer already there. */
@@ -53,6 +68,7 @@ type LayoutData = Pick<
   | "chat"
   | "recentProjects"
   | "foldedCategories"
+  | "explorerSort"
   | "currentProjectId"
   | "activeSessions"
   | "subagentSessions"
@@ -64,6 +80,7 @@ const DEFAULTS: LayoutData = {
   chat: true,
   recentProjects: [],
   foldedCategories: [],
+  explorerSort: "newest",
   currentProjectId: "",
   activeSessions: {},
   subagentSessions: {},
@@ -100,6 +117,9 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
     chat: typeof p.chat === "boolean" ? p.chat : DEFAULTS.chat,
     recentProjects: cleanIds(p.recentProjects).slice(0, RECENT_CAP),
     foldedCategories: cleanIds(p.foldedCategories),
+    explorerSort: EXPLORER_SORTS.includes(p.explorerSort as ExplorerSort)
+      ? (p.explorerSort as ExplorerSort)
+      : DEFAULTS.explorerSort,
     currentProjectId: typeof p.currentProjectId === "string" ? p.currentProjectId : "",
     activeSessions,
     subagentSessions,
@@ -160,6 +180,8 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         }),
 
       setSizes: (surface, layout) => set((s) => ({ sizes: { ...s.sizes, [surface]: layout } })),
+
+      setExplorerSort: (sort) => set({ explorerSort: sort }),
     }),
     {
       name: "pypsa-workspace-layout",
@@ -168,6 +190,7 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         chat,
         recentProjects,
         foldedCategories,
+        explorerSort,
         currentProjectId,
         activeSessions,
         subagentSessions,
@@ -177,6 +200,7 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         chat,
         recentProjects,
         foldedCategories,
+        explorerSort,
         currentProjectId,
         activeSessions,
         subagentSessions,

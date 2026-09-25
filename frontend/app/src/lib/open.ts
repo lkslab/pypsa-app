@@ -2,7 +2,7 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router"
 import { useNetwork, useProjectContents, useReport } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { openTab, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
+import { openTab, type TabDescriptor } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
 
 /**
@@ -122,9 +122,11 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   return `${base}/reports/${desc.reportId}`
 }
 
-/** The address a project's overview page opens at, optionally scrolled to a section. */
-export const overviewPath = (projectId: string, section?: OverviewSection): string =>
-  section ? `/projects/${projectId}/overview?section=${section}` : `/projects/${projectId}/overview`
+/** The address a project's overview page opens at. */
+export const overviewPath = (projectId: string): string => `/projects/${projectId}/overview`
+
+/** The address the runs list opens at, scoped to a project when one is given. */
+export const runsPath = (projectId?: string): string => (projectId ? `/runs?project=${projectId}` : "/runs")
 
 /** The address a run's own page opens at, a routed workspace page rather than a tab. */
 export const runPath = (projectId: string, runId: string, opts?: { section?: string; job?: string }): string => {

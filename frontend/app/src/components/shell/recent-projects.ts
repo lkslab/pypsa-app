@@ -1,9 +1,7 @@
 /**
  * A user's recently opened projects. The URL project goes first if missing
  * from the store's own recents, ids the project list no longer returns are
- * dropped (a deleted project), and the result is capped at five. Shared by
- * the switcher's menu and the off-project sidebar body (RecentProjects.tsx)
- * so both read the same resolved list.
+ * dropped (a deleted project), and the result is capped at five.
  */
 import { PROJECT_NAME_LOOKUP, useProjects } from "@/lib/api/queries"
 import type { ProjectRole } from "@/lib/roles"
@@ -18,8 +16,7 @@ export interface RecentProject {
 
 const RECENTS_CAP = 5
 
-/** First two letters of a project's name, for its initials tile — the switcher
- *  trigger's and RecentProjects' rows alike. */
+/** First two letters of a project's name, for the switcher's initials tile. */
 export const initials = (name: string) => name.slice(0, 2).toUpperCase()
 
 export function useRecentProjects(urlProjectId?: string): {

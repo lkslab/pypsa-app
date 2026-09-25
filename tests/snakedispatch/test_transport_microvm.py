@@ -52,7 +52,6 @@ JOB_ID = "job-1"
 
 
 def _config(**overrides: object) -> LauncherConfig:
-    overrides.setdefault("transport", "process")
     overrides.setdefault("local_runtime", "microvm")
     overrides.setdefault("image", "runner:loaded")
     overrides.setdefault("pixi_cache_dir", "/cache/pixi")
