@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from pypsa_app.backend.services.runs.compute import (
+    CollectResult,
     ComputeError,
     JobNotFoundError,
     validate_workdir,
@@ -140,3 +141,12 @@ class HttpComputeBackend:
             return HealthResponse.model_validate(response.json())
         except ValueError:
             return None
+
+    def collect(
+        self,
+        job_id: str,  # noqa: ARG002 matches ComputeBackend interface
+        workdir: str,  # noqa: ARG002 matches ComputeBackend interface
+        pull: list[str] | None,  # noqa: ARG002 matches ComputeBackend interface
+    ) -> CollectResult:
+        """A launcher's run already executes at the hub, nothing to pull."""
+        return CollectResult()

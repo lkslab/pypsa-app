@@ -355,6 +355,7 @@ class AgentRunCreate(BaseModel):
     targets: list[str] | None = None
     snakemake_args: list[str] | None = None
     backend_id: UUID | None = None
+    pull: list[str] | None = None
 
 
 class AgentRunCreatedResponse(BaseModel):

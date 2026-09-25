@@ -14,6 +14,7 @@ import time
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import backend_registry
+from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 
@@ -54,6 +55,11 @@ class FakeComputeBackend:
     ``unsafe-process`` report), mutable on the instance after construction —
     a startup-probe or `/health` test that only cares about health can build
     one with no ``statuses`` at all.
+
+    ``collect()`` returns ``collect_result`` verbatim (default: an empty
+    ``CollectResult``), mutable on the instance after construction the same
+    way ``health_response`` is. An ``Exception`` instance is raised instead
+    of returned, same as a ``statuses`` entry.
     """
 
     def __init__(
@@ -62,11 +68,13 @@ class FakeComputeBackend:
         console: list[str | Exception] = (),  # type: ignore[assignment]
         events: list[str | Exception] = (),  # type: ignore[assignment]
         health_response: HealthResponse | None = _DEFAULT_HEALTH,
+        collect_result: CollectResult | Exception = CollectResult(),
     ) -> None:
         self._statuses = statuses
         self._console = list(console)
         self._events = list(events)
         self.health_response = health_response
+        self.collect_result = collect_result
         self._position = 0
         self._console_calls = 0
         self._events_calls = 0
@@ -77,6 +85,8 @@ class FakeComputeBackend:
         self.created_at: list[float] = []
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
+        # Every (job_id, workdir, pull) a collect call was made with, in order.
+        self.collected: list[tuple[str, str, list[str] | None]] = []
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
         self.tail_calls: list[tuple[Stream, int]] = []
@@ -137,6 +147,14 @@ class FakeComputeBackend:
 
     def health(self) -> HealthResponse | None:
         return self.health_response
+
+    def collect(
+        self, job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        self.collected.append((job_id, workdir, pull))
+        if isinstance(self.collect_result, Exception):
+            raise self.collect_result
+        return self.collect_result
 
 
 def install_fake_backend(

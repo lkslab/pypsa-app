@@ -15,6 +15,8 @@ from __future__ import annotations
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
+from pydantic import BaseModel
+
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 
@@ -29,12 +31,24 @@ if TYPE_CHECKING:
 
 __all__ = [
     "TRANSIENT_STATUSES",
+    "CollectResult",
     "ComputeBackend",
     "ComputeError",
     "JobNotFoundError",
     "compute_backend_for",
     "validate_workdir",
 ]
+
+
+class CollectResult(BaseModel):
+    """What `ComputeBackend.collect` brought back, or found already current.
+
+    `skipped_paths` names every workdir-relative path the pull left alone
+    because the hub's own copy was newer (hub-wins), empty for a backend
+    that pulled everything or never needed to pull at all.
+    """
+
+    skipped_paths: list[str] = []
 
 
 class ComputeError(DomainError):
@@ -94,6 +108,18 @@ class ComputeBackend(Protocol):
 
         Never raises: a transport failure or an unparsable response is
         reported as `None`, the same as an adapter that never got an answer.
+        """
+        ...
+
+    def collect(
+        self, job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        """Bring the run's outputs back to the hub.
+
+        `pull` is a list of rsync filter patterns, workdir-relative, or
+        `None` to pull everything the backend allows. Empty for a backend
+        whose runs already execute at the hub, like `LocalComputeBackend`
+        and `HttpComputeBackend`.
         """
         ...
 

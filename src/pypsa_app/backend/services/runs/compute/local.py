@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
+    CollectResult,
     ComputeError,
     JobNotFoundError,
     validate_workdir,
@@ -170,3 +171,12 @@ class LocalComputeBackend:
         """The launcher's own health payload, always reachable in-process."""
         with self._lock:
             return self._loop.run_until_complete(self._shell.health())
+
+    def collect(
+        self,
+        job_id: str,  # noqa: ARG002 matches ComputeBackend interface
+        workdir: str,  # noqa: ARG002 matches ComputeBackend interface
+        pull: list[str] | None,  # noqa: ARG002 matches ComputeBackend interface
+    ) -> CollectResult:
+        """A local run already executes at the hub, nothing to pull."""
+        return CollectResult()

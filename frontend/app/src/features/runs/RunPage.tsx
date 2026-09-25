@@ -275,6 +275,17 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
         </div>
       </IdentityBar>
 
+      {run.skipped_paths && run.skipped_paths.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Kept the project&apos;s newer copy</span>
+          {run.skipped_paths.map((path) => (
+            <Badge key={path} variant="outline">
+              <span className="font-mono">{path}</span>
+            </Badge>
+          ))}
+        </div>
+      )}
+
       <SectionTabs sections={SECTIONS} value={section} onChange={setSection} />
 
       <div className="min-h-0 flex-1 border-t">
