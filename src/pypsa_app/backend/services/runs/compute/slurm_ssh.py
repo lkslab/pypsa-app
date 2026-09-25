@@ -7,15 +7,18 @@ Every run's control files are staged locally in the hub workdir's own
 (`rctl`), all over one `SshSession`. The shared wrapper (`build_wrapper_script`,
 with a heartbeat) runs detached on the login node; `status`/`tail`/`cancel`
 derive everything from `rctl`'s control files and the login node's own clock,
-never from a live process handle this process holds. `collect`, which pulls
-the mirror's outputs back into the hub workdir, lands in the next change
-(#120 follow-up); here it only satisfies the `ComputeBackend` protocol.
+never from a live process handle this process holds. `collect` pulls the
+mirror's outputs back into the hub workdir with `rsync --update` (hub wins
+any conflict), then restores the mirror's own cache symlinks' mtimes onto
+their dereferenced hub copies.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import shlex
 import shutil
 import time
@@ -79,11 +82,16 @@ HEARTBEAT_STALE = 60.0
 
 _CONTROL_TIMEOUT = 60.0
 _PUSH_TIMEOUT = 3600.0
+_PULL_TIMEOUT = 3600.0
 _HEARTBEAT_POLL_INTERVAL = 0.5
 _HEARTBEAT_POLL_TIMEOUT = 30.0
 _CANCEL_POLL_INTERVAL = 0.5
 _CANCEL_POLL_TIMEOUT = 5.0
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
+
+# rsync's own "-vv" report of a path `--update` left alone because the
+# workdir's copy is newer than the mirror's, one per line.
+_SKIPPED_PATH_RE = re.compile(r"^(?P<path>.+) is newer$", re.MULTILINE)
 
 
 class SlurmSshComputeBackend:
@@ -481,12 +489,77 @@ class SlurmSshComputeBackend:
     def collect(
         self,
         job_id: str,  # noqa: ARG002 matches ComputeBackend interface
-        workdir: str,  # noqa: ARG002 matches ComputeBackend interface
-        pull: list[str] | None,  # noqa: ARG002 matches ComputeBackend interface
+        workdir: str,
+        pull: list[str] | None,
     ) -> CollectResult:
-        """Bring the mirror's outputs back to the hub.
+        """Pull the mirror's outputs back into the hub workdir.
 
-        The actual rsync pull lands in the next change; this only satisfies
-        the `ComputeBackend` protocol for now.
+        `--update` (hub-wins) skips any workdir path whose own mtime is
+        newer than the mirror's; those are read back off rsync's own `-vv`
+        "<path> is newer" lines into `skipped_paths`, workdir-relative as
+        rsync prints them. No `--delete`: a pull never prunes the hub.
+        `pull`, when given, restricts the transfer to those patterns (still
+        under the fixed and the spec's own `pull_exclude` excludes); `None`
+        pulls everything else. A transport failure raises `ComputeError`
+        and leaves the hub as it was.
         """
-        return CollectResult()
+        require_valid_workdir(workdir)
+        mirror = self.mirror(workdir)
+
+        args = [
+            "-a",
+            "--update",
+            "--itemize-changes",
+            "-vv",
+            "--copy-links",
+            *[f"--exclude={pattern}" for pattern in SYNC_EXCLUDES],
+            *[f"--exclude={pattern}" for pattern in self._spec.pull_exclude],
+        ]
+        if pull is not None:
+            args += [
+                "--include=*/",
+                *[f"--include={pattern}" for pattern in pull],
+                "--exclude=*",
+            ]
+        args += [f"{self._session.target}:{mirror}/", f"{workdir}/"]
+
+        result = self._session.rsync(args, timeout=_PULL_TIMEOUT)
+        skipped_paths = _SKIPPED_PATH_RE.findall(result.stdout)
+
+        self._restore_symlink_mtimes(mirror, workdir, set(skipped_paths))
+
+        return CollectResult(skipped_paths=skipped_paths)
+
+    def _restore_symlink_mtimes(
+        self, mirror: str, workdir: str, skipped_paths: set[str]
+    ) -> None:
+        """Give every pulled cache symlink back its own mtime.
+
+        `--copy-links` pulls a mirror symlink as a plain file carrying the
+        transfer time, not the symlink's own mtime -- so a cache hit
+        Snakemake would otherwise see as freshly produced. One remote
+        `find` lists every mirror symlink outside the run/cache/pixi trees
+        (never pulled anyway) with its own mtime; every listed path that
+        landed on the hub as a regular file, and was not left alone by
+        `--update`, gets that mtime back.
+        """
+        command = (
+            f"find {shlex.quote(mirror)} -type l "
+            "-not -path '*/.snakemake/*' -not -path '*/.pypsa-app/*' "
+            "-not -path '*/.pixi/*' -printf '%P\\t%T@\\n'"
+        )
+        result = self._session.run(command, timeout=_CONTROL_TIMEOUT)
+        for line in result.stdout.splitlines():
+            rel_path, sep, raw_mtime = line.partition("\t")
+            if not sep or not rel_path:
+                continue
+            # ponytail: a cache hit whose referent is older than the hub's
+            # existing copy shows up here as skipped (rsync's --update
+            # compares the dereferenced source's mtime) even though the
+            # content is identical; harmless, listed anyway.
+            if rel_path in skipped_paths:
+                continue
+            target = Path(workdir) / rel_path
+            if target.is_file() and not target.is_symlink():
+                mtime = float(raw_mtime)
+                os.utime(target, (mtime, mtime))

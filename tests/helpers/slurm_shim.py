@@ -78,21 +78,37 @@ stat() {
 }
 find() {
     local args=()
-    local has_printf=0
+    local printf_fmt=""
     while [ "$#" -gt 0 ]; do
         if [ "$1" = "-printf" ]; then
-            has_printf=1
+            printf_fmt="$2"
             shift 2
             continue
         fi
         args+=("$1")
         shift
     done
-    if [ "$has_printf" -eq 1 ]; then
-        command find "${args[@]}" -exec basename {} \\;
-    else
+    if [ -z "$printf_fmt" ]; then
         command find "${args[@]}"
+        return
     fi
+    case "$printf_fmt" in
+        "%f\\n")
+            command find "${args[@]}" -exec basename {} \\;
+            ;;
+        "%P\\t%T@\\n")
+            local start="${args[0]}"
+            command find "${args[@]}" -print | while IFS= read -r p; do
+                rel="${p#$start}"
+                rel="${rel#/}"
+                mtime=$(command stat -f %m "$p")
+                printf "%s\\t%s\\n" "$rel" "$mtime"
+            done
+            ;;
+        *)
+            command find "${args[@]}"
+            ;;
+    esac
 }
 setsid() {
     if [ "$1" = "-f" ]; then

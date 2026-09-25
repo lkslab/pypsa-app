@@ -224,6 +224,22 @@ def test_delete_removes_the_control_directory(
     assert not (workdir / ".pypsa-app" / "runs" / JOB_ID).exists()
 
 
+def test_collect_returns_an_empty_result_after_a_clean_run(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    """`LocalComputeBackend` and `HttpComputeBackend` already execute at the
+    hub, so `collect` is a no-op for them; `SlurmSshComputeBackend` pulls for
+    real but a freshly finished run has nothing on the hub to conflict with,
+    so it comes back empty here too."""
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    result = backend.collect(JOB_ID, str(workdir), None)
+
+    assert result.skipped_paths == []
+
+
 def test_health_reports_the_backends_own_runtime(
     make_backend: Callable[..., ComputeBackend], kind: str
 ) -> None:
