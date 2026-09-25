@@ -242,7 +242,10 @@ def _with_agent(**overrides: object) -> Any:
     # prefect/worker checks are skipped, and this test only has the agent
     # probe to mock.
     return build_authenticated(
-        agent_service_url=AGENT_URL, agent_service_secret="s", **overrides
+        agent_service_url=AGENT_URL,
+        agent_service_secret="s",
+        agent_app_url="http://api:8000",
+        **overrides,
     )
 
 

@@ -183,34 +183,49 @@ def seed_first_exchange_session(
     return test_user, session, msg
 
 
-def test_build_payload_app_base_url_falls_back_to_base_url(
+def test_build_payload_app_base_url_local_mode_uses_pinned_env_url(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_app_url", None)
-    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
     _ready_model(db, monkeypatch)
     payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["app"]["base_url"] == "http://localhost:5173"
+    assert payload["app"]["base_url"] == "http://127.0.0.1:9000"
 
 
-def test_build_payload_app_base_url_prefers_agent_app_url(
+def test_build_payload_app_base_url_local_mode_without_env_var_raises(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Absent the pinned env var, local mode refuses instead of guessing at
+    the vite dev-server port."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.delenv("PYPSA_APP_LOCAL_APP_URL", raising=False)
+    _ready_model(db, monkeypatch)
+    with pytest.raises(AgentServiceError) as exc_info:
+        turns._build_payload(*_build_payload_args(), db=db)
+    assert exc_info.value.status_code == 503
+    assert "pypsa-app" in exc_info.value.detail
+
+
+def test_build_payload_app_base_url_server_mode_uses_agent_app_url(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_app_url", "http://172.17.0.1:8000")
-    monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
+    monkeypatch.setattr(turns.settings, "mode", "server")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://api:8000")
     _ready_model(db, monkeypatch)
     payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
+    assert payload["app"]["base_url"] == "http://api:8000"
 
 
-async def test_local_turn_payload_carries_the_request_url(
+async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Local mode points the back-channel at the URL the browser dialed, not at
-    the server-only base_url default (the Vite dev server, where nothing
-    listens)."""
+    """Local mode dials the URL the CLI pinned at boot, never the address the
+    browser happened to reach the app on."""
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:8000")
     local_app = app_factory(
         (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
     )
@@ -241,16 +256,21 @@ async def test_local_turn_payload_carries_the_request_url(
         if task is not None:
             await asyncio.wait_for(task, 5)
 
-    assert captured["app"]["base_url"] == "http://testserver"
+    # The client reached the app at http://testserver, but the payload must
+    # carry the pinned env var instead.
+    assert captured["app"]["base_url"] == "http://127.0.0.1:8000"
 
 
-async def test_resume_turn_reuses_the_last_interactive_app_url(
-    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+async def test_fresh_registry_resume_carries_the_pinned_local_url(
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A resume start carries no request, so it dials the address the last
-    interactive turn was reached on."""
+    """A resume start right after boot -- a fresh `TurnRegistry`, no prior
+    interactive request ever ran through it -- still carries the pinned local
+    URL, since it is read from the environment rather than cached off a
+    request."""
     monkeypatch.setattr(turns.settings, "mode", "local")
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:8000")
     test_user, session, msg = seed_streaming_message(db)
     _ready_model(db, monkeypatch)
 
@@ -262,36 +282,19 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
 
-    registry.start(
+    fresh_registry = TurnRegistry()
+    fresh_registry.start(
         session_id=session.id,
         message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
-        app_url="http://127.0.0.1:8000",
-    )
-    await asyncio.wait_for(registry._tasks[msg.id], 5)
-    # msg's turn is now persisted complete, so a second streaming row in this
-    # session is not a live turn colliding with another.
-    resume_msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
-    )
-    db.add(resume_msg)
-    db.commit()
-    registry.start(
-        session_id=session.id,
-        message_id=resume_msg.id,
         user_id=test_user.id,
         history=[],
         prompt="run finished",
         project_id=session.project_id,
         workdir=Path("/data/x"),
     )
-    await asyncio.wait_for(registry._tasks[resume_msg.id], 5)
+    await asyncio.wait_for(fresh_registry._tasks[msg.id], 5)
 
-    assert [p["app"]["base_url"] for p in captured] == ["http://127.0.0.1:8000"] * 2
+    assert captured[0]["app"]["base_url"] == "http://127.0.0.1:8000"
 
 
 def _build_payload_args() -> tuple:
@@ -305,6 +308,7 @@ def test_build_payload_exec_absent_when_disabled(
     # Server mode leaves exec off unless explicitly enabled.
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "mode", "server")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://api:8000")
     _ready_model(db, monkeypatch)
     payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["exec"] is None

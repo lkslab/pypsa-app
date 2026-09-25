@@ -30,7 +30,7 @@ from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.turns import LOCAL_APP_URL_ENV, TurnRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
@@ -197,6 +197,16 @@ def fake_session_store(
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
     monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
+
+
+@pytest.fixture(autouse=True)
+def _local_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test gets the pinned local app URL `cli.py` exports before
+    serving, so local-mode turn tests don't each need to set it themselves.
+    Tests exercising the absent-var 503 path override with
+    `monkeypatch.delenv(LOCAL_APP_URL_ENV)`.
+    """
+    monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://127.0.0.1:8000")
 
 
 @pytest.fixture(autouse=True)

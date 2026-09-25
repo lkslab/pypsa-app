@@ -69,6 +69,7 @@ def app(app_factory) -> FastAPI:
         (admin_router, "/admin"),
         mode="server",
         agent_service_url="http://agent:8000",
+        agent_app_url="http://api:8000",
         agent_service_secret="test-secret",
         agent_llm_api_key="sk-test",
     )

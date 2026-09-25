@@ -462,7 +462,8 @@ class Settings(BaseSettings):
     agent_app_url: str | None = Field(
         default=None,
         description=(
-            "URL the agent service uses to reach the app API. Falls back to base_url."
+            "URL the agent service uses to reach the app API. Required whenever "
+            "AGENT_SERVICE_URL is set."
         ),
         json_schema_extra={
             "server_only": True,
@@ -741,6 +742,11 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
+            raise ValueError(msg)
+        # Scoped to agent_service_url rather than agent_enabled: a server
+        # without the assistant configured at all needs no app URL either.
+        if self.agent_service_url and not self.agent_app_url:
+            msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"
             raise ValueError(msg)
         return self
 

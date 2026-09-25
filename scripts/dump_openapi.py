@@ -41,6 +41,7 @@ _SERVER = Settings(
     redis_url="redis://localhost:6379/0",
     backends_file=str(_backends_file),
     agent_service_url="http://agent:8000",
+    agent_app_url="http://api:8000",
     agent_service_secret="dummy-spec-dump-secret",  # noqa: S106
     session_secret_key="dummy-spec-dump-secret",  # noqa: S106
 )

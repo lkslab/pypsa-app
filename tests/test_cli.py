@@ -131,6 +131,22 @@ def test_port_and_reload_reach_uvicorn(cli):
     assert calls.uvicorn.call_args.kwargs["reload"] is True
 
 
+# --- PYPSA_APP_LOCAL_APP_URL ------------------------------------------------
+
+
+def test_local_app_url_pins_the_bound_address(cli):
+    cli("--host", "192.0.2.10", "--port", 9100, "--no-browser")
+    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://192.0.2.10:9100"
+
+
+@pytest.mark.parametrize("all_interfaces_host", ["0.0.0.0", "::"])
+def test_local_app_url_maps_all_interfaces_host_to_loopback(
+    cli, all_interfaces_host: str
+):
+    cli("--host", all_interfaces_host, "--port", 9100, "--no-browser")
+    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://127.0.0.1:9100"
+
+
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
     cli("--data-dir", tmp_path, "--no-browser")
     assert os.environ["DATA_DIR"] == str(tmp_path)

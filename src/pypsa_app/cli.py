@@ -111,6 +111,13 @@ def main(
     click.echo(f"   API docs: {url}docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
 
+    # Pins the address the agent service dials back on, resolved once here
+    # rather than per request. Harmless to set in server mode too (only local
+    # mode reads it), and it must survive the --reload subprocess, so it goes
+    # through the environment rather than an in-process value.
+    loopback_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
+    os.environ["PYPSA_APP_LOCAL_APP_URL"] = f"http://{loopback_host}:{port}"
+
     if not server_mode and not no_browser:
         # Daemon, so a start that dies (an occupied port, say) exits right away
         # instead of leaving the waiter hanging.

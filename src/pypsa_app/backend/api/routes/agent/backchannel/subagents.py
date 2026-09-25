@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -31,7 +31,6 @@ router = APIRouter()
 @router.post("/subagents", status_code=201)
 async def create_subagent_dispatch(
     body: SubagentDispatchRequest,
-    request: Request,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
@@ -76,9 +75,6 @@ async def create_subagent_dispatch(
             instructions=None,
             active_skill=None,
             monitors=None,
-            # In local mode the back-channel dials the address the browser
-            # reached the app on, since no app URL is configured there.
-            app_url=str(request.base_url).rstrip("/"),
         )
     except Exception:
         logger.warning(

@@ -11,6 +11,7 @@ emits `error`/`done` and clears the registries the same as a stream failure.
 
 import asyncio
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -57,6 +58,37 @@ logger = logging.getLogger(__name__)
 
 TITLE_TIMEOUT: float = 15.0
 
+# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings: it
+# names the address uvicorn actually bound to, resolved once at boot rather
+# than per request.
+LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
+
+
+def resolve_app_url() -> str:
+    """The URL the agent service uses to reach this app's API, fixed at boot.
+
+    Server mode returns ``settings.agent_app_url``, which boot validation
+    guarantees is set whenever ``agent_service_url`` is (`validate_mode_matrix`).
+    Local mode reads the env var the CLI pins before serving; a process started
+    some other way (bypassing the CLI) has none, so a turn refuses instead of
+    guessing at the frontend's dev-server port.
+    """
+    if settings.is_local:
+        app_url = os.environ.get(LOCAL_APP_URL_ENV)
+        if not app_url:
+            msg = (
+                f"{LOCAL_APP_URL_ENV} is not set. Start the app through the "
+                "pypsa-app CLI so it can pin its own URL."
+            )
+            raise AgentServiceError(503, msg)
+        return app_url
+    if settings.agent_app_url is None:
+        # Unreachable in a boot-validated server: validate_mode_matrix refuses
+        # to construct Settings with the assistant enabled and no app URL.
+        msg = "AGENT_APP_URL is not configured"
+        raise AgentServiceError(503, msg)
+    return settings.agent_app_url
+
 
 class TurnBuffer:
     """Append-only event list with replay-then-tail subscription."""
@@ -100,7 +132,6 @@ class TurnRegistry:
     def __init__(self) -> None:
         self._buffers: dict[uuid.UUID, TurnBuffer] = {}
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
-        self._last_app_url: str | None = None
 
     def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
         return self._buffers.get(message_id)
@@ -127,16 +158,9 @@ class TurnRegistry:
         instructions: str | None = None,
         active_skill: str | None = None,
         monitors: dict[str, Any] | None = None,
-        app_url: str | None = None,
         subagent: dict[str, Any] | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
-        # Resume turns start from the reconcile loop with no request in scope,
-        # so they reuse the address the last interactive turn was reached on.
-        if app_url is not None:
-            self._last_app_url = app_url
-        else:
-            app_url = self._last_app_url
         buffer = TurnBuffer()
         self._buffers[message_id] = buffer
         task = asyncio.get_running_loop().create_task(
@@ -153,7 +177,6 @@ class TurnRegistry:
                 instructions=instructions,
                 active_skill=active_skill,
                 monitors=monitors,
-                app_url=app_url,
                 subagent=subagent,
                 buffer=buffer,
                 registry=self,
@@ -235,15 +258,9 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     instructions: str | None = None,
     active_skill: str | None = None,
     monitors: dict[str, Any] | None = None,
-    app_url: str | None = None,
     subagent: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    # Both URL settings are server-only, so local mode dials the address the
-    # browser reached the app on.
-    if settings.is_local and app_url:
-        app_base_url = app_url
-    else:
-        app_base_url = settings.agent_app_url or settings.base_url
+    app_base_url = resolve_app_url()
     exec_config = exec_payload()
     # Every session lives in a project, so this block is never absent. A
     # session with no db (the resolve-off-loop path always has one, only unit
@@ -370,7 +387,6 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     instructions: str | None,
     active_skill: str | None,
     monitors: dict[str, Any] | None,
-    app_url: str | None,
     subagent: dict[str, Any] | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
@@ -397,7 +413,6 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     instructions=instructions,
                     active_skill=active_skill,
                     monitors=monitors,
-                    app_url=app_url,
                     subagent=subagent,
                 )
 
