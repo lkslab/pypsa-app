@@ -74,7 +74,9 @@ done
 # registration that never lands here would otherwise go green anyway and
 # only surface minutes later as sacct returning nothing and both slurm tests
 # timing out. Failing the boot puts the cause in `docker compose logs slurm`.
-sacctmgr -n list cluster slurm-fixture | grep -q slurm-fixture \
+# -P (parsable) because the default table truncates ClusterName to ten
+# characters ("slurm-fix+"), which a fixed-string match can never hit.
+sacctmgr -nP list cluster slurm-fixture format=cluster | grep -qx slurm-fixture \
   || { echo "slurmdbd never accepted the slurm-fixture cluster registration" >&2; exit 1; }
 
 mkdir -p /scratch/pypsa-app /var/cache/pixi
