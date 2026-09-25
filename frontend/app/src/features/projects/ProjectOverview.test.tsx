@@ -1,35 +1,21 @@
 /**
  * ProjectOverview: the bare project route. Pins the key-value block (workflow
- * pin, changes summary, role), the three content sections mirroring
- * SidebarExplorer's rows, the viewer/local-mode chrome gates, and the three
- * header actions.
+ * pin, role), the Recent runs section, the viewer/local-mode chrome gates,
+ * and the two header actions.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation } from "react-router"
+import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
-import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import type { RunSummary } from "@/lib/api/client"
-import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { groupsOf, useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import ProjectOverview from "./ProjectOverview"
-
-const toastMock = vi.fn()
-vi.mock("sonner", () => {
-  const toast = Object.assign((...args: unknown[]) => toastMock(...args), {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-  })
-  return { toast }
-})
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
@@ -88,7 +74,6 @@ let fetchStub: FetchStub
 
 beforeEach(() => {
   fetchStub = stubFetch()
-  toastMock.mockClear()
   useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
   useDialogStore.setState({ open: null })
   useNewChatIntent.setState({ projectId: null })
@@ -116,18 +101,16 @@ const AUTH: AuthState = {
 }
 
 function LocationProbe() {
-  return <div data-testid="path">{useLocation().pathname}</div>
+  const { pathname, search } = useLocation()
+  return <div data-testid="path">{pathname + search}</div>
 }
 
-function renderOverview(
-  deploymentMode: "local" | "server" = "server",
-  section?: "networks" | "runs" | "reports" | null,
-) {
+function renderOverview(deploymentMode: "local" | "server" = "server") {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={testQueryClient()}>
         <AuthContext.Provider value={{ ...AUTH, deploymentMode }}>
-          <ProjectOverview projectId={ALPHA} section={section} />
+          <ProjectOverview projectId={ALPHA} />
         </AuthContext.Provider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -248,10 +231,10 @@ describe("ProjectOverview", () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, { detail: "boom" }, 500)
     renderOverview()
 
-    // The rest of the overview (title, empty sections) still renders instead
-    // of being stuck behind the failed auxiliary query.
+    // The rest of the overview (title, empty Recent runs) still renders
+    // instead of being stuck behind the failed auxiliary query.
     await screen.findByRole("heading", { name: "Alpha" })
-    expect(screen.getByText("No networks yet")).toBeInTheDocument()
+    expect(screen.getByText("No runs yet")).toBeInTheDocument()
     expect(screen.getByText("Could not load workflow status.")).toBeInTheDocument()
 
     const before = fetchStub.requests.filter(
@@ -370,14 +353,13 @@ describe("ProjectOverview", () => {
     expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
   })
 
-  it("hides all three actions for a viewer", async () => {
+  it("hides both actions for a viewer", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
   })
 
   it("hides the Role row in local mode", async () => {
@@ -397,18 +379,15 @@ describe("ProjectOverview", () => {
     expect(screen.getByText("Owner")).toBeInTheDocument()
   })
 
-  it("opens a network row as a tab and marks it current", async () => {
+  it("shows no Networks or Reports heading, no Create report, no Launch run", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
-      ...EMPTY_CONTENTS,
-      networks: [{ id: "n1", name: "Base case" }],
-    })
     renderOverview()
 
-    await userEvent.click(await screen.findByText("Base case"))
-
-    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
-    expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByText("Networks")).not.toBeInTheDocument()
+    expect(screen.queryByText("Reports")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create report" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
   })
 
   it("navigates a run row to the run page", async () => {
@@ -447,13 +426,45 @@ describe("ProjectOverview", () => {
     vi.useRealTimers()
   })
 
-  it("fires the not-implemented toast for Launch run", async () => {
+  it("renders the first five of seven runs, in delivered order, and no more", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    const runs = Array.from({ length: 7 }, (_, i) =>
+      runSummary({ id: `run-${i}`, configfile: `config/${i}.yaml` }),
+    )
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, { ...EMPTY_CONTENTS, runs })
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    const rows = await screen.findAllByTitle(/^\d\.yaml$/)
+    expect(rows.map((r) => r.getAttribute("title"))).toEqual(["0.yaml", "1.yaml", "2.yaml", "3.yaml", "4.yaml"])
+  })
+
+  it("shows a View all action that navigates to the project's runs list", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, { ...EMPTY_CONTENTS, runs: [runSummary()] })
+    render(
+      <MemoryRouter initialEntries={[`/projects/${ALPHA}`]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <AuthContext.Provider value={AUTH}>
+            <ProjectOverview projectId={ALPHA} />
+            <LocationProbe />
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole("button", { name: "View all" }))
+
+    expect(screen.getByTestId("path")).toHaveTextContent(`/runs?project=${ALPHA}`)
+  })
+
+  it("hides the View all action when the project has no runs", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     renderOverview()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }))
-
-    expect(toastMock).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("No runs yet")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "View all" })).not.toBeInTheDocument()
   })
 
   it("puts uploadNetwork with the project id in the dialog store for Import network", async () => {
@@ -482,118 +493,5 @@ describe("ProjectOverview", () => {
     expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
-  })
-
-  it("shows Create report for an editor", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    renderOverview()
-
-    expect(await screen.findByRole("button", { name: "Create report" })).toBeInTheDocument()
-  })
-
-  it("scrolls the addressed section into view once loaded", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
-    renderOverview("server", "runs")
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    expect(scrollIntoView).toHaveBeenCalled()
-    expect(document.getElementById("overview-runs")).toBe(scrollIntoView.mock.contexts[0])
-  })
-
-  it("does not scroll when no section is addressed", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
-    renderOverview("server", null)
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    expect(scrollIntoView).not.toHaveBeenCalled()
-  })
-
-  it("hides Create report for a viewer", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
-    renderOverview()
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    expect(screen.queryByRole("button", { name: "Create report" })).not.toBeInTheDocument()
-  })
-
-  it("shows Create report for an editor even with an empty reports list", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
-    renderOverview()
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    expect(screen.getByText("No reports yet")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Create report" })).toBeInTheDocument()
-  })
-
-  // createProjectReport invalidates through the app's own singleton query
-  // client (lib/api/query-client.ts), not a hook-scoped one, so only this test
-  // mounts against that same client rather than the isolated testQueryClient()
-  // renderOverview otherwise uses. `open(desc)`'s membership check reads
-  // whatever contents the click's own render closed over, so a brand-new
-  // report is a "stranger" at click time and `open` navigates to its URL
-  // instead of opening a tab directly; ProjectUrlSync (mounted the same way
-  // WorkspaceShell mounts it in the real app) is what settles that URL into a
-  // tab once the invalidated contents refetch confirms membership, so it has
-  // to be mounted here too for the click to end in a tab.
-  it("creates a report on click and opens it as a tab", async () => {
-    queryClient.clear()
-    // The file's own beforeEach never sets an active project, but reset
-    // explicitly so this test does not depend on suite order: ProjectUrlSync's
-    // mount effect must run its setActiveProject reducer fresh to seed the
-    // tab slice, the way landing on a project does in the real app.
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(
-      `/api/v1/reports/`,
-      {
-        id: "r1",
-        name: "New report",
-        markdown: "",
-        project_id: ALPHA,
-        effective_role: "owner",
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      },
-      200,
-    )
-    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, () =>
-      fetchStub.requests.some((r) => r.method === "POST" && r.path === "/api/v1/reports/")
-        ? { ...EMPTY_CONTENTS, reports: [{ id: "r1", name: "New report" }] }
-        : EMPTY_CONTENTS,
-    )
-
-    render(
-      <MemoryRouter initialEntries={[`/projects/${ALPHA}`]}>
-        <QueryClientProvider client={queryClient}>
-          <AuthContext.Provider value={AUTH}>
-            <Routes>
-              <Route
-                path="/projects/:projectId/*"
-                element={
-                  <>
-                    <ProjectOverview projectId={ALPHA} />
-                    <ProjectUrlSync />
-                  </>
-                }
-              />
-            </Routes>
-          </AuthContext.Provider>
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
-
-    await userEvent.click(await screen.findByRole("button", { name: "Create report" }))
-
-    await waitFor(() => {
-      const req = fetchStub.requests.find((r) => r.method === "POST" && r.path === "/api/v1/reports/")
-      expect(req?.body).toEqual({ name: "New report", project_id: ALPHA, markdown: "" })
-    })
-    await waitFor(() =>
-      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),
-    )
-    queryClient.clear()
   })
 })

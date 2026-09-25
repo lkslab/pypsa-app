@@ -12,7 +12,6 @@
  * Everything outside the workspace (lists, runs, settings, admin) is ordinary
  * routing.
  */
-import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
@@ -141,32 +140,19 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
 
-/** The project overview's tabbed sections, mirroring its rendered order. */
-export type OverviewSection = "networks" | "runs" | "reports"
-
-const isOverviewSection = (v: string | null): v is OverviewSection =>
-  v === "networks" || v === "runs" || v === "reports"
-
 /**
  * A workspace page, a project-scoped route the URL sync never turns into a
  * tab, rendered by EditorArea in place of the editor groups instead. Named
  * PageRoute, not WorkspacePage, so it does not collide with the
  * WorkspacePage component (features/workspace/WorkspacePage.tsx).
  */
-export type PageRoute = { kind: "overview"; section: OverviewSection | null } | { kind: "run"; runId: string }
+export type PageRoute = { kind: "overview" } | { kind: "run"; runId: string }
 
 /** Resolve a location to the workspace page it addresses, or null for a tab route. */
-export function resolvePage(pathname: string, search = ""): { projectId: string; page: PageRoute } | null {
+export function resolvePage(pathname: string): { projectId: string; page: PageRoute } | null {
   const overview = matchPath("/projects/:projectId/overview", pathname)
   if (overview?.params.projectId) {
-    const section = new URLSearchParams(search).get("section")
-    return {
-      projectId: overview.params.projectId,
-      page: {
-        kind: "overview",
-        section: isOverviewSection(section) ? section : null,
-      },
-    }
+    return { projectId: overview.params.projectId, page: { kind: "overview" } }
   }
   const run = matchPath("/projects/:projectId/runs/:id", pathname)
   if (run?.params.projectId && run.params.id) {
@@ -673,15 +659,6 @@ export const useTabStore = create<TabStore>()(
     },
   ),
 )
-
-/**
- * The tabs open right now, one key per editor group, so a row in the sidebar
- * or the project overview can mark itself current.
- */
-export function useVisibleTabKeys(): Set<string> {
-  const groups = useTabStore(groupsOf)
-  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
-}
 
 /** The focused network, or undefined when the focused tab is not a network. */
 export function useFocusedNetworkId(): string | undefined {

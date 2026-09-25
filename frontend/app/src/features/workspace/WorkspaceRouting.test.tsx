@@ -8,10 +8,25 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
+import type { RunSummary } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ProjectUrlSync } from "./WorkspaceShell"
+
+const RUN: RunSummary = {
+  id: "r1",
+  status: "RUNNING",
+  kind: "study",
+  workflow: "https://github.com/PyPSA/pypsa-eur",
+  configfile: "config/a.yaml",
+  backend: { id: "b1", name: "local", is_active: true },
+  created_at: "2026-01-01T00:00:00Z",
+  project_id: "A",
+  effective_role: "owner",
+  has_config_snapshot: false,
+  monitored: false,
+}
 
 const AUTH: AuthState = {
   mode: "authenticated",
@@ -50,6 +65,7 @@ beforeEach(() => {
   fetchStub.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
     networks: [{ id: "n1", name: "Base case" }],
+    runs: [RUN],
   })
   fetchStub.route("/api/v1/projects/A/workflow", {
     status: "ready",
@@ -103,16 +119,20 @@ describe("workspace page routing", () => {
     expect(router.state.location.pathname).toBe("/projects/A/overview")
   })
 
-  it("opens a network from an overview row, navigates to its URL, and back returns to the overview", async () => {
+  it("opens a run from an overview row, navigates to its URL, and back returns to the overview", async () => {
     const router = renderAt("/projects/A/overview")
     await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })
 
-    const row = await screen.findByText("Base case")
+    const row = await screen.findByText("a.yaml")
     await act(async () => {
       row.click()
     })
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/networks/n1"))
+    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/runs/r1"))
+    // The run page chunk loads lazily, so the previous overview stays on
+    // screen behind the Suspense boundary until it resolves. AUTH disables
+    // runs, so the run page settles on this state rather than the run itself.
+    expect(await screen.findByText("Runs unavailable")).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
 
     await act(async () => {

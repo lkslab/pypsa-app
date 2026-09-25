@@ -40,7 +40,14 @@ const contents = {
   runs: [
     { id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const, created_at: "2026-01-01T00:00:00Z" },
   ],
-  reports: [{ id: "p1", name: "Summary" }],
+  reports: [
+    {
+      id: "p1",
+      name: "Summary",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
   sessions: [{ id: "s1", name: "Chat about costs" }],
 }
 

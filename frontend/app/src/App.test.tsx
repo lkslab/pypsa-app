@@ -5,7 +5,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation, useNavigationType } from "react-router"
-import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { keys } from "@/lib/api/queries"
@@ -184,9 +183,9 @@ describe("AppRoutes", () => {
     expect(location()).toBe("/runs/j1")
   })
 
-  it("titles the runs list All runs", async () => {
+  it("titles the runs list Runs", async () => {
     setup("/runs")
-    await waitFor(() => expect(document.title).toBe("All runs · PyPSA App"), { timeout: 5000 })
+    await waitFor(() => expect(document.title).toBe("Runs · PyPSA App"), { timeout: 5000 })
   })
 })
 
@@ -212,27 +211,27 @@ const sidebarInner = () =>
   })
 
 describe("AppRoutes sidebar", () => {
-  it("shows the switcher naming the project and the four category headings on a network route", async () => {
+  it("shows the switcher naming the project and the two category headings on a network route", async () => {
     setup("/projects/p1/networks/n1", (h) => {
       h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Acme" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
   })
 
-  it("reads Open a project off a project route, with no category heading and the All runs row still there", async () => {
+  it("reads Open a project off a project route, with no category heading and the Runs row still there", async () => {
     setup("/settings", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    expect(within(sidebar).getByRole("link", { name: "Runs" })).toBeInTheDocument()
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
   })
@@ -244,7 +243,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
     expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
@@ -277,7 +276,14 @@ const OVERVIEW_CONTENTS = {
       created_at: "2026-01-01T00:00:00Z",
     },
   ],
-  reports: [{ id: "r1", name: "Findings" }],
+  reports: [
+    {
+      id: "r1",
+      name: "Findings",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
   sessions: [],
 }
 
@@ -308,22 +314,6 @@ describe("AppRoutes project overview", () => {
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
   })
 
-  it("opens the network row as a tab and lands the URL on it", async () => {
-    setupOverview()
-    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
-    // The sidebar's Networks category mirrors the same row once a project tab
-    // opens (both draw on the same contents query), so the row is scoped to
-    // the routed content area (AppShell's own <main>, the innermost of the two
-    // nested `main` landmarks the shell renders) to pick the overview's own copy.
-    const [, main] = await screen.findAllByRole("main")
-    await userEvent.click(within(main).getByRole("button", { name: "Base network" }))
-
-    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1"), { timeout: 5000 })
-    expect(
-      within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
-    ).toBeInTheDocument()
-  })
-
   it("raises the visible upload dialog from Import network", async () => {
     setupOverview()
     await userEvent.click(await screen.findByRole("button", { name: "Import network" }, { timeout: 4000 }))
@@ -338,20 +328,12 @@ describe("AppRoutes project overview", () => {
     expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
   })
 
-  it("calls the mocked toast for Launch run", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }, { timeout: 4000 }))
-
-    expect(toast).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
-  })
-
-  it("renders none of the three actions for a viewer", async () => {
+  it("renders neither action for a viewer", async () => {
     setupOverview("viewer")
     await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
 
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
   })
 
   it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {
@@ -574,10 +556,7 @@ describe("AppRoutes run page", () => {
     await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(4))
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
     expect(within(nav).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/projects/p1")
-    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute(
-      "href",
-      "/projects/p1/overview?section=runs",
-    )
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=p1")
     // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
     expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
   })
