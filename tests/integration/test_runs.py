@@ -206,9 +206,11 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     `build_shared` cached one way or another, so it always symlinks the file
     back rather than rebuilding it, reporting `cache == "HIT"`, which proves
     the launcher's `cache_dir` is shared across projects rather than
-    per-project. `per_sample` is not a cached rule, so its rows carry `cache
-    is None` in both runs, and every job row carries the logger plugin's own
-    `reason` text.
+    per-project. `build_shared_run` covers the `run:` job case, where the
+    cache hit itself must create `results/shared-run/nested/`, a parent
+    directory nothing else makes in the fresh workdir. `per_sample` is not a
+    cached rule, so its rows carry `cache is None` in both runs, and every job
+    row carries the logger plugin's own `reason` text.
     """
     ensure_workflow(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
@@ -243,9 +245,8 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         second_jobs = api.get(f"/api/v1/runs/{second_run['id']}/jobs")
         assert second_jobs.status_code == 200, second_jobs.text
         second_jobs_body = second_jobs.json()
-        assert _cache_outcome(second_jobs_body, "build_shared") == "HIT", (
-            second_jobs_body
-        )
+        for rule in ("build_shared", "build_shared_run"):
+            assert _cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
         for job in second_jobs_body["jobs"]:
             assert job["reason"], job
             if job["rule"] == "per_sample":
@@ -268,6 +269,14 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         )
         assert content.status_code == 200, content.text
         assert "fixture workflow: shared step" in content.text, content.text
+
+        # A run: job's cache hit must create the missing parent directory.
+        content = api.get(
+            f"/api/v1/projects/{second_project['id']}/workdir/results/shared-run/nested/shared.txt",
+            params={"format": "text"},
+        )
+        assert content.status_code == 200, content.text
+        assert "fixture workflow: shared run step" in content.text, content.text
     finally:
         try:
             api.delete(f"/api/v1/projects/{second_project['id']}")
