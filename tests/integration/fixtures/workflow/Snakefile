@@ -81,6 +81,18 @@ rule build_shared:
         """
 
 
+# Slow target (config/slow.yaml), for a cancel test: results/output.txt is a
+# separate input so it is always built before the sleep, giving the test a
+# definite pre-cancellation output while slow_step is still mid-sleep.
+rule slow_step:
+    input:
+        "results/output.txt",
+    output:
+        "results/slow.txt",
+    shell:
+        "sleep 600 && touch {output}"
+
+
 # Adversarial network probe (config/network-probe.yaml), not in `rule all`'s
 # default inputs, selected only via that config's `target`, since a run VM
 # reaching any of these besides `public` would be a sandbox escape, not
