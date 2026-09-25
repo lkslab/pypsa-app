@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import shutil
+import tempfile
 import time
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -37,7 +38,6 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
-from pypsa_app.backend.settings import settings
 from snakedispatch import control
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
@@ -104,9 +104,18 @@ class SlurmSshComputeBackend:
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
         """Build over a fresh `SshSession`, its ControlMaster socket under
-        this backend's own directory in the app's data dir.
+        this backend's own directory in the process's local temp dir.
+
+        Deliberately not under the app's data dir: a mux socket is
+        per-process runtime state, not durable data. A bind or network mount
+        (a gRPC-FUSE/VirtioFS Docker Desktop mount, NFS, ...) can refuse the
+        link() a unix socket needs there, and `/data` is shared between the
+        api and prefect-worker containers, either of which may build this
+        backend, so a path under it would let two processes in different
+        containers collide on the same socket path for one master neither
+        of them can reach.
         """
-        control_dir = settings.data_dir_path / "ssh" / spec.name
+        control_dir = Path(tempfile.gettempdir()) / "pypsa-app-ssh" / spec.name
         return cls(spec, SshSession(spec, control_dir))
 
     def mirror(self, workdir: str) -> str:
