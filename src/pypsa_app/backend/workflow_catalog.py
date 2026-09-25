@@ -40,7 +40,7 @@ CATALOG: dict[ModelName, WorkflowEntry] = {
         model="pypsa-eur",
         display_name="PyPSA-Eur",
         repo_url="https://github.com/lkslab/pypsa-eur",
-        pinned_ref="bc8d97f359cc70055d7e0816baff87ee5c016152",
+        pinned_ref="eead117b107367bd5687c029c9e51f2a05f76e43",
         token_setting="pypsa_eur_workflow_token",  # noqa: S106 a Settings attribute name, not a secret
     ),
 }
