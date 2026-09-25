@@ -576,9 +576,7 @@ def test_collect_is_a_noop_after_a_409_sibling_refusal(
         backend.create("job-2", JobCreate(workdir_path=str(workdir)))
     assert exc_info.value.status_code == 409
 
-    (Path(backend.mirror(str(workdir))) / "partial.txt").write_text(
-        "sibling mid-write"
-    )
+    (Path(backend.mirror(str(workdir))) / "partial.txt").write_text("sibling mid-write")
 
     result = backend.collect("job-2", str(workdir), None)
 
