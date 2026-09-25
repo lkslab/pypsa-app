@@ -53,7 +53,7 @@ def _rsync_is_gnu() -> bool:
         ["rsync", "--version"], capture_output=True, text=True, check=False
     )
     first_line = result.stdout.splitlines()[0] if result.stdout else ""
-    return "GNU" in first_line
+    return first_line.startswith("rsync  version")
 
 
 def _init_git_repo(path: Path) -> None:
@@ -576,9 +576,14 @@ def test_collect_is_a_noop_after_a_409_sibling_refusal(
         backend.create("job-2", JobCreate(workdir_path=str(workdir)))
     assert exc_info.value.status_code == 409
 
+    (Path(backend.mirror(str(workdir))) / "partial.txt").write_text(
+        "sibling mid-write"
+    )
+
     result = backend.collect("job-2", str(workdir), None)
 
     assert result.skipped_paths == []
+    assert not (workdir / "partial.txt").exists()
     backend.cancel("sibling-a", str(workdir))
 
 
