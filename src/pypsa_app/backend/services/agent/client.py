@@ -13,9 +13,8 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    # The runtime object always comes from the caller
-    # (`turn_spec.build_turn_request`); this is the one eager import surface
-    # (`agent.contract`), used here only for typing.
+    # For typing only. The runtime object comes from `turn_spec.build_turn_request`,
+    # and `agent.contract` is the one eager import surface.
     from agent.contract import TurnRequest
 
 

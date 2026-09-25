@@ -1942,7 +1942,7 @@ async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
     """Simulates the race directly, `monitor_context` (a turn opening) reaches
     a fired monitor first and claims it as a note, so the tick's
     `claim_deliveries` must not also deliver it. `monitor_context` itself only
-    flushes; a caller commits, same as `open_spec` does around it in the real
+    flushes. A caller commits, same as `open_spec` does around it in the real
     opening path."""
     user = add_user(db)
     project = add_project(db, user)

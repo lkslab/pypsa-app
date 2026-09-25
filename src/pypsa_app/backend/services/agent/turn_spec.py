@@ -6,7 +6,7 @@ one DB transaction that inserts the prompt/assistant row pair. ``build_turn_requ
 adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
-contract defines. This module is a leaf: it must not import ``monitors``,
+contract defines. This module is a leaf. It must not import ``monitors``,
 ``subagents``, ``history``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
 from here directly, and a lazy-import workaround for that edge is exactly what
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings: it
+# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings. It
 # names the address uvicorn actually bound to, resolved once at boot rather
 # than per request.
 LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
@@ -44,9 +44,9 @@ def resolve_app_url() -> str:
 
     Server mode returns ``settings.agent_app_url``, which boot validation
     guarantees is set whenever ``agent_service_url`` is (`validate_mode_matrix`).
-    Local mode reads the env var the CLI pins before serving; a process started
-    some other way (bypassing the CLI) has none, so a turn refuses instead of
-    guessing at the frontend's dev-server port.
+    Local mode reads the env var the CLI pins before serving. A process
+    started some other way (bypassing the CLI) has none, so a turn refuses
+    instead of guessing at the frontend's dev-server port.
     """
     if settings.is_local:
         app_url = os.environ.get(LOCAL_APP_URL_ENV)
@@ -58,7 +58,7 @@ def resolve_app_url() -> str:
             raise AgentServiceError(503, msg)
         return app_url
     if settings.agent_app_url is None:
-        # Unreachable in a boot-validated server: validate_mode_matrix refuses
+        # Unreachable in a boot-validated server. validate_mode_matrix refuses
         # to construct Settings with the assistant enabled and no app URL.
         msg = "AGENT_APP_URL is not configured"
         raise AgentServiceError(503, msg)
@@ -73,7 +73,7 @@ class TurnSpec:
     ``prompt`` is ``""`` for a fresh subagent dispatch, whose own opening
     message lives in ``subagent`` instead. ``monitors`` is always the
     ``monitor_context`` shape, ``subagent`` is ``None`` for a consultant
-    session. Carries no secrets and no tokens; ``build_turn_request`` mints
+    session. Carries no secrets and no tokens. ``build_turn_request`` mints
     those itself from ``user_id``/``message_id``.
     """
 
@@ -150,7 +150,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
     config, the project's present networks, and the knowledge root -- every
     field a ``TurnSpec`` itself has no business carrying. ``prompt`` degrades
     to ``None`` when a subagent block is set and the spec's own prompt is
-    empty, the fresh-dispatch case; a resumed subagent carries both.
+    empty, the fresh-dispatch case. A resumed subagent carries both.
     """
     prompt = spec.prompt or None if spec.subagent is not None else spec.prompt
     return TurnRequest(

@@ -1,7 +1,7 @@
 """The shared turn-opening core, and the interactive chat opener built on it.
 
 ``open_spec`` is what every turn opener -- the interactive chat route, the
-resume path, and subagent dispatch -- funnels through: it inserts the new
+resume path, and subagent dispatch -- funnels through. It inserts the new
 prompt/assistant message pair and assembles a fresh ``TurnSpec`` from the
 session alone (history, monitor context, subagent block, project fields). It
 only flushes, never commits -- each caller owns its own commit, alongside
@@ -10,7 +10,7 @@ layers the ordinary chat route's own pre-checks and first-message titling on
 top of it and commits.
 
 ``subagent_depth`` and ``subagent_block`` live here rather than in
-``subagents.py``: they read a session's own dispatch lineage off
+``subagents.py``. They read a session's own dispatch lineage off
 ``parent_message_id``, which is exactly what the core needs to derive a spec
 from the session alone (a resumed child's own dispatch block, in particular).
 ``subagents.py`` imports both back at module scope for its own depth-cap
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import AgentSession
 
 # Guards subagent_depth's walk against a stray cycle in the data, well past
-# DEPTH_CAP (subagents.py's own bound).
+# DEPTH_CAP (mirrors session.py's _MAX_DESCENDANT_DEPTH).
 _MAX_DEPTH_WALK = 20
 
 
@@ -63,8 +63,8 @@ def subagent_depth(db: Session, session: AgentSession) -> int:
 
     Walks ``parent_message_id -> AgentMessage.session -> ...`` one generation
     at a time, bounded by ``_MAX_DEPTH_WALK`` against a stray cycle in the
-    data since ``DEPTH_CAP`` (``subagents.py``'s own bound) already caps any
-    real nesting.
+    data since ``DEPTH_CAP`` already caps any real nesting (mirrors
+    ``session.py``'s ``_MAX_DESCENDANT_DEPTH``).
     """
     depth = 0
     current = session
@@ -84,9 +84,9 @@ def subagent_block(db: Session, session: AgentSession) -> dict[str, Any] | None:
 
     ``dispatch_subagent`` always writes the ``subagent-input`` part on a
     subagent session's opening event message, so its absence is a data error,
-    not a shape the caller should quietly paper over with an empty input —
+    not a shape the caller should quietly paper over with an empty input. It
     raises instead. Not client-driven (only ``open_spec`` calls this), so a
-    plain error is enough; ``resume._prepare_delivery`` already treats any
+    plain error is enough. ``resume._prepare_delivery`` already treats any
     raise out of ``open_spec`` as a failed delivery to un-claim and retry.
     """
     if session.subagent_name is None:
@@ -123,7 +123,7 @@ def open_spec(
     transaction needs (an armed monitor, a titled session, a second message
     pair). A concurrent turn already streaming in this session hits the
     partial unique index on this flush, mapped here to ``TurnInProgressError``
-    after a rollback; the caller never sees a raw ``IntegrityError``.
+    after a rollback. The caller never sees a raw ``IntegrityError``.
     """
     assistant_row = AgentMessage(
         session_id=session.id, role="assistant", parts={}, status="streaming"

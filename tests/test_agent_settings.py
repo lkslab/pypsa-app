@@ -60,7 +60,7 @@ def test_agent_app_url_unset_without_agent_service_url_is_fine() -> None:
 
 
 def test_agent_app_url_local_mode_is_unaffected_by_the_server_rule() -> None:
-    """The AGENT_APP_URL requirement is a server-mode rule; local mode's own
+    """The AGENT_APP_URL requirement is a server-mode rule. Local mode's own
     matrix already rejects agent_service_url regardless of agent_app_url."""
     with pytest.raises(ValueError, match=r"AGENT_SERVICE_URL.*MODE=local"):
         Settings(agent_service_url="http://agent:8000")

@@ -154,7 +154,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     Returns None when the session was deleted in the window between claiming
     and this call, when a streaming row already occupies it (a user message
     opened its own turn in that same window, caught by the core's own
-    ``TurnInProgressError``), or when building the turn's context fails; the
+    ``TurnInProgressError``), or when building the turn's context fails. The
     core only flushes, never commits, so either failure leaves nothing
     committed here to clean up beyond un-claiming the monitors. A failure
     before the core is even reached propagates instead, for

@@ -743,7 +743,7 @@ class Settings(BaseSettings):
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
-        # Scoped to agent_service_url rather than agent_enabled: a server
+        # Scoped to agent_service_url rather than agent_enabled. A server
         # without the assistant configured at all needs no app URL either.
         if self.agent_service_url and not self.agent_app_url:
             msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"

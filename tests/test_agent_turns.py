@@ -270,7 +270,7 @@ async def test_interactive_start_failure_settles_the_row_to_interrupted(
 ) -> None:
     """`turns.start` raising before it ever spawns the background task (a
     dead event loop, a registry bug) must not strand the assistant row at
-    "streaming" forever: the route settles it to interrupted and re-raises,
+    `streaming` forever. The route settles it to interrupted and re-raises,
     and a follow-up send then succeeds instead of 409-ing on a phantom
     in-progress row."""
     monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9201")
@@ -286,10 +286,9 @@ async def test_interactive_start_failure_settles_the_row_to_interrupted(
 
     monkeypatch.setattr(local_app.state.turns, "start", boom)
 
-    # ServerErrorMiddleware always re-raises past its own handler by default
-    # ("allows test clients to optionally raise the error within the test
-    # case"); raise_app_exceptions=False takes the 500 JSONResponse instead,
-    # matching how other 500-path tests in this suite use
+    # ServerErrorMiddleware re-raises past its own handler by default, so
+    # raise_app_exceptions=False takes the 500 JSONResponse instead, matching
+    # how other 500-path tests in this suite use
     # TestClient(..., raise_server_exceptions=False).
     transport = httpx.ASGITransport(app=local_app, raise_app_exceptions=False)
     async with httpx.AsyncClient(

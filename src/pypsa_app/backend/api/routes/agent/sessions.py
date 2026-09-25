@@ -335,7 +335,7 @@ async def post_message(
         request=request,
     )
     # open_interactive_turn resolves the assistant's capability, which may
-    # fetch the provider's model list; run_in_threadpool keeps that blocking
+    # fetch the provider's model list. run_in_threadpool keeps that blocking
     # call off the event loop this async route runs on.
     spec = await run_in_threadpool(open_interactive_turn, db, session, body.content)
     try:

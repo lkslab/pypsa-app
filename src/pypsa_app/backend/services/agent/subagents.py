@@ -7,7 +7,7 @@ agree on it. ``dispatch_subagent`` is the sync half of the back-channel dispatch
 itself since only the route has the running event loop ``TurnRegistry.start``
 needs. ``subagent_depth`` and ``subagent_block`` live in ``turn_open.py``
 instead of here, since the opening core needs them to derive a spec from a
-session alone; this module imports ``open_spec`` and ``subagent_depth`` back
+session alone. This module imports ``open_spec`` and ``subagent_depth`` back
 from there for its own depth-cap check and dispatch record.
 """
 
