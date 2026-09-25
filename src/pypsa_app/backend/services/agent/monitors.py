@@ -862,7 +862,9 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     a row the reconcile tick claims in the same window is skipped here
     rather than turned into a duplicate note. A cleared row's note reuses
     ``outcome_text``'s CLEARED wording, which already names what happened
-    (cancelled, deleted, revoked) instead of one generic phrase.
+    (cancelled, deleted, revoked) instead of one generic phrase. Does not
+    commit -- the caller's own commit (opening the turn this context feeds)
+    covers these claims too.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)
@@ -901,8 +903,6 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
         for monitor in undelivered
         if _claim_delivered(db, monitor.id, now)
     ]
-    if undelivered:
-        db.commit()
 
     return {"armed": armed, "notes": notes}
 

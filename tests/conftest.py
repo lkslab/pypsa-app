@@ -30,7 +30,8 @@ from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.agent.turns import LOCAL_APP_URL_ENV, TurnRegistry
+from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
+from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings

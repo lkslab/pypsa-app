@@ -1,0 +1,190 @@
+"""The frozen turn-opening spec and the enrichment that fills it into a wire request.
+
+``TurnSpec`` is what a turn's opener (``turn_open.py``'s ``open_spec`` and its
+three thin callers) can build from a session alone, with no I/O beyond the
+one DB transaction that inserts the prompt/assistant row pair. ``build_turn_request``
+adds what the spec still lacks -- the resolved model and API key, a freshly
+minted turn token, the app's own base URL, the exec and knowledge blocks --
+and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
+contract defines. This module is a leaf: it must not import ``monitors``,
+``subagents``, ``history``, or anything reaching ``pypsa_app.backend.tasks``,
+since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
+from here directly, and a lazy-import workaround for that edge is exactly what
+the module split away from ``turns.py`` removes.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from agent.contract import TurnRequest
+from pypsa_app.backend.models import Network
+from pypsa_app.backend.services.agent.client import AgentServiceError
+from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.projects.workflow import default_workflow_url
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.agent_token import mint_turn_token
+
+if TYPE_CHECKING:
+    import uuid
+    from pathlib import Path
+
+    from sqlalchemy.orm import Session
+
+# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings: it
+# names the address uvicorn actually bound to, resolved once at boot rather
+# than per request.
+LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
+
+
+def resolve_app_url() -> str:
+    """The URL the agent service uses to reach this app's API, fixed at boot.
+
+    Server mode returns ``settings.agent_app_url``, which boot validation
+    guarantees is set whenever ``agent_service_url`` is (`validate_mode_matrix`).
+    Local mode reads the env var the CLI pins before serving; a process started
+    some other way (bypassing the CLI) has none, so a turn refuses instead of
+    guessing at the frontend's dev-server port.
+    """
+    if settings.is_local:
+        app_url = os.environ.get(LOCAL_APP_URL_ENV)
+        if not app_url:
+            msg = (
+                f"{LOCAL_APP_URL_ENV} is not set. Start the app through the "
+                "pypsa-app CLI so it can pin its own URL."
+            )
+            raise AgentServiceError(503, msg)
+        return app_url
+    if settings.agent_app_url is None:
+        # Unreachable in a boot-validated server: validate_mode_matrix refuses
+        # to construct Settings with the assistant enabled and no app URL.
+        msg = "AGENT_APP_URL is not configured"
+        raise AgentServiceError(503, msg)
+    return settings.agent_app_url
+
+
+@dataclass(frozen=True)
+class TurnSpec:
+    """Everything a turn's opener knows before enrichment fills in the rest.
+
+    Built once, from a session alone, by ``turn_open.py``'s ``open_spec``.
+    ``prompt`` is ``""`` for a fresh subagent dispatch, whose own opening
+    message lives in ``subagent`` instead. ``monitors`` is always the
+    ``monitor_context`` shape, ``subagent`` is ``None`` for a consultant
+    session. Carries no secrets and no tokens; ``build_turn_request`` mints
+    those itself from ``user_id``/``message_id``.
+    """
+
+    session_id: uuid.UUID
+    message_id: uuid.UUID
+    user_id: uuid.UUID
+    prompt: str
+    history: list[dict[str, Any]]
+    project_id: uuid.UUID
+    workflow_url: str | None
+    workdir: Path
+    model: str | None
+    instructions: str | None
+    active_skill: str | None
+    monitors: dict[str, Any]
+    subagent: dict[str, Any] | None
+
+
+def _model_block(model: str | None, db: Session) -> dict[str, Any]:
+    """Model and provider fields, from the instance-wide assistant connection."""
+    connection = resolve_connection(db)
+    allowed = allowed_models(db)
+    if connection is None or not allowed:
+        raise AgentServiceError(
+            503, "No assistant model is configured. Ask an admin to enable one."
+        )
+    # A stale session choice degrades to the default rather than erroring.
+    resolved_model = model if model in allowed else allowed[0]
+    return {
+        "model": resolved_model,
+        "api_key": connection.api_key,
+        "base_url": connection.base_url,
+    }
+
+
+def exec_payload() -> dict[str, Any] | None:
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
+
+    Shared with the figure-regeneration flow, which needs the same block to
+    hand the agent service's `/figures/run` route.
+    """
+    if not settings.agent_exec_active:
+        return None
+    return {
+        "python": settings.agent_exec_python,
+        "timeout": settings.agent_exec_timeout,
+        "output_cap": settings.agent_exec_output_cap,
+        "default_repo_url": default_workflow_url(),
+        "dryrun_timeout": settings.agent_dryrun_timeout,
+    }
+
+
+def project_networks_payload(
+    db: Session, project_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """A project's present networks (record on disk), as the agent-facing list.
+
+    Shared with the figure-regeneration flow, which needs the same list to
+    hand a bundle's script its read-only record mounts.
+    """
+    rows = db.query(Network).filter(Network.project_id == project_id).all()
+    return [
+        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
+        for n in rows
+        if not n.record_missing
+    ]
+
+
+def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
+    """Enrich ``spec`` into the full wire request the agent service takes.
+
+    Adds the resolved model block (with its API key), a turn token minted for
+    ``spec.user_id``/``spec.message_id``, this app's own base URL, the exec
+    config, the project's present networks, and the knowledge root -- every
+    field a ``TurnSpec`` itself has no business carrying. ``prompt`` degrades
+    to ``None`` when a subagent block is set and the spec's own prompt is
+    empty, the fresh-dispatch case; a resumed subagent carries both.
+    """
+    prompt = spec.prompt or None if spec.subagent is not None else spec.prompt
+    return TurnRequest(
+        session_id=str(spec.session_id),
+        message_id=str(spec.message_id),
+        user_id=str(spec.user_id),
+        prompt=prompt,
+        subagent=spec.subagent,
+        history=spec.history,
+        instructions=spec.instructions,
+        active_skill=spec.active_skill,
+        monitors=spec.monitors,
+        model=_model_block(spec.model, db),
+        app={
+            "base_url": resolve_app_url(),
+            "turn_token": mint_turn_token(spec.user_id, spec.message_id),
+        },
+        exec=exec_payload(),
+        project={
+            "project_id": str(spec.project_id),
+            "workflow_url": spec.workflow_url,
+            "workdir": str(spec.workdir),
+            "networks": project_networks_payload(db, spec.project_id),
+        },
+        knowledge={"root": str(settings.knowledge_path)},
+    )
+
+
+__all__ = [
+    "LOCAL_APP_URL_ENV",
+    "TurnRequest",
+    "TurnSpec",
+    "build_turn_request",
+    "exec_payload",
+    "project_networks_payload",
+    "resolve_app_url",
+]

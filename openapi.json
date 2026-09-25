@@ -10672,7 +10672,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

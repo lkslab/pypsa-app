@@ -39,7 +39,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.turns import LOCAL_APP_URL_ENV
+from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 if TYPE_CHECKING:
@@ -132,7 +132,7 @@ async def live_base_url(
     fixture's own loop is busy running the test.
 
     Local mode resolves the turn's own `app_base_url` from
-    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turns.py::resolve_app_url`),
+    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turn_spec.py::resolve_app_url`),
     not from this fixture's return value, so it is repinned here to the
     actual bound port -- the global test default (conftest's `_local_app_url`)
     names a fixed, unbound port 8000 that nothing here listens on.
@@ -198,7 +198,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     added here is a second, independent mechanism: it fires even when `-m
     eval` re-selects the directory explicitly, so an operator who forgets the
     three env vars gets a real "skipped" instead of a hang against an
-    unconfigured provider or a confusing error deep in `open_turn`.
+    unconfigured provider or a confusing error deep in `open_interactive_turn`.
     """
     here = Path(__file__).parent
     missing = missing_env_vars()

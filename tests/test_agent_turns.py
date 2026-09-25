@@ -31,11 +31,13 @@ from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import verify_turn_token
+from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -97,13 +99,15 @@ async def test_two_registries_do_not_share_turns(
     registry_a = TurnRegistry()
     registry_b = TurnRegistry()
     registry_a.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
 
     assert msg.id in registry_a.active
@@ -183,18 +187,18 @@ def seed_first_exchange_session(
     return test_user, session, msg
 
 
-def test_build_payload_app_base_url_local_mode_uses_pinned_env_url(
+def test_build_turn_request_app_base_url_local_mode_uses_pinned_env_url(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "mode", "local")
     monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["app"]["base_url"] == "http://127.0.0.1:9000"
+    request = build_turn_request(db, make_turn_spec())
+    assert request.app.base_url == "http://127.0.0.1:9000"
 
 
-def test_build_payload_app_base_url_local_mode_without_env_var_raises(
+def test_build_turn_request_app_base_url_local_mode_without_env_var_raises(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Absent the pinned env var, local mode refuses instead of guessing at
@@ -204,20 +208,20 @@ def test_build_payload_app_base_url_local_mode_without_env_var_raises(
     monkeypatch.delenv("PYPSA_APP_LOCAL_APP_URL", raising=False)
     _ready_model(db, monkeypatch)
     with pytest.raises(AgentServiceError) as exc_info:
-        turns._build_payload(*_build_payload_args(), db=db)
+        build_turn_request(db, make_turn_spec())
     assert exc_info.value.status_code == 503
     assert "pypsa-app" in exc_info.value.detail
 
 
-def test_build_payload_app_base_url_server_mode_uses_agent_app_url(
+def test_build_turn_request_app_base_url_server_mode_uses_agent_app_url(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "mode", "server")
     monkeypatch.setattr(turns.settings, "agent_app_url", "http://api:8000")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["app"]["base_url"] == "http://api:8000"
+    request = build_turn_request(db, make_turn_spec())
+    assert request.app.base_url == "http://api:8000"
 
 
 async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
@@ -225,7 +229,7 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
 ) -> None:
     """Local mode dials the URL the CLI pinned at boot, never the address the
     browser happened to reach the app on."""
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9200")
     local_app = app_factory(
         (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
     )
@@ -258,7 +262,7 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
 
     # The client reached the app at http://testserver, but the payload must
     # carry the pinned env var instead.
-    assert captured["app"]["base_url"] == "http://127.0.0.1:8000"
+    assert captured["app"]["base_url"] == "http://127.0.0.1:9200"
 
 
 async def test_fresh_registry_resume_carries_the_pinned_local_url(
@@ -270,7 +274,7 @@ async def test_fresh_registry_resume_carries_the_pinned_local_url(
     request."""
     monkeypatch.setattr(turns.settings, "mode", "local")
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9300")
     test_user, session, msg = seed_streaming_message(db)
     _ready_model(db, monkeypatch)
 
@@ -284,25 +288,22 @@ async def test_fresh_registry_resume_carries_the_pinned_local_url(
 
     fresh_registry = TurnRegistry()
     fresh_registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="run finished",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="run finished",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(fresh_registry._tasks[msg.id], 5)
 
-    assert captured[0]["app"]["base_url"] == "http://127.0.0.1:8000"
+    assert captured[0]["app"]["base_url"] == "http://127.0.0.1:9300"
 
 
-def _build_payload_args() -> tuple:
-    """Every session lives in a project, so project_id and workdir are required."""
-    return (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), [], uuid.uuid4(), Path("/data/x"))
-
-
-def test_build_payload_exec_absent_when_disabled(
+def test_build_turn_request_exec_absent_when_disabled(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Server mode leaves exec off unless explicitly enabled.
@@ -310,11 +311,11 @@ def test_build_payload_exec_absent_when_disabled(
     monkeypatch.setattr(turns.settings, "mode", "server")
     monkeypatch.setattr(turns.settings, "agent_app_url", "http://api:8000")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["exec"] is None
+    request = build_turn_request(db, make_turn_spec())
+    assert request.exec is None
 
 
-def test_build_payload_exec_present_when_enabled(
+def test_build_turn_request_exec_present_when_enabled(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -330,56 +331,50 @@ def test_build_payload_exec_present_when_enabled(
         "https://github.com/PyPSA/pypsa-eur",
     )
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["exec"] == {
+    request = build_turn_request(db, make_turn_spec())
+    assert request.exec.model_dump() == {
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
     }
-    assert payload["exec"]["default_repo_url"] == "https://github.com/PyPSA/pypsa-eur"
+    assert request.exec.default_repo_url == "https://github.com/PyPSA/pypsa-eur"
 
 
-def test_build_payload_carries_the_user_id(
+def test_build_turn_request_carries_the_user_id(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    _, _, user_id, history, project_id, workdir = _build_payload_args()
-    payload = turns._build_payload(
-        uuid.uuid4(), uuid.uuid4(), user_id, history, project_id, workdir, db=db
-    )
-    assert payload["user_id"] == str(user_id)
+    user_id = uuid.uuid4()
+    request = build_turn_request(db, make_turn_spec(user_id=user_id))
+    assert request.user_id == str(user_id)
 
 
-def test_build_payload_project_always_present(
+def test_build_turn_request_project_always_present(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every session lives in a project, so the block is never absent."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["project"] is not None
+    request = build_turn_request(db, make_turn_spec())
+    assert request.project is not None
 
 
-def test_build_payload_project_maps_fields(
+def test_build_turn_request_project_maps_fields(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     project_id = uuid.uuid4()
-    payload = turns._build_payload(
-        uuid.uuid4(),
-        uuid.uuid4(),
-        uuid.uuid4(),
-        [],
-        project_id,
-        Path("/data/projects/x"),
+    spec = make_turn_spec(
+        project_id=project_id,
+        workdir=Path("/data/projects/x"),
         workflow_url="https://github.com/PyPSA/pypsa-eur",
-        db=db,
     )
-    assert payload["project"] == {
+    request = build_turn_request(db, spec)
+    assert request.project.model_dump() == {
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
@@ -387,7 +382,7 @@ def test_build_payload_project_maps_fields(
     }
 
 
-def test_build_payload_networks_lists_present_records_and_skips_missing(
+def test_build_turn_request_networks_lists_present_records_and_skips_missing(
     db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -412,41 +407,33 @@ def test_build_payload_networks_lists_present_records_and_skips_missing(
     db.commit()
     _ready_model(db, monkeypatch)
 
-    payload = turns._build_payload(
-        uuid.uuid4(),
-        uuid.uuid4(),
-        uuid.uuid4(),
-        [],
-        project.id,
-        Path("/data/x"),
-        db=db,
-    )
+    spec = make_turn_spec(project_id=project.id)
+    request = build_turn_request(db, spec)
 
-    assert payload["project"]["networks"] == [
+    assert [n.model_dump() for n in request.project.networks] == [
         {"id": str(present.id), "name": "Present", "record_path": str(present_dir)}
     ]
 
 
-def test_build_payload_model_resolution(
+def test_build_turn_request_model_resolution(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch, "default-model", "other-model")
-    args = _build_payload_args()
     assert (
-        turns._build_payload(*args, model=None, db=db)["model"]["model"]
+        build_turn_request(db, make_turn_spec(model=None)).model.model
         == "default-model"
     )
     assert (
-        turns._build_payload(*args, model="other-model", db=db)["model"]["model"]
+        build_turn_request(db, make_turn_spec(model="other-model")).model.model
         == "other-model"
     )
     # A model removed from the allowlist degrades to the default.
-    stale = turns._build_payload(*args, model="retired-model", db=db)
-    assert stale["model"]["model"] == "default-model"
+    stale = build_turn_request(db, make_turn_spec(model="retired-model"))
+    assert stale.model.model == "default-model"
 
 
-def test_build_payload_model_falls_back_for_an_enabled_but_vanished_model(
+def test_build_turn_request_model_falls_back_for_an_enabled_but_vanished_model(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A session model with a curated, enabled row the last fetch stopped
@@ -457,14 +444,13 @@ def test_build_payload_model_falls_back_for_an_enabled_but_vanished_model(
     seed_agent_models(db, "default-model", "other-model")
     # The endpoint no longer offers "other-model", though its row survives.
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
-    args = _build_payload_args()
 
-    payload = turns._build_payload(*args, model="other-model", db=db)
+    request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert payload["model"]["model"] == "default-model"
+    assert request.model.model == "default-model"
 
 
-def test_build_payload_model_resolves_a_curated_model_when_the_fetch_fails(
+def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed `/models` fetch must not empty the allowlist a turn already
@@ -473,91 +459,102 @@ def test_build_payload_model_resolves_a_curated_model_when_the_fetch_fails(
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")
     stub_models_fetch(monkeypatch)  # no payload -> every fetch fails
-    args = _build_payload_args()
 
-    payload = turns._build_payload(*args, model="other-model", db=db)
+    request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert payload["model"]["model"] == "other-model"
+    assert request.model.model == "other-model"
 
 
-def test_build_payload_instructions_none_by_default(
+def test_build_turn_request_instructions_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["instructions"] is None
+    request = build_turn_request(db, make_turn_spec())
+    assert request.instructions is None
 
 
-def test_build_payload_instructions_forwarded(
+def test_build_turn_request_instructions_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(
-        *_build_payload_args(), instructions="Answer in French.", db=db
-    )
-    assert payload["instructions"] == "Answer in French."
+    spec = make_turn_spec(instructions="Answer in French.")
+    request = build_turn_request(db, spec)
+    assert request.instructions == "Answer in French."
 
 
-def test_build_payload_active_skill_none_by_default(
+def test_build_turn_request_active_skill_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["active_skill"] is None
+    request = build_turn_request(db, make_turn_spec())
+    assert request.active_skill is None
 
 
-def test_build_payload_active_skill_forwarded(
+def test_build_turn_request_active_skill_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), active_skill="study", db=db)
-    assert payload["active_skill"] == "study"
+    request = build_turn_request(db, make_turn_spec(active_skill="study"))
+    assert request.active_skill == "study"
 
 
-def test_build_payload_knowledge_root(
+def test_build_turn_request_knowledge_root(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
+    request = build_turn_request(db, make_turn_spec())
+    assert request.knowledge.root == str(turns.settings.knowledge_path)
 
 
-def test_build_payload_monitors_none_by_default(
+def test_build_turn_request_monitors_default_is_empty(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), db=db)
-    assert payload["monitors"] is None
+    request = build_turn_request(db, make_turn_spec())
+    assert request.monitors.model_dump() == {"armed": [], "notes": []}
 
 
-def test_build_payload_monitors_forwarded(
+def test_build_turn_request_monitors_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    monitors = {"armed": [{"id": "m1"}], "notes": ["a note"]}
-    payload = turns._build_payload(*_build_payload_args(), monitors=monitors, db=db)
-    assert payload["monitors"] == monitors
+    monitors = {
+        "armed": [
+            {
+                "id": str(uuid.uuid4()),
+                "kind": "run",
+                "subject_id": str(uuid.uuid4()),
+                "name": "n",
+                "started_at": "2020-01-01T00:00:00",
+                "deadline": None,
+            }
+        ],
+        "notes": ["a note"],
+    }
+    request = build_turn_request(db, make_turn_spec(monitors=monitors))
+    assert request.monitors.model_dump() == monitors
 
 
-def test_build_payload_no_subagent_key_by_default(
+def test_build_turn_request_no_subagent_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Consultant payloads stay byte-identical, no `subagent` key, string prompt."""
+    """A consultant turn's request carries no subagent block, and its own
+    string prompt untouched."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    payload = turns._build_payload(*_build_payload_args(), prompt="hi", db=db)
-    assert "subagent" not in payload
-    assert payload["prompt"] == "hi"
+    request = build_turn_request(db, make_turn_spec(prompt="hi"))
+    assert request.subagent is None
+    assert request.prompt == "hi"
 
 
-def test_build_payload_subagent_sets_block_and_prompt_none(
+def test_build_turn_request_subagent_sets_block_and_prompt_none(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -568,14 +565,13 @@ def test_build_payload_subagent_sets_block_and_prompt_none(
         "call_id": "call-1",
         "depth": 1,
     }
-    payload = turns._build_payload(
-        *_build_payload_args(), prompt="", subagent=subagent, db=db
-    )
-    assert payload["subagent"] == subagent
-    assert payload["prompt"] is None
+    spec = make_turn_spec(prompt="", subagent=subagent)
+    request = build_turn_request(db, spec)
+    assert request.subagent.model_dump() == subagent
+    assert request.prompt is None
 
 
-def test_build_payload_subagent_prompt_forwarded_when_present(
+def test_build_turn_request_subagent_prompt_forwarded_when_present(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A resumed child turn carries both a subagent block and a new prompt."""
@@ -587,23 +583,19 @@ def test_build_payload_subagent_prompt_forwarded_when_present(
         "call_id": "call-1",
         "depth": 1,
     }
-    payload = turns._build_payload(
-        *_build_payload_args(), prompt="continue", subagent=subagent, db=db
-    )
-    assert payload["prompt"] == "continue"
+    spec = make_turn_spec(prompt="continue", subagent=subagent)
+    request = build_turn_request(db, spec)
+    assert request.prompt == "continue"
 
 
-def test_build_payload_carries_message_id(
+def test_build_turn_request_carries_message_id(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     message_id = uuid.uuid4()
-    _, _, user_id, history, project_id, workdir = _build_payload_args()
-    payload = turns._build_payload(
-        uuid.uuid4(), message_id, user_id, history, project_id, workdir, db=db
-    )
-    assert payload["message_id"] == str(message_id)
+    request = build_turn_request(db, make_turn_spec(message_id=message_id))
+    assert request.message_id == str(message_id)
 
 
 def test_turn_request_requires_message_id() -> None:
@@ -812,14 +804,16 @@ async def test_start_turn_passes_session_project_into_payload(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workflow_url=project.workflow_url,
-        workdir=project_dir(project),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workflow_url=project.workflow_url,
+            workdir=project_dir(project),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -852,14 +846,16 @@ async def test_start_turn_passes_session_instructions_into_payload(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
-        instructions=session.instructions,
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            instructions=session.instructions,
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -887,14 +883,16 @@ async def test_start_turn_passes_session_active_skill_into_payload(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
-        active_skill=session.active_skill,
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            active_skill=session.active_skill,
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -918,16 +916,30 @@ async def test_start_turn_passes_monitors_into_payload(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
-    monitors = {"armed": [{"id": "m1"}], "notes": []}
+    monitors = {
+        "armed": [
+            {
+                "id": str(uuid.uuid4()),
+                "kind": "run",
+                "subject_id": str(uuid.uuid4()),
+                "name": "m1",
+                "started_at": "2020-01-01T00:00:00",
+                "deadline": None,
+            }
+        ],
+        "notes": [],
+    }
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
-        monitors=monitors,
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            monitors=monitors,
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -961,14 +973,16 @@ async def test_start_turn_with_subagent_sends_block_and_child_token(
         "depth": 1,
     }
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
-        subagent=subagent,
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            subagent=subagent,
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -1026,13 +1040,15 @@ async def test_run_turn_persists_message(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -1071,13 +1087,15 @@ async def test_run_turn_persists_figure_part(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -1122,13 +1140,15 @@ async def test_run_turn_persists_model_messages_and_cache_counts(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -1157,13 +1177,15 @@ async def test_subscriber_never_sees_the_history_event(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1190,13 +1212,15 @@ async def test_upstream_done_not_duplicated(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1226,13 +1250,15 @@ async def test_done_is_emitted_only_after_the_row_is_persisted(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1269,13 +1295,15 @@ async def test_persist_failure_still_cleans_up_registries(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     await asyncio.wait_for(task, 5)
@@ -1343,13 +1371,15 @@ async def test_empty_model_list_ends_turn_with_service_error(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -1368,29 +1398,31 @@ async def test_empty_model_list_ends_turn_with_service_error(
     assert msg.id not in registry._buffers
 
 
-async def test_build_payload_failure_ends_turn_with_internal_error(
+async def test_build_turn_request_failure_ends_turn_with_internal_error(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
-    """A crash while assembling the payload must go through the error/done path."""
+    """A crash while assembling the request must go through the error/done path."""
     test_user, session, msg = seed_streaming_message(db)
 
-    def broken_build_payload(*args, **kwargs):
-        error_message = "payload boom"
+    def broken_build_turn_request(*args, **kwargs):
+        error_message = "request boom"
         raise RuntimeError(error_message)
 
-    monkeypatch.setattr(turns, "_build_payload", broken_build_payload)
+    monkeypatch.setattr(turns, "build_turn_request", broken_build_turn_request)
     monkeypatch.setattr(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -1400,7 +1432,7 @@ async def test_build_payload_failure_ends_turn_with_internal_error(
     assert [e.event for e in events] == ["error", "done"]
     error = events[0]
     assert error.data["kind"] == "internal"
-    assert error.data["message"] == "RuntimeError: payload boom"
+    assert error.data["message"] == "RuntimeError: request boom"
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
@@ -1426,13 +1458,15 @@ async def test_generic_failure_message_is_truncated_and_typed(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     buffer = registry.get_buffer(msg.id)
     task = registry._tasks[msg.id]
@@ -1461,13 +1495,15 @@ async def _run_stream(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=project_dir(session.project),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=project_dir(session.project),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1676,13 +1712,15 @@ async def test_double_cancel_does_not_abort_cleanup(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     await asyncio.sleep(0.01)
@@ -1720,13 +1758,15 @@ async def test_run_turn_titles_the_session_after_a_completed_first_reply(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
@@ -1760,13 +1800,15 @@ async def test_run_turn_emits_done_before_a_slow_title_call_finishes(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1832,13 +1874,15 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=second_msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="anything else?",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=second_msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="anything else?",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[second_msg.id], 5)
 
@@ -1893,13 +1937,15 @@ async def test_run_turn_skips_titling_a_subagent_child_session(
     )
 
     registry.start(
-        session_id=child.id,
-        message_id=child_msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="spawned",
-        project_id=child.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=child.id,
+            message_id=child_msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="spawned",
+            project_id=child.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[child_msg.id], 5)
 
@@ -1934,13 +1980,15 @@ async def test_run_turn_survives_a_failing_title_call(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
     buffer = registry.get_buffer(msg.id)
@@ -1986,13 +2034,15 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     task = registry._tasks[msg.id]
 
@@ -2035,13 +2085,15 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     )
 
     registry.start(
-        session_id=session.id,
-        message_id=msg.id,
-        user_id=test_user.id,
-        history=[],
-        prompt="hi",
-        project_id=session.project_id,
-        workdir=Path("/data/x"),
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 

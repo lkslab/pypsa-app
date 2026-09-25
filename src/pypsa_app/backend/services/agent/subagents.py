@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 # Guards subagent_depth's walk against a stray cycle in the data, well past
 # DEPTH_CAP (mirrors session.py's own bound).
@@ -55,6 +56,7 @@ class DispatchedSubagent:
     monitor_id: uuid.UUID
     depth: int
     model: str | None
+    spec: TurnSpec
 
 
 def subagent_depth(db: Session, session: AgentSession) -> int:
@@ -106,9 +108,16 @@ def dispatch_subagent(
     since a subagent's own model is not independently configurable. Nothing
     here validates ``name`` against the agent-side registry, an unknown name
     settles through the child turn's own refusal, keeping the backend
-    agnostic of the subagent registry. ``arm_monitor`` owns the single
-    transaction's commit, so nothing here commits again after it.
+    agnostic of the subagent registry. One transaction throughout: the child
+    session's own flush, the opening core's flush, and ``arm_monitor``'s
+    commit, so a failure anywhere before that commit leaves no child session
+    behind.
     """
+    # Local import: turn_open's own import chain imports this module (for
+    # subagent_block, which the core needs to build every spec), so a
+    # module-level import here would cycle.
+    from pypsa_app.backend.services.agent.turn_open import open_spec  # noqa: PLC0415
+
     depth = subagent_depth(db, turn.session) + 1
     if depth > DEPTH_CAP:
         msg = f"subagent depth cap of {DEPTH_CAP} exceeded"
@@ -131,7 +140,7 @@ def dispatch_subagent(
     db.add(child)
     db.flush()
 
-    event_message = AgentMessage(
+    event_row = AgentMessage(
         session_id=child.id,
         role="event",
         status="complete",
@@ -140,27 +149,24 @@ def dispatch_subagent(
             "parts": [{"type": "subagent-input", "input": input_data}],
         },
     )
-    assistant_message = AgentMessage(
-        session_id=child.id, role="assistant", parts={}, status="streaming"
-    )
-    db.add_all([event_message, assistant_message])
-    db.flush()
+    spec = open_spec(db, child, event_row, prompt="")
 
     monitor = arm_monitor(
         db,
         session=turn.session,
         kind=MonitorKind.SUBAGENT,
-        subject_id=assistant_message.id,
+        subject_id=spec.message_id,
         name=name,
         message=f"Watching subagent {name}.",
     )
 
     return DispatchedSubagent(
         child_session_id=child.id,
-        child_message_id=assistant_message.id,
+        child_message_id=spec.message_id,
         monitor_id=monitor.id,
         depth=depth,
         model=child.model,
+        spec=spec,
     )
 
 

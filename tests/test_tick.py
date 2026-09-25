@@ -360,9 +360,9 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         message="watching",
     )
 
-    turn_calls: list[dict[str, object]] = []
+    turn_calls: list[object] = []
     turns = TurnRegistry()
-    monkeypatch.setattr(turns, "start", lambda **kwargs: turn_calls.append(kwargs))
+    monkeypatch.setattr(turns, "start", lambda spec: turn_calls.append(spec))
 
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
@@ -378,7 +378,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         )
 
     assert len(turn_calls) == 1
-    assert turn_calls[0]["session_id"] == session.id
+    assert turn_calls[0].session_id == session.id
     with new_session() as fresh:
         fresh_monitor = fresh.get(AgentMonitor, monitor.id)
         assert fresh_monitor.state == MonitorState.FIRED

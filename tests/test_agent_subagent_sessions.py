@@ -10,6 +10,7 @@ ORM-built child trees.
 
 import asyncio
 import uuid
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import httpx
@@ -19,6 +20,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from agent.subagents import DEPTH_CAP
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -160,7 +164,7 @@ def _build_tree(db: Session, user: User, project: Project):
     return parent, parent_msg, child, child_msg, grandchild, grandchild_msg
 
 
-# --- open_turn refusal ---------------------------------------------------
+# --- open_interactive_turn refusal ---------------------------------------------------
 
 
 def test_posting_to_a_child_session_is_409(agent_client, db: Session) -> None:
@@ -541,7 +545,8 @@ def test_subagent_block_raises_when_opening_input_part_is_missing(
 
 def _mint_turn_for_session(db: Session, user: User, session: AgentSession) -> str:
     """A turn token for an already-built ``session``, without going through
-    ``open_turn`` (which refuses to post to a subagent's own child session)."""
+    ``open_interactive_turn`` (which refuses to post to a subagent's own
+    child session)."""
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
@@ -553,7 +558,7 @@ def test_dispatch_creates_child_session_and_rows(
 ) -> None:
     # The real turn never runs here (no agent service is reachable in this
     # test), only the dispatch-time rows this assertion cares about.
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
     user = admin_user(db)
     project = add_project(db, user)
     parent = _add_session(db, user, project)
@@ -605,11 +610,11 @@ def test_dispatch_creates_child_session_and_rows(
     assert drift < 5
 
 
-def test_dispatch_starts_the_child_turn_with_the_expected_kwargs(
+def test_dispatch_starts_the_child_turn_with_the_expected_spec(
     agent_client: TestClient, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[TurnSpec] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
     user = admin_user(db)
     project = add_project(db, user)
     parent = _add_session(db, user, project)
@@ -625,15 +630,15 @@ def test_dispatch_starts_the_child_turn_with_the_expected_kwargs(
 
     assert r.status_code == 201, r.text
     assert len(calls) == 1
-    kwargs = calls[0]
-    assert kwargs["session_id"] == uuid.UUID(r.json()["session_id"])
-    assert kwargs["history"] == []
-    assert kwargs["prompt"] == ""
-    assert kwargs["model"] == "gpt-test"
-    assert kwargs["instructions"] is None
-    assert kwargs["active_skill"] is None
-    assert kwargs["monitors"] is None
-    assert kwargs["subagent"] == {
+    spec = calls[0]
+    assert spec.session_id == uuid.UUID(r.json()["session_id"])
+    assert spec.history == []
+    assert spec.prompt == ""
+    assert spec.model == "gpt-test"
+    assert spec.instructions is None
+    assert spec.active_skill is None
+    assert spec.monitors == {"armed": [], "notes": []}
+    assert spec.subagent == {
         "name": "fixture_scout",
         "input": {"question": "why"},
         "call_id": "c-1",
@@ -644,7 +649,7 @@ def test_dispatch_starts_the_child_turn_with_the_expected_kwargs(
 def test_dispatch_duplicate_call_id_is_409(
     agent_client: TestClient, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
     user = admin_user(db)
     project = add_project(db, user)
     parent = _add_session(db, user, project)
@@ -689,6 +694,59 @@ def test_dispatch_past_the_depth_cap_is_422(
 
     assert r.status_code == 422
     assert r.json()["detail"] == f"subagent depth cap of {DEPTH_CAP} exceeded"
+
+
+def test_dispatch_past_the_depth_cap_leaves_no_child_session_row(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The depth check runs before the child session is even created, so a
+    refused dispatch never creates a stray row."""
+    user = admin_user(db)
+    project = add_project(db, user)
+    _, _, _, _, grandchild, _ = _build_tree(db, user, project)
+    token = _mint_turn_for_session(db, user, grandchild)
+    before = db.query(AgentSession).count()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {}, "call_id": None},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422
+    assert db.query(AgentSession).count() == before
+
+
+def test_dispatch_failure_before_commit_leaves_no_child_session_row(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One transaction throughout dispatch: the child session's own flush,
+    the opening core's flush, and `arm_monitor`'s commit. A failure anywhere
+    before that commit -- here, `arm_monitor` itself raising -- must roll
+    back the whole thing, not strand a child session with nothing watching
+    it."""
+
+    def boom_arm_monitor(*args: object, **kwargs: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.agent.subagents.arm_monitor", boom_arm_monitor
+    )
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    token = _mint_turn_for_session(db, user, parent)
+    before = db.query(AgentSession).count()
+
+    with pytest.raises(RuntimeError):
+        agent_client.post(
+            f"{AGENT_PREFIX}/subagents",
+            json={"name": "fixture_scout", "input": {"question": "why"}},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert db.query(AgentSession).count() == before
 
 
 def test_dispatch_bad_token_is_401(agent_client: TestClient) -> None:
@@ -877,8 +935,10 @@ async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
 
     # Capture the resume turn's start call instead of letting a second real
     # turn run. The reconcile pass below is what fires the two monitors.
-    resume_calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: resume_calls.append(kw))
+    resume_calls: list[TurnSpec] = []
+    monkeypatch.setattr(
+        app.state.turns, "start", lambda spec: resume_calls.append(spec)
+    )
 
     await monitors_module.evaluate_monitors()
     for monitor_id in monitor_ids:
@@ -895,10 +955,10 @@ async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
     await resume_module.start_resume_turn(delivery, app.state.turns)
 
     assert len(resume_calls) == 1
-    kwargs = resume_calls[0]
-    assert kwargs["session_id"] == parent.id
-    assert "the fixture brief text" in kwargs["prompt"]
-    assert "subagent" not in kwargs
+    spec = resume_calls[0]
+    assert spec.session_id == parent.id
+    assert "the fixture brief text" in spec.prompt
+    assert spec.subagent is None
 
     parent_refreshed = db.get(AgentSession, parent.id)
     db.refresh(parent_refreshed)

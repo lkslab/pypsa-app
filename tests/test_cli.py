@@ -17,6 +17,7 @@ import pytest
 from click.testing import CliRunner
 
 from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.networks.registration import (
     register_network_path as real_register_network_path,
 )
@@ -136,7 +137,7 @@ def test_port_and_reload_reach_uvicorn(cli):
 
 def test_local_app_url_pins_the_bound_address(cli):
     cli("--host", "192.0.2.10", "--port", 9100, "--no-browser")
-    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://192.0.2.10:9100"
+    assert os.environ[LOCAL_APP_URL_ENV] == "http://192.0.2.10:9100"
 
 
 @pytest.mark.parametrize("all_interfaces_host", ["0.0.0.0", "::"])
@@ -144,13 +145,13 @@ def test_local_app_url_maps_all_interfaces_host_to_loopback(
     cli, all_interfaces_host: str
 ):
     cli("--host", all_interfaces_host, "--port", 9100, "--no-browser")
-    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://127.0.0.1:9100"
+    assert os.environ[LOCAL_APP_URL_ENV] == "http://127.0.0.1:9100"
 
 
 def test_local_app_url_brackets_a_literal_ipv6_host(cli):
     """A non-all-interfaces IPv6 literal must be bracketed to stay a valid URL."""
     cli("--host", "::1", "--port", 9100, "--no-browser")
-    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://[::1]:9100"
+    assert os.environ[LOCAL_APP_URL_ENV] == "http://[::1]:9100"
 
 
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):

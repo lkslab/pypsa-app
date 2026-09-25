@@ -13,8 +13,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from sqlalchemy import delete, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -23,6 +22,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
     from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 from pypsa_app.backend.database import new_session
@@ -34,15 +34,12 @@ from pypsa_app.backend.models import (
     MonitorState,
     utcnow,
 )
-from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import (
-    monitor_context,
     outcome_text,
     reset_delivered,
     unclaim_delivery,
 )
-from pypsa_app.backend.services.agent.subagents import subagent_block
-from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.agent.turn_open import TurnInProgressError, open_spec
 
 logger = logging.getLogger(__name__)
 
@@ -141,30 +138,27 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
 
 
 class _Prepared(NamedTuple):
-    """A successfully built delivery: the kwargs for ``TurnRegistry.start``
-    plus the event message's own id (not one of ``kwargs``, which is spread
-    verbatim into ``start``), needed only to delete the pair if ``start``
-    itself then fails.
+    """A successfully built delivery: the spec for ``TurnRegistry.start`` plus
+    the event message's own id (not one of ``spec``'s fields), needed only to
+    delete the pair if ``start`` itself then fails.
     """
 
-    kwargs: dict[str, Any]
+    spec: TurnSpec
     event_message_id: uuid.UUID
 
 
 def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
-    """Build the event message and turn-start kwargs for one delivery, run in
+    """Build the event message and turn-opening spec for one delivery, run in
     a thread.
 
     Returns None when the session was deleted in the window between claiming
     and this call, when a streaming row already occupies it (a user message
-    opened its own turn in that same window, caught as the pair-inserting
-    commit's ``IntegrityError`` against the partial unique index), or when
-    building the turn's context fails after the event/assistant pair already
-    committed; the latter two un-claim first (deleting the pair too, in the
-    last case) so the outcome is redelivered clean on the next tick instead
-    of lost or duplicated. A failure before that commit propagates instead,
-    for ``start_resume_turn``'s own catch to un-claim with no pair to clean
-    up.
+    opened its own turn in that same window, caught by the core's own
+    ``TurnInProgressError``), or when building the turn's context fails; the
+    core only flushes, never commits, so either failure leaves nothing
+    committed here to clean up beyond un-claiming the monitors. A failure
+    before the core is even reached propagates instead, for
+    ``start_resume_turn``'s own catch to un-claim with no pair to clean up.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
@@ -182,82 +176,32 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
         parts += [_ref_part(monitor) for monitor in ordered]
 
         # An "event" turn, a system-styled chat row the model still reads as user.
-        user_message = AgentMessage(
+        event_row = AgentMessage(
             session_id=session.id,
             role="event",
             parts={"version": 1, "parts": parts},
         )
-        assistant_message = AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
-        db.add_all([user_message, assistant_message])
-        session.updated_at = utcnow()
         try:
-            db.commit()
-        except IntegrityError:
+            spec = open_spec(db, session, event_row, prompt=text)
+        except TurnInProgressError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
             return None
-        db.refresh(session)
-        event_message_id = user_message.id
-        assistant_message_id = assistant_message.id
-
-        try:
-            history = build_history(session)
-            # After the event message is written, so the still-claimed
-            # monitors (already stamped delivered by claim_deliveries) never
-            # resurface as notes here, only what settled since carries one.
-            # Its own claims on those other monitors commit inline, so a
-            # failure here leaves them pending, not part of this delivery's
-            # cleanup below.
-            monitors = monitor_context(db, session)
-            project = session.project
-            block = subagent_block(db, session)
         except Exception:
             logger.warning(
-                "Delivery context build failed for session %s, deleting its"
-                " event pair and un-claiming",
+                "Delivery context build failed for session %s, un-claiming",
                 delivery.session_id,
                 exc_info=True,
             )
-            # Discard first: monitor_context claims settled monitors as it
-            # goes and only commits once it finishes building every note, so
-            # a raise partway through leaves those UPDATEs pending in this
-            # same session, on monitors that are no part of this delivery.
-            # Committing them alongside our own cleanup below would claim
-            # them without ever delivering their outcome.
             db.rollback()
-            db.execute(
-                delete(AgentMessage).where(
-                    AgentMessage.id.in_([event_message_id, assistant_message_id])
-                )
-            )
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
             return None
 
-        kwargs: dict[str, Any] = {
-            "session_id": session.id,
-            "message_id": assistant_message_id,
-            "user_id": session.user_id,
-            "history": history,
-            "prompt": text,
-            "project_id": session.project_id,
-            "workflow_url": project.workflow_url,
-            "workdir": project_dir(project),
-            "model": session.model,
-            "instructions": session.instructions,
-            "active_skill": session.active_skill,
-            "monitors": monitors,
-        }
-        # A resumed subagent (depth-1+) needs its dispatch block replayed so
-        # the child turn still knows which subagent it is. A consultant
-        # session has none, so the key is left out rather than sent as None.
-        if block is not None:
-            kwargs["subagent"] = block
-
-        return _Prepared(kwargs=kwargs, event_message_id=event_message_id)
+        event_message_id = event_row.id
+        db.commit()
+        return _Prepared(spec=spec, event_message_id=event_message_id)
 
 
 async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
@@ -282,7 +226,7 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
     if prepared is None:
         return
     try:
-        turns.start(**prepared.kwargs)
+        turns.start(prepared.spec)
     except Exception:
         logger.warning(
             "Delivery turn start failed for session %s",
@@ -292,5 +236,5 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
         await asyncio.to_thread(
             unclaim_delivery,
             delivery.monitor_ids,
-            [prepared.event_message_id, prepared.kwargs["message_id"]],
+            [prepared.event_message_id, prepared.spec.message_id],
         )

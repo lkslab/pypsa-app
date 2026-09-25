@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -39,7 +41,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
-from pypsa_app.backend.services.agent.turns import open_turn
+from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import new_flow_run
@@ -168,14 +170,16 @@ def add_network(db: Session, *, project: Project, run: Run, name: str):
     return _add_network_row(db, project, name=name, source_run_id=run.id)
 
 
-def _capture_start_turn(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+def _capture_start_turn(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> list[TurnSpec]:
+    calls: list[TurnSpec] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
     return calls
 
 
 def _make_ready(db: Session) -> None:
-    """Store a usable model config, the precondition `open_turn` checks
+    """Store a usable model config, the precondition `open_interactive_turn` checks
     (through `agent_capability`) before it will open a turn at all."""
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "m1")
@@ -1404,8 +1408,8 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     assert {p["run_id"] for p in run_ref_parts} == {str(run_a.id), str(run_b.id)}
     assert assistant_msg.status == "streaming"
     assert len(calls) == 1
-    assert calls[0]["session_id"] == session.id
-    assert calls[0]["message_id"] == assistant_msg.id
+    assert calls[0].session_id == session.id
+    assert calls[0].message_id == assistant_msg.id
 
 
 async def test_start_resume_turn_session_gone_returns_without_writing(
@@ -1428,7 +1432,7 @@ async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimabl
     that fails the same way again must not pile up a second pair on top of
     the first, and one that succeeds must produce exactly one pair."""
 
-    def boom_start(**_kwargs: object) -> None:
+    def boom_start(_spec: object) -> None:
         msg = "boom"
         raise RuntimeError(msg)
 
@@ -1653,9 +1657,9 @@ async def test_start_resume_turn_subagent_fired_inserts_ref_and_starts_turn(
         }
     ]
     assert len(calls) == 1
-    assert calls[0]["session_id"] == session.id
+    assert calls[0].session_id == session.id
     # `session` is itself a consultant, no dispatch ever spawned it.
-    assert "subagent" not in calls[0]
+    assert calls[0].subagent is None
 
 
 async def test_start_resume_turn_two_subagents_coalesce_into_one_event_and_turn(
@@ -1738,21 +1742,21 @@ async def test_start_resume_turn_on_a_depth_one_child_carries_its_subagent_block
     await resume_module.start_resume_turn(delivery, app.state.turns)
 
     assert len(calls) == 1
-    kwargs = calls[0]
-    assert kwargs["session_id"] == resumed_child.id
-    assert kwargs["subagent"] == {
+    spec = calls[0]
+    assert spec.session_id == resumed_child.id
+    assert spec.subagent == {
         "name": "researcher",
         "input": {"question": "why"},
         "call_id": "call-1",
         "depth": 1,
     }
-    assert "nested" in kwargs["prompt"]
+    assert "nested" in spec.prompt
 
 
-# --- monitor_context / open_turn ------------------------------------------
+# --- monitor_context / open_interactive_turn ------------------------------------------
 
 
-async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
+async def test_open_interactive_turn_stamps_a_cleared_note_delivered(
     app: FastAPI, db: Session
 ) -> None:
     _make_ready(db)
@@ -1782,7 +1786,7 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
     assert cleared.state == MonitorState.CLEARED
     assert cleared.delivered_at is None
 
-    opened = open_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi")
 
     assert opened.monitors["armed"] == [
         {
@@ -1804,13 +1808,13 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
         message.status = "complete"
     db.commit()
 
-    opened_again = open_turn(db, session, "and now?")
+    opened_again = open_interactive_turn(db, session, "and now?")
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
 
 
-async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
+async def test_open_interactive_turn_deleted_run_note_says_deleted_not_cancelled(
     app: FastAPI, db: Session
 ) -> None:
     """A monitor cleared because its run row is gone must say so, not the
@@ -1832,14 +1836,16 @@ async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
     assert monitor.state == MonitorState.CLEARED
     assert monitor.outcome == {"status": "deleted"}
 
-    opened = open_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi")
 
     assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
     assert "deleted" in opened.monitors["notes"][0]
     assert "cancelled" not in opened.monitors["notes"][0]
 
 
-def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> None:
+def test_open_interactive_turn_leaves_armed_monitors_armed(
+    app: FastAPI, db: Session
+) -> None:
     """A user message never clears an armed monitor, only the tick does."""
     _make_ready(db)
     user = add_user(db)
@@ -1855,14 +1861,14 @@ def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> Non
         message="watching",
     )
 
-    open_turn(db, session, "hi")
+    open_interactive_turn(db, session, "hi")
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
     assert monitor.delivered_at is None
 
 
-async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivered(
+async def test_open_interactive_turn_fired_monitor_becomes_a_note_not_redelivered(
     app: FastAPI, db: Session
 ) -> None:
     """A monitor the tick fired but never delivered (no live reconcile pass
@@ -1886,7 +1892,7 @@ async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivere
     assert monitor.state == MonitorState.FIRED
     assert monitor.delivered_at is None
 
-    opened = open_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi")
 
     assert len(opened.monitors["notes"]) == 1
     assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
@@ -1935,7 +1941,9 @@ async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
 ) -> None:
     """Simulates the race directly, `monitor_context` (a turn opening) reaches
     a fired monitor first and claims it as a note, so the tick's
-    `claim_deliveries` must not also deliver it."""
+    `claim_deliveries` must not also deliver it. `monitor_context` itself only
+    flushes; a caller commits, same as `open_spec` does around it in the real
+    opening path."""
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -1953,6 +1961,7 @@ async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
     assert monitor.state == MonitorState.FIRED
 
     context = monitors_module.monitor_context(db, session)
+    db.commit()
     assert context["notes"] == [monitors_module.outcome_text(db, monitor)]
 
     assert monitors_module.claim_deliveries() == []
@@ -1995,7 +2004,7 @@ async def test_start_resume_turn_monitors_lists_still_armed_excludes_claimed(
     await resume_module.start_resume_turn(delivery, app.state.turns)
 
     assert len(calls) == 1
-    monitors_ctx = calls[0]["monitors"]
+    monitors_ctx = calls[0].monitors
     assert monitors_ctx["notes"] == []
     assert [m["id"] for m in monitors_ctx["armed"]] == [str(monitor_b.id)]
 

@@ -57,8 +57,9 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
-from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
-from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
+from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
+from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.projects.workdir import create_session_dir
 
 router = APIRouter()
 
@@ -313,8 +314,8 @@ async def post_message(
 ) -> TurnStartedResponse:
     """Async on purpose. turns.start needs the running event loop, and a sync
     route would execute in a threadpool thread without one. Every DB touch
-    behind the refusals and the new message pair happens in `open_turn`,
-    off the loop.
+    behind the refusals and the new message pair happens in
+    `open_interactive_turn`, off the loop.
 
     Starting a turn demands EDITOR on the session's project, not just
     ownership. A caller demoted to viewer since the session was created still
@@ -327,25 +328,12 @@ async def post_message(
         not_found="Session not found",
         request=request,
     )
-    # open_turn resolves the assistant's capability, which may fetch the
-    # provider's model list; run_in_threadpool keeps that blocking call off the
-    # event loop this async route runs on.
-    opened = await run_in_threadpool(open_turn, db, session, body.content)
-    turns.start(
-        session_id=session.id,
-        message_id=opened.message_id,
-        user_id=user.id,
-        history=opened.history,
-        prompt=body.content,
-        project_id=session.project_id,
-        workflow_url=session.project.workflow_url,
-        workdir=project_dir(session.project),
-        model=session.model,
-        instructions=session.instructions,
-        active_skill=session.active_skill,
-        monitors=opened.monitors,
-    )
-    return TurnStartedResponse(message_id=opened.message_id)
+    # open_interactive_turn resolves the assistant's capability, which may
+    # fetch the provider's model list; run_in_threadpool keeps that blocking
+    # call off the event loop this async route runs on.
+    spec = await run_in_threadpool(open_interactive_turn, db, session, body.content)
+    turns.start(spec)
+    return TurnStartedResponse(message_id=spec.message_id)
 
 
 @router.get("/sessions/{session_id}/events")

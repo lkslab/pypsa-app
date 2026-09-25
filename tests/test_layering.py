@@ -202,7 +202,7 @@ def test_monitor_rows_are_written_only_by_monitors() -> None:
 
 _TURN_OPENER_ALLOWED_FILES = frozenset(
     {
-        "pypsa_app/backend/services/agent/turns.py",
+        "pypsa_app/backend/services/agent/turn_open.py",
         "pypsa_app/backend/services/agent/resume.py",
         "pypsa_app/backend/services/agent/subagents.py",
     }
@@ -225,10 +225,11 @@ def _agent_message_constructor_calls(path: Path) -> set[str]:
 
 def test_agent_messages_are_created_only_by_turn_openers() -> None:
     """`AgentMessage(...)` is constructed only where a turn is opened, in
-    `turns.py` (a posted turn), `resume.py` (a resume turn) and `subagents.py`
-    (a child dispatch). A new construction site anywhere else, or one that
-    regresses back to `session.py` now that `open_turn` moved out of it, is
-    caught here instead of drifting back silently.
+    `turn_open.py` (the shared core, and a posted turn's own prompt row),
+    `resume.py` (a resume turn's event row) and `subagents.py` (a child
+    dispatch's event row). A new construction site anywhere else, or one that
+    regresses back to `session.py` now that `open_interactive_turn` moved out
+    of it, is caught here instead of drifting back silently.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits

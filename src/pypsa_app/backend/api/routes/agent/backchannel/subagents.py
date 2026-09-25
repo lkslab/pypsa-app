@@ -21,7 +21,6 @@ from pypsa_app.backend.services.agent.subagents import (
     settle_dispatch_failure,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.projects.workdir import project_dir
 
 logger = logging.getLogger(__name__)
 
@@ -56,26 +55,7 @@ async def create_subagent_dispatch(
         call_id=body.call_id,
     )
     try:
-        turns.start(
-            session_id=dispatched.child_session_id,
-            message_id=dispatched.child_message_id,
-            user_id=user.id,
-            history=[],
-            prompt="",
-            subagent={
-                "name": body.name,
-                "input": body.input,
-                "call_id": body.call_id,
-                "depth": dispatched.depth,
-            },
-            project_id=project.id,
-            workflow_url=project.workflow_url,
-            workdir=project_dir(project),
-            model=dispatched.model,
-            instructions=None,
-            active_skill=None,
-            monitors=None,
-        )
+        turns.start(dispatched.spec)
     except Exception:
         logger.warning(
             "Subagent turn start failed, settling child message to interrupted",
