@@ -30,11 +30,20 @@ ADD https://pixi.sh/install.sh /pixi-installer.sh
 RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
     sh /pixi-installer.sh && rm /pixi-installer.sh
 
+# ubuntu:24.04 ships a built-in `ubuntu` user at uid 1000; remove it first so
+# `hpc` can take that uid instead. It must match the app containers'
+# `appuser` (also uid 1000): the api/prefect-worker entrypoints `chown -R`
+# every rw child of /data to appuser at boot, and the fixture shares
+# data/slurm-fixture/pixi-cache through a bind mount, so a uid mismatch would
+# leave `hpc` unable to write the cache on a cold-cache pixi install on a
+# real-uid Linux host (Docker Desktop on macOS masks this).
+RUN userdel -r ubuntu
+
 # useradd locks the password field (`!`) by default and sshd refuses even
 # pubkey logins for a locked account (UsePAM is off here, so this is sshd's
 # own check, not PAM's). `*` unlocks it without any matchable hash, so no
 # password path opens regardless of PAM's nullok.
-RUN useradd -m -s /bin/bash hpc && usermod -p '*' hpc
+RUN useradd -m -u 1000 -s /bin/bash hpc && usermod -p '*' hpc
 
 COPY slurm.conf /etc/slurm/slurm.conf
 COPY cgroup.conf /etc/slurm/cgroup.conf

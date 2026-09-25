@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import tempfile
 import time
 from pathlib import Path, PurePosixPath
@@ -103,16 +104,19 @@ def _ssh_control_root() -> Path:
     would let another local user pre-create it, plant a symlink, or leave
     behind a directory ssh's own `ControlPath` checks never notice, then
     race this process's mux socket. Refuses outright rather than adopting
-    either.
+    either. The check runs after `mkdir`, via `lstat` (which does not follow
+    a symlink), rather than before it: a check-then-mkdir order leaves a
+    window for a symlink planted between the two, which `mkdir(exist_ok=True)`
+    and a follow-on `stat()` would both silently follow.
     """
     root = Path(tempfile.gettempdir()) / f"pypsa-app-ssh-{os.getuid()}"
-    if root.is_symlink():
-        msg = f"refusing ssh control root {root}: it is a symlink"
-        raise ComputeError(500, msg)
     root.mkdir(mode=0o700, exist_ok=True)
-    owner = root.stat().st_uid
-    if owner != os.getuid():
-        msg = f"refusing ssh control root {root}: owned by uid {owner}"
+    st = os.lstat(root)
+    if not stat.S_ISDIR(st.st_mode):
+        msg = f"refusing ssh control root {root}: not a directory"
+        raise ComputeError(500, msg)
+    if st.st_uid != os.getuid():
+        msg = f"refusing ssh control root {root}: owned by uid {st.st_uid}"
         raise ComputeError(500, msg)
     return root
 

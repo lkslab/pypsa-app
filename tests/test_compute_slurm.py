@@ -26,6 +26,7 @@ from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
     SlurmSshComputeBackend,
+    _ssh_control_root,
 )
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from pypsa_app.backend.settings import settings
@@ -115,8 +116,8 @@ def test_from_spec_keeps_the_control_dir_off_the_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`from_spec`'s control dir sits under this process's own temp dir,
-    never the app's data dir, and its ControlPath uses a fixed `mux` filename
-    rather than `%C`.
+    never the app's data dir, and its ControlPath is a short digest of the
+    target rather than a fixed name or `%C`.
     """
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     key_path = tmp_path / "id_ed25519"
@@ -144,7 +145,26 @@ def test_from_spec_keeps_the_control_dir_off_the_data_dir(
         for option in backend._session.ssh_options()
         if option.startswith("ControlPath=")
     )
-    assert control_path_option == f"ControlPath={control_dir}/mux"
+    control_path = control_path_option.removeprefix("ControlPath=")
+    assert control_path.startswith(f"{control_dir}/")
+    assert "mux-" in control_path
+    assert control_path == f"{control_dir}/mux-{backend._session._mux_key()}"
+
+
+def test_ssh_control_root_refuses_a_planted_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlinked control root, planted before this process ever runs,
+    fails the post-`mkdir` `lstat` check rather than being silently followed.
+    """
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    root = tmp_path / f"pypsa-app-ssh-{os.getuid()}"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    root.symlink_to(elsewhere)
+
+    with pytest.raises(ComputeError):
+        _ssh_control_root()
 
 
 def _wait_for_exit(

@@ -9,6 +9,7 @@ pulling the workdir. Nothing here knows about jobs or workdirs.
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import shlex
 from typing import TYPE_CHECKING
@@ -68,16 +69,26 @@ class SshSession:
             self._spec.key_path,
             "-o",
             "ControlMaster=auto",
-            # A fixed name, not `%C` (ssh's hash of host/user/port): one
-            # `control_dir` is already one spec's own directory, so `%C`
-            # would only add length, and macOS's 104-byte sun_path limit
-            # leaves no room for its 40 hex characters on top of a long
-            # tempdir (e.g. `/var/folders/.../T`).
+            # Not a fixed `mux` name, and not `%C` (ssh's own 40-hex-char
+            # hash of host/user/port) either: `ControlPersist=600` keeps the
+            # ControlMaster alive well after this process rebuilds the spec
+            # from `BACKENDS_FILE`, so a socket name keyed only on
+            # `control_dir` (one spec's own directory, named by backend)
+            # would let an edited `host`/`user` under an unchanged backend
+            # name mux over a surviving master onto the wrong target. A
+            # short digest of the target restores that identity guard while
+            # keeping macOS's 104-byte sun_path budget, which a long tempdir
+            # (e.g. `/var/folders/.../T`) leaves little room in.
             "-o",
-            f"ControlPath={self._control_dir}/mux",
+            f"ControlPath={self._control_dir}/mux-{self._mux_key()}",
             "-o",
             "ControlPersist=600",
         ]
+
+    def _mux_key(self) -> str:
+        """First 10 hex characters of `sha256(target)`, short enough to fit
+        the ControlPath's sun_path budget alongside a long tempdir."""
+        return hashlib.sha256(self.target.encode()).hexdigest()[:10]
 
     def _invoke(
         self, argv: Sequence[str], *, timeout: float, check: bool = True
