@@ -264,24 +264,55 @@ class TestBuildWrapperScriptWithHeartbeat:
         assert "heartbeat" not in script
         assert "HEARTBEAT_PID" not in script
 
+    def test_default_output_byte_identical_to_the_heartbeat_free_script(self):
+        script = self._build(heartbeat_interval=None)
+        assert script == (
+            "#!/bin/bash\n"
+            "CTL=/work/project/.pypsa-app/runs/job-1\n"
+            'echo $$ > "$CTL/pid"\n'
+            'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "LOGGER_ARGS=()\n"
+            'if /opt/pixi run python -c "import snakemake_logger_plugin_pypsa_app" '
+            ">/dev/null 2>&1; then\n"
+            "    LOGGER_ARGS=(\n"
+            '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
+            "    )\n"
+            "fi\n"
+            '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
+            '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
+            '    >> "$CTL/stdout.log" 2>&1\n'
+            'echo $? > "$CTL/exitcode"\n'
+        )
+
     def test_touch_loop_present_with_interval_set(self):
         script = self._build(heartbeat_interval=5)
-        assert 'while :; do touch "$CTL/heartbeat"; sleep 5; done' in script
+        assert (
+            'while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; sleep 5; done'
+            in script
+        )
+
+    def test_touch_loop_condition_checks_the_wrappers_own_pid(self):
+        # `$$` inside the subshell is the parent shell's pid (the wrapper
+        # itself, not the subshell), so the loop stops on its own once the
+        # wrapper dies even without an explicit kill (a targeted kill, OOM,
+        # SIGINT of just the wrapper process).
+        script = self._build()
+        assert 'while kill -0 "$$" 2>/dev/null; do' in script
 
     def test_touch_loop_backgrounded_and_pid_recorded(self):
         script = self._build()
         assert (
-            '( while :; do touch "$CTL/heartbeat"; sleep 5; done ) &\n'
-            "HEARTBEAT_PID=$!\n" in script
+            '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
+            "sleep 5; done ) &\nHEARTBEAT_PID=$!\n" in script
         )
 
     def test_touch_loop_starts_right_after_the_pid_line(self):
         script = self._build()
         lines = script.splitlines()
         pid_index = lines.index('echo $$ > "$CTL/pid"')
-        assert (
-            lines[pid_index + 1]
-            == '( while :; do touch "$CTL/heartbeat"; sleep 5; done ) &'
+        assert lines[pid_index + 1] == (
+            '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
+            "sleep 5; done ) &"
         )
         assert lines[pid_index + 2] == "HEARTBEAT_PID=$!"
 

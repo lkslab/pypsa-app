@@ -18,10 +18,13 @@ predecessor in this same workdir left behind, so it never blocks this run
 from starting (`ShellBackend.create` already refuses a second run while a
 sibling is still `running`, so this can never race a live one). With
 `heartbeat_interval` set, a background subshell touches a heartbeat file in
-the control directory on that period, sharing the wrapper's process group so
-a group kill takes it down too, and is stopped right before the exit-code
-file is written; a remote backend with no live-process check of its own
-reads that file's mtime as its liveness signal.
+the control directory on that period, is stopped right before the exit-code
+file is written, and also checks the wrapper's own pid (`$$` inside the
+subshell, its parent shell) with `kill -0` each cycle so it exits on its own
+if the wrapper dies without taking it down first (a targeted kill, OOM,
+SIGINT), rather than touching the file forever; a remote backend with no
+live-process check of its own reads that file's mtime as its liveness
+signal.
 """
 
 from __future__ import annotations
@@ -71,11 +74,14 @@ def build_wrapper_script(
     `--configfile`, and removes the per-job storage subdir after snakemake
     exits. With `heartbeat_interval` set, right after the pid line a
     backgrounded subshell loops `touch`ing a heartbeat file on that period
-    (seconds) and its pid is recorded, so it can be stopped later. Both the
-    cache cleanup and the heartbeat stop happen after snakemake's own exit
-    status is saved to a shell variable first, so neither's own (always
-    successful) exit status can ever overwrite it, and both happen before the
-    exit-code file is written (still the script's last write).
+    (seconds) for as long as the wrapper's own pid (`$$` inside the subshell,
+    its parent shell) is alive, checked each cycle with `kill -0`, so it
+    exits on its own if the wrapper dies without an explicit kill; its own
+    pid is also recorded, so it can be stopped explicitly too. Both the cache
+    cleanup and the heartbeat stop happen after snakemake's own exit status
+    is saved to a shell variable first, so neither's own (always successful)
+    exit status can ever overwrite it, and both happen before the exit-code
+    file is written (still the script's last write).
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)
@@ -86,7 +92,7 @@ def build_wrapper_script(
     heartbeat_kill = ""
     if heartbeat_interval is not None:
         heartbeat_setup = (
-            f'( while :; do touch "$CTL/{HEARTBEAT_FILE}"; '
+            f'( while kill -0 "$$" 2>/dev/null; do touch "$CTL/{HEARTBEAT_FILE}"; '
             f"sleep {heartbeat_interval}; done ) &\n"
             "HEARTBEAT_PID=$!\n"
         )
