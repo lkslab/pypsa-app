@@ -147,6 +147,12 @@ def test_local_app_url_maps_all_interfaces_host_to_loopback(
     assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://127.0.0.1:9100"
 
 
+def test_local_app_url_brackets_a_literal_ipv6_host(cli):
+    """A non-all-interfaces IPv6 literal must be bracketed to stay a valid URL."""
+    cli("--host", "::1", "--port", 9100, "--no-browser")
+    assert os.environ["PYPSA_APP_LOCAL_APP_URL"] == "http://[::1]:9100"
+
+
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
     cli("--data-dir", tmp_path, "--no-browser")
     assert os.environ["DATA_DIR"] == str(tmp_path)

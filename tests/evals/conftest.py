@@ -39,6 +39,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent.turns import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 if TYPE_CHECKING:
@@ -114,7 +115,9 @@ class _ReadySignalServer(uvicorn.Server):
 
 
 @pytest.fixture
-async def live_base_url(app: "FastAPI") -> AsyncIterator[str]:
+async def live_base_url(
+    app: "FastAPI", monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
     The model's own tool calls (`write_file`, `attach_figure`, ...) are real
@@ -127,6 +130,12 @@ async def live_base_url(app: "FastAPI") -> AsyncIterator[str]:
     letting a turn build its own). Runs in a background thread with its own
     event loop -- `uvicorn.Server.serve` is a blocking `asyncio.run`, and this
     fixture's own loop is busy running the test.
+
+    Local mode resolves the turn's own `app_base_url` from
+    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turns.py::resolve_app_url`),
+    not from this fixture's return value, so it is repinned here to the
+    actual bound port -- the global test default (conftest's `_local_app_url`)
+    names a fixed, unbound port 8000 that nothing here listens on.
     """
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     ready = threading.Event()
@@ -141,7 +150,9 @@ async def live_base_url(app: "FastAPI") -> AsyncIterator[str]:
             )
             raise RuntimeError(msg)
         port = server.servers[0].sockets[0].getsockname()[1]
-        yield f"http://127.0.0.1:{port}"
+        base_url = f"http://127.0.0.1:{port}"
+        monkeypatch.setenv(LOCAL_APP_URL_ENV, base_url)
+        yield base_url
     finally:
         server.should_exit = True
         thread.join(timeout=10)

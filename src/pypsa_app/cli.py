@@ -116,6 +116,8 @@ def main(
     # mode reads it), and it must survive the --reload subprocess, so it goes
     # through the environment rather than an in-process value.
     loopback_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
+    if ":" in loopback_host:  # a literal IPv6 address needs bracketing in a URL
+        loopback_host = f"[{loopback_host}]"
     os.environ["PYPSA_APP_LOCAL_APP_URL"] = f"http://{loopback_host}:{port}"
 
     if not server_mode and not no_browser:
