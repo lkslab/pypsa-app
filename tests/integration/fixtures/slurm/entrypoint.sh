@@ -1,7 +1,7 @@
 #!/bin/bash
-# Boots the single-node fixture cluster: munge, slurmctld, slurmd, then sshd
-# as the foreground process. Runs as root; sshd and slurmd both need it to
-# switch to the calling/job user.
+# Boots the single-node fixture cluster: munge, mariadb, slurmdbd, slurmctld,
+# slurmd, then sshd as the foreground process. Runs as root; sshd and slurmd
+# both need it to switch to the calling/job user.
 #
 # slurmd initializes a cgroup context unconditionally (independent of
 # ProctrackType/TaskPlugin), so the container needs a writable, private cgroup
@@ -34,6 +34,42 @@ chmod 400 /etc/munge/munge.key
 mkdir -p /run/munge
 chown munge:munge /run/munge
 runuser -u munge -- /usr/sbin/munged
+
+# The mariadb-server package already runs mariadb-install-db as part of its
+# own postinst, so /var/lib/mysql carries an initialized data directory baked
+# into the image layer itself; there is no separate volume, so every container
+# boots from that exact same layer, and there is nothing left to initialize
+# here beyond the runtime socket directory (/run is never persisted).
+mkdir -p /run/mysqld
+chown mysql:mysql /run/mysqld
+runuser -u mysql -- /usr/sbin/mariadbd --datadir=/var/lib/mysql &
+for i in $(seq 1 30); do
+  mysqladmin ping >/dev/null 2>&1 && break
+  sleep 1
+done
+mysql -u root <<'SQL'
+CREATE DATABASE IF NOT EXISTS slurm_acct_db;
+CREATE USER IF NOT EXISTS 'slurm'@'localhost' IDENTIFIED BY 'slurm-fixture';
+GRANT ALL ON slurm_acct_db.* TO 'slurm'@'localhost';
+SQL
+
+# slurmdbd.conf sets SlurmUser=slurm; slurmdbd reads the config as root (it
+# needs the 600 permissions check to pass, see the Dockerfile) then drops to
+# that user for the rest of its life, same shape as slurmctld/slurmd below.
+/usr/sbin/slurmdbd
+
+# snakemake-executor-plugin-slurm's only status source is `sacct`, which needs
+# the fixture cluster registered in slurmdbd's association database; there is
+# no separate readiness probe for slurmdbd in this Slurm version (sacctmgr has
+# no `ping`), so retrying the registration call is also the wait for it to be
+# up. A second boot (or a retry after a transient failure) hits "already
+# exists" instead of "Adding Cluster", which is just as good a sign it is up.
+for i in $(seq 1 30); do
+  if sacctmgr -i add cluster slurm-fixture 2>&1 | grep -qE "Adding Cluster|already exists"; then
+    break
+  fi
+  sleep 1
+done
 
 mkdir -p /scratch/pypsa-app /var/cache/pixi
 chown hpc:hpc /scratch/pypsa-app /var/cache/pixi
