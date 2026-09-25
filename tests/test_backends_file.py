@@ -173,6 +173,78 @@ def test_launcher_url_must_be_http_or_https(tmp_path: Path) -> None:
         load_backends_file(path)
 
 
+# --- SlurmSshBackendSpec env-reference expansion ----------------------------
+
+
+def test_slurm_ssh_expands_env_references_in_every_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SSH_HOST", "hpc.example.com")
+    monkeypatch.setenv("SSH_USER", "runner")
+    monkeypatch.setenv("SSH_KEY", "/keys/hpc")
+    monkeypatch.setenv("SSH_KNOWN_HOSTS", "/keys/known_hosts")
+    monkeypatch.setenv("SSH_ROOT", "/scratch/runner")
+    monkeypatch.setenv("SSH_PIXI", "/opt/pixi/bin/pixi")
+    monkeypatch.setenv("SSH_PARTITION", "gpu")
+    monkeypatch.setenv("SSH_ACCOUNT", "acct-1")
+    monkeypatch.setenv("SSH_ARG", "--cores=4")
+    monkeypatch.setenv("SSH_EXCLUDE", "results/tmp")
+
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: ${SSH_HOST}
+            user: ${SSH_USER}
+            key_path: ${SSH_KEY}
+            known_hosts: ${SSH_KNOWN_HOSTS}
+            remote_root: ${SSH_ROOT}
+            pixi_path: ${SSH_PIXI}
+            partition: ${SSH_PARTITION}
+            account: ${SSH_ACCOUNT}
+            snakemake_args: ["${SSH_ARG}", "--jobs=8"]
+            pull_exclude: ["${SSH_EXCLUDE}"]
+        """,
+    )
+
+    (spec,) = load_backends_file(path)
+    assert isinstance(spec, SlurmSshBackendSpec)
+    assert spec.host == "hpc.example.com"
+    assert spec.user == "runner"
+    assert spec.key_path == "/keys/hpc"
+    assert spec.known_hosts == "/keys/known_hosts"
+    assert spec.remote_root == "/scratch/runner"
+    assert spec.pixi_path == "/opt/pixi/bin/pixi"
+    assert spec.partition == "gpu"
+    assert spec.account == "acct-1"
+    assert spec.snakemake_args == ["--cores=4", "--jobs=8"]
+    assert spec.pull_exclude == ["results/tmp"]
+
+
+def test_slurm_ssh_unset_env_reference_raises_naming_it(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: ${DOES_NOT_EXIST_VAR}
+            user: runner
+            key_path: /keys/hpc
+            known_hosts: /keys/known_hosts
+            remote_root: /scratch/runner
+        """,
+    )
+
+    with pytest.raises(
+        BackendsFileError,
+        match="references unset environment variable DOES_NOT_EXIST_VAR",
+    ):
+        load_backends_file(path)
+
+
 # --- settings --------------------------------------------------------------
 
 

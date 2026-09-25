@@ -260,6 +260,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
 ### src/pypsa_app/backend/services/statistics
 
