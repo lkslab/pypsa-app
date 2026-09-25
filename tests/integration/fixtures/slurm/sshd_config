@@ -4,6 +4,8 @@ Port 22
 HostKey /etc/ssh/ssh_host_ed25519_key
 
 PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
 PubkeyAuthentication yes
 PermitRootLogin no
 StrictModes yes

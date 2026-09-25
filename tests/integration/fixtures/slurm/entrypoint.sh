@@ -23,10 +23,11 @@ install -o hpc -g hpc -m 600 /run/slurm-fixture/id_ed25519.pub /home/hpc/.ssh/au
 chown hpc:hpc /home/hpc/.ssh
 chmod 700 /home/hpc/.ssh
 
-# The munge package creates the munge user and its key directory but not a
-# key; slurmctld/slurmd refuse to start without a working munge socket.
+# The munge package generates /etc/munge/munge.key at install; the guard
+# only covers an image or mount without one, since slurmctld/slurmd refuse
+# to start without a working munge socket.
 if [ ! -f /etc/munge/munge.key ]; then
-  /usr/sbin/create-munge-key -f
+  /usr/sbin/mungekey --create
 fi
 chown munge:munge /etc/munge/munge.key
 chmod 400 /etc/munge/munge.key
