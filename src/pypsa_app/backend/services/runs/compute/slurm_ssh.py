@@ -166,6 +166,8 @@ class SlurmSshComputeBackend:
             check=False,
             timeout=_CONTROL_TIMEOUT,
         )
+        if listing.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, listing.stderr.strip())
         for raw_name in listing.stdout.splitlines():
             name = raw_name.strip()
             if not name or name == job_id:
@@ -488,11 +490,18 @@ class SlurmSshComputeBackend:
 
     def collect(
         self,
-        job_id: str,  # noqa: ARG002 matches ComputeBackend interface
+        job_id: str,
         workdir: str,
         pull: list[str] | None,
     ) -> CollectResult:
         """Pull the mirror's outputs back into the hub workdir.
+
+        A no-op, returning an empty result, when this run never reached the
+        mirror: a `create` that failed before pushing, or the 409 refusal
+        `_check_no_live_siblings` raises, leaves no `rctl/run.sh` marker, and
+        without one there is either nothing to pull (rsync would just fail)
+        or -- since `mirror` is keyed on the workdir, not the job -- a live
+        sibling's half-written mirror to pull by mistake.
 
         `--update` (hub-wins) skips any workdir path whose own mtime is
         newer than the mirror's. Those are read back off rsync's own `-vv`
@@ -503,8 +512,13 @@ class SlurmSshComputeBackend:
         pulls everything else. A transport failure raises `ComputeError`
         and leaves the hub as it was.
         """
+        require_valid_job_id(job_id)
         require_valid_workdir(workdir)
         mirror = self.mirror(workdir)
+        rctl = control.control_dir(mirror, job_id)
+        marker = str(rctl / control.RUN_SCRIPT)
+        if self._session.file_size(marker) is None:
+            return CollectResult()
 
         args = [
             "-a",
@@ -517,6 +531,7 @@ class SlurmSshComputeBackend:
         ]
         if pull is not None:
             args += [
+                "--prune-empty-dirs",
                 "--include=*/",
                 *[f"--include={pattern}" for pattern in pull],
                 "--exclude=*",
@@ -535,12 +550,12 @@ class SlurmSshComputeBackend:
     ) -> None:
         """Give every pulled cache symlink back its own mtime.
 
-        `--copy-links` pulls a mirror symlink as a plain file carrying the
-        transfer time, not the symlink's own mtime -- so a cache hit
-        Snakemake would otherwise see as freshly produced. One remote
-        `find` lists every mirror symlink outside the run/cache/pixi trees
-        (never pulled anyway) with its own mtime. Every listed path that
-        landed on the hub as a regular file, and was not left alone by
+        `--copy-links` pulls a mirror symlink as a plain file carrying its
+        referent's mtime (`-a` includes `-t`), not the symlink's own mtime --
+        so a cache hit Snakemake would otherwise see as freshly produced. One
+        remote `find` lists every mirror symlink outside the run/cache/pixi
+        trees (never pulled anyway) with its own mtime. Every listed path
+        that landed on the hub as a regular file, and was not left alone by
         `--update`, gets that mtime back.
         """
         command = (
@@ -548,7 +563,7 @@ class SlurmSshComputeBackend:
             "-not -path '*/.snakemake/*' -not -path '*/.pypsa-app/*' "
             "-not -path '*/.pixi/*' -printf '%P\\t%T@\\n'"
         )
-        result = self._session.run(command, timeout=_CONTROL_TIMEOUT)
+        result = self._session.run(command, timeout=_PULL_TIMEOUT)
         for line in result.stdout.splitlines():
             rel_path, sep, raw_mtime = line.partition("\t")
             if not sep or not rel_path:

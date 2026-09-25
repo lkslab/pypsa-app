@@ -89,6 +89,12 @@ services:
       # executes at once. Runs are heavy, but the HPC wrapper flow only
       # submits and polls, so it can afford far more than the default of 1.
       RUN_CONCURRENCY: "10"
+      # The run flow (prepare/launch/monitor/finalize/collect) executes here, not
+      # in the api container, so the worker needs the same backends file the api
+      # reads for backend sync: without it compute_backend_for falls back to the
+      # absent /data/backends.yaml default and every slurm-ssh run fails at flow
+      # start.
+      BACKENDS_FILE: /etc/pypsa-app/backends.yaml
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
@@ -96,6 +102,7 @@ services:
     - ../src:/app/src
     - ../data:/data
     - ../data/projects:/data/projects
+    - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -890,10 +890,13 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
 
 
 def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
-    """An active row ``BackendRegistry.load`` skips: slurm-ssh has no adapter
-    yet (#120), so it syncs and lists like any other backend but is never
-    registered. Deliberately not registered here, mirroring the app's own
-    lifespan so a run request against it exercises the same gap.
+    """An active row added straight to the DB, bypassing ``sync_backends`` and
+    the lifespan's ``BackendRegistry.load``: the app's registry, built once at
+    startup, never sees it. A row synced from a declared backends-file entry
+    registers a real ``SlurmSshComputeBackend`` and works; one whose name is
+    undeclared raises ``ComputeError(500)`` at register time. This helper
+    exercises neither path, only the simpler "never registered at all" gap a
+    run request against an unknown backend id hits either way.
     """
     b = SnakedispatchBackend(
         name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True
