@@ -52,9 +52,8 @@ from pypsa_app.backend.services.agent.subagents import (
     SubagentDepthError,
     dispatch_subagent,
     settle_dispatch_failure,
-    subagent_block,
-    subagent_depth,
 )
+from pypsa_app.backend.services.agent.turn_open import subagent_block, subagent_depth
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token

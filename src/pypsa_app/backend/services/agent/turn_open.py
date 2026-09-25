@@ -8,12 +8,20 @@ only flushes, never commits -- each caller owns its own commit, alongside
 whatever else that opener's transaction needs. ``open_interactive_turn``
 layers the ordinary chat route's own pre-checks and first-message titling on
 top of it and commits.
+
+``subagent_depth`` and ``subagent_block`` live here rather than in
+``subagents.py``: they read a session's own dispatch lineage off
+``parent_message_id``, which is exactly what the core needs to derive a spec
+from the session alone (a resumed child's own dispatch block, in particular).
+``subagents.py`` imports both back at module scope for its own depth-cap
+check and dispatch record, an import direction this module never returns.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.errors import DomainError
@@ -23,7 +31,6 @@ from pypsa_app.backend.services.agent.errors import SubagentSessionError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
-from pypsa_app.backend.services.agent.subagents import subagent_block
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.services.projects.workdir import project_dir
 
@@ -31,6 +38,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
+
+# Guards subagent_depth's walk against a stray cycle in the data, well past
+# DEPTH_CAP (subagents.py's own bound).
+_MAX_DEPTH_WALK = 20
 
 
 class TurnInProgressError(DomainError):
@@ -43,6 +54,62 @@ class AssistantUnavailableError(DomainError):
     """Refused: no LLM provider is configured for the caller."""
 
     status_code = 409
+
+
+def subagent_depth(db: Session, session: AgentSession) -> int:
+    """How many dispatch calls nest above ``session``, 0 for a consultant
+    session with no parent.
+
+    Walks ``parent_message_id -> AgentMessage.session -> ...`` one generation
+    at a time, bounded by ``_MAX_DEPTH_WALK`` against a stray cycle in the
+    data since ``DEPTH_CAP`` (``subagents.py``'s own bound) already caps any
+    real nesting.
+    """
+    depth = 0
+    current = session
+    while current.parent_message_id is not None and depth < _MAX_DEPTH_WALK:
+        parent_message = db.get(AgentMessage, current.parent_message_id)
+        if parent_message is None:
+            break
+        current = parent_message.session
+        depth += 1
+    return depth
+
+
+def subagent_block(db: Session, session: AgentSession) -> dict[str, Any] | None:
+    """The child turn's own ``subagent`` payload block, recovered from its
+    opening event message. ``None`` for a consultant session (no dispatch
+    ever spawned it).
+
+    ``dispatch_subagent`` always writes the ``subagent-input`` part on a
+    subagent session's opening event message, so its absence is a data error,
+    not a shape the caller should quietly paper over with an empty input —
+    raises instead. Not client-driven (only ``open_spec`` calls this), so a
+    plain error is enough; ``resume._prepare_delivery`` already treats any
+    raise out of ``open_spec`` as a failed delivery to un-claim and retry.
+    """
+    if session.subagent_name is None:
+        return None
+    opening = db.scalars(
+        select(AgentMessage)
+        .where(AgentMessage.session_id == session.id, AgentMessage.role == "event")
+        .order_by(AgentMessage.created_at)
+    ).first()
+    input_data: dict[str, Any] | None = None
+    if opening is not None and isinstance(opening.parts, dict):
+        for part in opening.parts.get("parts", []):
+            if isinstance(part, dict) and part.get("type") == "subagent-input":
+                input_data = part.get("input", {})
+                break
+    if input_data is None:
+        msg = f"subagent session {session.id} has no opening subagent-input part"
+        raise ValueError(msg)
+    return {
+        "name": session.subagent_name,
+        "input": input_data,
+        "call_id": session.dispatch_call_id,
+        "depth": subagent_depth(db, session),
+    }
 
 
 def open_spec(
@@ -128,4 +195,6 @@ __all__ = [
     "TurnInProgressError",
     "open_interactive_turn",
     "open_spec",
+    "subagent_block",
+    "subagent_depth",
 ]

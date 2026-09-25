@@ -1097,8 +1097,8 @@ export interface paths {
          * Post Message
          * @description Async on purpose. turns.start needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
-         *     behind the refusals and the new message pair happens in `open_turn`,
-         *     off the loop.
+         *     behind the refusals and the new message pair happens in
+         *     `open_interactive_turn`, off the loop.
          *
          *     Starting a turn demands EDITOR on the session's project, not just
          *     ownership. A caller demoted to viewer since the session was created still

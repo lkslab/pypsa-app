@@ -5,8 +5,10 @@ read here rather than duplicated so the backend and the agent service always
 agree on it. ``dispatch_subagent`` is the sync half of the back-channel dispatch route
 (``routes/agent/backchannel/subagents.py``), which starts the child turn
 itself since only the route has the running event loop ``TurnRegistry.start``
-needs. ``subagent_block`` recovers the same input for a resumed child turn,
-consumed by the resume path.
+needs. ``subagent_depth`` and ``subagent_block`` live in ``turn_open.py``
+instead of here, since the opening core needs them to derive a spec from a
+session alone; this module imports ``open_spec`` and ``subagent_depth`` back
+from there for its own depth-cap check and dispatch record.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from agent.contract import DEPTH_CAP
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind, utcnow
 from pypsa_app.backend.services.agent.monitors import arm_monitor
+from pypsa_app.backend.services.agent.turn_open import open_spec, subagent_depth
 
 if TYPE_CHECKING:
     import uuid
@@ -28,10 +31,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, User
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-
-# Guards subagent_depth's walk against a stray cycle in the data, well past
-# DEPTH_CAP (mirrors session.py's own bound).
-_MAX_DEPTH_WALK = 20
 
 
 class AlreadyDispatchedError(DomainError):
@@ -54,28 +53,7 @@ class DispatchedSubagent:
     child_session_id: uuid.UUID
     child_message_id: uuid.UUID
     monitor_id: uuid.UUID
-    depth: int
-    model: str | None
     spec: TurnSpec
-
-
-def subagent_depth(db: Session, session: AgentSession) -> int:
-    """How many dispatch calls nest above ``session``, 0 for a consultant
-    session with no parent.
-
-    Walks ``parent_message_id -> AgentMessage.session -> ...`` one generation
-    at a time, bounded by ``_MAX_DEPTH_WALK`` against a stray cycle in the
-    data since ``DEPTH_CAP`` already caps any real nesting.
-    """
-    depth = 0
-    current = session
-    while current.parent_message_id is not None and depth < _MAX_DEPTH_WALK:
-        parent_message = db.get(AgentMessage, current.parent_message_id)
-        if parent_message is None:
-            break
-        current = parent_message.session
-        depth += 1
-    return depth
 
 
 def _find_duplicate(
@@ -113,11 +91,6 @@ def dispatch_subagent(
     commit, so a failure anywhere before that commit leaves no child session
     behind.
     """
-    # Local import: turn_open's own import chain imports this module (for
-    # subagent_block, which the core needs to build every spec), so a
-    # module-level import here would cycle.
-    from pypsa_app.backend.services.agent.turn_open import open_spec  # noqa: PLC0415
-
     depth = subagent_depth(db, turn.session) + 1
     if depth > DEPTH_CAP:
         msg = f"subagent depth cap of {DEPTH_CAP} exceeded"
@@ -164,8 +137,6 @@ def dispatch_subagent(
         child_session_id=child.id,
         child_message_id=spec.message_id,
         monitor_id=monitor.id,
-        depth=depth,
-        model=child.model,
         spec=spec,
     )
 
@@ -188,48 +159,10 @@ def settle_dispatch_failure(db: Session, child_message_id: uuid.UUID) -> None:
         db.commit()
 
 
-def subagent_block(db: Session, session: AgentSession) -> dict[str, Any] | None:
-    """The child turn's own ``subagent`` payload block, recovered from its
-    opening event message. ``None`` for a consultant session (no dispatch
-    ever spawned it).
-
-    ``dispatch_subagent`` always writes the ``subagent-input`` part on a
-    subagent session's opening event message, so its absence is a data error,
-    not a shape the caller should quietly paper over with an empty input —
-    raises instead. Not client-driven (only the resume path calls this), so a
-    plain error is enough; ``resume._prepare_delivery`` already treats any
-    raise here as a failed delivery to un-claim and retry.
-    """
-    if session.subagent_name is None:
-        return None
-    opening = db.scalars(
-        select(AgentMessage)
-        .where(AgentMessage.session_id == session.id, AgentMessage.role == "event")
-        .order_by(AgentMessage.created_at)
-    ).first()
-    input_data: dict[str, Any] | None = None
-    if opening is not None and isinstance(opening.parts, dict):
-        for part in opening.parts.get("parts", []):
-            if isinstance(part, dict) and part.get("type") == "subagent-input":
-                input_data = part.get("input", {})
-                break
-    if input_data is None:
-        msg = f"subagent session {session.id} has no opening subagent-input part"
-        raise ValueError(msg)
-    return {
-        "name": session.subagent_name,
-        "input": input_data,
-        "call_id": session.dispatch_call_id,
-        "depth": subagent_depth(db, session),
-    }
-
-
 __all__ = [
     "AlreadyDispatchedError",
     "DispatchedSubagent",
     "SubagentDepthError",
     "dispatch_subagent",
     "settle_dispatch_failure",
-    "subagent_block",
-    "subagent_depth",
 ]
