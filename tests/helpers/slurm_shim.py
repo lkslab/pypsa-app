@@ -25,10 +25,12 @@ __all__ = ["write_slurm_shims"]
 
 # Drops "-o X" / "-i X" / "-l X" / "-p X" / "-F X" pairs, any other "-flag",
 # and the first remaining bare word (the ssh target), then execs the rest as
-# a local shell command. `stat -c %s` is GNU-only, so on Darwin (this repo's
-# dev machine) it is shadowed by a BSD-equivalent function first; every other
-# command the production code runs (`tail -c +N`, `head -c N`, `base64 -w0`)
-# already behaves the same on both userlands.
+# a local shell command. `stat -c %s`/`stat -c %Y` and `find ... -printf` are
+# GNU-only, and `setsid` does not exist at all on Darwin, so on Darwin (this
+# repo's dev machine) all three are shadowed by shell functions first (the
+# `setsid` one just backgrounds and disowns, close enough for a test); every
+# other command the production code runs (`tail -c +N`, `head -c N`,
+# `base64 -w0`, `xargs -r`) already behaves the same on both userlands.
 _SSH_SCRIPT = """#!/bin/bash
 remaining=()
 target_seen=0
@@ -67,9 +69,37 @@ stat() {
     if [ "$1" = "-c" ] && [ "$2" = "%s" ]; then
         shift 2
         command stat -f %z "$@"
+    elif [ "$1" = "-c" ] && [ "$2" = "%Y" ]; then
+        shift 2
+        command stat -f %m "$@"
     else
         command stat "$@"
     fi
+}
+find() {
+    local args=()
+    local has_printf=0
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = "-printf" ]; then
+            has_printf=1
+            shift 2
+            continue
+        fi
+        args+=("$1")
+        shift
+    done
+    if [ "$has_printf" -eq 1 ]; then
+        command find "${args[@]}" -exec basename {} \\;
+    else
+        command find "${args[@]}"
+    fi
+}
+setsid() {
+    if [ "$1" = "-f" ]; then
+        shift
+    fi
+    "$@" &
+    disown
 }
 '
 fi

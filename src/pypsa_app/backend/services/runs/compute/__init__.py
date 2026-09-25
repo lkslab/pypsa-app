@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from snakedispatch.control import Stream
@@ -142,8 +143,8 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
     """The `ComputeBackend` for a `SnakedispatchBackend` row, matched on its type.
 
     `local` builds the in-process adapter, `launcher` the HTTP one against
-    `row.url`. `slurm-ssh` has no adapter yet (#120). Syncing one into an
-    active row is fine, only dispatch refuses it.
+    `row.url`, `slurm-ssh` the SSH one built from its matching entry in
+    `settings.backends_file_path`.
     """
     if row.type == BackendType.LOCAL:
         from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
@@ -162,6 +163,21 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
         )
 
         return HttpComputeBackend.from_url(row.url)
+
+    if row.type == BackendType.SLURM_SSH:
+        from pypsa_app.backend.services.runs.backends_file import (  # noqa: PLC0415
+            SlurmSshBackendSpec,
+            load_backends_file,
+        )
+        from pypsa_app.backend.services.runs.compute.slurm_ssh import (  # noqa: PLC0415
+            SlurmSshComputeBackend,
+        )
+
+        for spec in load_backends_file(settings.backends_file_path):
+            if isinstance(spec, SlurmSshBackendSpec) and spec.name == row.name:
+                return SlurmSshComputeBackend.from_spec(spec)
+        msg = f"backend {row.name!r} is not declared in the backends file"
+        raise ComputeError(500, msg)
 
     msg = f"backend type {row.type} is not available yet"
     raise ComputeError(501, msg)

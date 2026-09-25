@@ -32,6 +32,8 @@ from pypsa_app.backend.services.runs.backends_file import (
 from pypsa_app.backend.services.runs.compute import ComputeError, compute_backend_for
 from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
+from pypsa_app.backend.settings import settings
 
 
 @pytest.fixture
@@ -178,14 +180,40 @@ def test_compute_backend_for_launcher_returns_the_http_adapter() -> None:
     assert isinstance(compute_backend_for(row), HttpComputeBackend)
 
 
-def test_compute_backend_for_slurm_ssh_raises_501() -> None:
+def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
+    app: FastAPI,
+) -> None:
+    """`app` (via `app_factory`) points `settings.data_dir` at an empty
+    `tmp_path`, so no `backends.yaml` exists and the row's name matches
+    nothing.
+    """
     row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, url=None)
 
     with pytest.raises(ComputeError) as exc_info:
         compute_backend_for(row)
 
-    assert exc_info.value.status_code == 501
-    assert "slurm-ssh" in exc_info.value.detail
+    assert exc_info.value.status_code == 500
+    assert "cluster" in exc_info.value.detail
+
+
+def test_compute_backend_for_slurm_ssh_returns_the_adapter_when_declared(
+    app: FastAPI,
+) -> None:
+    settings.backends_file_path.write_text("""\
+backends:
+  - name: cluster
+    type: slurm-ssh
+    host: cluster.invalid
+    user: runner
+    key_path: /keys/id_ed25519
+    known_hosts: /keys/known_hosts
+    remote_root: /scratch/pypsa-app
+""")
+    row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, url=None)
+
+    backend = compute_backend_for(row)
+
+    assert isinstance(backend, SlurmSshComputeBackend)
 
 
 # --- BackendRegistry.load -------------------------------------------------------
@@ -206,17 +234,44 @@ def test_load_registers_only_active_rows(app: FastAPI, db: Session) -> None:
     assert registry.get_name(inactive.id) is None
 
 
-def test_load_skips_a_slurm_ssh_row_with_a_warning(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+def test_load_raises_for_a_slurm_ssh_row_not_declared_in_the_backends_file(
+    app: FastAPI, db: Session
 ) -> None:
+    """Every active row `sync_backends` produces matches a current backends
+    file entry by construction, so a mismatch here is a misconfiguration
+    (the file changed since the last sync), not a "no adapter yet" case
+    (`compute_backend_for` raises 500, not 501) -- `register` re-raises it
+    rather than silently skipping the row.
+    """
     slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH, url=None)
     registry = BackendRegistry()
 
-    with caplog.at_level("WARNING"):
+    with pytest.raises(ComputeError) as exc_info:
         registry.load([slurm])
 
+    assert exc_info.value.status_code == 500
     assert registry.get_backend(slurm.id) is None
-    assert any("cluster" in record.message for record in caplog.records)
+
+
+def test_load_registers_a_slurm_ssh_row_declared_in_the_backends_file(
+    app: FastAPI, db: Session
+) -> None:
+    settings.backends_file_path.write_text("""\
+backends:
+  - name: cluster
+    type: slurm-ssh
+    host: cluster.invalid
+    user: runner
+    key_path: /keys/id_ed25519
+    known_hosts: /keys/known_hosts
+    remote_root: /scratch/pypsa-app
+""")
+    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH, url=None)
+    registry = BackendRegistry()
+
+    registry.load([slurm])
+
+    assert isinstance(registry.get_backend(slurm.id), SlurmSshComputeBackend)
 
 
 def test_load_raises_for_a_launcher_row_with_no_url(app: FastAPI, db: Session) -> None:
