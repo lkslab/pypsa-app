@@ -130,6 +130,17 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
             write_output_status = write_output_jobs[0]["status"]
             if write_output_status == "COMPLETED":
                 break
+
+        # `slow_step`'s 600s sleep guarantees a healthy run is never terminal
+        # this early, so a terminal status here means the run itself died
+        # (a broken pixi env, a push failure, sbatch refusing the job) before
+        # write_output finished. Failing fast on that surfaces the real cause
+        # instead of burning the whole RUN_TIMEOUT to report "<never fetched>".
+        current = api.get(f"/api/v1/runs/{run['id']}")
+        assert current.status_code == 200, current.text
+        current_body = current.json()
+        if current_body["status"] in TERMINAL:
+            pytest.fail(f"run {run['id']} went terminal early: {current_body}")
         time.sleep(POLL_INTERVAL)
     else:
         pytest.fail(

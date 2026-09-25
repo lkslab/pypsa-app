@@ -15,8 +15,9 @@
 name: pypsa-app
 
 services:
-  # Single-node Slurm cluster: slurmctld, slurmd and sshd, reached by the
-  # slurm-ssh backend (backends.slurm.yaml below) over the compose network.
+  # Single-node Slurm cluster: slurmctld, slurmd, slurmdbd, mariadb and sshd,
+  # reached by the slurm-ssh backend (backends.slurm.yaml below) over the
+  # compose network.
   slurm:
     build:
       context: ../tests/integration/fixtures/slurm

@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# Single-node Slurm cluster fixture: slurmctld, slurmd and sshd all in one
-# container, hostname "slurm", exercised by the slurm-ssh compute backend's
-# integration tests. Not a production image; never shipped.
+# Single-node Slurm cluster fixture: slurmctld, slurmd, slurmdbd, mariadb and
+# sshd all in one container, hostname "slurm", exercised by the slurm-ssh
+# compute backend's integration tests. Not a production image; never shipped.
 FROM ubuntu:24.04@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3
 
 ARG PIXI_VERSION=0.69.0

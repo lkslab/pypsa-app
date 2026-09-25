@@ -70,6 +70,12 @@ for i in $(seq 1 30); do
   fi
   sleep 1
 done
+# The sinfo-based compose healthcheck cannot see slurmdbd at all, so a
+# registration that never lands here would otherwise go green anyway and
+# only surface minutes later as sacct returning nothing and both slurm tests
+# timing out. Failing the boot puts the cause in `docker compose logs slurm`.
+sacctmgr -n list cluster slurm-fixture | grep -q slurm-fixture \
+  || { echo "slurmdbd never accepted the slurm-fixture cluster registration" >&2; exit 1; }
 
 mkdir -p /scratch/pypsa-app /var/cache/pixi
 chown hpc:hpc /scratch/pypsa-app /var/cache/pixi
