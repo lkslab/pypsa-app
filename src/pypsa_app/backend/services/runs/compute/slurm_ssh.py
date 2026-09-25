@@ -217,8 +217,11 @@ class SlurmSshComputeBackend:
             target.write_text(content)
 
         try:
+            # The push excludes `.pypsa-app/`, and GNU rsync creates only the
+            # destination's last path segment, so the control dir is made here.
             self._session.run(
-                f"mkdir -p {shlex.quote(mirror)}", timeout=_CONTROL_TIMEOUT
+                f"mkdir -p {shlex.quote(mirror)} {shlex.quote(str(rctl))}",
+                timeout=_CONTROL_TIMEOUT,
             )
             push_args = [
                 "-a",
