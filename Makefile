@@ -19,8 +19,8 @@ SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
 
 # The Slurm fixture cluster overlay, opt-in since it needs `privileged: true`
 # and is only exercised by the slurm-ssh backend's own tests. Folded into the
-# test stacks only, never the dev stack. Tearing down needs the same knob:
-# `SLURM_STACK=1 make test-stack-down`.
+# test stacks only, never the dev stack. A plain teardown (without the knob)
+# still removes it, via test-stack-down's --remove-orphans.
 SLURM_OVERLAY := $(if $(SLURM_STACK),-f compose/compose.slurm.yaml,)
 SLURM_DEP := $(if $(SLURM_STACK),slurm-fixture,)
 
@@ -139,13 +139,17 @@ test-stack-up-isolated: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_ISO) up -d --build --wait
 
-# -v so the next boot starts from an empty database.
+# -v so the next boot starts from an empty database. --remove-orphans so a
+# plain teardown after a SLURM_STACK=1 boot also removes the slurm container:
+# the knob isn't part of this render, so without it "down" leaves the
+# privileged, restart: unless-stopped container running.
 test-stack-down:
-	$(COMPOSE_TEST) down -v
+	$(COMPOSE_TEST) down -v --remove-orphans
 
-# Tears down the isolated stack by its COMPOSE_PROJECT_NAME.
+# Tears down the isolated stack by its COMPOSE_PROJECT_NAME. Same
+# --remove-orphans reasoning as test-stack-down.
 test-stack-down-isolated:
-	$(COMPOSE_ISO) down -v
+	$(COMPOSE_ISO) down -v --remove-orphans
 
 # The black-box suite against the stack `test-stack-up` boots. `-m integration`
 # on the command line overrides the ini's `-m 'not integration'`, which is what

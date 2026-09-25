@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,6 +28,7 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     SlurmSshComputeBackend,
 )
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
+from pypsa_app.backend.settings import settings
 from snakedispatch import control
 from snakedispatch.models import JobCreate
 from tests.helpers.git import git
@@ -107,6 +109,45 @@ def make_backend(
         return SlurmSshComputeBackend(spec, session)
 
     return _make
+
+
+def test_from_spec_keeps_the_control_dir_off_the_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ControlMaster socket `from_spec` builds must live under this
+    process's own temp dir, never under the app's data dir: a bind or
+    network mount there can refuse the unix socket the mux server needs
+    (see `slurm_ssh.py`'s `from_spec` docstring), and `%C` is dropped from
+    the path in favor of a fixed `mux` filename to stay under macOS's
+    104-byte `sun_path` limit (`ssh.py`'s `ssh_options`).
+    """
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    key_path = tmp_path / "id_ed25519"
+    known_hosts = tmp_path / "known_hosts"
+    key_path.touch()
+    known_hosts.touch()
+    spec = SlurmSshBackendSpec(
+        name="cluster",
+        type="slurm-ssh",
+        host="cluster",
+        user="u",
+        key_path=str(key_path),
+        known_hosts=str(known_hosts),
+        remote_root=str(tmp_path / "remote"),
+        pixi_path="pixi",
+    )
+
+    backend = SlurmSshComputeBackend.from_spec(spec)
+
+    control_dir = backend._session._control_dir
+    assert not str(control_dir).startswith(str(settings.data_dir_path))
+    assert control_dir == tmp_path / f"pypsa-app-ssh-{os.getuid()}" / "cluster"
+    control_path_option = next(
+        option
+        for option in backend._session.ssh_options()
+        if option.startswith("ControlPath=")
+    )
+    assert control_path_option == f"ControlPath={control_dir}/mux"
 
 
 def _wait_for_exit(

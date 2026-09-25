@@ -38,11 +38,10 @@ KVM_GID=0 \
   -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.sandbox.yaml" \
   --env-file "$compose_dir/.env.local"
 
-# SLURM_FIXTURE_USER so backends.slurm.yaml's ${SLURM_FIXTURE_USER} expansion
-# resolves; the compose.slurm.yaml overlay's own build context needs no
-# rendering here (`config` never builds an image).
-SLURM_FIXTURE_USER=hpc \
-  check slurm \
+# The overlay's build context needs no rendering here (`config` never builds
+# an image). backends.slurm.yaml is a bind-mounted file compose never reads,
+# so its ${SLURM_FIXTURE_USER} needs nothing exported for the render.
+check slurm \
   -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
   -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.slurm.yaml" \
   --env-file "$compose_dir/.env.local"

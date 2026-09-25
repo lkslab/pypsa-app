@@ -94,6 +94,29 @@ _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 _SKIPPED_PATH_RE = re.compile(r"^(?P<path>.+) is newer$", re.MULTILINE)
 
 
+def _ssh_control_root() -> Path:
+    """This process's own per-uid parent for every backend's ControlMaster
+    socket directory.
+
+    Named by uid, not a fixed name: a predictable, world-writable parent
+    (e.g. plain `/tmp/pypsa-app-ssh` on a Linux host with `TMPDIR` unset)
+    would let another local user pre-create it, plant a symlink, or leave
+    behind a directory ssh's own `ControlPath` checks never notice, then
+    race this process's mux socket. Refuses outright rather than adopting
+    either.
+    """
+    root = Path(tempfile.gettempdir()) / f"pypsa-app-ssh-{os.getuid()}"
+    if root.is_symlink():
+        msg = f"refusing ssh control root {root}: it is a symlink"
+        raise ComputeError(500, msg)
+    root.mkdir(mode=0o700, exist_ok=True)
+    owner = root.stat().st_uid
+    if owner != os.getuid():
+        msg = f"refusing ssh control root {root}: owned by uid {owner}"
+        raise ComputeError(500, msg)
+    return root
+
+
 class SlurmSshComputeBackend:
     """`ComputeBackend` for one `SlurmSshBackendSpec`, driven over one `SshSession`."""
 
@@ -104,7 +127,7 @@ class SlurmSshComputeBackend:
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
         """Build over a fresh `SshSession`, its ControlMaster socket under
-        this backend's own directory in the process's local temp dir.
+        this backend's own directory under `_ssh_control_root()`.
 
         Deliberately not under the app's data dir: a mux socket is
         per-process runtime state, not durable data. A bind or network mount
@@ -115,7 +138,7 @@ class SlurmSshComputeBackend:
         containers collide on the same socket path for one master neither
         of them can reach.
         """
-        control_dir = Path(tempfile.gettempdir()) / "pypsa-app-ssh" / spec.name
+        control_dir = _ssh_control_root() / spec.name
         return cls(spec, SshSession(spec, control_dir))
 
     def mirror(self, workdir: str) -> str:

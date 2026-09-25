@@ -68,8 +68,13 @@ class SshSession:
             self._spec.key_path,
             "-o",
             "ControlMaster=auto",
+            # A fixed name, not `%C` (ssh's hash of host/user/port): one
+            # `control_dir` is already one spec's own directory, so `%C`
+            # would only add length, and macOS's 104-byte sun_path limit
+            # leaves no room for its 40 hex characters on top of a long
+            # tempdir (e.g. `/var/folders/.../T`).
             "-o",
-            f"ControlPath={self._control_dir}/%C",
+            f"ControlPath={self._control_dir}/mux",
             "-o",
             "ControlPersist=600",
         ]
