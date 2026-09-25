@@ -114,12 +114,9 @@ def make_backend(
 def test_from_spec_keeps_the_control_dir_off_the_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ControlMaster socket `from_spec` builds must live under this
-    process's own temp dir, never under the app's data dir: a bind or
-    network mount there can refuse the unix socket the mux server needs
-    (see `slurm_ssh.py`'s `from_spec` docstring), and `%C` is dropped from
-    the path in favor of a fixed `mux` filename to stay under macOS's
-    104-byte `sun_path` limit (`ssh.py`'s `ssh_options`).
+    """`from_spec`'s control dir sits under this process's own temp dir,
+    never the app's data dir, and its ControlPath uses a fixed `mux` filename
+    rather than `%C`.
     """
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     key_path = tmp_path / "id_ed25519"
