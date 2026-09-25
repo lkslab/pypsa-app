@@ -243,9 +243,8 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         second_jobs = api.get(f"/api/v1/runs/{second_run['id']}/jobs")
         assert second_jobs.status_code == 200, second_jobs.text
         second_jobs_body = second_jobs.json()
-        assert _cache_outcome(second_jobs_body, "build_shared") == "HIT", (
-            second_jobs_body
-        )
+        for rule in ("build_shared", "build_shared_run"):
+            assert _cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
         for job in second_jobs_body["jobs"]:
             assert job["reason"], job
             if job["rule"] == "per_sample":
@@ -268,6 +267,14 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         )
         assert content.status_code == 200, content.text
         assert "fixture workflow: shared step" in content.text, content.text
+
+        # A run: job's cache hit must create the missing parent directory.
+        content = api.get(
+            f"/api/v1/projects/{second_project['id']}/workdir/results/shared-run/nested/shared.txt",
+            params={"format": "text"},
+        )
+        assert content.status_code == 200, content.text
+        assert "fixture workflow: shared run step" in content.text, content.text
     finally:
         try:
             api.delete(f"/api/v1/projects/{second_project['id']}")
