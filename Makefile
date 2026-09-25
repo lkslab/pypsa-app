@@ -17,17 +17,24 @@ SANDBOX_OVERLAY := $(if $(KVM_GID),-f compose/compose.sandbox.yaml,)
 # isn't in play and nothing needs it.
 SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
 
+# The Slurm fixture cluster overlay, opt-in since it needs `privileged: true`
+# and is only exercised by the slurm-ssh backend's own tests. Folded into the
+# test stacks only, never the dev stack. Tearing down needs the same knob:
+# `SLURM_STACK=1 make test-stack-down`.
+SLURM_OVERLAY := $(if $(SLURM_STACK),-f compose/compose.slurm.yaml,)
+SLURM_DEP := $(if $(SLURM_STACK),slurm-fixture,)
+
 COMPOSE := docker compose -f compose/compose.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # The same stack plus the fixture git server, the test-only env overrides and
 # the scripted fake model (compose.fakellm.yaml) that lets the integration
 # suite drive an assistant turn without a real provider key.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(SANDBOX_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
 
 # The test stack isolated for side-by-side runs: reset container names, publish
 # only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
 # and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
+COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -37,7 +44,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e sandbox-images
+.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e sandbox-images slurm-fixture
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -101,6 +108,12 @@ check-compose:
 sandbox-images:
 	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
 
+# Generates the Slurm fixture cluster's SSH key material into
+# data/slurm-fixture/ (idempotent; see the script). A prerequisite of
+# test-stack-up/-isolated only when SLURM_STACK is set.
+slurm-fixture:
+	bash scripts/build_slurm_fixture.sh
+
 # Stops the stack and the disowned frontend watcher.
 down:
 	$(COMPOSE) down
@@ -112,7 +125,7 @@ logs:
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
 # container serves.
-test-stack-up: knowledge $(SANDBOX_DEP)
+test-stack-up: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -120,7 +133,7 @@ test-stack-up: knowledge $(SANDBOX_DEP)
 
 # Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
 # COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
-test-stack-up-isolated: knowledge $(SANDBOX_DEP)
+test-stack-up-isolated: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -139,6 +152,12 @@ test-stack-down-isolated:
 # keeps these out of a plain `uv run pytest`.
 test-integration:
 	uv run --extra dev --extra server pytest tests/integration -m integration -v
+
+# The slurm-ssh backend's own tests, against a stack booted with SLURM_STACK=1.
+# pytest exits 5 when a marker selects nothing, so a stack booted without the
+# fixture (the marker selecting no test) fails this job instead of passing green.
+test-integration-slurm:
+	uv run --extra dev --extra server pytest tests/integration -m "integration and slurm" -v
 
 # The browser journeys against the stack `test-stack-up` boots. Run that first.
 # No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a

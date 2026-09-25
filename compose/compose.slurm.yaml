@@ -1,0 +1,52 @@
+# Test overlay adding the Slurm fixture cluster (tests/integration/fixtures/slurm/),
+# opt-in behind `SLURM_STACK=1` (see the Makefile) since it needs `privileged: true`
+# and is only exercised by the slurm-ssh compute backend's own tests. Stacked onto
+# compose.test.yaml (`SLURM_STACK=1 make test-stack-up`):
+#
+#   SLURM_STACK=1 docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+#     -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
+#     --env-file compose/.env.local up --build
+
+name: pypsa-app
+
+services:
+  # Single-node Slurm cluster: slurmctld, slurmd and sshd, reached by the
+  # slurm-ssh backend (backends.slurm.yaml below) over the compose network.
+  slurm:
+    build:
+      context: ../tests/integration/fixtures/slurm
+    hostname: slurm
+    container_name: pypsa-app-slurm
+    init: true
+    restart: unless-stopped
+    # slurmd's cgroup v2 init cannot be disabled in Ubuntu 24.04's slurm build,
+    # and an unprivileged container's cgroup2 mount is read-only (see the
+    # fixture's entrypoint.sh header).
+    privileged: true
+    volumes:
+    - ../data/slurm-fixture:/run/slurm-fixture:ro
+    - ../data/slurm-fixture/pixi-cache:/var/cache/pixi
+    healthcheck:
+      test: ["CMD", "bash", "-c", "sinfo -h -N -o %t | grep -qx idle"]
+      interval: 5s
+      retries: 20
+      start_period: 30s
+
+  # Points the app at the slurm-ssh backend instead of the base file's single
+  # launcher entry (compose merges volumes by container target, so this
+  # replaces the base mount).
+  api:
+    volumes:
+    - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    environment:
+      # Exercises the backends file's ${VAR} expansion in a real boot.
+      SLURM_FIXTURE_USER: hpc
+    depends_on:
+      slurm:
+        condition: service_healthy
+
+  prefect-worker:
+    volumes:
+    - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    environment:
+      SLURM_FIXTURE_USER: hpc
