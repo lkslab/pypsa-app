@@ -2,3 +2,20 @@ backends:
 - name: launcher
   type: launcher
   url: http://snakedispatch:8000
+
+# A slurm-ssh backend runs a workflow on a Slurm cluster's login node over
+# the system ssh/rsync binaries. Kept commented so the test stack keeps its
+# single launcher backend; see README.md's "Compute backends" section for
+# field semantics.
+# - name: hpc
+#   type: slurm-ssh
+#   host: login.hpc.example.org
+#   user: ${HPC_USER}
+#   key_path: /run/secrets/hpc_ssh_key
+#   known_hosts: /run/secrets/hpc_known_hosts
+#   remote_root: /scratch/pypsa-app
+#   pixi_path: pixi
+#   snakemake_args: ["--rerun-incomplete"]
+#   partition: standard
+#   account: my-account
+#   pull_exclude: ["*.nc"]
