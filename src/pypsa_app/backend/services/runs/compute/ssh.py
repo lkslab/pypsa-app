@@ -9,6 +9,7 @@ pushing/pulling the workdir; nothing here knows about jobs or workdirs.
 from __future__ import annotations
 
 import base64
+import logging
 import shlex
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from pypsa_app.backend.process.command import (
 from pypsa_app.backend.services.runs.compute import ComputeError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from pypsa_app.backend.process.command import CommandResult
@@ -27,8 +29,15 @@ if TYPE_CHECKING:
 
 __all__ = ["SshSession"]
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_RUN_TIMEOUT = 60.0
 PROBE_TIMEOUT = 15.0
+
+# ssh's own exit code for a transport failure (a refused host key, an
+# unreachable host, a dead ControlMaster socket) rather than a remote
+# command's own exit status.
+SSH_TRANSPORT_FAILURE_EXIT = 255
 
 
 class SshSession:
@@ -65,6 +74,24 @@ class SshSession:
             "ControlPersist=600",
         ]
 
+    def _invoke(
+        self, argv: Sequence[str], *, timeout: float, check: bool = True
+    ) -> CommandResult:
+        """Run `argv` in `control_dir`, mapping transport failures.
+
+        A timeout raises `ComputeError(504, ...)`; any other failed
+        invocation raises `ComputeError(503, ...)` when `check`, else comes
+        back as a normal non-zero `CommandResult`.
+        """
+        try:
+            return run_command(
+                argv, cwd=self._control_dir, timeout=timeout, check=check
+            )
+        except CommandTimeoutError as exc:
+            raise ComputeError(504, str(exc)) from exc
+        except CommandError as exc:
+            raise ComputeError(503, str(exc)) from exc
+
     def run(
         self,
         command: str,
@@ -72,64 +99,57 @@ class SshSession:
         timeout: float = DEFAULT_RUN_TIMEOUT,
         check: bool = True,
     ) -> CommandResult:
-        """Run `command` on the target through ssh.
-
-        A timeout raises `ComputeError(504, ...)`; any other failed ssh
-        invocation (exit 255 covers a refused host key and an unreachable
-        host) raises `ComputeError(503, ...)` when `check`, else comes back
-        as a normal non-zero `CommandResult`.
-        """
-        try:
-            return run_command(
-                ["ssh", *self.ssh_options(), self.target, command],
-                cwd=self._control_dir,
-                timeout=timeout,
-                check=check,
-            )
-        except CommandTimeoutError as exc:
-            raise ComputeError(504, str(exc)) from exc
-        except CommandError as exc:
-            raise ComputeError(503, str(exc)) from exc
+        """Run `command` on the target through ssh. See `_invoke`."""
+        return self._invoke(
+            ["ssh", *self.ssh_options(), self.target, command],
+            timeout=timeout,
+            check=check,
+        )
 
     def file_size(self, path: str) -> int | None:
-        """The remote file's size in bytes, or `None` if it does not exist."""
+        """The remote file's size in bytes, or `None` if it does not exist.
+
+        Raises `ComputeError(503, ...)` for an ssh transport failure (exit
+        255: a refused host key, an unreachable host, a dead ControlMaster
+        socket) rather than reporting it as a missing file.
+        """
         result = self.run(f"stat -c %s {shlex.quote(path)}", check=False)
+        if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, result.stderr.strip())
         if not result.ok:
             return None
-        try:
-            return int(result.stdout.strip())
-        except ValueError:
-            return None
+        return int(result.stdout.strip())
 
     def read_range(self, path: str, offset: int, limit: int) -> bytes:
         """`limit` bytes of the remote file starting at `offset`.
 
         Byte-exact regardless of multi-byte content. A missing file, or an
-        offset past its end, yields `b""`.
+        offset past its end, yields `b""`. Raises `ComputeError(503, ...)`
+        for an ssh transport failure (exit 255), same as `file_size`.
         """
         command = (
             f"tail -c +{offset + 1} {shlex.quote(path)} 2>/dev/null "
             f"| head -c {limit} | base64 -w0"
         )
         result = self.run(command, check=False)
+        if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, result.stderr.strip())
         encoded = result.stdout.strip()
         if not result.ok or not encoded:
             return b""
         return base64.b64decode(encoded)
 
     def rsync(self, args: list[str], *, timeout: float) -> CommandResult:
-        """Run `rsync` over this session's ssh transport."""
-        try:
-            return run_command(
-                ["rsync", "-e", shlex.join(["ssh", *self.ssh_options()]), *args],
-                cwd=self._control_dir,
-                timeout=timeout,
-            )
-        except CommandTimeoutError as exc:
-            raise ComputeError(504, str(exc)) from exc
-        except CommandError as exc:
-            raise ComputeError(503, str(exc)) from exc
+        """Run `rsync` over this session's ssh transport. See `_invoke`."""
+        return self._invoke(
+            ["rsync", "-e", shlex.join(["ssh", *self.ssh_options()]), *args],
+            timeout=timeout,
+        )
 
     def probe(self) -> bool:
         """Whether the target answers at all. Never raises."""
-        return self.run("true", timeout=PROBE_TIMEOUT, check=False).returncode == 0
+        try:
+            return self.run("true", timeout=PROBE_TIMEOUT, check=False).returncode == 0
+        except ComputeError:
+            logger.debug("ssh probe to %s failed", self.target, exc_info=True)
+            return False

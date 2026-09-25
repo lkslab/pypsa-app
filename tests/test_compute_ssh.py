@@ -11,8 +11,16 @@ import pytest
 
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.compute import ssh as ssh_module
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from tests.helpers.slurm_shim import write_slurm_shims
+
+
+def _write_ssh_shim(path: Path, script: str) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    ssh_script = path / "ssh"
+    ssh_script.write_text(script)
+    ssh_script.chmod(0o755)
 
 
 def make_spec(**overrides: object) -> SlurmSshBackendSpec:
@@ -157,3 +165,67 @@ def test_rsync_copies_directory_keeping_mtimes(
     assert (dest / "sub" / "b.txt").read_text() == "content-b"
     assert int((dest / "a.txt").stat().st_mtime) == old_mtime
     assert int((dest / "sub" / "b.txt").stat().st_mtime) == old_mtime
+
+
+def test_probe_false_on_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow_dir = tmp_path / "slow-shim"
+    _write_ssh_shim(slow_dir, "#!/bin/bash\nsleep 5\n")
+    monkeypatch.setenv("PATH", f"{slow_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(ssh_module, "PROBE_TIMEOUT", 0.2)
+
+    session = SshSession(make_spec(), tmp_path / "control")
+
+    assert session.probe() is False
+
+
+def test_file_size_raises_on_ssh_transport_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failing_dir = tmp_path / "failing-shim"
+    _write_ssh_shim(
+        failing_dir,
+        "#!/bin/bash\necho 'Host key verification failed.' >&2\nexit 255\n",
+    )
+    monkeypatch.setenv("PATH", f"{failing_dir}:{os.environ['PATH']}")
+
+    session = SshSession(make_spec(), tmp_path / "control")
+
+    with pytest.raises(ComputeError) as exc_info:
+        session.file_size("/some/remote/path")
+
+    assert exc_info.value.status_code == 503
+    assert "Host key verification failed." in str(exc_info.value)
+
+
+def test_read_range_raises_on_ssh_transport_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failing_dir = tmp_path / "failing-shim"
+    _write_ssh_shim(
+        failing_dir,
+        "#!/bin/bash\necho 'Host key verification failed.' >&2\nexit 255\n",
+    )
+    monkeypatch.setenv("PATH", f"{failing_dir}:{os.environ['PATH']}")
+
+    session = SshSession(make_spec(), tmp_path / "control")
+
+    with pytest.raises(ComputeError) as exc_info:
+        session.read_range("/some/remote/path", 0, 10)
+
+    assert exc_info.value.status_code == 503
+    assert "Host key verification failed." in str(exc_info.value)
+
+
+def test_file_size_raises_on_unparseable_stat_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    garbled_dir = tmp_path / "garbled-shim"
+    _write_ssh_shim(garbled_dir, "#!/bin/bash\necho 'not-a-number'\nexit 0\n")
+    monkeypatch.setenv("PATH", f"{garbled_dir}:{os.environ['PATH']}")
+
+    session = SshSession(make_spec(), tmp_path / "control")
+
+    with pytest.raises(ValueError, match="not-a-number"):
+        session.file_size("/some/remote/path")
