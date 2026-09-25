@@ -16,10 +16,8 @@ from pypsa_app.backend.schemas.agent import (
     SubagentDispatchRequest,
     SubagentDispatchResponse,
 )
-from pypsa_app.backend.services.agent.subagents import (
-    dispatch_subagent,
-    settle_dispatch_failure,
-)
+from pypsa_app.backend.services.agent.subagents import dispatch_subagent
+from pypsa_app.backend.services.agent.turn_open import abandon_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 logger = logging.getLogger(__name__)
@@ -65,9 +63,7 @@ async def create_subagent_dispatch(
             },
             exc_info=True,
         )
-        await run_in_threadpool(
-            settle_dispatch_failure, db, dispatched.child_message_id
-        )
+        await run_in_threadpool(abandon_turn, dispatched.spec)
         raise
     logger.info(
         "Subagent dispatched",

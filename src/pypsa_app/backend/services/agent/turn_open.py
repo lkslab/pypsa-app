@@ -164,6 +164,11 @@ def abandon_turn(spec: TurnSpec) -> None:
     (``run_in_threadpool``). No-op when the row is already gone or has moved
     past ``streaming`` -- a race with the turn's own persist step, however
     unlikely for a start-time failure, must never clobber a real outcome.
+    Shared by the interactive chat route and the subagent dispatch back
+    channel (``routes/agent/backchannel/subagents.py``): for a dispatched
+    child, settling here past ``streaming`` is also what lets the parent's
+    armed monitor fire on the next reconcile tick instead of waiting out its
+    own deadline.
     """
     with new_session() as db:
         message = db.get(AgentMessage, spec.message_id)

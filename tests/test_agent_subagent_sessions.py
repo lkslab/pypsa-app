@@ -51,7 +51,6 @@ from pypsa_app.backend.services.agent.subagents import (
     AlreadyDispatchedError,
     SubagentDepthError,
     dispatch_subagent,
-    settle_dispatch_failure,
 )
 from pypsa_app.backend.services.agent.turn_open import subagent_block, subagent_depth
 from pypsa_app.backend.services.agent.turns import TurnRegistry
@@ -818,18 +817,51 @@ def test_dispatch_service_raises_domain_errors_directly(db: Session) -> None:
         )
 
 
-def test_settle_dispatch_failure_stamps_completed_at(db: Session) -> None:
+def test_dispatch_turn_start_failure_settles_child_to_interrupted(
+    agent_client: TestClient,
+    app: FastAPI,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`turns.start` raising after dispatch has already committed the child
+    session, its streaming assistant row and the parent's armed monitor must
+    not strand that row at `streaming` forever -- left there, it would only
+    settle at the monitor's own expiry. The route settles it through
+    `abandon_turn`, the same helper the interactive chat route uses for its
+    own turns.start failures, so the parent's armed monitor fires on the next
+    reconcile tick instead."""
+
+    def boom(spec: object) -> None:
+        error_message = "registry blew up"
+        raise RuntimeError(error_message)
+
+    monkeypatch.setattr(app.state.turns, "start", boom)
     user = admin_user(db)
     project = add_project(db, user)
-    child = _add_session(db, user, project, subagent_name="fixture_scout")
-    child_message = _add_message(db, child, status="streaming")
-    db.commit()
+    parent = _add_session(db, user, project)
+    token = _mint_turn_for_session(db, user, parent)
 
-    settle_dispatch_failure(db, child_message.id)
+    with pytest.raises(RuntimeError):
+        agent_client.post(
+            f"{AGENT_PREFIX}/subagents",
+            json={
+                "name": "fixture_scout",
+                "input": {"question": "why"},
+                "call_id": "c-fail",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
 
-    db.refresh(child_message)
-    assert child_message.status == "interrupted"
-    assert child_message.completed_at is not None
+    child = (
+        db.query(AgentSession).filter(AgentSession.dispatch_call_id == "c-fail").one()
+    )
+    message = (
+        db.query(AgentMessage)
+        .filter(AgentMessage.session_id == child.id, AgentMessage.role == "assistant")
+        .one()
+    )
+    assert message.status == "interrupted"
+    assert message.completed_at is not None
 
 
 # --- end-to-end walk: dispatch -> fake-streamed child -> reconcile -> resume --

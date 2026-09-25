@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from agent.contract import DEPTH_CAP
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind, utcnow
+from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.turn_open import open_spec, subagent_depth
 
@@ -141,28 +141,9 @@ def dispatch_subagent(
     )
 
 
-def settle_dispatch_failure(db: Session, child_message_id: uuid.UUID) -> None:
-    """Settle a freshly dispatched child's assistant row to ``interrupted``
-    after ``turns.start`` itself raised.
-
-    ``dispatch_subagent`` has already committed the child session, its
-    streaming assistant row and the parent's armed monitor by the time the
-    back-channel route calls ``turns.start``; left streaming, the child would
-    only settle at the monitor's own expiry. Interrupting it here lets
-    ``_apply_subagent_decision`` fire the parent's watch on the next
-    reconcile tick instead.
-    """
-    message = db.get(AgentMessage, child_message_id)
-    if message is not None:
-        message.status = "interrupted"
-        message.completed_at = utcnow()
-        db.commit()
-
-
 __all__ = [
     "AlreadyDispatchedError",
     "DispatchedSubagent",
     "SubagentDepthError",
     "dispatch_subagent",
-    "settle_dispatch_failure",
 ]
