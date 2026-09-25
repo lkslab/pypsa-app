@@ -253,11 +253,6 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     test_user, session, msg = seed_streaming_message(db)
     _ready_model(db, monkeypatch)
-    resume_msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
-    )
-    db.add(resume_msg)
-    db.commit()
 
     captured: list[dict] = []
 
@@ -278,6 +273,13 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
         app_url="http://127.0.0.1:8000",
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
+    # msg's turn is now persisted complete, so a second streaming row in this
+    # session is not a live turn colliding with another.
+    resume_msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(resume_msg)
+    db.commit()
     registry.start(
         session_id=session.id,
         message_id=resume_msg.id,

@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
     import uuid
@@ -156,20 +157,18 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
 
     Returns None when the session was deleted in the window between claiming
     and this call, when a streaming row already occupies it (a user message
-    opened its own turn in that same window), or when building the turn's
-    context fails after the event/assistant pair already committed; the
-    latter two un-claim first (deleting the pair too, in the last case) so
-    the outcome is redelivered clean on the next tick instead of lost or
-    duplicated. A failure before that commit propagates instead, for
-    ``start_resume_turn``'s own catch to un-claim with no pair to clean up.
+    opened its own turn in that same window, caught as the pair-inserting
+    commit's ``IntegrityError`` against the partial unique index), or when
+    building the turn's context fails after the event/assistant pair already
+    committed; the latter two un-claim first (deleting the pair too, in the
+    last case) so the outcome is redelivered clean on the next tick instead
+    of lost or duplicated. A failure before that commit propagates instead,
+    for ``start_resume_turn``'s own catch to un-claim with no pair to clean
+    up.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
         if session is None:
-            return None
-        if any(m.status == "streaming" for m in session.messages):
-            reset_delivered(db, delivery.monitor_ids)
-            db.commit()
             return None
 
         delivered_monitors = db.scalars(
@@ -193,7 +192,13 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
         )
         db.add_all([user_message, assistant_message])
         session.updated_at = utcnow()
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            reset_delivered(db, delivery.monitor_ids)
+            db.commit()
+            return None
         db.refresh(session)
         event_message_id = user_message.id
         assistant_message_id = assistant_message.id

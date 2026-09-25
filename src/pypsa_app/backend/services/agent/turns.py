@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -685,9 +686,6 @@ def open_turn(
             "Admin > Models."
         )
         raise AssistantUnavailableError(msg)
-    if any(m.status == "streaming" for m in session.messages):
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg)
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
@@ -702,7 +700,12 @@ def open_turn(
     )
     db.add_all([user_message, assistant_message])
     session.updated_at = utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        msg = "A turn is already running in this session"
+        raise TurnInProgressError(msg) from exc
     db.refresh(session)
 
     return OpenedTurn(

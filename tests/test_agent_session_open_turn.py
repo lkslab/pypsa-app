@@ -3,6 +3,7 @@
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
@@ -69,6 +70,81 @@ def test_open_turn_while_a_message_streams_raises_and_adds_no_rows(
         open_turn(db, session, "hello")
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
+
+
+# --- uq_agent_messages_streaming: the model-level index directly -----------
+
+
+def test_streaming_index_rejects_a_second_streaming_row_in_one_session(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user)
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+    )
+    db.commit()
+
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+
+def test_streaming_index_allows_streaming_rows_in_different_sessions(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session_a = _session(db, user)
+    session_b = _session(db, user)
+
+    db.add_all(
+        [
+            AgentMessage(
+                session_id=session_a.id,
+                role="assistant",
+                parts={},
+                status="streaming",
+            ),
+            AgentMessage(
+                session_id=session_b.id,
+                role="assistant",
+                parts={},
+                status="streaming",
+            ),
+        ]
+    )
+    db.commit()
+
+    assert len(db.scalars(select(AgentMessage)).all()) == 2
+
+
+def test_streaming_index_allows_a_second_non_streaming_row_in_one_session(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user)
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+    )
+    db.commit()
+
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="complete"
+        )
+    )
+    db.commit()
+
+    assert len(db.scalars(select(AgentMessage)).all()) == 2
 
 
 def test_open_turn_titles_the_session_and_later_history_ends_with_a_user_message(

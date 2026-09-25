@@ -745,8 +745,9 @@ def test_dispatch_service_raises_domain_errors_directly(db: Session) -> None:
             call_id="only-once",
         )
 
-    _, _, _, _, grandchild, _ = _build_tree(db, user, project)
-    deep_turn = _add_message(db, grandchild, status="streaming")
+    # grandchild's own message from `_build_tree` is already streaming,
+    # standing in for the turn attempting this depth-capped dispatch.
+    _, _, _, _, _grandchild, deep_turn = _build_tree(db, user, project)
     with pytest.raises(SubagentDepthError):
         dispatch_subagent(
             db,
