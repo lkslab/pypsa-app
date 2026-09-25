@@ -50,7 +50,7 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `key_path` | yes | Private key file used to authenticate. |
 | `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it. |
 | `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir basename. Must be writable by `user`. |
-| `pixi_path` | no (default `pixi`) | The `pixi` binary on the login node: a bare name resolved via the login shell's `PATH`, or a full path. |
+| `pixi_path` | no (default `pixi`) | The `pixi` binary on the login node: a bare name resolved via the `PATH` of the non-interactive ssh command shell the run starts in, or a full path. A run's whole command is a single `ssh user@host '...'` invocation, so no login shell profile (`~/.profile`, `~/.bash_profile`) is ever sourced and a `PATH` addition living only there never applies; a full path is the safer choice. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. This backend never injects `--executor slurm` or `--jobs N` itself, so both belong here (see the compose example below). |
 | `partition` | no | Optional Slurm partition, passed through as `--default-resources slurm_partition=...` when set. |
 | `account` | no | Optional Slurm account, passed through as `--default-resources slurm_account=...` when set. |
@@ -115,13 +115,15 @@ installation reachable at `pixi_path`, and a `remote_root` writable by `user`.
 
 ## Health probing and boot behavior
 
-Startup probes every configured backend once (`verify_launcher_runtimes`): for a
-`slurm-ssh` backend this is `ssh true` (bare transport reachability) followed by `sinfo`.
-An unreachable host, or one whose `sinfo` fails or times out, only logs a warning at boot
-and does not fail it -- the backend still gets its `snakedispatch_backends` row, still
-appears in `GET /api/v1/runs/backends`, and a user with access to it can still create a run
-against it. That run is accepted and queued; it only fails once the run flow actually
-tries to reach the host and the same `ssh true`/mirroring calls fail for real.
+In server mode, startup probes every configured backend once
+(`verify_launcher_runtimes`; local mode skips this entirely, since local runs execute
+in-process and there is nothing to probe): for a `slurm-ssh` backend this is `ssh true`
+(bare transport reachability) followed by `sinfo`. An unreachable host, or one whose
+`sinfo` fails or times out, only logs a warning at boot and does not fail it -- the backend
+still gets its `snakedispatch_backends` row, still appears in `GET /api/v1/runs/backends`,
+and a user with access to it can still create a run against it. That run is accepted and
+queued; it only fails once the run flow actually reaches the host, and its first ssh call
+(a control-file `stat`, not the boot probe's `ssh true`) fails instead.
 
 ## Local mode
 
@@ -146,17 +148,37 @@ backends:
   key_path: /run/secrets/hpc_ssh_key
   known_hosts: /run/secrets/hpc_known_hosts
   remote_root: /scratch/pypsa-app
-  pixi_path: pixi
+  pixi_path: /usr/local/bin/pixi
   snakemake_args: ["--executor", "slurm", "--jobs", "4"]
   partition: standard
   account: my-account
-  pull_exclude: ["*.nc"]
+  pull_exclude: ["resources/**"]
 ```
+
+The key file under `/run/secrets` must be readable by the container's `appuser` (uid
+1000): a compose `file:` secret is a bind mount that keeps the host file's own owner and
+mode, and the entrypoint's ownership fix only reaches `/data`, never `/run/secrets`. Own
+the host file by uid 1000 (or a group `appuser` belongs to) with mode `0600` before
+mounting it; a key that `appuser` cannot read, or one world- or group-readable that ssh
+refuses outright, both surface only as a `degraded` boot warning followed by a run that
+fails at its first ssh call.
+
+The run flow itself executes in `prefect-worker`, not `api`: it rebuilds the backend from
+`BACKENDS_FILE` independently at run start, so both containers need the same environment
+and secrets, or every Slurm run fails on the unset `HPC_USER` or a missing key file even
+though `api` boots and lists the backend fine.
 
 ```yaml
 # compose/compose.yaml, api and prefect-worker services
 services:
   api:
+    environment:
+      HPC_USER: hpc-runner
+    secrets:
+    - hpc_ssh_key
+    - hpc_known_hosts
+
+  prefect-worker:
     environment:
       HPC_USER: hpc-runner
     secrets:

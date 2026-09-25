@@ -17,4 +17,4 @@ backends:
 #   snakemake_args: ["--rerun-incomplete"]
 #   partition: standard
 #   account: my-account
-#   pull_exclude: ["*.nc"]
+#   pull_exclude: ["resources/**"]
