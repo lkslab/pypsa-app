@@ -206,9 +206,11 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     `build_shared` cached one way or another, so it always symlinks the file
     back rather than rebuilding it, reporting `cache == "HIT"`, which proves
     the launcher's `cache_dir` is shared across projects rather than
-    per-project. `per_sample` is not a cached rule, so its rows carry `cache
-    is None` in both runs, and every job row carries the logger plugin's own
-    `reason` text.
+    per-project. `build_shared_run` covers the `run:` job case, where the
+    cache hit itself must create `results/shared-run/nested/`, a parent
+    directory nothing else makes in the fresh workdir. `per_sample` is not a
+    cached rule, so its rows carry `cache is None` in both runs, and every job
+    row carries the logger plugin's own `reason` text.
     """
     ensure_workflow(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
