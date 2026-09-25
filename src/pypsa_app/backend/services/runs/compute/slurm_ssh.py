@@ -107,10 +107,18 @@ def _ssh_control_root() -> Path:
     either. The check runs after `mkdir`, via `lstat` (which does not follow
     a symlink), rather than before it: a check-then-mkdir order leaves a
     window for a symlink planted between the two, which `mkdir(exist_ok=True)`
-    and a follow-on `stat()` would both silently follow.
+    and a follow-on `stat()` would both silently follow. A dangling symlink
+    fails `mkdir(exist_ok=True)` itself (its `is_dir()` re-check follows the
+    link to nothing), so that's caught here too rather than escaping as a
+    raw `FileExistsError`; a symlink to an existing directory instead reaches
+    the `lstat` check below.
     """
     root = Path(tempfile.gettempdir()) / f"pypsa-app-ssh-{os.getuid()}"
-    root.mkdir(mode=0o700, exist_ok=True)
+    try:
+        root.mkdir(mode=0o700, exist_ok=True)
+    except FileExistsError as exc:
+        msg = f"refusing ssh control root {root}: {exc}"
+        raise ComputeError(500, msg) from exc
     st = os.lstat(root)
     if not stat.S_ISDIR(st.st_mode):
         msg = f"refusing ssh control root {root}: not a directory"
@@ -130,8 +138,8 @@ class SlurmSshComputeBackend:
 
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
-        """Build over a fresh `SshSession`, its ControlMaster socket under
-        this backend's own directory under `_ssh_control_root()`.
+        """Build over a fresh `SshSession`, its ControlMaster socket
+        directly under `_ssh_control_root()`.
 
         Deliberately not under the app's data dir: a mux socket is
         per-process runtime state, not durable data. A bind or network mount
@@ -140,10 +148,11 @@ class SlurmSshComputeBackend:
         api and prefect-worker containers, either of which may build this
         backend, so a path under it would let two processes in different
         containers collide on the same socket path for one master neither
-        of them can reach.
+        of them can reach. Not one subdirectory per backend name either: the
+        name lives in `SshSession`'s own socket filename digest instead, so
+        the path length stays independent of how long a backend's name is.
         """
-        control_dir = _ssh_control_root() / spec.name
-        return cls(spec, SshSession(spec, control_dir))
+        return cls(spec, SshSession(spec, _ssh_control_root()))
 
     def mirror(self, workdir: str) -> str:
         """The mirrored copy of `workdir` on the cluster's login node."""
