@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, utcnow
 from pypsa_app.backend.services.agent.capability import agent_capability
@@ -155,6 +156,24 @@ def open_spec(
     )
 
 
+def abandon_turn(spec: TurnSpec) -> None:
+    """Settle a freshly opened turn's assistant row to ``interrupted`` after
+    ``turns.start`` itself raised before ever spawning the background task.
+
+    Opens its own session, since callers run this off the event loop
+    (``run_in_threadpool``). No-op when the row is already gone or has moved
+    past ``streaming`` -- a race with the turn's own persist step, however
+    unlikely for a start-time failure, must never clobber a real outcome.
+    """
+    with new_session() as db:
+        message = db.get(AgentMessage, spec.message_id)
+        if message is None or message.status != "streaming":
+            return
+        message.status = "interrupted"
+        message.completed_at = utcnow()
+        db.commit()
+
+
 def open_interactive_turn(db: Session, session: AgentSession, content: str) -> TurnSpec:
     """The sync block of posting a chat message: validate, persist, and hand
     back the spec ``TurnRegistry.start`` needs.
@@ -193,6 +212,7 @@ def open_interactive_turn(db: Session, session: AgentSession, content: str) -> T
 __all__ = [
     "AssistantUnavailableError",
     "TurnInProgressError",
+    "abandon_turn",
     "open_interactive_turn",
     "open_spec",
     "subagent_block",

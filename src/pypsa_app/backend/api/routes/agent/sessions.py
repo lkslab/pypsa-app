@@ -4,6 +4,7 @@ editors reach a session's project-scoped side effects through the back
 channel instead, gated by role rather than ownership."""
 
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -57,9 +58,14 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
-from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
+from pypsa_app.backend.services.agent.turn_open import (
+    abandon_turn,
+    open_interactive_turn,
+)
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.projects.workdir import create_session_dir
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -332,7 +338,16 @@ async def post_message(
     # fetch the provider's model list; run_in_threadpool keeps that blocking
     # call off the event loop this async route runs on.
     spec = await run_in_threadpool(open_interactive_turn, db, session, body.content)
-    turns.start(spec)
+    try:
+        turns.start(spec)
+    except Exception:
+        logger.warning(
+            "Interactive turn start failed, settling assistant row to interrupted",
+            extra={"message_id": str(spec.message_id)},
+            exc_info=True,
+        )
+        await run_in_threadpool(abandon_turn, spec)
+        raise
     return TurnStartedResponse(message_id=spec.message_id)
 
 

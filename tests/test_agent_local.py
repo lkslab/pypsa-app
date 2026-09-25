@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from agent.contract import TurnRequest
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
@@ -188,6 +189,7 @@ async def test_stream_turn_local_uses_the_in_process_agent(
 
     async def stub_turn_events(request):
         seen["prompt"] = request.prompt
+        seen["request"] = request
         yield ("text-delta", {"delta": "Hi"})
         # Held back until the caller has observed the first event.
         await gate.wait()
@@ -197,19 +199,24 @@ async def test_stream_turn_local_uses_the_in_process_agent(
 
     monkeypatch.setattr(agent.loop, "turn_events", stub_turn_events)
 
-    payload = {
-        "session_id": "s",
-        "message_id": "m",
-        "user_id": "u1",
-        "prompt": "who are you",
-        "model": {"model": "m", "api_key": "k", "base_url": "http://llm"},
-        "app": {"base_url": "http://app", "turn_token": "t"},
-    }
-    stream = stream_turn(payload)
+    request = TurnRequest.model_validate(
+        {
+            "session_id": "s",
+            "message_id": "m",
+            "user_id": "u1",
+            "prompt": "who are you",
+            "model": {"model": "m", "api_key": "k", "base_url": "http://llm"},
+            "app": {"base_url": "http://app", "turn_token": "t"},
+        }
+    )
+    stream = stream_turn(request)
     first = await anext(stream)
     assert (first.event, first.data) == ("text-delta", {"delta": "Hi"})
     gate.set()
     rest = [event async for event in stream]
 
+    # The exact object built above reaches `turn_events`, no re-validation
+    # or dict round-trip in between.
     assert seen["prompt"] == "who are you"
+    assert seen["request"] is request
     assert [(e.event, e.data) for e in rest] == [("done", {})]

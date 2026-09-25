@@ -204,7 +204,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
 
         request = await asyncio.to_thread(_build_request)
         async with asyncio.timeout(settings.agent_turn_timeout):
-            async for event in stream_turn(request.model_dump(mode="json")):
+            async for event in stream_turn(request):
                 acc.take(event)
                 # The terminal done is ours to emit, after the row is persisted
                 # (see the finally below). The browser has no use for the

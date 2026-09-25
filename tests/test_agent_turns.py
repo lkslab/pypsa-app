@@ -239,7 +239,7 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -265,6 +265,63 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
     assert captured["app"]["base_url"] == "http://127.0.0.1:9200"
 
 
+async def test_interactive_start_failure_settles_the_row_to_interrupted(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`turns.start` raising before it ever spawns the background task (a
+    dead event loop, a registry bug) must not strand the assistant row at
+    "streaming" forever: the route settles it to interrupted and re-raises,
+    and a follow-up send then succeeds instead of 409-ing on a phantom
+    in-progress row."""
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9201")
+    local_app = app_factory(
+        (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
+    )
+    with new_session() as db:
+        _ready_model(db, monkeypatch, "m1")
+
+    def boom(spec: object) -> None:
+        error_message = "registry blew up"
+        raise RuntimeError(error_message)
+
+    monkeypatch.setattr(local_app.state.turns, "start", boom)
+
+    # ServerErrorMiddleware always re-raises past its own handler by default
+    # ("allows test clients to optionally raise the error within the test
+    # case"); raise_app_exceptions=False takes the 500 JSONResponse instead,
+    # matching how other 500-path tests in this suite use
+    # TestClient(..., raise_server_exceptions=False).
+    transport = httpx.ASGITransport(app=local_app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        created = await client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+        session_id = uuid.UUID(created.json()["id"])
+        r = await client.post(
+            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
+        )
+        assert r.status_code == 500
+
+        with new_session() as db:
+            message = (
+                db.query(AgentMessage)
+                .filter(
+                    AgentMessage.session_id == session_id,
+                    AgentMessage.role == "assistant",
+                )
+                .one()
+            )
+            assert message.status == "interrupted"
+            assert message.completed_at is not None
+
+        # A follow-up send succeeds instead of 409-ing on a phantom streaming row.
+        monkeypatch.setattr(local_app.state.turns, "start", lambda spec: None)
+        r2 = await client.post(
+            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "again"}
+        )
+        assert r2.status_code == 200
+
+
 async def test_fresh_registry_resume_carries_the_pinned_local_url(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,7 +338,7 @@ async def test_fresh_registry_resume_carries_the_pinned_local_url(
     captured: list[dict] = []
 
     async def fake_stream(payload):
-        captured.append(payload)
+        captured.append(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -795,7 +852,7 @@ async def test_start_turn_passes_session_project_into_payload(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -837,7 +894,7 @@ async def test_start_turn_passes_session_instructions_into_payload(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -874,7 +931,7 @@ async def test_start_turn_passes_session_active_skill_into_payload(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -908,7 +965,7 @@ async def test_start_turn_passes_monitors_into_payload(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
@@ -958,7 +1015,7 @@ async def test_start_turn_with_subagent_sends_block_and_child_token(
     captured: dict = {}
 
     async def fake_stream(payload):
-        captured.update(payload)
+        captured.update(payload.model_dump(mode="json"))
         yield TurnEvent("done", {})
 
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
