@@ -228,7 +228,7 @@ def test_collect_returns_an_empty_result_after_a_clean_run(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
     """`LocalComputeBackend` and `HttpComputeBackend` already execute at the
-    hub, so `collect` is a no-op for them; `SlurmSshComputeBackend` pulls for
+    hub, so `collect` is a no-op for them. `SlurmSshComputeBackend` pulls for
     real but a freshly finished run has nothing on the hub to conflict with,
     so it comes back empty here too."""
     backend = make_backend(sleep=0.1)

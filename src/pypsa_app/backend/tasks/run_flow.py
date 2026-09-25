@@ -151,7 +151,7 @@ class RunSpec:
     configfile: str | None
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
-    # rsync filter patterns handed to `collect`, workdir-relative; None pulls
+    # rsync filter patterns handed to `collect`, workdir-relative. None pulls
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
@@ -467,8 +467,8 @@ def finalize(
     themselves on the fresh transition `apply_launcher_status` reports for a
     job that ran to completion, so by the time this runs for that path the
     row is already terminal and the status/exit_code/reason write below is a
-    guarded no-op. For every other path — a forced CRASHED, a preparation
-    failure, a submit-time exception, Prefect's own cancellation — nothing
+    guarded no-op. For every other path (a forced CRASHED, a preparation
+    failure, a submit-time exception, Prefect's own cancellation), nothing
     has written the row yet, and this is what does, guarded on it not
     already being terminal, which is the same guard that keeps a
     route-cancelled or reconcile-forced row from being clobbered back to
@@ -476,7 +476,7 @@ def finalize(
     firing twice for one row.
 
     `backend.collect` runs on every path regardless, before the row is even
-    loaded: a backend whose runs already execute at the hub answers with an
+    loaded. A backend whose runs already execute at the hub answers with an
     empty result and no call, so this costs nothing there, and a backend
     that pulls remote outputs back must do so whether the row already
     settled or not. Its `skipped_paths` and a pull failure's reason are

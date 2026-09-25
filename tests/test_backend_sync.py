@@ -239,7 +239,7 @@ def test_load_raises_for_a_slurm_ssh_row_not_declared_in_the_backends_file(
 ) -> None:
     """Every active row `sync_backends` produces matches a current backends
     file entry by construction, so a mismatch here is a misconfiguration
-    (the file changed since the last sync), not a "no adapter yet" case
+    (the file changed since the last sync), not the old no-adapter-yet case
     (`compute_backend_for` raises 500, not 501) -- `register` re-raises it
     rather than silently skipping the row.
     """

@@ -1,7 +1,8 @@
 """`SlurmSshComputeBackend` behavior the shared contract suite (parametrized
-across every `ComputeBackend`) never exercises: what `create` actually pushes
-into the mirror and where it runs pixi, heartbeat-derived state including
-staleness, `cancel`'s scancel call, and `delete`'s two-sided cleanup.
+across every `ComputeBackend`) never exercises -- what `create` actually
+pushes into the mirror and where it runs pixi, heartbeat-derived state
+including staleness, `cancel`'s scancel call, and `delete`'s two-sided
+cleanup.
 
 Runs against the fake `ssh`/`scancel`/`squeue`/`sinfo` shim
 (`tests/helpers/slurm_shim.py`), never a real cluster.

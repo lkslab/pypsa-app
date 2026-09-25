@@ -563,7 +563,7 @@ def test_collect_compute_error_lands_in_status_reason_leaving_status_untouched(
 ) -> None:
     """A row already settled before `launch` (a route cancel) must keep its
     settled status even though `finalize`'s catch-all still runs `collect`
-    on it: only `status_reason` picks up the pull failure, joined onto the
+    on it. Only `status_reason` picks up the pull failure, joined onto the
     existing reason.
     """
     project = _project(db)

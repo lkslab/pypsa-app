@@ -5,7 +5,7 @@ Every run's control files are staged locally in the hub workdir's own
 `<remote_root>/<workdir basename>` on the cluster's login node (`mirror`) and
 `hctl` is pushed on top of it into the mirror's own control directory
 (`rctl`), all over one `SshSession`. The shared wrapper (`build_wrapper_script`,
-with a heartbeat) runs detached on the login node; `status`/`tail`/`cancel`
+with a heartbeat) runs detached on the login node. `status`/`tail`/`cancel`
 derive everything from `rctl`'s control files and the login node's own clock,
 never from a live process handle this process holds. `collect` pulls the
 mirror's outputs back into the hub workdir with `rsync --update` (hub wins
@@ -57,7 +57,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# Root-anchored, both push and (future) pull directions: never mirror a run's
+# Root-anchored, both push and (future) pull directions, never mirror a run's
 # own control state, cache or lock files, only workflow content.
 SYNC_EXCLUDES: tuple[str, ...] = (
     "/.pixi/",
@@ -89,7 +89,7 @@ _CANCEL_POLL_INTERVAL = 0.5
 _CANCEL_POLL_TIMEOUT = 5.0
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
-# rsync's own "-vv" report of a path `--update` left alone because the
+# rsync's own `-vv` report of a path `--update` left alone because the
 # workdir's copy is newer than the mirror's, one per line.
 _SKIPPED_PATH_RE = re.compile(r"^(?P<path>.+) is newer$", re.MULTILINE)
 
@@ -132,10 +132,10 @@ class SlurmSshComputeBackend:
 
         Leaves nothing behind so a retried `create` starts clean, the same as
         the launcher's own `create` cleaning up a spawn that never started.
-        The remote removal is itself best-effort: a timeout or transport
+        The remote removal is itself best-effort, a timeout or transport
         failure here must not replace whatever error triggered this cleanup
-        in the first place (`create`'s own `except ComputeError: ... raise`
-        re-raises the original after calling this).
+        (`create`'s own `except ComputeError: ... raise` re-raises the
+        original after calling this).
         """
         try:
             self._session.run(f"rm -rf {shlex.quote(str(rctl))}", check=False)
@@ -150,10 +150,10 @@ class SlurmSshComputeBackend:
     def _check_no_live_siblings(self, workdir: str, job_id: str) -> None:
         """Refuse a new run while another job's mirror is still `running`.
 
-        One workdir mirrors to one directory on the login node; two runs
+        One workdir mirrors to one directory on the login node. Two runs
         mutating it at once would corrupt each other's output. Only a
         missing sibling control directory (`JobNotFoundError`, a launch that
-        never got as far as writing `run.sh`) is skipped; any other
+        never got as far as writing `run.sh`) is skipped. Any other
         `ComputeError` (a transport failure probing a sibling) propagates so
         `create` refuses outright rather than risking `rsync --delete` over
         a mirror a sibling run might still be writing to.
@@ -181,7 +181,7 @@ class SlurmSshComputeBackend:
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         """Mirror the workdir, push the run's control files and launch it detached.
 
-        Idempotent on `job_id`: a mirror whose control directory already has
+        Idempotent on `job_id`. A mirror whose control directory already has
         `run.sh` is never re-pushed or re-launched, its current `status` is
         returned instead.
         """
@@ -466,7 +466,7 @@ class SlurmSshComputeBackend:
     def health(self) -> HealthResponse:
         """Transport reachability plus a lightweight `sinfo` probe.
 
-        Never raises: an unreachable login node, or one whose `sinfo` times
+        Never raises. An unreachable login node, or one whose `sinfo` times
         out or otherwise fails at the transport level, is reported as
         `degraded` rather than escaping as a `ComputeError` -- boot's
         `verify_launcher_runtimes` calls this, and a stalled `slurmctld`
@@ -495,11 +495,11 @@ class SlurmSshComputeBackend:
         """Pull the mirror's outputs back into the hub workdir.
 
         `--update` (hub-wins) skips any workdir path whose own mtime is
-        newer than the mirror's; those are read back off rsync's own `-vv`
+        newer than the mirror's. Those are read back off rsync's own `-vv`
         "<path> is newer" lines into `skipped_paths`, workdir-relative as
-        rsync prints them. No `--delete`: a pull never prunes the hub.
+        rsync prints them. No `--delete`, a pull never prunes the hub.
         `pull`, when given, restricts the transfer to those patterns (still
-        under the fixed and the spec's own `pull_exclude` excludes); `None`
+        under the fixed and the spec's own `pull_exclude` excludes). `None`
         pulls everything else. A transport failure raises `ComputeError`
         and leaves the hub as it was.
         """
@@ -539,7 +539,7 @@ class SlurmSshComputeBackend:
         transfer time, not the symlink's own mtime -- so a cache hit
         Snakemake would otherwise see as freshly produced. One remote
         `find` lists every mirror symlink outside the run/cache/pixi trees
-        (never pulled anyway) with its own mtime; every listed path that
+        (never pulled anyway) with its own mtime. Every listed path that
         landed on the hub as a regular file, and was not left alone by
         `--update`, gets that mtime back.
         """
@@ -556,7 +556,7 @@ class SlurmSshComputeBackend:
             # ponytail: a cache hit whose referent is older than the hub's
             # existing copy shows up here as skipped (rsync's --update
             # compares the dereferenced source's mtime) even though the
-            # content is identical; harmless, listed anyway.
+            # content is identical, harmless since it's listed anyway.
             if rel_path in skipped_paths:
                 continue
             target = Path(workdir) / rel_path

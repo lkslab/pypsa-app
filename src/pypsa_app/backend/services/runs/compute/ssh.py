@@ -1,9 +1,9 @@
 """`SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's
 login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
-`services/runs/compute/slurm_ssh.py` (#120, next) owns one of these per
-backend and drives it for control-file polling, byte-range tailing and
-pushing/pulling the workdir; nothing here knows about jobs or workdirs.
+`services/runs/compute/slurm_ssh.py` owns one of these per backend and
+drives it for control-file polling, byte-range tailing, and pushing or
+pulling the workdir. Nothing here knows about jobs or workdirs.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ SSH_TRANSPORT_FAILURE_EXIT = 255
 class SshSession:
     """A ControlMaster ssh session to one `SlurmSshBackendSpec` target.
 
-    `control_dir` holds the ControlMaster socket; it is created on
+    `control_dir` holds the ControlMaster socket. It is created on
     construction so the first `run` always has somewhere to put it.
     """
 
@@ -79,7 +79,7 @@ class SshSession:
     ) -> CommandResult:
         """Run `argv` in `control_dir`, mapping transport failures.
 
-        A timeout raises `ComputeError(504, ...)`; any other failed
+        A timeout raises `ComputeError(504, ...)`. Any other failed
         invocation raises `ComputeError(503, ...)` when `check`, else comes
         back as a normal non-zero `CommandResult`.
         """
@@ -110,8 +110,8 @@ class SshSession:
         """The remote file's size in bytes, or `None` if it does not exist.
 
         Raises `ComputeError(503, ...)` for an ssh transport failure (exit
-        255: a refused host key, an unreachable host, a dead ControlMaster
-        socket) rather than reporting it as a missing file.
+        255, e.g. a refused host key, an unreachable host, a dead
+        ControlMaster socket) rather than reporting it as a missing file.
         """
         result = self.run(f"stat -c %s {shlex.quote(path)}", check=False)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:

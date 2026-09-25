@@ -28,16 +28,16 @@ __all__ = ["write_slurm_shims"]
 # a local shell command. `stat -c %s`/`stat -c %Y` and `find ... -printf` are
 # GNU-only, and `setsid` does not exist at all on Darwin, so on Darwin (this
 # repo's dev machine) all three are shadowed by shell functions first (the
-# `setsid` one just backgrounds and disowns, close enough for a test); every
-# other command the production code runs (`tail -c +N`, `head -c N`,
+# `setsid` one just backgrounds and disowns, close enough for a test).
+# Every other command the production code runs (`tail -c +N`, `head -c N`,
 # `base64 -w0`, `xargs -r`) already behaves the same on both userlands.
 _SSH_SCRIPT = """#!/bin/bash
 remaining=()
 target_seen=0
 skip_next=0
 
-# Only strip "-o X" / bare-flag connection options ahead of the target word;
-# once the target is seen, every remaining word (even one starting with "-",
+# Only strip "-o X" / bare-flag connection options ahead of the target word.
+# Once the target is seen, every remaining word (even one starting with "-",
 # like rsync's own "--server") belongs to the remote command verbatim.
 for arg in "$@"; do
     if [ "$target_seen" -eq 1 ]; then

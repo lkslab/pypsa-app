@@ -22,7 +22,7 @@ the control directory on that period, is stopped right before the exit-code
 file is written, and also checks the wrapper's own pid (`$$` inside the
 subshell, its parent shell) with `kill -0` each cycle so it exits on its own
 if the wrapper dies without taking it down first (a targeted kill, OOM,
-SIGINT), rather than touching the file forever; a remote backend with no
+SIGINT), rather than touching the file forever. A remote backend with no
 live-process check of its own reads that file's mtime as its liveness
 signal.
 """
@@ -76,7 +76,7 @@ def build_wrapper_script(
     backgrounded subshell loops `touch`ing a heartbeat file on that period
     (seconds) for as long as the wrapper's own pid (`$$` inside the subshell,
     its parent shell) is alive, checked each cycle with `kill -0`, so it
-    exits on its own if the wrapper dies without an explicit kill; its own
+    exits on its own if the wrapper dies without an explicit kill. Its own
     pid is also recorded, so it can be stopped explicitly too. Both the cache
     cleanup and the heartbeat stop happen after snakemake's own exit status
     is saved to a shell variable first, so neither's own (always successful)

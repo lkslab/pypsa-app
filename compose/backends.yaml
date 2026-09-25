@@ -5,7 +5,7 @@ backends:
 
 # A slurm-ssh backend runs a workflow on a Slurm cluster's login node over
 # the system ssh/rsync binaries. Kept commented so the test stack keeps its
-# single launcher backend; see README.md's "Compute backends" section for
+# single launcher backend. See README.md's "Compute backends" section for
 # field semantics.
 # - name: hpc
 #   type: slurm-ssh
