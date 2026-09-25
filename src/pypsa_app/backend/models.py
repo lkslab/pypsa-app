@@ -62,6 +62,20 @@ backend_allowlist = Table(
 )
 
 
+class BackendType(enum.StrEnum):
+    """A compute backend's dispatch kind, deciding which adapter runs it.
+
+    LOCAL is the single in-process sentinel row. LAUNCHER speaks the
+    Snakedispatch HTTP launcher. SLURM_SSH is accepted by the backends file
+    and synced like any other type, but `compute_backend_for` refuses to
+    dispatch it (#120 wires the adapter).
+    """
+
+    LOCAL = "local"
+    LAUNCHER = "launcher"
+    SLURM_SSH = "slurm-ssh"
+
+
 class SnakedispatchBackend(Base):
     """A registered Snakedispatch execution backend.
 
@@ -74,7 +88,13 @@ class SnakedispatchBackend(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    url: Mapped[str] = mapped_column(String(512), unique=True)
+    # Dispatch kind. Plain varchar rather than a native DB enum so adding a
+    # BackendType member needs no type migration. The vocabulary itself is
+    # BackendType, which sync_backends coerces every spec through.
+    type: Mapped[BackendType] = mapped_column(String(32))
+    # Null for every non-launcher type. Only a launcher backend is reached
+    # over HTTP at a URL.
+    url: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()

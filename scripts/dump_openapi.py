@@ -13,6 +13,7 @@ from the FILE (not a live server), from frontend/app/:
 
 import json
 import logging
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -25,12 +26,20 @@ logger = logging.getLogger(__name__)
 # Explicit configs, not the developer .env, so the dump is deterministic.
 Settings.model_config["env_file"] = None
 
+# A one-entry backends file, so the server-mode app mounts the runs router
+# the same way a real deployment's BACKENDS_FILE would.
+_tmp_dir = tempfile.TemporaryDirectory()
+_backends_file = Path(_tmp_dir.name) / "backends.yaml"
+_backends_file.write_text(
+    "backends:\n  - name: dummy\n    type: launcher\n    url: http://localhost:9999\n"
+)
+
 # Placeholder values, nothing connects while reading the schema.
 _SERVER = Settings(
     mode="server",
     database_url="postgresql://dummy:dummy@localhost:5432/dummy",
     redis_url="redis://localhost:6379/0",
-    snakedispatch_backends="local=http://localhost:9999",
+    backends_file=str(_backends_file),
     agent_service_url="http://agent:8000",
     agent_service_secret="dummy-spec-dump-secret",  # noqa: S106
     session_secret_key="dummy-spec-dump-secret",  # noqa: S106
@@ -57,3 +66,5 @@ spec["info"]["version"] = "0"
 out = Path(__file__).parent.parent / "openapi.json"
 out.write_text(json.dumps(spec, indent=1, sort_keys=True) + "\n")
 logger.info("Wrote %s (%d paths)", out, len(spec["paths"]))
+
+_tmp_dir.cleanup()

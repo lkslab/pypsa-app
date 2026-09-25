@@ -3220,7 +3220,7 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
             /** Url */
-            url: string;
+            url: string | null;
         };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {

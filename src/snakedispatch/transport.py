@@ -1,19 +1,18 @@
 """The abstract execution boundary every launcher command runs through.
 
 A `Transport` is the seam between backend orchestration (`ShellBackend`, built
-on top of it) and where a command actually executes, the local machine or a
-remote HPC head node over SSH. Swapping the transport swaps the target
-without touching orchestration code. `FakeTransport`
+on top of it) and where a command actually executes. Swapping the transport
+swaps the target without touching orchestration code. `FakeTransport`
 (`tests/snakedispatch/fakes.py`) swaps it again for tests that need neither a
 real filesystem nor real processes.
 
 Liveness, termination and release take `(job_id, workdir)` rather than a raw
 pid. The microVM transport resolves a run to a named sandbox that never maps
-onto a host pid at all, while `ProcessTransport` and `SSHTransport` still read
-the pid the wrapper wrote into the run's control directory and signal the
-process group it names. `read_pid` is the one piece of that lookup every
-transport shares, so it is concrete here, built only from the file primitives
-every transport already implements.
+onto a host pid at all, while `ProcessTransport` still reads the pid the
+wrapper wrote into the run's control directory and signals the process group
+it names. `read_pid` is the one piece of that lookup every transport shares,
+so it is concrete here, built only from the file primitives every transport
+already implements.
 """
 
 from __future__ import annotations
@@ -41,23 +40,8 @@ class TransportError(RuntimeError):
     """
 
 
-@dataclass(frozen=True)
-class SSHConfig:
-    """Connection parameters for `SSHTransport`.
-
-    The SlurmSSH backend config converts to this at construction time, so the
-    transport itself never depends on pydantic.
-    """
-
-    host: str
-    user: str
-    key_path: str = "~/.ssh/id_rsa"
-    proxy_jump: str | None = None
-    command_timeout: float = 120.0
-
-
 class Transport(ABC):
-    """Where a command runs and files live, the local machine or over SSH.
+    """Where a command runs and files live.
 
     Every method is async. `TransportError` is reserved for connection,
     timeout or remote failures. A command that ran and exited non-zero comes
@@ -137,7 +121,7 @@ class Transport(ABC):
     async def release(self, job_id: str, workdir: str) -> None:
         """Free whatever execution resource this run held once it has exited.
 
-        A no-op for `ProcessTransport` and `SSHTransport`. Idempotent.
+        A no-op for `ProcessTransport`. Idempotent.
         """
         ...
 

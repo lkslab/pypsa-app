@@ -38,7 +38,8 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
 The stack ships a stateless Snakedispatch launcher (process transport, `compose/snakedispatch.config.yaml`),
-so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
+so the runs feature is enabled by default (`compose/backends.yaml`, mounted into the `api`
+container and named by `BACKENDS_FILE` in `compose/compose.yaml`).
 
 By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
 `compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute

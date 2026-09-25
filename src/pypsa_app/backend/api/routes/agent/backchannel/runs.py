@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.api.deps import get_backend_registry, get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
@@ -20,6 +20,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -36,6 +37,7 @@ async def create_agent_run(
     body: AgentRunCreate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunCreatedResponse:
     """Dispatch a run in the session's project workdir.
 
@@ -51,7 +53,12 @@ async def create_agent_run(
     # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     backend, workflow = resolve_run_target(
-        db, user=user, project=project, backend_id=body.backend_id, extra_files=None
+        db,
+        user=user,
+        project=project,
+        backend_id=body.backend_id,
+        extra_files=None,
+        registry=registry,
     )
 
     params = RunCreateParams(

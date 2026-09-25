@@ -58,7 +58,7 @@ from pypsa_app.backend.services.projects.workdir import (
     session_dir,
 )
 from pypsa_app.backend.services.refs import unresolved_entity_refs
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
 from snakedispatch.control import APP_DIR
@@ -220,7 +220,7 @@ async def submit_bundle(
     in place, a provisioned one runs its pinned workflow. Local backend only,
     same restriction baseline runs carry.
     """
-    if backend.url != LOCAL_BACKEND_URL:
+    if not is_local_backend(backend):
         msg = "Bundle runs execute on the local backend only in this phase"
         raise BundleError(msg)
 

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     ProjectRole,
     Run,
@@ -38,7 +39,10 @@ def app(app_factory) -> FastAPI:
 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
-        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+        name=f"hpc-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://hpc.invalid",
+        is_active=True,
     )
     db.add(b)
     db.commit()

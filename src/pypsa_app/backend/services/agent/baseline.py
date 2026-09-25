@@ -44,7 +44,7 @@ from pypsa_app.backend.services.projects.workdir import (
     resolve_workdir_file,
     write_baseline_config,
 )
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -410,7 +410,7 @@ async def ensure_baseline(
         dispatch_run,
     )
 
-    if backend.url != LOCAL_BACKEND_URL:
+    if not is_local_backend(backend):
         msg = "Baseline runs execute on the local backend only in this phase"
         raise BaselineError(msg)
 

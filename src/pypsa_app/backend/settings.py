@@ -3,7 +3,7 @@
 import logging
 import urllib.parse
 from pathlib import Path
-from typing import Literal, NamedTuple, Self
+from typing import Literal, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
@@ -29,13 +29,6 @@ DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
 DB_POOL_TIMEOUT = 30
 DB_POOL_RECYCLE = 3600
-
-
-class BackendConfig(NamedTuple):
-    """One Snakedispatch backend, as configured in the environment."""
-
-    name: str
-    url: str
 
 
 class Settings(BaseSettings):
@@ -298,10 +291,17 @@ class Settings(BaseSettings):
 
     @property
     def runs_enabled(self) -> bool:
-        """Local mode always runs on the vendored deps, server needs a backend."""
+        """Local mode always runs on the vendored deps, server needs a backend.
+
+        Existence only, not a full parse, so `Settings` stays free of the
+        `services` layer (`load_backends_file` lives there and does the real
+        parse and validation). This only gates router mounting and the
+        boot-time checks below it, both of which tolerate a backends file
+        that declares zero live backends.
+        """
         if self.is_local:
             return True
-        return bool(self.resolved_backends)
+        return self.backends_file_path.exists()
 
     @property
     def ratelimit_active(self) -> bool:
@@ -417,13 +417,13 @@ class Settings(BaseSettings):
             d.strip() for d in self.callback_url_allowed_domains.split(",") if d.strip()
         ]
 
-    snakedispatch_backends: str | None = Field(
+    backends_file: str | None = Field(
         default=None,
         description=(
-            "Comma-separated list of Snakedispatch backends in name=url format "
-            "(e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000)"
+            "Path to a YAML file declaring compute backends. Defaults to "
+            "backends.yaml under data_dir."
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"category": "Runs"},
     )
     workflow_default_config: str = Field(
         default="config/config.default.yaml",
@@ -435,24 +435,11 @@ class Settings(BaseSettings):
     )
 
     @property
-    def resolved_backends(self) -> list[BackendConfig]:
-        """Parse SNAKEDISPATCH_BACKENDS into name/url pairs."""
-        if not self.snakedispatch_backends:
-            return []
-        backends: list[BackendConfig] = []
-        for raw_entry in self.snakedispatch_backends.split(","):
-            entry = raw_entry.strip()
-            if not entry:
-                continue
-            if "=" not in entry:
-                msg = (
-                    f"Invalid SNAKEDISPATCH_BACKENDS entry '{entry}'. "
-                    "Expected format: name=url"
-                )
-                raise ValueError(msg)
-            name, url = entry.split("=", 1)
-            backends.append(BackendConfig(name.strip(), url.strip()))
-        return backends
+    def backends_file_path(self) -> Path:
+        """The explicit backends_file value, or backends.yaml under data_dir."""
+        if self.backends_file:
+            return Path(self.backends_file)
+        return self.data_dir_path / "backends.yaml"
 
     # Agent
     agent_service_url: str | None = Field(

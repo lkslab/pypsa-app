@@ -240,6 +240,7 @@ Project lifecycle: creation, membership, registry, workdir and workflow.
 Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
 - `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
@@ -354,11 +355,10 @@ Access to the standalone logger plugin's source, as package data.
 
 ### src/snakedispatch/transports
 
-Transport implementations, process execution exposed eagerly, SSH and microVM wired lazily behind their own optional dependency.
+Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
-- `ssh.py`: Transport that runs commands and touches files over a persistent SSH connection.
 
 ## frontend/app/src/features
 

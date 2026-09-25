@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
@@ -28,7 +28,9 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    b = SnakedispatchBackend(
+        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
+    )
     db.add(b)
     db.commit()
     return b
@@ -194,12 +196,17 @@ def test_put_allowlist_unknown_user_is_404_and_unchanged(
 
 def test_registry_registers_and_returns_a_backend() -> None:
     registry = BackendRegistry()
-    backend_id = uuid.uuid4()
+    row = SnakedispatchBackend(
+        id=uuid.uuid4(),
+        name="local",
+        type=BackendType.LAUNCHER,
+        url="http://backend.invalid",
+    )
 
-    registry.register(backend_id, "local", "http://backend.invalid")
+    registry.register(row)
 
-    assert isinstance(registry.get_backend(backend_id), HttpComputeBackend)
-    assert registry.get_name(backend_id) == "local"
+    assert isinstance(registry.get_backend(row.id), HttpComputeBackend)
+    assert registry.get_name(row.id) == "local"
 
 
 def test_registry_get_backend_is_none_for_unknown_or_none_id() -> None:

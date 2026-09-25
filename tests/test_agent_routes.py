@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    BackendType,
     MonitorKind,
     MonitorState,
     Network,
@@ -68,7 +69,6 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
-from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -728,6 +728,7 @@ def test_get_random_session_id_is_404(agent_client) -> None:
 
 
 def _link_run(
+    app: FastAPI,
     db: Session,
     session_id: str,
     *,
@@ -742,7 +743,7 @@ def _link_run(
     db.flush()
     run = Run(
         id=uuid.uuid4(),
-        backend_id=_add_backend(db).id,
+        backend_id=_add_backend(app, db).id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=status,
@@ -768,7 +769,7 @@ def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
 ) -> None:
     session_id = _create_session(agent_client)
     session = db.get(AgentSession, uuid.UUID(session_id))
-    run = _link_run(db, session_id, status=RunStatus.RUNNING)
+    run = _link_run(agent_client.app, db, session_id, status=RunStatus.RUNNING)
     run_monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -799,7 +800,7 @@ def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
 def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> None:
     session_id = _create_session(agent_client)
     session = db.get(AgentSession, uuid.UUID(session_id))
-    run = _link_run(db, session_id, status=RunStatus.COMPLETED)
+    run = _link_run(agent_client.app, db, session_id, status=RunStatus.COMPLETED)
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -1606,10 +1607,15 @@ def test_version_reports_agent_ready(agent_client) -> None:
 # --- back-channel run endpoints -------------------------------------------
 
 
-def _add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+def _add_backend(
+    app: FastAPI, db: Session, name: str = "local"
+) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -1681,7 +1687,7 @@ def test_agent_run_happy_path(
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
     client = _mock_client(monkeypatch)
 
     r = _submit_run(
@@ -1738,7 +1744,7 @@ def test_agent_run_response_carries_an_armed_monitor(
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
@@ -1766,8 +1772,10 @@ def test_agent_run_local_backend_dispatches_the_flow(
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    db.add(local_backend)
     db.commit()
+    agent_client.app.state.backend_registry.register(local_backend)
 
     r = _submit_run(
         agent_client,
@@ -1797,7 +1805,7 @@ def test_agent_run_without_pinned_workflow_is_409(
     """Byte-identical to the human route's unpinned-project detail."""
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
@@ -1812,7 +1820,7 @@ def test_agent_run_pinned_without_a_clone_is_409(
     """Pinned but never cloned to disk is distinct from never pinned at all."""
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
@@ -1832,8 +1840,10 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     repo = local_git_origin()
     project.path = repo
     db.commit()
-    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    db.add(local_backend)
     db.commit()
+    agent_client.app.state.backend_registry.register(local_backend)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
@@ -1852,7 +1862,7 @@ def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
     (repo / ".git").mkdir(parents=True)
     project.path = str(repo)
     db.commit()
-    _add_backend(db, "remote")
+    _add_backend(agent_client.app, db, "remote")
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
@@ -1867,7 +1877,7 @@ def test_second_run_queues_instead_of_409(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
     first = _submit_run(agent_client, token, configfile="a.yaml")
@@ -1883,7 +1893,7 @@ def test_agent_run_unknown_backend_is_403(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
-    _add_backend(db)
+    _add_backend(agent_client.app, db)
 
     r = _submit_run(
         agent_client, token, configfile="a.yaml", backend_id=str(uuid.uuid4())
@@ -1904,8 +1914,8 @@ def test_agent_run_with_a_restricted_backend_is_403_for_a_non_allowlisted_member
     user = add_user(db)
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    backend = _add_backend(db)
-    _add_backend(db, "other-backend")
+    backend = _add_backend(agent_client.app, db)
+    _add_backend(agent_client.app, db, "other-backend")
     other = add_user(db)
     backend.allowlist_users.append(other)
     db.commit()
@@ -1924,7 +1934,7 @@ def test_agent_run_with_an_unrestricted_backend_succeeds_for_a_member(
     user = add_user(db)
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
     r = _submit_run(
@@ -1939,8 +1949,8 @@ def test_agent_run_ambiguous_backend_is_400(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
-    _add_backend(db, "one")
-    _add_backend(db, "two")
+    _add_backend(agent_client.app, db, "one")
+    _add_backend(agent_client.app, db, "two")
 
     r = _submit_run(agent_client, token, configfile="a.yaml")
 
@@ -1949,6 +1959,30 @@ def test_agent_run_ambiguous_backend_is_400(
         r.json()["detail"]
         == "backend_id is required when multiple backends are available"
     )
+
+
+def test_agent_run_picks_the_local_backend_when_ambiguous(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The assistant's run tool never sends backend_id, so an ambiguous
+    choice would 400 every local-mode run stuck behind a configured file
+    backend. When the local sentinel is among the available backends it
+    is picked automatically instead of demanding a backend_id."""
+    user = add_user(db, UserRole.ADMIN)
+    origin = local_git_origin()
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
+    _mark_workflow_cloned(project)
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    db.add(local_backend)
+    db.commit()
+    agent_client.app.state.backend_registry.register(local_backend)
+    _add_backend(agent_client.app, db, "cluster")
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.backend.type == BackendType.LOCAL
 
 
 def test_agent_run_without_backends_is_503(
@@ -1963,6 +1997,31 @@ def test_agent_run_without_backends_is_503(
     assert r.json()["detail"] == "No execution backends available"
 
 
+def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
+    agent_client: TestClient, db: Session
+) -> None:
+    """An active slurm-ssh row still lists and selects (``BackendRegistry.load``
+    skips registering it, #120), so the back channel must refuse it here
+    too, before any run row lands, rather than letting it fail later inside
+    the flow."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    backend = SnakedispatchBackend(
+        name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True
+    )
+    db.add(backend)
+    db.commit()
+
+    r = _submit_run(
+        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
+    )
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == "Run backend is not available"
+    assert db.scalar(select(Run).where(Run.backend_id == backend.id)) is None
+
+
 def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
     r = agent_client.post(
         f"{AGENT_PREFIX}/runs",
@@ -1975,7 +2034,7 @@ def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
 def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2014,7 +2073,7 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2060,7 +2119,7 @@ def test_agent_run_status_of_another_session_is_404(
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user)
     _other_token, other_session, other_project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2097,7 +2156,7 @@ def test_agent_promote_creates_network_with_provenance(
 
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2578,7 +2637,7 @@ def test_agent_promote_run_from_another_project_is_422(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user)
     _, _, other_project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     foreign_run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2609,7 +2668,7 @@ def test_post_monitor_arms_a_project_run_the_session_did_not_start(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2695,7 +2754,7 @@ def test_post_monitor_run_in_another_project_is_404(
     user = add_user(db, UserRole.ADMIN)
     token, _session, _project = _mint_turn_with_project(db, user)
     _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -2756,7 +2815,7 @@ def test_post_monitor_passed_timeout_sets_the_deadline(
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(db)
+    backend = _add_backend(agent_client.app, db)
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,

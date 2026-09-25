@@ -1827,8 +1827,15 @@
       "title": "Updated At"
      },
      "url": {
-      "title": "Url",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
      }
     },
     "required": [

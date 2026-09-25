@@ -78,7 +78,6 @@ def make_backend(kind: str, tmp_path: Path) -> Callable[..., ComputeBackend]:
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
         config = LauncherConfig(
-            transport="process",
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,
@@ -240,7 +239,6 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
     pixi_dir.mkdir()
     pixi = write_fake_pixi(pixi_dir, sleep=30.0)
     config = LauncherConfig(
-        transport="process",
         local_runtime="unsafe-process",
         pixi_path=str(pixi),
         launch_timeout=5.0,
@@ -269,7 +267,6 @@ def test_local_backend_serializes_concurrent_calls(
     pixi_dir.mkdir()
     pixi = write_fake_pixi(pixi_dir, sleep=0.2)
     config = LauncherConfig(
-        transport="process",
         local_runtime="unsafe-process",
         pixi_path=str(pixi),
         launch_timeout=5.0,
