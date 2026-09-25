@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 from pypsa_app.backend.settings import settings
+from snakedispatch.control import validate_job_id as _validate_job_id_format
 
 if TYPE_CHECKING:
     from snakedispatch.control import Stream
@@ -37,6 +38,8 @@ __all__ = [
     "ComputeError",
     "JobNotFoundError",
     "compute_backend_for",
+    "require_valid_job_id",
+    "require_valid_workdir",
     "validate_workdir",
 ]
 
@@ -137,6 +140,29 @@ def validate_workdir(workdir: str) -> None:
     if not PurePath(workdir).is_absolute():
         msg = f"workdir must be an absolute path: {workdir!r}"
         raise ValueError(msg)
+
+
+def require_valid_workdir(workdir: str) -> None:
+    """`validate_workdir`, mapped to `ComputeError(422, ...)`.
+
+    Shared by every adapter so a bad workdir is caught client-side rather
+    than each one mapping the same `ValueError` on its own.
+    """
+    try:
+        validate_workdir(workdir)
+    except ValueError as exc:
+        raise ComputeError(422, str(exc)) from exc
+
+
+def require_valid_job_id(job_id: str) -> None:
+    """`snakedispatch.control.validate_job_id`, mapped to `ComputeError(422, ...)`.
+
+    Shared by every adapter for the same reason as `require_valid_workdir`.
+    """
+    try:
+        _validate_job_id_format(job_id)
+    except ValueError as exc:
+        raise ComputeError(422, str(exc)) from exc
 
 
 def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:

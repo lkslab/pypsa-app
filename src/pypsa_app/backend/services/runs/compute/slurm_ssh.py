@@ -27,7 +27,8 @@ from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
-    validate_workdir,
+    require_valid_job_id,
+    require_valid_workdir,
 )
 from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
@@ -35,7 +36,6 @@ from pypsa_app.backend.services.runs.compute.ssh import (
 )
 from pypsa_app.backend.settings import settings
 from snakedispatch import control
-from snakedispatch.control import validate_job_id
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.wrapper import build_wrapper_script
@@ -86,26 +86,6 @@ _CANCEL_POLL_TIMEOUT = 5.0
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
 
-def _validate_job_id(job_id: str) -> None:
-    """`validate_job_id`, mapped to `ComputeError` so a bad job id never
-    even reaches the cluster.
-    """
-    try:
-        validate_job_id(job_id)
-    except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
-
-
-def _validate_workdir(workdir: str) -> None:
-    """`validate_workdir`, mapped to `ComputeError` so a bad workdir never
-    even reaches the cluster.
-    """
-    try:
-        validate_workdir(workdir)
-    except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
-
-
 class SlurmSshComputeBackend:
     """`ComputeBackend` for one `SlurmSshBackendSpec`, driven over one `SshSession`."""
 
@@ -144,15 +124,31 @@ class SlurmSshComputeBackend:
 
         Leaves nothing behind so a retried `create` starts clean, the same as
         the launcher's own `create` cleaning up a spawn that never started.
+        The remote removal is itself best-effort: a timeout or transport
+        failure here must not replace whatever error triggered this cleanup
+        in the first place (`create`'s own `except ComputeError: ... raise`
+        re-raises the original after calling this).
         """
-        self._session.run(f"rm -rf {shlex.quote(str(rctl))}", check=False)
+        try:
+            self._session.run(f"rm -rf {shlex.quote(str(rctl))}", check=False)
+        except ComputeError:
+            logger.warning(
+                "Failed to remove remote control dir %s during cleanup",
+                rctl,
+                exc_info=True,
+            )
         shutil.rmtree(hctl, ignore_errors=True)
 
     def _check_no_live_siblings(self, workdir: str, job_id: str) -> None:
         """Refuse a new run while another job's mirror is still `running`.
 
         One workdir mirrors to one directory on the login node; two runs
-        mutating it at once would corrupt each other's output.
+        mutating it at once would corrupt each other's output. Only a
+        missing sibling control directory (`JobNotFoundError`, a launch that
+        never got as far as writing `run.sh`) is skipped; any other
+        `ComputeError` (a transport failure probing a sibling) propagates so
+        `create` refuses outright rather than risking `rsync --delete` over
+        a mirror a sibling run might still be writing to.
         """
         mirror = self.mirror(workdir)
         runs_root = str(PurePosixPath(mirror) / control.APP_DIR / control.RUNS_DIR)
@@ -170,14 +166,6 @@ class SlurmSshComputeBackend:
                 sibling = self.status(name, workdir)
             except JobNotFoundError:
                 continue
-            except ComputeError:
-                logger.debug(
-                    "Skipping sibling run %s while checking %s for a live sibling",
-                    name,
-                    job_id,
-                    exc_info=True,
-                )
-                continue
             if sibling.state == "running":
                 msg = "Another run is still active in this project"
                 raise ComputeError(409, msg)
@@ -189,9 +177,9 @@ class SlurmSshComputeBackend:
         `run.sh` is never re-pushed or re-launched, its current `status` is
         returned instead.
         """
-        _validate_job_id(job_id)
+        require_valid_job_id(job_id)
         workdir = spec.workdir_path
-        _validate_workdir(workdir)
+        require_valid_workdir(workdir)
 
         mirror = self.mirror(workdir)
         rctl = control.control_dir(mirror, job_id)
@@ -329,8 +317,8 @@ class SlurmSshComputeBackend:
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         """This run's current state, one `ssh` round trip to the login node."""
-        _validate_job_id(job_id)
-        _validate_workdir(workdir)
+        require_valid_job_id(job_id)
+        require_valid_workdir(workdir)
         mirror = self.mirror(workdir)
         rctl = control.control_dir(mirror, job_id)
         hctl = Path(control.control_dir(workdir, job_id))
@@ -372,8 +360,8 @@ class SlurmSshComputeBackend:
         limit: int = 65536,
     ) -> TailResponse:
         """One chunk of `stream`, cut at the last newline unless the job has exited."""
-        _validate_job_id(job_id)
-        _validate_workdir(workdir)
+        require_valid_job_id(job_id)
+        require_valid_workdir(workdir)
         current = self.status(job_id, workdir)
         exited = current.state == "exited"
 
@@ -402,8 +390,8 @@ class SlurmSshComputeBackend:
         to a forced kill if needed. A no-op, returning the current status,
         when the job already exited.
         """
-        _validate_job_id(job_id)
-        _validate_workdir(workdir)
+        require_valid_job_id(job_id)
+        require_valid_workdir(workdir)
         current = self.status(job_id, workdir)
         if current.state == "exited":
             return current
@@ -413,7 +401,7 @@ class SlurmSshComputeBackend:
         pid_path = str(rctl / control.PID_FILE)
         cancelled_path = str(rctl / control.CANCELLED_FILE)
 
-        self._session.run(
+        term_result = self._session.run(
             f"squeue --user={shlex.quote(self._spec.user)} --noheader "
             "--format='%i %Z' | "
             f"awk -v d={shlex.quote(mirror)} '$2==d {{print $1}}' | "
@@ -422,6 +410,8 @@ class SlurmSshComputeBackend:
             check=False,
             timeout=_CONTROL_TIMEOUT,
         )
+        if term_result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, term_result.stderr.strip())
 
         elapsed = 0.0
         alive = True
@@ -433,6 +423,8 @@ class SlurmSshComputeBackend:
                 check=False,
                 timeout=_CONTROL_TIMEOUT,
             )
+            if probe.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+                raise ComputeError(503, probe.stderr.strip())
             alive = probe.ok
             if not alive:
                 break
@@ -450,8 +442,8 @@ class SlurmSshComputeBackend:
 
     def delete(self, job_id: str, workdir: str) -> None:
         """Cancel if still live, then remove the remote and hub control directories."""
-        _validate_job_id(job_id)
-        _validate_workdir(workdir)
+        require_valid_job_id(job_id)
+        require_valid_workdir(workdir)
         current = self.status(job_id, workdir)
         if current.state != "exited":
             self.cancel(job_id, workdir)
@@ -466,12 +458,23 @@ class SlurmSshComputeBackend:
     def health(self) -> HealthResponse:
         """Transport reachability plus a lightweight `sinfo` probe.
 
-        Never `None`: an unreachable login node is reported as `degraded`
-        with `transport=False`, `probe()` itself never raises.
+        Never raises: an unreachable login node, or one whose `sinfo` times
+        out or otherwise fails at the transport level, is reported as
+        `degraded` rather than escaping as a `ComputeError` -- boot's
+        `verify_launcher_runtimes` calls this, and a stalled `slurmctld`
+        must not fail startup.
         """
         if not self._session.probe():
             return HealthResponse(status="degraded", transport=False, runtime="slurm")
-        result = self._session.run("sinfo", timeout=15.0, check=False)
+        try:
+            result = self._session.run("sinfo", timeout=15.0, check=False)
+        except ComputeError:
+            logger.warning(
+                "sinfo probe failed for slurm backend %s",
+                self._spec.name,
+                exc_info=True,
+            )
+            return HealthResponse(status="degraded", transport=True, runtime="slurm")
         status = "ok" if result.ok else "degraded"
         return HealthResponse(status=status, transport=True, runtime="slurm")
 

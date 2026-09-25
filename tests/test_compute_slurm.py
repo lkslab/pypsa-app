@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.process.command import CommandResult
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
+from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
     SlurmSshComputeBackend,
@@ -186,6 +188,98 @@ def test_delete_removes_remote_and_hub_control_dirs(
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
     assert not (workdir / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
+
+
+def test_health_is_degraded_not_raised_when_sinfo_fails(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `ComputeError`
+    from `SshSession.run`) must degrade `health()`, not escape it -- boot's
+    `verify_launcher_runtimes` calls this and must not fail startup over it.
+    """
+    backend = make_backend()
+    original_run = backend._session.run
+
+    def _flaky_run(command: str, **kwargs: object) -> CommandResult:
+        if command == "sinfo":
+            raise ComputeError(504, "sinfo timed out")
+        return original_run(command, **kwargs)
+
+    monkeypatch.setattr(backend._session, "run", _flaky_run)
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is True
+    assert health.runtime == "slurm"
+
+
+def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ssh transport failure (exit 255) mid-`cancel` must surface as a 503,
+    never be read as "the process group is gone" -- that would touch the
+    cancelled marker and report `exited` while the controller keeps running.
+    """
+    backend = make_backend(sleep=30.0)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    original_run = backend._session.run
+
+    def _flaky_run(command: str, **kwargs: object) -> CommandResult:
+        if "squeue" in command:
+            return CommandResult(
+                argv=("ssh",),
+                returncode=255,
+                stdout="",
+                stderr="Host key verification failed.",
+            )
+        return original_run(command, **kwargs)
+
+    monkeypatch.setattr(backend._session, "run", _flaky_run)
+
+    with pytest.raises(ComputeError) as exc_info:
+        backend.cancel(JOB_ID, str(workdir))
+    assert exc_info.value.status_code == 503
+
+    monkeypatch.setattr(backend._session, "run", original_run)
+    backend.cancel(JOB_ID, str(workdir))
+
+
+def test_create_propagates_a_transport_failure_from_the_sibling_check(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transport failure probing a sibling's status must abort `create`
+    outright, not be swallowed as "skip this sibling" -- proceeding could run
+    `rsync --delete` over a mirror the (unreachable, possibly still live)
+    sibling is writing to.
+    """
+    backend = make_backend(sleep=30.0)
+    backend.create("sibling-a", JobCreate(workdir_path=str(workdir)))
+    original_run = backend._session.run
+
+    def _flaky_run(command: str, **kwargs: object) -> CommandResult:
+        if "sibling-a" in command:
+            return CommandResult(
+                argv=("ssh",),
+                returncode=255,
+                stdout="",
+                stderr="Host key verification failed.",
+            )
+        return original_run(command, **kwargs)
+
+    monkeypatch.setattr(backend._session, "run", _flaky_run)
+
+    with pytest.raises(ComputeError) as exc_info:
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    assert exc_info.value.status_code == 503
+
+    monkeypatch.setattr(backend._session, "run", original_run)
+    backend.cancel("sibling-a", str(workdir))
 
 
 def test_sync_excludes_pixi_and_pypsa_app_hub_content(
