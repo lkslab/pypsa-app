@@ -189,10 +189,9 @@ async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
     """A subprocess a cell launches inherits fd 1 by default; it must land
     on the stderr side (post-dup2), not splice into the protocol stream.
 
-    `printf` (no trailing newline, unlike `echo`) pins the full-write fix in
-    `cell_driver._write_full`: a short write here would otherwise still leave
-    the next cell's NDJSON line intact, since a complete line never needed
-    the retry loop to begin with.
+    Pins the fd-1 dup2 redirect, not `cell_driver._write_full`: dup2 remaps
+    the descriptor itself, not just `sys.stdout`, so a subprocess's raw
+    write to its inherited fd 1 follows fd 1 wherever it now points too.
     """
     subprocess_code = "import subprocess\nsubprocess.run(['printf', 'partial'])\n"
     cells = [_cell(0, subprocess_code), _cell(1, PRINT_CODE)]

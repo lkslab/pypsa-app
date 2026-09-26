@@ -1,7 +1,8 @@
-"""run_figure_script: the wrapper's mapping onto the generic `run_script`
-seam (its own coverage lives in tests/test_agent_script_run.py) and its
-figure-specific messages, plus the POST /figures/run route's
-disabled-runtime refusal."""
+"""run_figure_script: its own behavioral suite (script output, failures,
+oversized/unlinked/symlinked output, timeouts) plus its figure-specific
+messages, plus the POST /figures/run route's disabled-runtime refusal.
+The generic `run_script`/`stream_script` seam it wraps is covered on its
+own in tests/test_agent_script_run.py."""
 
 import json
 import sys

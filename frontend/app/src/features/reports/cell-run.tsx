@@ -10,7 +10,7 @@
  * save, handed in by `ReportEditor` from `useReportDoc`) before firing the
  * run mutation, so a run always executes the bytes the editor currently
  * holds rather than whatever the server had before the last keystroke. When
- * that flush resolves `false` (the save never landed — a network failure, a
+ * that flush resolves `false` (the save never landed, a network failure, a
  * server error, or a 409 that adopted someone else's copy instead), `start`
  * skips the run mutation entirely: the existing save-error toast/chip is
  * already the user's feedback for that, and running would otherwise execute

@@ -90,7 +90,7 @@ const RUN_PILL_CLASSES =
 /**
  * The report pane's own body: identity bar (title, run/save controls, the
  * more menu), the scrolling document and the floating run pill. Split out of
- * `ReportEditor` so it renders *inside* `CellRunProvider` — a context
+ * `ReportEditor` so it renders *inside* `CellRunProvider`, since a context
  * provider's own element can't be read from the component that creates it,
  * only from a descendant, so `useCellRun()` has to live down here.
  */

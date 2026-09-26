@@ -1,7 +1,7 @@
 """run_script/stream_script: the generic sandboxed script-running seam,
 seamed through LocalExecutor and a real python3 (mirrors
-tests/test_agent_executor.py's seam; tests/test_agent_figure_run.py now only
-covers run_figure_script's mapping onto this seam)."""
+tests/test_agent_executor.py's seam). run_figure_script's own behavioral
+suite lives in tests/test_agent_figure_run.py."""
 
 import json
 import sys

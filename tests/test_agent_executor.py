@@ -428,10 +428,10 @@ async def test_stream_slow_consumer_of_fast_child_is_not_cancelled(
 async def test_stream_slow_consumer_drains_all_lines_of_fast_exited_child(
     tmp_path: Path,
 ) -> None:
-    """Reviewer repro (b): child prints three lines and exits immediately;
-    the consumer paces slower than the deadline on every item. All three
-    lines must still arrive and the terminal result must read as a normal
-    finish, not a timeout."""
+    """Child prints three lines and exits immediately; the consumer paces
+    slower than the deadline on every item. All three lines must still
+    arrive and the terminal result must read as a normal finish, not a
+    timeout."""
     items: list[str | ExecResult] = []
     async for item in LocalExecutor().stream(
         [sys.executable, "-c", "print('a'); print('b'); print('c')"],
@@ -452,10 +452,10 @@ async def test_stream_slow_consumer_drains_all_lines_of_fast_exited_child(
 async def test_stream_matches_run_when_grandchild_outlives_exited_child(
     tmp_path: Path,
 ) -> None:
-    """Reviewer repro (a): the shell child exits almost immediately after
-    backgrounding a grandchild that keeps the stdout pipe open well past the
-    deadline. `run()` already reports this as a clean finish since it keys
-    off the child's own returncode, not pipe EOF; `stream()` must match."""
+    """The shell child exits almost immediately after backgrounding a
+    grandchild that keeps the stdout pipe open well past the deadline.
+    `run()` already reports this as a clean finish since it keys off the
+    child's own returncode, not pipe EOF; `stream()` must match."""
     argv = ["sh", "-c", "sleep 4 & echo done"]
     run_result = await LocalExecutor().run(argv, tmp_path, timeout=2, output_cap=1024)
     assert run_result.exit_code == 0

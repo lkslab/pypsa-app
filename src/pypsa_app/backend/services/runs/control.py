@@ -60,7 +60,7 @@ def _cancel_prefect_run_blocking(run_id: uuid.UUID) -> None:
     routes' own sync handlers get FastAPI's automatic threadpool dispatch,
     and the project/user delete cascades that reach here through
     ``services.projects.project.delete_project_cascade`` do the same
-    explicitly, via ``starlette.concurrency.run_in_threadpool`` — deliberately,
+    explicitly, via ``starlette.concurrency.run_in_threadpool``, deliberately,
     so this call's own blocking ``ThreadPoolExecutor.result()`` fallback below
     never has an event loop to actually block. A caller that somehow already
     had a loop running in this thread would make ``asyncio.run`` raise

@@ -277,7 +277,7 @@ describe("ReportTab", () => {
     liveEditor().chain().focus("end").insertContent(" More.").run()
 
     // Queued for the PUT the click's own flush fires, then the run POST that
-    // follows it — in that order, since `start` awaits `flush` before it
+    // follows it, in that order, since `start` awaits `flush` before it
     // fires the run mutation.
     http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
     http.reply(
@@ -306,7 +306,7 @@ describe("ReportTab", () => {
 
     // The click's own flush fires this PUT, and it fails outright (a network
     // drop or a 500 look the same to `send`), so `start` must never go on to
-    // post the run — the "Not saved" chip is the user's feedback for that.
+    // post the run, the "Not saved" chip is the user's feedback for that.
     http.reply({ detail: "boom" }, 500)
     await userEvent.click(await screen.findByRole("button", { name: "Run all" }))
 
@@ -328,7 +328,7 @@ describe("ReportTab", () => {
     const button = await screen.findByRole("button", { name: "Run all" })
     // Two synchronous clicks, no `await` between them, so the second lands
     // before the first's `flush().then(...)` microtask (and the state update
-    // disabling the button) has had a chance to run — the race a real fast
+    // disabling the button) has had a chance to run, the race a real fast
     // double-click can win against React's own re-render.
     fireEvent.click(button)
     fireEvent.click(button)

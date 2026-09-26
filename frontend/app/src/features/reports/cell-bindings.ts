@@ -6,12 +6,12 @@
  * rule (unit-tested on its own in `cell-run.test.ts`); `useCellRun` and the
  * context it reads sit here too, split out of `cell-run.tsx` (which stays
  * JSX-only, `CellRunProvider`) the same way `plot-render.ts` splits out of
- * `plot-data.tsx` — fast-refresh only works when a component file exports
- * nothing else.
+ * `plot-data.tsx`, since fast-refresh only works when a component file
+ * exports nothing else.
  *
  * Cell code hash, both sides: SHA-256 hex of the cell's UTF-8 code text with
  * one trailing newline stripped (`cellHash` below; the backend computes the
- * same hash the same way — see the sidecar's `ReportCellEntry.hash`).
+ * same hash the same way, see the sidecar's `ReportCellEntry.hash`).
  */
 import { createContext, useContext } from "react"
 import type { Editor } from "@tiptap/core"
@@ -63,7 +63,7 @@ function outputsState(outputs: Record<string, unknown>[]): CellState {
  *
  * A `running` run then overlays cells `i < run.total`: `i < run.index` keep
  * whatever pass 1/2 already bound, `i === run.index` becomes `running`, and
- * `i > run.index` becomes `queued` — in both cases the bound outputs (if
+ * `i > run.index` becomes `queued`. In both cases the bound outputs (if
  * any, from a previous run) stay in the binding, only the state changes.
  */
 export function bindCells(hashes: string[], outputs: ReportOutputs | undefined): CellBinding[] {
