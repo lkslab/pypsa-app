@@ -6,6 +6,7 @@ which is the boot refusal (the process exits non-zero instead of serving
 turns it cannot execute against a working runtime).
 """
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -13,7 +14,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from agent.executor import ExecutorError
+from agent.cell_run import CellRunRequest, run_cells
+from agent.executor import Executor, ExecutorError
 from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
 from agent.loop import turn_sse
 from agent.runtime import ExecRuntime, build_runtime
@@ -81,6 +83,49 @@ async def post_figure_run(
         # sandbox that failed to start is a retryable service condition, not
         # a server bug.
         return JSONResponse(status_code=503, content={"detail": e.detail})
+
+
+async def _cells_ndjson(executor: Executor, body: CellRunRequest) -> AsyncIterator[str]:
+    async for event in run_cells(
+        executor, cells=body.cells, exec_config=body.exec, project=body.project
+    ):
+        yield json.dumps(event) + "\n"
+
+
+@app.post("/cells/run", response_model=None)
+async def post_cells_run(
+    body: CellRunRequest, request: Request
+) -> StreamingResponse | JSONResponse:
+    """Run one report's cells, shared by the report run route (in-process in
+    local mode, over this route in server mode). Streams one NDJSON line per
+    `run_cells` event."""
+    runtime: ExecRuntime = request.app.state.runtime
+    if not runtime.exec_allowed:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Code execution is disabled on this instance"},
+        )
+    executor = runtime.executor_for(body.user_id)
+    lines = _cells_ndjson(executor, body)
+    try:
+        # `run_cells` is an async generator: nothing in it runs until this
+        # first advance, which is where a start-up ExecutorError (a busy or
+        # failed sandbox) actually raises. Priming it here, before building
+        # the StreamingResponse, is what lets that map to a 503 instead of
+        # a broken stream after headers are already committed.
+        first_line = await anext(lines)
+    except StopAsyncIteration:
+        first_line = None
+    except ExecutorError as e:
+        return JSONResponse(status_code=503, content={"detail": e.detail})
+
+    async def _replay() -> AsyncIterator[str]:
+        if first_line is not None:
+            yield first_line
+        async for line in lines:
+            yield line
+
+    return StreamingResponse(_replay(), media_type="application/x-ndjson")
 
 
 @app.post("/titles")
