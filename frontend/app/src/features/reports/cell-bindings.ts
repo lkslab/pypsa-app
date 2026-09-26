@@ -12,8 +12,6 @@
  * Cell code hash, both sides: SHA-256 hex of the cell's UTF-8 code text with
  * one trailing newline stripped (`cellHash` below; the backend computes the
  * same hash the same way — see the sidecar's `ReportCellEntry.hash`).
- *
- * `start`/`stop` are wired for real in a later phase; both are no-ops here.
  */
 import { createContext, useContext } from "react"
 import type { Editor } from "@tiptap/core"
@@ -139,9 +137,10 @@ export interface CellRunState {
   bindings: CellBinding[]
   run: ReportRun | null | undefined
   isRunning: boolean
-  /** No-op here; wired to a real start in a later phase. */
+  /** Flushes the pending save, then starts a run. `upto` is a 0-based
+   *  document cell index (a prefix run); absent runs every cell. */
   start: (upto?: number) => void
-  /** No-op here; wired to a real stop in a later phase. */
+  /** Stops the live run. A no-op server-side when nothing is running. */
   stop: () => void
 }
 

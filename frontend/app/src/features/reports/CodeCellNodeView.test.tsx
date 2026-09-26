@@ -5,6 +5,7 @@
  * outputs endpoint the same way `FigureNodeView.test.tsx` routes `figure.json`.
  */
 import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
@@ -27,7 +28,7 @@ function mount(markdown: string, editable = true) {
   const editor = newReportEditor({ content: markdown, editable })
   const utils = render(
     <QueryClientProvider client={testQueryClient()}>
-      <CellRunProvider reportId={REPORT_ID} editor={editor}>
+      <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve()}>
         <EditorContent editor={editor} />
       </CellRunProvider>
     </QueryClientProvider>,
@@ -41,6 +42,21 @@ const cells = (container: HTMLElement) => [...container.querySelectorAll<HTMLEle
 const ordinal = (cell: HTMLElement) => cell.firstElementChild?.textContent
 
 const outputSlot = (cell: HTMLElement) => cell.querySelector('[data-slot="cell-output"]') as HTMLElement
+
+/** Position of the nth (0-indexed) top-level `{python}` cell, for driving a
+ *  `NodeSelection` the way clicking the cell would. */
+function cellPos(editor: ReturnType<typeof newReportEditor>, index = 0): number {
+  let seen = 0
+  let found: number | undefined
+  editor.state.doc.forEach((node, pos) => {
+    if (node.type.name === "codeBlock" && node.attrs.language === CELL_LANGUAGE) {
+      if (seen === index) found = pos
+      seen += 1
+    }
+  })
+  if (found === undefined) throw new Error("no cell found")
+  return found
+}
 
 beforeEach(() => {
   http = stubFetch()
@@ -210,5 +226,68 @@ describe("CodeCellNodeView", () => {
 
     await waitFor(() => expect(cells(container)[0].dataset.cellState).toBe("done"))
     expect(screen.getByText("hi")).toBeInTheDocument()
+  })
+
+  describe("the selected-cell pill", () => {
+    it("shows Run to here and Delete once the cell is selected", async () => {
+      http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+      const { editor, container } = mount("```{python}\nx = 1\n```")
+      await waitFor(() => expect(cells(container)).toHaveLength(1))
+
+      editor.commands.setNodeSelection(cellPos(editor))
+
+      expect(await screen.findByRole("button", { name: "Run to here" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument()
+    })
+
+    it("Run to here on the second of two cells posts its own 0-based ordinal as upto", async () => {
+      http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+      const { editor, container } = mount("```{python}\na = 1\n```\n\n```{python}\nb = 2\n```")
+      await waitFor(() => expect(cells(container)).toHaveLength(2))
+
+      editor.commands.setNodeSelection(cellPos(editor, 1))
+      await userEvent.click(await screen.findByRole("button", { name: "Run to here" }))
+
+      const runRoute = `/api/v1/reports/${REPORT_ID}/run`
+      await waitFor(() => expect(http.requests.some((r) => r.path === runRoute)).toBe(true))
+      const request = http.requests.find((r) => r.path === runRoute)
+      expect(request?.method).toBe("POST")
+      expect(request?.body).toEqual({ upto: 1 })
+    })
+
+    it("disables Run to here while a run is already in progress", async () => {
+      http.route(OUTPUTS_ROUTE, {
+        cells: [],
+        run: { state: "running", started: "2026-01-01T00:00:00Z", finished: null, total: 1, index: 0, reason: null },
+      })
+      const { editor, container } = mount("```{python}\nx = 1\n```")
+      await waitFor(() => expect(cells(container)).toHaveLength(1))
+
+      editor.commands.setNodeSelection(cellPos(editor))
+
+      expect(await screen.findByRole("button", { name: "Run to here" })).toBeDisabled()
+    })
+
+    it("deletes the cell node when Delete is clicked", async () => {
+      http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+      const { editor, container } = mount("```{python}\nx = 1\n```")
+      await waitFor(() => expect(cells(container)).toHaveLength(1))
+
+      editor.commands.setNodeSelection(cellPos(editor))
+      await userEvent.click(await screen.findByRole("button", { name: "Delete" }))
+
+      await waitFor(() => expect(cells(container)).toHaveLength(0))
+    })
+
+    it("never shows the pill in a read-only document, even selected", async () => {
+      http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+      const { editor, container } = mount("```{python}\nx = 1\n```", false)
+      await waitFor(() => expect(cells(container)).toHaveLength(1))
+
+      editor.commands.setNodeSelection(cellPos(editor))
+
+      expect(screen.queryByRole("button", { name: "Run to here" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+    })
   })
 })

@@ -99,6 +99,61 @@ export function useSaveReport() {
   })
 }
 
+/** Start a run: every cell (`upto` absent) or a document prefix (`upto`, a
+ *  0-based document cell index). The sidecar's `run` key is what a run's own
+ *  progress is read from, so a successful start just invalidates the outputs
+ *  query rather than caching the `ReportRun` this returns on its own. */
+export function useRunReport() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ reportId, upto }: { reportId: string; upto?: number }) =>
+      unwrap(
+        await api.POST("/api/v1/reports/{report_id}/run", {
+          params: { path: { report_id: reportId } },
+          body: { upto },
+        }),
+      ),
+    onSuccess: (_data, { reportId }) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
+  })
+}
+
+/** Stop is idempotent server-side (a no-op 200 when nothing runs), so this
+ *  carries no optimistic state of its own, just refreshes the sidecar. */
+export function useStopReportRun() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (reportId: string) =>
+      unwrap(
+        await api.POST("/api/v1/reports/{report_id}/run/stop", {
+          params: { path: { report_id: reportId } },
+        }),
+      ),
+    onSuccess: (_data, reportId) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useClearReportOutputs() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (reportId: string) =>
+      unwrap(
+        await api.DELETE("/api/v1/reports/{report_id}/outputs", {
+          params: { path: { report_id: reportId } },
+        }),
+      ),
+    onSuccess: (_data, reportId) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
+  })
+}
+
 export function useDeleteReport() {
   const qc = useQueryClient()
   return useMutation({

@@ -5,10 +5,15 @@
  * `cell-bindings.ts` (import them from there directly), split out the same
  * way `plot-render.ts` splits out of `plot-data.tsx`, since fast-refresh only
  * works when a component file exports nothing else, not even a re-export.
+ *
+ * `start` awaits the caller's own `flush` (the report's pending debounced
+ * save, handed in by `ReportEditor` from `useReportDoc`) before firing the
+ * run mutation, so a run always executes the bytes the editor currently
+ * holds rather than whatever the server had before the last keystroke.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import type { Editor, EditorEvents } from "@tiptap/core"
-import { useReportOutputs } from "@/lib/api/queries"
+import { useReportOutputs, useRunReport, useStopReportRun } from "@/lib/api/queries"
 import { bindCells, CellRunContext, cellHash, collectCellCodes, type CellRunState } from "./cell-bindings"
 
 // Re-hashing on every keystroke would hash the whole doc's cells that often;
@@ -23,10 +28,14 @@ const HASH_DEBOUNCE_MS = 300
 export function CellRunProvider({
   reportId,
   editor,
+  flush,
   children,
 }: {
   reportId: string
   editor: Editor
+  /** The report's own `flush` (from `useReportDoc`), awaited by `start`
+   *  before it fires the run mutation. */
+  flush: () => Promise<void>
   children: ReactNode
 }) {
   const [hashes, setHashes] = useState<string[]>([])
@@ -68,10 +77,18 @@ export function CellRunProvider({
   const run = data?.run
   const isRunning = run?.state === "running"
 
-  // Stable no-ops rather than fresh closures every render, so a consumer
-  // memoizing on `useCellRun()`'s return doesn't see a new function each time.
-  const start = useRef(() => {}).current
-  const stop = useRef(() => {}).current
+  const runMutation = useRunReport()
+  const stopMutation = useStopReportRun()
+
+  const start = useCallback(
+    (upto?: number) => {
+      void flush().then(() => runMutation.mutate({ reportId, upto }))
+    },
+    [flush, runMutation, reportId],
+  )
+  const stop = useCallback(() => {
+    stopMutation.mutate(reportId)
+  }, [stopMutation, reportId])
 
   const value = useMemo<CellRunState>(
     () => ({ bindings, run, isRunning, start, stop }),

@@ -51,6 +51,10 @@ export interface ReportDoc {
   retry: () => void
   /** Rewrite the title. Schedules the save on the same beat as a body edit. */
   rename: (name: string) => void
+  /** Fires any pending debounce and awaits the save chain, so a caller (a
+   *  run) that reads the editor's saved bytes right after this resolves never
+   *  races the debounce that would otherwise still be waiting to send them. */
+  flush: () => Promise<void>
   isLoading: boolean
   error: unknown
   refetch: () => void
@@ -407,5 +411,5 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
     void flush()
   }, [flush])
 
-  return { report: meta, editor, saveState, saveError, retry, rename, isLoading, error, refetch }
+  return { report: meta, editor, saveState, saveError, retry, rename, flush, isLoading, error, refetch }
 }

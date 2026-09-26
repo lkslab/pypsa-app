@@ -1,6 +1,12 @@
-/** A `{python}` code block drawn as a code cell, with a tag, a state dot, a margin ordinal and an output slot. */
+/** A `{python}` code block drawn as a code cell, with a tag, a state dot, a margin ordinal and an
+ *  output slot, plus a floating pill (`CHART_PILL_ROOT_CLASSES`, the same chrome `ChartPill` uses)
+ *  offering "Run to here" and Delete while selected in an editable document. */
 import { NodeViewContent, NodeViewWrapper, useEditorState, type ReactNodeViewProps } from "@tiptap/react"
+import { Play, Trash2 } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { CHART_PILL_ROOT_CLASSES } from "./ChartPill"
 import { useCellRun, type CellState } from "./cell-bindings"
 import { isCellLanguage } from "./doc/code-block"
 
@@ -111,8 +117,8 @@ function renderOutput(output: Record<string, unknown>, key: number) {
   }
 }
 
-export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
-  const { bindings } = useCellRun()
+export function CodeCellNodeView({ editor, getPos, selected, node, deleteNode }: ReactNodeViewProps) {
+  const { bindings, start, isRunning } = useCellRun()
   // Counts only top-level fences (direct children of `doc`), the same rule
   // `collectCellCodes` and the node-view factory (`doc/code-block.ts`) apply,
   // so this ordinal, the provider's bindings array and the backend's
@@ -135,8 +141,33 @@ export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
   const state: CellState = binding?.state ?? "none"
   const outputs = binding?.outputs ?? []
 
+  // Belt and suspenders: `addNodeView` only ever renders this view for a
+  // real top-level `{python}` fence, but a mid-transaction language flip
+  // (`updateAttributes`) can hand a stale node through before ProseMirror
+  // remounts, and rendering the cell pill/chrome off that would be wrong.
+  if (!isCellLanguage(node.attrs.language as string | null)) return null
+
   return (
     <NodeViewWrapper data-type="codeCell" data-cell-state={state} className="relative">
+      {selected && editor.isEditable && (
+        <div className={CHART_PILL_ROOT_CLASSES} contentEditable={false}>
+          <Button
+            variant="ghost"
+            size="xs"
+            shape="pill"
+            disabled={isRunning || ordinal === null}
+            onClick={() => {
+              if (ordinal !== null) start(ordinal - 1)
+            }}
+          >
+            <Play className="size-3.5" />
+            Run to here
+          </Button>
+          <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={deleteNode}>
+            <Trash2 className="size-4" />
+          </IconButton>
+        </div>
+      )}
       <span
         contentEditable={false}
         className="absolute top-3.5 -left-8 hidden text-xs leading-5 text-muted-foreground tabular-nums select-none @min-[900px]:inline"
