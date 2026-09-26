@@ -9,7 +9,7 @@ for a real transport, whatever it holds open) on every single method call.
 
 The only module under `pypsa_app` allowed to import `runbox.backend`,
 `runbox.transports` or `runbox.config` (the `runbox-internals-confined`
-import-linter contract); everywhere else reaches runbox only through the
+import-linter contract). Everywhere else reaches runbox only through the
 `ComputeBackend` seam.
 """
 

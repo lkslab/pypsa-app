@@ -1,9 +1,7 @@
 """A scripted `ComputeBackend` double for the run flow's lifecycle tests.
 
-Rather than a bare `Mock`, `FakeComputeBackend` walks a fixed sequence of
-backend responses, one shared, reusable double since a single flow
-(`tasks/run_flow.py`) drives both local and HPC runs through the one
-`ComputeBackend` seam.
+`FakeComputeBackend` walks a fixed sequence of backend responses, shared
+because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
 """
 
 from __future__ import annotations
