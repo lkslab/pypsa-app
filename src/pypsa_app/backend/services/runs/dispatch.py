@@ -69,6 +69,7 @@ class RunCreateParams:
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    pull: list[str] | None = None
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
     kind: RunKind = "study"
@@ -197,6 +198,7 @@ def _insert_run(
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
         extra_files=params.extra_files,
+        pull=params.pull,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,

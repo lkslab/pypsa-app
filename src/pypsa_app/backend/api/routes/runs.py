@@ -111,6 +111,7 @@ async def create_run(
         configfile=body.configfile,
         snakemake_args=body.snakemake_args,
         extra_files=body.extra_files,
+        pull=body.pull,
         callback_url=str(body.callback_url) if body.callback_url else None,
     )
     run = await dispatch_run(

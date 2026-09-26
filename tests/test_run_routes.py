@@ -771,6 +771,32 @@ def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) ->
     assert res.json()["effective_role"] == "editor"
 
 
+def test_create_stores_and_echoes_pull(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "pull": ["results/**", "logs/**"]},
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["pull"] == ["results/**", "logs/**"]
+
+    with new_session() as session:
+        row = session.get(Run, uuid.UUID(body["id"]))
+        assert row is not None
+        assert row.pull == ["results/**", "logs/**"]
+
+
 def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 
@@ -864,10 +890,13 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
 
 
 def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
-    """An active row ``BackendRegistry.load`` skips: slurm-ssh has no adapter
-    yet (#120), so it syncs and lists like any other backend but is never
-    registered. Deliberately not registered here, mirroring the app's own
-    lifespan so a run request against it exercises the same gap.
+    """An active row added straight to the DB, bypassing ``sync_backends`` and
+    the lifespan's ``BackendRegistry.load``: the app's registry, built once at
+    startup, never sees it. A row synced from a declared backends-file entry
+    registers a real ``SlurmSshComputeBackend`` and works; one whose name is
+    undeclared raises ``ComputeError(500)`` at register time. This helper
+    exercises neither path, only the simpler "never registered at all" gap a
+    run request against an unknown backend id hits either way.
     """
     b = SnakedispatchBackend(
         name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True

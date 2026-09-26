@@ -151,6 +151,16 @@ class LauncherConfig(BaseSettings):
     _yaml_data: ClassVar[dict[str, Any]] = {}
 
     @model_validator(mode="after")
+    def _reject_slurm_as_local_runtime(self) -> LauncherConfig:
+        if self.local_runtime == "slurm":
+            msg = (
+                "local_runtime cannot be 'slurm': slurm-ssh is a compute "
+                "backend, not a launcher runtime"
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def _require_image_for_microvm_runtime(self) -> LauncherConfig:
         if self.local_runtime == "microvm" and self.image is None:
             msg = "image is required when local_runtime is 'microvm'"

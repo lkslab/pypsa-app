@@ -23,6 +23,8 @@ CONSOLE_LOG = "stdout.log"
 EVENTS_LOG = "events.jsonl"
 GIT_FILE = "git.json"
 PLUGIN_DIR = "plugin"
+HEARTBEAT_FILE = "heartbeat"
+CANCELLED_FILE = "cancelled"
 
 Stream = Literal["console", "events"]
 

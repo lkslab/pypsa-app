@@ -218,6 +218,26 @@ describe("RunPage", () => {
     expect(screen.getByText("config/test/config.validator.yaml")).toBeInTheDocument()
   })
 
+  it("lists skipped paths on the overview when a collect skipped some", async () => {
+    setup({
+      runOverrides: {
+        status: "COMPLETED",
+        skipped_paths: ["results/base.nc", "logs/solve.log"],
+      },
+    })
+    await screen.findByText("pypsa-eur")
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByText("Kept the project's newer copy")).toBeInTheDocument()
+    expect(screen.getByText("results/base.nc")).toBeInTheDocument()
+    expect(screen.getByText("logs/solve.log")).toBeInTheDocument()
+  })
+
+  it("hides the skipped-paths block when nothing was skipped", async () => {
+    setup({ runOverrides: { status: "COMPLETED", skipped_paths: [] } })
+    await screen.findByText("pypsa-eur")
+    expect(screen.queryByText("Kept the project's newer copy")).not.toBeInTheDocument()
+  })
+
   it("shows the Jobs, Peak memory and CPU time tiles from RUN_JOBS", async () => {
     setup({
       runOverrides: {

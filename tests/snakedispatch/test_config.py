@@ -98,6 +98,12 @@ class TestLocalRuntime:
         with pytest.raises(ValidationError):
             LauncherConfig()
 
+    def test_slurm_is_rejected_as_a_local_runtime(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "slurm")
+
+        with pytest.raises(ValidationError):
+            LauncherConfig()
+
 
 class TestTransportKeyRejected:
     def test_local_transport_value_fails_validation(self, tmp_path):
