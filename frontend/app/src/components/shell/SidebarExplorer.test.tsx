@@ -637,7 +637,7 @@ describe("SidebarExplorer runs", () => {
       runRow("r1", "config/a.yaml", "2026-01-01T00:00:00Z", "RUNNING"),
     ])
     const badge = await screen.findByRole("status", { name: "1 active run(s), latest run failed" })
-    expect(badge.className).toContain("bg-destructive")
+    expect(badge).toHaveAttribute("data-variant", "destructive")
   })
 
   it("shows no badge when every run finished cleanly", async () => {
@@ -688,8 +688,8 @@ describe("SidebarExplorer row menus", () => {
 
     await openRowMenu(/a\.yaml/)
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((i) => i.textContent)).toEqual(["Cancel", "Delete"])
-    await userEvent.click(screen.getByRole("menuitem", { name: "Cancel" }))
+    expect(items.map((i) => i.textContent)).toEqual(["Cancel run", "Delete"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Cancel run" }))
 
     expect(useDialogStore.getState().open).toEqual({ kind: "cancelRun", id: "r1", label: "a.yaml" })
   })

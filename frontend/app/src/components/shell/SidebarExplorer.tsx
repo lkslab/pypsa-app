@@ -6,7 +6,7 @@
  * Renders nothing off a project route or while the sidebar is collapsed.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowUpDown, Ban, ChevronDown, ChevronRight, FileText, Plus, Trash2 } from "lucide-react"
+import { ArrowUpDown, Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { IconButton } from "@/components/icon-button"
 import { EmptyList, Row } from "@/components/list-rows"
@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Badge } from "@/components/ui/badge"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -37,7 +38,6 @@ import { isTypingTarget } from "@/lib/keys"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
-import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
@@ -122,16 +122,9 @@ function RunsBadge({ projectId }: { projectId: string }) {
   if (runs.active === 0 && !runs.failed) return null
   const label = `${runs.active} active run(s)${runs.failed ? ", latest run failed" : ""}`
   return (
-    <span
-      role="status"
-      aria-label={label}
-      className={cn(
-        "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums",
-        runs.failed ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
-      )}
-    >
-      {runs.active}
-    </span>
+    <Badge role="status" aria-label={label} size="sm" variant={runs.failed ? "destructive" : "default"}>
+      {runs.active || <CircleAlert aria-hidden />}
+    </Badge>
   )
 }
 
@@ -142,11 +135,11 @@ const deleteItem = (onSelect: () => void): RowMenuItem => ({
   onSelect,
 })
 
-/** A run row's actions: Cancel while it is live, then Delete. */
+/** A run row's actions: Cancel run while it is live, then Delete. */
 const runMenu = (id: string, status: string, label: string): RowMenuItem[] => [
   ...(isTerminalRun(status)
     ? []
-    : [{ label: "Cancel", icon: Ban, onSelect: () => showDialog({ kind: "cancelRun", id, label }) }]),
+    : [{ label: "Cancel run", icon: Ban, onSelect: () => showDialog({ kind: "cancelRun", id, label }) }]),
   deleteItem(() => showDialog({ kind: "deleteRun", id, label })),
 ]
 
