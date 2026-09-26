@@ -260,7 +260,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
-- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.

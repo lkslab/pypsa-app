@@ -18,7 +18,7 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
+from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from tests.helpers.users import add_user
 
 
@@ -28,9 +28,7 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
-    )
+    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b
@@ -66,7 +64,7 @@ def test_admin_lists_backends_with_allowlist_ids(app: FastAPI, db: Session) -> N
     assert row["allowlist_user_ids"] == [str(alice.id)]
 
 
-def test_admin_reads_backend_detail_with_url(app: FastAPI, db: Session) -> None:
+def test_admin_reads_backend_detail(app: FastAPI, db: Session) -> None:
     backend = add_backend(db)
 
     res = TestClient(app).get(f"/admin/backends/{backend.id}")
@@ -74,7 +72,6 @@ def test_admin_reads_backend_detail_with_url(app: FastAPI, db: Session) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["name"] == "local"
-    assert body["url"] == "http://local.invalid"
 
 
 def test_unknown_backend_is_404(app: FastAPI, db: Session) -> None:
@@ -194,18 +191,13 @@ def test_put_allowlist_unknown_user_is_404_and_unchanged(
 # --- registry unit --------------------------------------------------------
 
 
-def test_registry_registers_and_returns_a_backend() -> None:
+def test_registry_registers_and_returns_a_backend(app: FastAPI) -> None:
     registry = BackendRegistry()
-    row = SnakedispatchBackend(
-        id=uuid.uuid4(),
-        name="local",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
-    )
+    row = SnakedispatchBackend(id=uuid.uuid4(), name="local", type=BackendType.LOCAL)
 
     registry.register(row)
 
-    assert isinstance(registry.get_backend(row.id), HttpComputeBackend)
+    assert isinstance(registry.get_backend(row.id), LocalComputeBackend)
     assert registry.get_name(row.id) == "local"
 
 

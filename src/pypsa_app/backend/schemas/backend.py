@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class BackendPublicResponse(BaseModel):
-    """Backend info visible to regular users (no internal URL)."""
+    """Backend info visible to regular users."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -19,7 +19,6 @@ class BackendPublicResponse(BaseModel):
 class BackendResponse(BackendPublicResponse):
     """Full backend info for admin endpoints."""
 
-    url: str | None
     created_at: datetime
     updated_at: datetime | None = None
     allowlist_user_ids: list[uuid.UUID]

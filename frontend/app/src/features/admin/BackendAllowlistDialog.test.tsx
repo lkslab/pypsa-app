@@ -24,7 +24,6 @@ beforeEach(() => {
 const backend = (id: string, allowlist: string[] = []): BackendResponse => ({
   id,
   name: `backend-${id}`,
-  url: `http://backend-${id}`,
   is_active: true,
   allowlist_user_ids: allowlist,
   created_at: "2026-01-01T00:00:00Z",

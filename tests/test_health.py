@@ -43,7 +43,14 @@ def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd:8000\n"
+        "backends:\n"
+        "  - name: cluster\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     return build_authenticated(
         backends_file=str(backends_path),

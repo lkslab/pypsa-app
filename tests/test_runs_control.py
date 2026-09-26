@@ -43,7 +43,7 @@ def _local_run(db: Session, registry: BackendRegistry) -> Run:
     db.add(project)
     db.commit()
 
-    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
     db.add(backend)
     db.commit()
     registry.register(backend)
@@ -130,12 +130,12 @@ def test_delete_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
 def test_cancel_run_on_a_non_local_backend_in_server_mode_still_calls_it(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only the local sentinel is skipped; a real launcher or slurm-ssh
-    backend's courtesy call still fires in server mode."""
+    """Only the local sentinel is skipped; a real slurm-ssh backend's
+    courtesy call still fires in server mode."""
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
     registry = app.state.backend_registry
     run = _local_run(db, registry)
-    run.backend.type = BackendType.LAUNCHER
+    run.backend.type = BackendType.SLURM_SSH
     db.commit()
     monkeypatch.setattr(settings_module.settings, "mode", "server")
 

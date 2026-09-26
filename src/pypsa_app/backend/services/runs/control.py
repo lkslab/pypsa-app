@@ -89,8 +89,9 @@ def _skip_local_backend_in_server_mode(run: Run) -> bool:
     own pid/VM namespace, not this process's, so cancelling or deleting by a
     stale pid here could hit an unrelated process on this host. Prefect's own
     `Cancelling` state, chased by the flow's own `finally`, is the whole
-    teardown; a deleted run's control directory is left behind (dot-hidden,
-    bounded by RUN_VM_SLOTS-many workdirs).
+    teardown; a deleted run's control directory is left behind, one per
+    deleted run, growing without bound. Accepted by design: the leftover
+    directories are dot-hidden and small.
     """
     return not settings.is_local and is_local_backend(run.backend)
 

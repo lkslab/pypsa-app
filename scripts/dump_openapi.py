@@ -26,13 +26,12 @@ logger = logging.getLogger(__name__)
 # Explicit configs, not the developer .env, so the dump is deterministic.
 Settings.model_config["env_file"] = None
 
-# A one-entry backends file, so the server-mode app mounts the runs router
-# the same way a real deployment's BACKENDS_FILE would.
+# Its mere existence, not its content, is what makes the server-mode app
+# mount the runs router the same way a real deployment's BACKENDS_FILE would
+# (`Settings.runs_enabled`); the content is never parsed here.
 _tmp_dir = tempfile.TemporaryDirectory()
 _backends_file = Path(_tmp_dir.name) / "backends.yaml"
-_backends_file.write_text(
-    "backends:\n  - name: dummy\n    type: launcher\n    url: http://localhost:9999\n"
-)
+_backends_file.write_text("backends: []\n")
 
 # Placeholder values, nothing connects while reading the schema.
 _SERVER = Settings(

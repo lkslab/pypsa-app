@@ -24,12 +24,6 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
     cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
   },
   {
-    id: "url",
-    accessorKey: "url",
-    header: "URL",
-    cell: ({ row }) => <span className="font-mono text-xs">{row.original.url}</span>,
-  },
-  {
     id: "active",
     header: "Active",
     cell: ({ row }) =>

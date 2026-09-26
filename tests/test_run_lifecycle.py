@@ -35,10 +35,10 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
-    )
+def add_backend(
+    db: Session, name: str = "local", *, type_: BackendType = BackendType.SLURM_SSH
+) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(name=name, type=type_)
     db.add(b)
     db.commit()
     return b
@@ -120,7 +120,7 @@ def test_create_submits_through_the_mocked_client(
     """The row's id is the wrapper flow's own run id; the submitted payload
     only lands on the row once the flow itself submits, in the background,
     through ``compute_backend_for`` rather than the route."""
-    backend = add_backend(db)
+    backend = add_backend(db, type_=BackendType.LOCAL)
     app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
     client = Mock()

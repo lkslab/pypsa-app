@@ -63,9 +63,7 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
-    )
+    b = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)

@@ -7,10 +7,6 @@ parametrizes: `LocalComputeBackend` over a real in-process
 `ShellBackend`/`ProcessTransport`, or `SlurmSshComputeBackend` over shimmed
 `ssh`/`rsync` binaries. Anything that passes for one adapter and not the
 other is a compliance gap in that adapter, not a test bug.
-
-The `http` kind (`HttpComputeBackend` over the launcher's own FastAPI routes)
-is dropped for now: the launcher's ASGI app is gone (dissolve-the-snakedispatch-service
-task 1), and `HttpComputeBackend` itself goes in task 4 of the same effort.
 """
 
 from __future__ import annotations
@@ -216,10 +212,10 @@ def test_delete_removes_the_control_directory(
 def test_collect_returns_an_empty_result_after_a_clean_run(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    """`LocalComputeBackend` and `HttpComputeBackend` already execute at the
-    hub, so `collect` is a no-op for them. `SlurmSshComputeBackend` pulls for
-    real but a freshly finished run has nothing on the hub to conflict with,
-    so it comes back empty here too."""
+    """`LocalComputeBackend` already executes at the hub, so `collect` is a
+    no-op for it. `SlurmSshComputeBackend` pulls for real but a freshly
+    finished run has nothing on the hub to conflict with, so it comes back
+    empty here too."""
     backend = make_backend(sleep=0.1)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     _wait_for_exit(backend, JOB_ID, str(workdir))

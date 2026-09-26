@@ -280,10 +280,10 @@ def add_user(
 
 
 def _add_backend(
-    db: Session, name: str = "local", url: str | None = None
+    db: Session, name: str = "local", *, local: bool = True
 ) -> SnakedispatchBackend:
-    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
-    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
+    type_ = BackendType.LOCAL if local else BackendType.SLURM_SSH
+    backend = SnakedispatchBackend(name=name, type=type_, is_active=True)
     db.add(backend)
     db.commit()
     return backend
@@ -582,7 +582,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    backend = _add_backend(db, name="remote", url="http://remote.invalid")
+    backend = _add_backend(db, name="remote", local=False)
 
     with pytest.raises(BundleError, match="local backend"):
         await submit_bundle(
@@ -656,7 +656,7 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
-    _add_backend(db, name="remote", url="http://remote.invalid")
+    _add_backend(db, name="remote", local=False)
 
     r = client.post(
         f"{AGENT_PREFIX}/bundle/submit",

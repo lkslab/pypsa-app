@@ -1775,7 +1775,7 @@
     "type": "object"
    },
    "BackendPublicResponse": {
-    "description": "Backend info visible to regular users (no internal URL).",
+    "description": "Backend info visible to regular users.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -1839,24 +1839,12 @@
        }
       ],
       "title": "Updated At"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Url"
      }
     },
     "required": [
      "id",
      "name",
      "is_active",
-     "url",
      "created_at",
      "allowlist_user_ids"
     ],

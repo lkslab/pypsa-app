@@ -69,6 +69,7 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
+from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -76,6 +77,7 @@ from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.users import add_member, authenticate_as
 
@@ -96,6 +98,21 @@ def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     yield
     llm._discovery_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _stub_backend_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`_add_backend` registers a real row through the live registry so
+    dispatch and allowlist logic run for real; no test in this file drives
+    a registered row's own compute adapter (that contract lives in
+    `test_compute_contract.py`), so every row here resolves to a cheap stub
+    instead of one that would need a declared backends file entry.
+    """
+    monkeypatch.setattr(
+        backend_registry_module,
+        "compute_backend_for",
+        lambda _row: FakeComputeBackend(),
+    )
 
 
 @pytest.fixture
@@ -1611,9 +1628,7 @@ def test_version_reports_agent_ready(agent_client) -> None:
 def _add_backend(
     app: FastAPI, db: Session, name: str = "local"
 ) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
-    )
+    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -1773,7 +1788,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -1841,7 +1856,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     repo = local_git_origin()
     project.path = repo
     db.commit()
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -1973,7 +1988,7 @@ def test_agent_run_picks_the_local_backend_when_ambiguous(
     origin = local_git_origin()
     token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -2010,7 +2025,7 @@ def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
     backend = SnakedispatchBackend(
-        name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True
+        name="cluster", type=BackendType.SLURM_SSH, is_active=True
     )
     db.add(backend)
     db.commit()

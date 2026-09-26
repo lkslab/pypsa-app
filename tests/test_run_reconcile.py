@@ -130,8 +130,7 @@ def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     backend = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add_all([project, backend])
@@ -998,7 +997,14 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     """
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: fake\n    type: launcher\n    url: http://backend.invalid\n"
+        "backends:\n"
+        "  - name: fake\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(
         mode="server",
@@ -1033,17 +1039,24 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         pass
 
 
-def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
+def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backend(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     tmp_path: Path,
 ) -> None:
-    """A one-entry BACKENDS_FILE syncs into a single launcher row, and the
+    """A one-entry BACKENDS_FILE syncs into a single slurm-ssh row, and the
     registry the lifespan builds carries exactly that row."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+        "backends:\n"
+        "  - name: cluster\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(
         mode="server",
@@ -1073,7 +1086,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
         row = db.scalars(
             select(SnakedispatchBackend).where(SnakedispatchBackend.name == "cluster")
         ).one()
-        assert row.type == BackendType.LAUNCHER
+        assert row.type == BackendType.SLURM_SSH
         assert row.is_active is True
 
 
@@ -1091,11 +1104,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         ratelimit_enabled=False,
     )
     with new_session() as db:
-        db.add(
-            SnakedispatchBackend(
-                name="stale", type=BackendType.LAUNCHER, url="http://stale.invalid"
-            )
-        )
+        db.add(SnakedispatchBackend(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
     monkeypatch.setattr(
         main_module,
@@ -1115,15 +1124,22 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         assert row.is_active is False
 
 
-def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_launcher(
+def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_ssh(
     app_factory,
     tmp_path: Path,
 ) -> None:
-    """Local mode's sentinel and a file-configured launcher are not mutually
-    exclusive, both land in the registry."""
+    """Local mode's sentinel and a file-configured slurm-ssh backend are not
+    mutually exclusive, both land in the registry."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+        "backends:\n"
+        "  - name: cluster\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(backends_file=str(backends_path))
 

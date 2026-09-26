@@ -87,8 +87,7 @@ def _make_clone_dir(project: Project) -> None:
 def _backend(db: Session) -> SnakedispatchBackend:
     backend = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add(backend)

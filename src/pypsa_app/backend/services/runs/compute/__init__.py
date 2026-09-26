@@ -1,13 +1,14 @@
 """`ComputeBackend`: the seam between run orchestration and where a job runs.
 
-The protocol's vocabulary is the launcher's own pydantic models
+The protocol's vocabulary is snakedispatch's own pydantic models
 (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
 so a caller (the run flow, later phases) speaks one language regardless of
 which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
-wraps `snakedispatch.backend.ShellBackend` over `ProcessTransport` in-process
-for local mode, `services/runs/compute/http.py`'s `HttpComputeBackend` speaks the
-launcher's six HTTP routes for server mode. `compute_backend_for` is the one
-place a `SnakedispatchBackend` row becomes one or the other.
+wraps `snakedispatch.backend.ShellBackend` in-process, over whichever runtime
+the app's `RUN_*` settings name, for the `local` sentinel backend in either
+deployment mode; `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
+drives a Slurm cluster over SSH for a `slurm-ssh` backend. `compute_backend_for`
+is the one place a `SnakedispatchBackend` row becomes one or the other.
 """
 
 from __future__ import annotations
@@ -67,17 +68,18 @@ class JobNotFoundError(ComputeError):
 
 
 # Status codes a caller should treat as worth retrying rather than giving up
-# on the run outright (a backend restart, a slow launcher, a mid-request
-# connection reset), mirroring the poll loop's own transient/permanent split.
+# on the run outright (a backend restart, a slow connection to the SSH
+# backend's remote host, a mid-request connection reset), mirroring the poll
+# loop's own transient/permanent split.
 TRANSIENT_STATUSES = frozenset({502, 503, 504})
 
 
 class ComputeBackend(Protocol):
-    """Where a run's job actually executes, local or over HTTP.
+    """Where a run's job actually executes, in-process or over SSH.
 
     Synchronous: the run flow is a sync Prefect flow polling in a loop, so
     the seam is sync too, each adapter hides its own async surface (an
-    in-process event loop, a blocking httpx client) behind it.
+    in-process event loop, a blocking SSH session) behind it.
     """
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
@@ -108,7 +110,7 @@ class ComputeBackend(Protocol):
         ...
 
     def health(self) -> HealthResponse | None:
-        """This backend's launcher-reported health, or `None` if unreachable.
+        """This backend's own reported health, or `None` if unreachable.
 
         Never raises: a transport failure or an unparsable response is
         reported as `None`, the same as an adapter that never got an answer.
@@ -122,8 +124,7 @@ class ComputeBackend(Protocol):
 
         `pull` is a list of rsync filter patterns, workdir-relative, or
         `None` to pull everything the backend allows. Empty for a backend
-        whose runs already execute at the hub, like `LocalComputeBackend`
-        and `HttpComputeBackend`.
+        whose runs already execute at the hub, like `LocalComputeBackend`.
         """
         ...
 
@@ -131,11 +132,8 @@ class ComputeBackend(Protocol):
 def validate_workdir(workdir: str) -> None:
     """Raise `ValueError` unless `workdir` is an absolute path.
 
-    Shared by both adapters so a bad workdir is caught client-side, the same
-    way for a local run or an HTTP one, rather than a wasted round trip to
-    the HTTP adapter's own launcher (which validates it too, but as a 422
-    response `HttpComputeBackend` would otherwise fold into its generic
-    "any other >= 400" 502 mapping).
+    Shared by every adapter so a bad workdir is caught client-side, the same
+    way regardless of which backend runs the job.
     """
     if not PurePath(workdir).is_absolute():
         msg = f"workdir must be an absolute path: {workdir!r}"
@@ -168,9 +166,8 @@ def require_valid_job_id(job_id: str) -> None:
 def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
     """The `ComputeBackend` for a `SnakedispatchBackend` row, matched on its type.
 
-    `local` builds the in-process adapter, `launcher` the HTTP one against
-    `row.url`, `slurm-ssh` the SSH one built from its matching entry in
-    `settings.backends_file_path`.
+    `local` builds the in-process adapter, `slurm-ssh` the SSH one built
+    from its matching entry in `settings.backends_file_path`.
     """
     if row.type == BackendType.LOCAL:
         from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
@@ -178,17 +175,6 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
         )
 
         return LocalComputeBackend.from_settings()
-
-    if row.type == BackendType.LAUNCHER:
-        if row.url is None:
-            msg = f"launcher backend {row.name!r} has no url"
-            raise ComputeError(500, msg)
-
-        from pypsa_app.backend.services.runs.compute.http import (  # noqa: PLC0415
-            HttpComputeBackend,
-        )
-
-        return HttpComputeBackend.from_url(row.url)
 
     if row.type == BackendType.SLURM_SSH:
         from pypsa_app.backend.services.runs.backends_file import (  # noqa: PLC0415
