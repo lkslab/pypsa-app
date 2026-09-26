@@ -8,7 +8,8 @@ import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
 import { closeDeletedTab } from "@/stores/tabs"
-import { buildFilterQ, showApiError } from "./shared"
+import { projectFilterQ } from "./projects"
+import { showApiError } from "./shared"
 
 export interface RunListParams {
   offset?: number
@@ -47,7 +48,7 @@ export function useProjectRuns(projectId: string | undefined, enabled = true) {
       limit: PROJECT_RUNS_LIMIT,
       sort_by: "created_at",
       sort_dir: "desc",
-      filter_q: buildFilterQ("", { project: projectId ? [projectId] : [] }),
+      filter_q: projectId ? projectFilterQ(projectId) : undefined,
     },
     enabled && !!projectId,
     { keepPrevious: false },

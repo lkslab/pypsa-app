@@ -8,7 +8,7 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation } from "react-router"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
@@ -737,5 +737,39 @@ describe("SidebarExplorer row menus", () => {
     await screen.findByRole("menuitem", { name: "Delete" })
 
     expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
+  })
+})
+
+describe("SidebarExplorer runs across a project switch", () => {
+  function NavigateTo({ to }: { to: string }) {
+    const navigate = useNavigate()
+    return <button type="button" onClick={() => navigate(to)}>go</button>
+  }
+
+  it("never shows the previous project's runs while the next project's load", async () => {
+    fetchStub.route("/api/v1/projects/B/contents", EMPTY_CONTENTS)
+    fetchStub.route("/api/v1/runs/", { data: [runRow("r1", "config/a.yaml")], meta: { ...LIST_META, total: 1, count: 1 } })
+    // B's runs never answer, so only a placeholder could fill its list.
+    const stubbed = globalThis.fetch
+    vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url
+      const filter = new URL(url, "http://x").searchParams.get("filter_q") ?? ""
+      return filter.includes('"B"') ? new Promise(() => {}) : stubbed(input, init)
+    })
+    render(
+      <AuthContext.Provider value={AUTH}>
+        <MemoryRouter initialEntries={["/projects/A"]}>
+          <QueryClientProvider client={testQueryClient()}>
+            <SidebarExplorer expanded />
+            <NavigateTo to="/projects/B" />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    )
+    await screen.findByText("a.yaml")
+
+    await userEvent.click(screen.getByRole("button", { name: "go" }))
+
+    await waitFor(() => expect(screen.queryByText("a.yaml")).not.toBeInTheDocument())
   })
 })
