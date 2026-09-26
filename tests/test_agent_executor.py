@@ -395,6 +395,98 @@ async def test_stream_aclose_mid_stream_kills_process_group(tmp_path: Path) -> N
     wait_for(is_dead, timeout=5, message="child still alive after generator aclose")
 
 
+async def test_stream_slow_consumer_of_fast_child_is_not_cancelled(
+    tmp_path: Path,
+) -> None:
+    """A per-read deadline, not one timeout scope spanning every yield: a
+    consumer that takes longer between reads than the deadline must see a
+    terminal ExecResult, never a CancelledError raised into its own code.
+
+    Time spent between yields still counts against the deadline (documented
+    wall-clock choice), so the second read here does time out - the point of
+    this test is only that it surfaces as a normal terminal result, not as a
+    cancellation of the consumer's task.
+    """
+    items: list[str | ExecResult] = []
+    async for item in LocalExecutor().stream(
+        [sys.executable, "-c", "print('a'); print('b')"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    ):
+        items.append(item)
+        await asyncio.sleep(1.5)  # longer than the 1s deadline, on purpose
+
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+
+
+async def test_stream_overrunning_child_with_slow_consumer_times_out_cleanly(
+    tmp_path: Path,
+) -> None:
+    """Same shape as above but the child itself also runs well past the
+    deadline: still ends in a terminal `timed_out=True` result, never a
+    CancelledError into the consumer."""
+    items: list[str | ExecResult] = []
+    async for item in LocalExecutor().stream(
+        [sys.executable, "-c", "print('line'); import time; time.sleep(300)"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    ):
+        items.append(item)
+        await asyncio.sleep(1.5)  # slower than the deadline too
+
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+    assert result.exit_code == -1
+
+
+async def test_stream_yields_final_line_with_no_trailing_newline(
+    tmp_path: Path,
+) -> None:
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            [sys.executable, "-c", "import sys; sys.stdout.write('no-newline')"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+        )
+    ]
+
+    assert items[:-1] == ["no-newline"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+
+
+async def test_stream_does_not_kill_early_when_stdout_closes_before_deadline(
+    tmp_path: Path,
+) -> None:
+    """Regression for killing ~_DRAIN_TIMEOUT after stdout EOF regardless of
+    how much of the deadline is left: a command that closes stdout and keeps
+    working must be allowed to run out its own timeout, not the drain bound."""
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            ["sh", "-c", "echo hi; exec 1>/dev/null; sleep 2; exit 3"],
+            tmp_path,
+            timeout=30,
+            output_cap=1024,
+        )
+    ]
+
+    assert items[:-1] == ["hi"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 3
+    assert not result.timed_out
+
+
 async def test_stream_stderr_collects_into_terminal_result_capped(
     tmp_path: Path,
 ) -> None:

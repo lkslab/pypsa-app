@@ -315,11 +315,13 @@ async def _drain_events(
 
 @dataclass
 class _StreamOutcome:
-    """Out-parameter `_stream_events` fills in, since an async generator can't
-    also return a value the way `_drain_events` does."""
+    """Out-parameter `_stream_events` (and `_stream_events_bounded` around
+    it) fill in, since an async generator can't also return a value the way
+    `_drain_events` does."""
 
     exit_code: int = -1
     truncated: bool = False
+    timed_out: bool = False
 
 
 async def _stream_events(
@@ -333,7 +335,11 @@ async def _stream_events(
 
     Mirrors `_drain_events`'s event handling, split into lines instead of a
     single buffer. A line growing past `STREAM_LINE_CAP` with no newline in
-    sight sets `outcome.truncated` and stops consuming.
+    sight sets `outcome.truncated` and stops consuming, discarding the
+    oversized carry. Whatever's left in `stdout_carry` with no trailing
+    newline yet (a final unflushed write) is otherwise flushed as one last
+    line on the way out, matching `LocalExecutor`, whose `readline()` does
+    the same at EOF.
     """
     stdout_carry = bytearray()
     async for event in handle:
@@ -349,18 +355,55 @@ async def _stream_events(
                 del stdout_carry[: idx + 1]
             if len(stdout_carry) > STREAM_LINE_CAP:
                 outcome.truncated = True
-                return
+                stdout_carry.clear()
+                break
         elif event.event_type == ExecEventType.STDERR:
             if event.data and len(stderr_buf) <= output_cap:
                 stderr_buf.extend(event.data)
         elif event.event_type == ExecEventType.EXITED:
             outcome.exit_code = event.code if event.code is not None else -1
-            return
+            break
         elif event.event_type == ExecEventType.FAILED:
             if event.data:
                 stderr_buf.extend(event.data)
             outcome.exit_code = -1
+            break
+    if stdout_carry:
+        yield bytes(stdout_carry).decode(errors="replace")
+
+
+async def _stream_events_bounded(
+    handle: ExecHandle,
+    output_cap: int,
+    stderr_buf: bytearray,
+    outcome: _StreamOutcome,
+    timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+) -> AsyncIterator[str]:
+    """`_stream_events`, bounded by a fixed deadline applied to each event
+    read separately instead of one `asyncio.timeout` spanning every yield.
+
+    The latter arms a timer against whatever task is currently driving the
+    generator, so a slow consumer working between yields would get cancelled
+    instead of the sandboxed process (`LocalExecutor.stream` has the same
+    fix, readline-by-readline). Sets `outcome.timed_out`; time spent between
+    yields still counts against the deadline.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    events = _stream_events(handle, output_cap, stderr_buf, outcome)
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            outcome.timed_out = True
             return
+        try:
+            line = await asyncio.wait_for(anext(events), timeout=remaining)
+        except StopAsyncIteration:
+            return
+        except (TimeoutError, ExecTimeoutError):
+            outcome.timed_out = True
+            return
+        yield line
 
 
 @dataclass(frozen=True)
@@ -612,7 +655,10 @@ class MicroVMExecutor:
         shadow_root: Path | None = None
         stderr_buf = bytearray()
         outcome = _StreamOutcome()
-        timed_out = False
+        # Set on an exec-start failure instead of yielded immediately, so the
+        # `finally` below destroys the sandbox before the consumer sees any
+        # result, matching the normal path's own final yield.
+        start_failure: ExecResult | None = None
 
         try:
             # Host-uid-owned scratch holding the empty dirs `tool_volumes`/
@@ -668,7 +714,7 @@ class MicroVMExecutor:
                     exc_info=True,
                     extra={"sandbox": sandbox_name},
                 )
-                yield ExecResult(
+                start_failure = ExecResult(
                     stdout="",
                     stderr=(
                         "The command could not be started in the sandbox: "
@@ -678,27 +724,23 @@ class MicroVMExecutor:
                     truncated=False,
                     timed_out=False,
                 )
-                return
+            else:
+                async for line in _stream_events_bounded(
+                    handle, output_cap, stderr_buf, outcome, timeout
+                ):
+                    yield line
 
-            try:
-                async with asyncio.timeout(timeout):
-                    async for line in _stream_events(
-                        handle, output_cap, stderr_buf, outcome
-                    ):
-                        yield line
-            except (TimeoutError, ExecTimeoutError):
-                timed_out = True
-                outcome.exit_code = -1
-
-            if timed_out or outcome.truncated:
-                try:
-                    await handle.kill()
-                except MicrosandboxError:
-                    logger.warning(
-                        "failed to kill timed-out sandbox exec",
-                        exc_info=True,
-                        extra={"sandbox": sandbox_name},
-                    )
+                # the final yield below recomputes exit_code as -1 whenever
+                # timed_out or truncated, regardless of outcome.exit_code
+                if outcome.timed_out or outcome.truncated:
+                    try:
+                        await handle.kill()
+                    except MicrosandboxError:
+                        logger.warning(
+                            "failed to kill timed-out sandbox exec",
+                            exc_info=True,
+                            extra={"sandbox": sandbox_name},
+                        )
         finally:
             if sandbox is not None:
                 try:
@@ -719,11 +761,17 @@ class MicroVMExecutor:
                         extra={"sandbox": sandbox_name},
                     )
 
+        if start_failure is not None:
+            yield start_failure
+            return
+
         stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
         yield ExecResult(
             stdout="",
             stderr=stderr,
-            exit_code=-1 if (timed_out or outcome.truncated) else outcome.exit_code,
+            exit_code=(
+                -1 if (outcome.timed_out or outcome.truncated) else outcome.exit_code
+            ),
             truncated=outcome.truncated or stderr_truncated,
-            timed_out=timed_out,
+            timed_out=outcome.timed_out,
         )

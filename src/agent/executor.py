@@ -9,6 +9,7 @@ import contextlib
 import os
 import signal
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -111,6 +112,62 @@ async def _drain(
 # bounds the drain wait and the post-kill reap, both of which can otherwise
 # stall forever on a grandchild that escaped the process group
 _DRAIN_TIMEOUT = 2
+
+
+@dataclass
+class _LineStreamOutcome:
+    """Out-parameter `_stream_lines_bounded` fills in, mirroring
+    `agent.sandbox._StreamOutcome`'s shape for the same reason: an async
+    generator can't also return a value."""
+
+    timed_out: bool = False
+    truncated: bool = False
+
+
+async def _stream_lines_bounded(
+    stdout: asyncio.StreamReader,
+    proc: asyncio.subprocess.Process,
+    timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+    outcome: _LineStreamOutcome,
+) -> AsyncIterator[str]:
+    """Yield decoded stdout lines bounded by a fixed deadline applied to each
+    read separately, instead of one `asyncio.timeout` spanning every yield.
+
+    The latter arms a timer against whatever task is currently driving the
+    generator, so a slow consumer working between yields would get cancelled
+    instead of the child (`MicroVMExecutor`'s stream has the same fix, one
+    event read at a time). Time spent between yields still counts against the
+    deadline. On EOF, waits out whatever's left of the deadline for the
+    process to actually exit, rather than a fixed short bound, so a command
+    that closes stdout early and keeps working isn't killed the moment EOF
+    hits.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    try:
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                outcome.timed_out = True
+                return
+            try:
+                line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
+            except TimeoutError:
+                outcome.timed_out = True
+                return
+            if not line:
+                break
+            yield line.decode(errors="replace").rstrip("\n")
+    except ValueError:
+        # a line grew past STREAM_LINE_CAP with no newline in sight
+        outcome.truncated = True
+        return
+
+    remaining = deadline - loop.time()
+    if remaining > 0:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), timeout=remaining)
+    outcome.timed_out = proc.returncode is None
 
 
 class LocalExecutor:
@@ -239,8 +296,7 @@ class LocalExecutor:
             stderr_task = asyncio.create_task(
                 _drain(proc.stderr, stderr_buf, output_cap)
             )
-            truncated = False
-            timed_out = False
+            line_outcome = _LineStreamOutcome()
 
             stdout = proc.stdout
             if stdout is None:  # pragma: no cover, PIPE requested above
@@ -248,25 +304,12 @@ class LocalExecutor:
                 raise RuntimeError(msg)
 
             try:
-                try:
-                    async with asyncio.timeout(timeout):
-                        while True:
-                            line = await stdout.readline()
-                            if not line:
-                                break
-                            yield line.decode(errors="replace").rstrip("\n")
-                except TimeoutError:
-                    pass
-                except ValueError:
-                    # a line grew past STREAM_LINE_CAP with no newline in sight
-                    truncated = True
-
-                if not truncated:
-                    # loop hit EOF or the outer timeout; either way, bound the
-                    # wait for the process to actually be reaped
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
-                    timed_out = proc.returncode is None
+                async for line in _stream_lines_bounded(
+                    stdout, proc, timeout, line_outcome
+                ):
+                    yield line
+                timed_out = line_outcome.timed_out
+                truncated = line_outcome.truncated
 
                 if timed_out or truncated:
                     with contextlib.suppress(ProcessLookupError):

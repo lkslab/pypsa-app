@@ -692,8 +692,13 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     )
     first = await anext(gen)
     assert first == "line1"
+    assert microvm_runtime.admission.active_for("user-a") == 1
 
     start = time.monotonic()
     await gen.aclose()
     elapsed = time.monotonic() - start
     assert elapsed < 15
+    # aclosing forces _stream_locked's own finally to run, which destroys the
+    # sandbox and, via the `async with ... admission.slot(...)` it unwinds
+    # through, releases the admission slot too.
+    assert microvm_runtime.admission.active_for("user-a") == 0
