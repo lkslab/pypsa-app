@@ -37,6 +37,7 @@ def _server_settings(**overrides: object) -> Settings:
         redis_url="redis://localhost:6379/0",
         agent_service_url=AGENT_URL,
         agent_service_secret="s",
+        agent_app_url="http://api:8000",
         **overrides,
     )
 
