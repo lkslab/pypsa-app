@@ -37,7 +37,9 @@ function loadLanguage(lang: string): Promise<void> {
     const grammar = bundledLanguages[lang as keyof typeof bundledLanguages]
     // Marked failed when still not loaded, else its refresh would request it forever.
     load = (grammar ? loadHighlighter().then((h) => h.loadLanguage(grammar)) : Promise.resolve())
-      .catch(() => {})
+      .catch((error: unknown) => {
+        console.warn(`code highlighting: failed to load ${lang}`, error)
+      })
       .then(() => {
         if (!highlighter?.getLoadedLanguages().includes(lang)) failedLanguages.add(lang)
       })

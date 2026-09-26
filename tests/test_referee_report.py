@@ -716,3 +716,9 @@ def test_repair_restores_a_heading_and_keeps_the_fence_bytes() -> None:
     assert "restored ## Policy Context" in verdict.findings[0].msg
     assert fence in repaired
     assert "headings" not in _fail_codes(repaired)
+
+
+def test_backticks_in_the_info_string_do_not_open_a_fence() -> None:
+    text = _with_fence("```py``` is inline code, not a fence")
+
+    assert "headings" not in _fail_codes(text)

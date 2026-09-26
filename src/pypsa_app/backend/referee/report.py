@@ -54,7 +54,7 @@ _SCAFFOLD_NOTE = (
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 _BULLET_RE = re.compile(r"^- \S")
 _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
 _TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")

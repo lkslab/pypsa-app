@@ -30,7 +30,7 @@ export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
       current.state.doc.descendants((node, pos) => {
         if (pos > at) return false
         if (node.type.name === "codeBlock" && isCellLanguage(node.attrs.language as string | null)) count += 1
-        return true
+        return !node.isTextblock
       })
       return count
     },
