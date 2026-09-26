@@ -49,6 +49,7 @@ from microsandbox import (
 
 from agent.admission import SandboxAdmission
 from agent.executor import (
+    _DRAIN_TIMEOUT,  # the same deadline-vs-drain bound LocalExecutor.stream uses
     STREAM_LINE_CAP,
     ExecResult,
     JobClass,
@@ -372,6 +373,27 @@ async def _stream_events(
         yield bytes(stdout_carry).decode(errors="replace")
 
 
+async def _drain_events_after_deadline(
+    events: AsyncIterator[str],
+    outcome: _StreamOutcome,
+) -> AsyncIterator[str]:
+    """Once the deadline has passed, keep pulling already-queued events for
+    one short `_DRAIN_TIMEOUT` bound instead of declaring a timeout right
+    away: an EXITED/FAILED event (and any trailing stdout) queued ahead of
+    the deadline is still a normal finish. Only a child genuinely still
+    running past this bound sets `outcome.timed_out`.
+    """
+    while True:
+        try:
+            line = await asyncio.wait_for(anext(events), timeout=_DRAIN_TIMEOUT)
+        except StopAsyncIteration:
+            return
+        except (TimeoutError, ExecTimeoutError):
+            outcome.timed_out = True
+            return
+        yield line
+
+
 async def _stream_events_bounded(
     handle: ExecHandle,
     output_cap: int,
@@ -386,7 +408,10 @@ async def _stream_events_bounded(
     generator, so a slow consumer working between yields would get cancelled
     instead of the sandboxed process (`LocalExecutor.stream` has the same
     fix, readline-by-readline). Sets `outcome.timed_out`; time spent between
-    yields still counts against the deadline.
+    yields still counts against the deadline. The deadline bounds the
+    child's wall clock, not the consumer's pace: a child that has already
+    finished by the deadline has its queued events drained instead, and is
+    never reported timed out.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -394,14 +419,16 @@ async def _stream_events_bounded(
     while True:
         remaining = deadline - loop.time()
         if remaining <= 0:
-            outcome.timed_out = True
+            async for line in _drain_events_after_deadline(events, outcome):
+                yield line
             return
         try:
             line = await asyncio.wait_for(anext(events), timeout=remaining)
         except StopAsyncIteration:
             return
         except (TimeoutError, ExecTimeoutError):
-            outcome.timed_out = True
+            async for line in _drain_events_after_deadline(events, outcome):
+                yield line
             return
         yield line
 

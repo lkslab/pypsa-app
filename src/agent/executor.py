@@ -124,6 +124,29 @@ class _LineStreamOutcome:
     truncated: bool = False
 
 
+async def _drain_buffered_lines(
+    stdout: asyncio.StreamReader,
+    outcome: _LineStreamOutcome,
+) -> AsyncIterator[str]:
+    """Once the deadline has passed but the child has already exited, read
+    whatever is already buffered for one short `_DRAIN_TIMEOUT` bound instead
+    of discarding it: a fast child with a slow consumer must still get its
+    whole tail streamed out.
+    """
+    while True:
+        try:
+            line = await asyncio.wait_for(stdout.readline(), timeout=_DRAIN_TIMEOUT)
+        except TimeoutError:
+            return
+        except ValueError:
+            # a line grew past STREAM_LINE_CAP with no newline in sight
+            outcome.truncated = True
+            return
+        if not line:
+            return
+        yield line.decode(errors="replace").rstrip("\n")
+
+
 async def _stream_lines_bounded(
     stdout: asyncio.StreamReader,
     proc: asyncio.subprocess.Process,
@@ -140,7 +163,9 @@ async def _stream_lines_bounded(
     deadline. On EOF, waits out whatever's left of the deadline for the
     process to actually exit, rather than a fixed short bound, so a command
     that closes stdout early and keeps working isn't killed the moment EOF
-    hits.
+    hits. The deadline bounds the child's wall clock, not the consumer's
+    pace: a child that has already exited by the deadline has its buffered
+    tail drained instead, and is never reported timed out.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -148,12 +173,20 @@ async def _stream_lines_bounded(
         while True:
             remaining = deadline - loop.time()
             if remaining <= 0:
-                outcome.timed_out = True
+                if proc.returncode is None:
+                    outcome.timed_out = True
+                    return
+                async for tail_line in _drain_buffered_lines(stdout, outcome):
+                    yield tail_line
                 return
             try:
                 line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
             except TimeoutError:
-                outcome.timed_out = True
+                if proc.returncode is None:
+                    outcome.timed_out = True
+                    return
+                async for tail_line in _drain_buffered_lines(stdout, outcome):
+                    yield tail_line
                 return
             if not line:
                 break

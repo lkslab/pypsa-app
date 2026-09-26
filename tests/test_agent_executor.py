@@ -403,9 +403,10 @@ async def test_stream_slow_consumer_of_fast_child_is_not_cancelled(
     terminal ExecResult, never a CancelledError raised into its own code.
 
     Time spent between yields still counts against the deadline (documented
-    wall-clock choice), so the second read here does time out - the point of
-    this test is only that it surfaces as a normal terminal result, not as a
-    cancellation of the consumer's task.
+    wall-clock choice), so the second read here would time out against a
+    still-running child - the point of this test is that the child already
+    exited by then, so its buffered tail is drained instead of the run being
+    reported as timed out.
     """
     items: list[str | ExecResult] = []
     async for item in LocalExecutor().stream(
@@ -417,9 +418,59 @@ async def test_stream_slow_consumer_of_fast_child_is_not_cancelled(
         items.append(item)
         await asyncio.sleep(1.5)  # longer than the 1s deadline, on purpose
 
+    assert items[:-1] == ["a", "b"]
     result = items[-1]
     assert isinstance(result, ExecResult)
-    assert result.timed_out
+    assert result.exit_code == 0
+    assert not result.timed_out
+
+
+async def test_stream_slow_consumer_drains_all_lines_of_fast_exited_child(
+    tmp_path: Path,
+) -> None:
+    """Reviewer repro (b): child prints three lines and exits immediately;
+    the consumer paces slower than the deadline on every item. All three
+    lines must still arrive and the terminal result must read as a normal
+    finish, not a timeout."""
+    items: list[str | ExecResult] = []
+    async for item in LocalExecutor().stream(
+        [sys.executable, "-c", "print('a'); print('b'); print('c')"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    ):
+        items.append(item)
+        await asyncio.sleep(1.2)  # slower than the 1s deadline, on purpose
+
+    assert items[:-1] == ["a", "b", "c"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+
+
+async def test_stream_matches_run_when_grandchild_outlives_exited_child(
+    tmp_path: Path,
+) -> None:
+    """Reviewer repro (a): the shell child exits almost immediately after
+    backgrounding a grandchild that keeps the stdout pipe open well past the
+    deadline. `run()` already reports this as a clean finish since it keys
+    off the child's own returncode, not pipe EOF; `stream()` must match."""
+    argv = ["sh", "-c", "sleep 4 & echo done"]
+    run_result = await LocalExecutor().run(argv, tmp_path, timeout=2, output_cap=1024)
+    assert run_result.exit_code == 0
+    assert not run_result.timed_out
+
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            argv, tmp_path, timeout=2, output_cap=1024
+        )
+    ]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
 
 
 async def test_stream_overrunning_child_with_slow_consumer_times_out_cleanly(

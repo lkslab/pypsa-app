@@ -680,6 +680,32 @@ async def test_stream_yields_lines_then_terminal_result(
     assert not result.truncated
 
 
+async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """Mirrors `LocalExecutor`'s same-shape regression test: a consumer
+    slower than the deadline must not see a command that already exited
+    reported as timed out just because the consumer's own pace ran past the
+    deadline; the already-queued EXITED event (and trailing stdout) is
+    drained instead."""
+    executor = microvm_runtime.executor_for("user-a")
+    items: list[str | ExecResult] = []
+    async for item in executor.stream(
+        ["/bin/sh", "-c", "echo a; echo b; echo c"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    ):
+        items.append(item)
+        await asyncio.sleep(1.2)  # slower than the 1s deadline, on purpose
+
+    assert items[:-1] == ["a", "b", "c"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+
+
 async def test_stream_aclose_mid_stream_returns_promptly(
     microvm_runtime, tmp_path: Path
 ) -> None:
