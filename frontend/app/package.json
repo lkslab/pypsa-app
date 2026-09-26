@@ -54,7 +54,7 @@
     "react-dom": "^19.3.0",
     "react-resizable-panels": "^4.12.4",
     "react-router": "^8.4.0",
-    "shiki": "^3.23.0",
+    "shiki": "^4.4.3",
     "sonner": "^2.0.8",
     "streamdown": "^2.6.0",
     "tailwind-merge": "^3.7.0",
