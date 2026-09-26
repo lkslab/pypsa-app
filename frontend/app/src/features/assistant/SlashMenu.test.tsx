@@ -38,7 +38,7 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
-const ACTIVATE_PATH = "/api/v1/agent/sessions/s1/activate-skill"
+const ACTIVATE_PATH = "/api/v1/agent/sessions/s1/skill"
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -48,6 +48,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
+  skill_options: ["study", "playground"],
   ...over,
 })
 
@@ -121,7 +122,7 @@ describe("SlashMenu", () => {
   })
 
   it("shows an already-active study as active and disabled, and does not re-activate it", async () => {
-    setup({ active_skill: "study" })
+    setup({ active_skill: "study", skill_options: [] })
     await userEvent.type(await composer(), "/study")
 
     const option = await screen.findByRole("option", { name: /\/study/ })
@@ -130,6 +131,35 @@ describe("SlashMenu", () => {
 
     await userEvent.click(option)
     expect(http.requests.some((r) => r.path === ACTIVATE_PATH)).toBe(false)
+  })
+
+  it("lists /playground and /analyse beside /study, /analyse disabled until the playground is on", async () => {
+    setup()
+    await userEvent.type(await composer(), "/")
+
+    await screen.findByRole("listbox", { name: "Slash commands" })
+    expect(screen.getByRole("option", { name: /\/playground/ })).not.toBeDisabled()
+    const analyse = screen.getByRole("option", { name: /\/analyse/ })
+    expect(analyse).toBeDisabled()
+
+    await userEvent.click(analyse)
+    expect(http.requests.some((r) => r.path === ACTIVATE_PATH)).toBe(false)
+  })
+
+  it("selecting /analyse in the playground posts a null skill", async () => {
+    setup({ active_skill: "playground", skill_options: ["study", null] })
+    // The placeholder follows the session once it has loaded.
+    const box = await screen.findByPlaceholderText("Ask about a concept…")
+    await userEvent.type(box, "/ana")
+    await userEvent.click(await screen.findByRole("option", { name: /\/analyse/ }))
+
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.method === "POST" && r.path === ACTIVATE_PATH)).toBe(
+        true,
+      ),
+    )
+    expect(http.requests.find((r) => r.path === ACTIVATE_PATH)?.body).toEqual({ skill: null })
+    expect(screen.queryByRole("option", { name: /\/playground/ })).toBeNull()
   })
 
   it("selects the highlighted entry on ArrowDown+Enter without submitting the composer", async () => {

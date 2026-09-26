@@ -1,6 +1,6 @@
 /**
- * The workspace file tab: one workdir file, or one assistant session artifact,
- * as read-only text with line numbers. Opened from the workdir tree's Open
+ * The workspace file tab: one workdir file, or one assistant session artifact
+ * (specs.yaml, bundle.yaml), as read-only text with line numbers. Opened from the workdir tree's Open
  * action and the assistant's context view. Binary files are not fetched, they
  * offer the download instead, and text past the size cap is cut with a notice.
  */

@@ -620,6 +620,19 @@ describe("ChatPane stream teardown", () => {
     expect(messageGets()).toBe(2)
   })
 
+  it("refreshes every report the turn touched once it lands", async () => {
+    ScriptedEventSource.script = [
+      ["findings-updated", { report_id: "r9", project_id: "p1", name: "Findings" }],
+      ["done"],
+    ]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await waitFor(() => {
+      expect(invalidated.some((k) => k[0] === "report" && k[1] === "r9")).toBe(true)
+    })
+  })
+
   it("keeps the stream's own error text on the message it hands over to", async () => {
     setup({ messages: [userMessage("hi"), streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))

@@ -7,9 +7,10 @@
  * session's own artifacts, apart since they open through different routes,
  * each pointing back at the calls that touched it; then the tool
  * definitions the model is handed, and last the subagents it can dispatch,
- * each with its own instructions and tools. A call a subagent made sits
+ * each folded to its name until clicked open on its own instructions and tools. A call a subagent made sits
  * indented under the call that dispatched it, badged with the subagent's
- * name. Calls and files share one colour per tool family, next to the
+ * name. Findings, the session's plots-only report, has its own row once the
+ * first finding created it, opening the report tab. Calls and files share one colour per tool family, next to the
  * tool's name. Every call unfolds to its arguments and the whole return the
  * model read, fetched on demand since the message list carries a preview
  * only: a dispatch's row is where the brief a subagent handed back can be
@@ -26,6 +27,7 @@ import {
   FileCode2,
   FilePen,
   FileText,
+  NotebookText,
   ScrollText,
   Terminal,
   Wrench,
@@ -34,7 +36,13 @@ import { IconButton } from "@/components/icon-button"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
-import { useAgentCall, useAgentMessages, useAgentSubagents, useAgentTools } from "@/lib/api/queries"
+import {
+  useAgentCall,
+  useAgentMessages,
+  useAgentSession,
+  useAgentSubagents,
+  useAgentTools,
+} from "@/lib/api/queries"
 import { copyToClipboard } from "@/lib/clipboard"
 import { useOpenInProject } from "@/lib/open"
 import { cn } from "@/lib/utils"
@@ -43,6 +51,7 @@ import {
   INSTRUCTIONS_PATH,
   SUBAGENTS_PATH,
   TOOLS_PATH,
+  isFindingCall,
   knowledgeTitle,
   resultText,
   sessionContext,
@@ -303,12 +312,76 @@ function CallRow({
   )
 }
 
+/** A subagent, folded to its name; unfolded, its instructions and tools, each opening its document. */
+function SubagentRow({
+  subagent,
+  sessionId,
+  onOpen,
+}: {
+  subagent: NonNullable<ReturnType<typeof useAgentSubagents>["data"]>[number]
+  sessionId: string
+  onOpen: (tab: TabDescriptor) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const label = subagentLabel(subagent.name)
+  const base = `${SUBAGENTS_PATH}/${subagent.name}`
+  return (
+    <div className="flex flex-col">
+      <Row
+        icon={<Bot className="size-3.5 shrink-0 text-muted-foreground" />}
+        label={
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="text-xs">{label}</span>
+            <span className="font-mono text-2xs text-muted-foreground">{subagent.name}</span>
+          </span>
+        }
+        subtitle={`${subagent.tools.length} tool${subagent.tools.length === 1 ? "" : "s"}`}
+        title={expanded ? `Hide the ${label} tools` : `Show the ${label} tools`}
+        ariaExpanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        trailing={
+          <ChevronRight
+            aria-hidden
+            className={cn("size-3 text-muted-foreground transition-transform", expanded && "rotate-90")}
+          />
+        }
+      />
+      {expanded && (
+        <>
+          <Row
+            className="pl-6"
+            icon={<ScrollText className="size-3.5 shrink-0 text-muted-foreground" />}
+            label={<span className="text-xs">Instructions</span>}
+            subtitle="sent on every dispatch"
+            title={`Open the ${label} instructions`}
+            onClick={() => onOpen({ kind: "knowledge", sessionId, path: `${base}/${INSTRUCTIONS_PATH}` })}
+          />
+          {subagent.tools.map((tool) => (
+            <Row
+              key={tool.name}
+              className="pl-6"
+              icon={<ToneDot name={tool.name} />}
+              label={<span className="font-mono text-xs">{tool.name}</span>}
+              subtitle={tool.description.split(/(?<=\.)\s/)[0]}
+              title={`Open the ${label} ${tool.name} definition`}
+              onClick={() => onOpen({ kind: "knowledge", sessionId, path: `${base}/${TOOLS_PATH}/${tool.name}` })}
+            />
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+
 export function ContextPanel({ sessionId, projectId }: { sessionId: string; projectId: string }) {
   const { data: messages, isLoading, error, refetch } = useAgentMessages(sessionId)
   const tools = useAgentTools(sessionId)
   const subagents = useAgentSubagents(sessionId)
+  const session = useAgentSession(sessionId)
+  const reportId = session.data?.report_id ?? null
   const open = useOpenInProject(projectId)
   const context = useMemo(() => sessionContext(messages ?? []), [messages])
+  const findingCalls = context.calls.filter((call) => isFindingCall(call.name))
   const knowledge = context.files.filter((f) => f.kind === "knowledge")
   const workdir = context.files.filter((f) => f.kind === "workdir")
   const artifacts = context.files.filter((f) => f.kind === "artifact")
@@ -336,6 +409,25 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                 onClick={() => open({ kind: "knowledge", sessionId, path: INSTRUCTIONS_PATH })}
               />
             </div>
+            {reportId && (
+              <div className="flex flex-col">
+                <SectionTitle>Findings</SectionTitle>
+                <Row
+                  icon={<NotebookText className="size-3.5 shrink-0 text-muted-foreground" />}
+                  label={<span className="text-xs">Findings</span>}
+                  subtitle={`${findingCalls.length} update${findingCalls.length === 1 ? "" : "s"}`}
+                  title="Open the findings"
+                  onClick={() => open({ kind: "report", reportId })}
+                  trailing={
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {findingCalls.map((call) => (
+                        <CallChip key={call.ordinal} ordinal={call.ordinal} name={call.name} withName={false} />
+                      ))}
+                    </span>
+                  }
+                />
+              </div>
+            )}
             {context.calls.length === 0 ? (
               <PanelEmpty>
                 <FileCode2 className="mb-2 size-5" />
@@ -377,43 +469,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
               <div className="flex flex-col">
                 <SectionTitle>Subagents ({subagents.data.length})</SectionTitle>
                 {subagents.data.map((subagent) => (
-                  <div key={subagent.name} className="flex flex-col">
-                    <Row
-                      icon={<Bot className="size-3.5 shrink-0 text-muted-foreground" />}
-                      label={
-                        <span className="flex min-w-0 items-baseline gap-1.5">
-                          <span className="text-xs">{subagentLabel(subagent.name)}</span>
-                          <span className="font-mono text-2xs text-muted-foreground">{subagent.name}</span>
-                        </span>
-                      }
-                      subtitle="instructions, sent on every dispatch"
-                      title={`Open the ${subagentLabel(subagent.name)} instructions`}
-                      onClick={() =>
-                        open({
-                          kind: "knowledge",
-                          sessionId,
-                          path: `${SUBAGENTS_PATH}/${subagent.name}/${INSTRUCTIONS_PATH}`,
-                        })
-                      }
-                    />
-                    {subagent.tools.map((tool) => (
-                      <Row
-                        key={tool.name}
-                        className="pl-6"
-                        icon={<ToneDot name={tool.name} />}
-                        label={<span className="font-mono text-xs">{tool.name}</span>}
-                        subtitle={tool.description.split(/(?<=\.)\s/)[0]}
-                        title={`Open the ${subagentLabel(subagent.name)} ${tool.name} definition`}
-                        onClick={() =>
-                          open({
-                            kind: "knowledge",
-                            sessionId,
-                            path: `${SUBAGENTS_PATH}/${subagent.name}/${TOOLS_PATH}/${tool.name}`,
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
+                  <SubagentRow key={subagent.name} subagent={subagent} onOpen={open} sessionId={sessionId} />
                 ))}
               </div>
             )}

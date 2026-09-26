@@ -12,6 +12,7 @@ import { useDirtyStore } from "@/stores/dirty"
 import { clearStash, peekStash } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"
+import { keys } from "@/lib/api/queries/keys"
 import { useReportDoc } from "./use-report-doc"
 
 Range.prototype.getClientRects = () =>
@@ -38,7 +39,20 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
 
 function setup(reportId = "r1") {
   const client = testQueryClient()
-  return renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) })
+  return { ...renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) }), client }
+}
+
+const gets = () => http.requests.filter((r) => r.method === "GET")
+
+/** The server now holds a newer copy, and something (the assistant's stream,
+ *  a turn ending) invalidated the report query. */
+const arrives = async (client: ReturnType<typeof testQueryClient>, next: ReportResponse) => {
+  const before = gets().length
+  http.route("/api/v1/reports/r1", next)
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: keys.report("r1") })
+  })
+  await waitFor(() => expect(gets().length).toBeGreaterThan(before))
 }
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")
@@ -313,6 +327,97 @@ describe("useReportDoc", () => {
     })
     expect(putBodies).toHaveLength(1)
     expect(peekStash("r1")?.report.markdown).toContain("Second.")
+  })
+
+  it("adopts the server's newer copy into the live editor when nothing is unsaved", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result, client } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    await arrives(client, report({ markdown: "### Headline\n\nGist.", updated_at: "2026-08-04T11:00:00" }))
+
+    await waitFor(() => expect(result.current.editor?.getText()).toContain("Headline"))
+    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T11:00:00"))
+    // Adoption is not an edit: no save follows and the tab stays clean.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(puts()).toHaveLength(0)
+    expect(isDirty()).toBe(false)
+  })
+
+  it("keeps the caret in place, clamped to the new document, after adopting", async () => {
+    http.route("/api/v1/reports/r1", report({ markdown: "A longer body to start from." }))
+    const { result, client } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+    act(() => {
+      result.current.editor!.commands.setTextSelection(3)
+    })
+
+    await arrives(client, report({ markdown: "Short.", updated_at: "2026-08-04T11:00:00" }))
+
+    await waitFor(() => expect(result.current.editor?.getText()).toBe("Short."))
+    expect(result.current.editor?.state.selection.from).toBe(3)
+  })
+
+  it("leaves a pending edit alone and lets the next save's conflict adopt instead", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result, client } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " Mine.")
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    await arrives(client, theirs)
+
+    // The debounce is armed, so the newer copy waits.
+    expect(result.current.editor?.getText()).toContain("Mine.")
+    expect(result.current.editor?.getText()).not.toContain("Theirs.")
+
+    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    await waitFor(() => expect(result.current.editor?.getText()).toContain("Theirs."))
+    expect(peekStash("r1")?.report.markdown).toContain("Mine.")
+  })
+
+  it("does not mistake its own save's cache write for someone else's edit", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " Mine.")
+    http.reply(report({ updated_at: "2026-08-04T10:00:01" }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T10:00:01"))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(puts()).toHaveLength(1)
+    expect(result.current.editor?.getText()).toContain("Mine.")
+  })
+
+  it("does not adopt while a failed save still holds unsaved work", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result, client } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " Mine.")
+    http.reply({ detail: "boom" }, 500)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.saveState).toBe("error"))
+
+    await arrives(client, report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" }))
+
+    expect(result.current.editor?.getText()).toContain("Mine.")
+    expect(result.current.editor?.getText()).not.toContain("Theirs.")
+    expect(result.current.saveState).toBe("error")
   })
 
   it("flushes a pending save when the tab closes", async () => {

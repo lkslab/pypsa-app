@@ -7,6 +7,8 @@ import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
+import { SkillChip } from "./SkillChip"
+import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
 import { matchSlashCommands } from "./slash-commands"
 import { liveStatus, partsText, toTurnView } from "./turn"
@@ -15,7 +17,7 @@ import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
   keys,
-  useActivateSkill,
+  useSetSkill,
   useActiveRunSummaries,
   useAgentMessages,
   useAgentSessions,
@@ -60,12 +62,16 @@ export function ChatPane({
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
-  const activateSkill = useActivateSkill(sessionId)
+  const setSkill = useSetSkill(sessionId)
   const { agentModels } = useAuth()
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
   const activeSkill = sessions?.find((s) => s.id === sessionId)?.active_skill ?? null
+  const skillOptions = useMemo(
+    () => sessions?.find((s) => s.id === sessionId)?.skill_options ?? [],
+    [sessions, sessionId],
+  )
   const studyType = sessions?.find((s) => s.id === sessionId)?.study_type ?? null
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
@@ -88,7 +94,9 @@ export function ChatPane({
   // dismissal on further typing, so a fresh `/` always reopens the menu.
   const [slashHighlight, setSlashHighlight] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
-  const slashItems = slashDismissed ? [] : (matchSlashCommands(input) ?? [])
+  const slashItems = slashDismissed
+    ? []
+    : (matchSlashCommands(input, [...skillOptions, activeSkill]) ?? [])
   const slashOpen = slashItems.length > 0
   // Ids the client has already seen through to a terminal state. A message can
   // stay "streaming" in a stale refetch (e.g. an orphaned turn the server hasn't
@@ -109,11 +117,19 @@ export function ChatPane({
     if (streaming && !liveMessageId) setLiveMessageId(streaming.id)
   }, [messages, liveMessageId])
 
+  // The turn's parts as of the last render, for the handover effect below to
+  // read without taking `turn.parts` as a dependency (it would re-run the
+  // effect on every flush of the stream).
+  const turnPartsRef = useRef(turn.parts)
+  turnPartsRef.current = turn.parts
+
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
   // Also invalidates sessions, since the model's activate-skill tool may
   // have flipped active_skill mid-turn and the slash control reads it off
-  // this same list.
+  // this same list, and every report the turn touched (a Findings update),
+  // so an open report tab refreshes even when the live event was lost to a
+  // reconnect.
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
@@ -121,6 +137,9 @@ export function ChatPane({
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     if (projectId) qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
+    for (const part of turnPartsRef.current) {
+      if (part.type === "report-ref") qc.invalidateQueries({ queryKey: keys.report(part.report_id) })
+    }
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
   }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
 
@@ -263,14 +282,16 @@ export function ChatPane({
     setSlashHighlight(0)
   }
 
-  // A skill already active is not offered, so this never re-triggers it.
-  // Only a successful activation clears the composer, matching `submit`'s
-  // convention: a failed one (422/network) keeps the typed text.
+  // The active skill and a move the server does not offer are disabled in
+  // the menu, so this never re-triggers or forces one. Only a successful move
+  // clears the composer, matching `submit`'s convention: a failed one
+  // (409/422/network) keeps the typed text.
   const handleSlashSelect = (command: string) => {
-    if (command === activeSkill) return
+    const item = slashItems.find((c) => c.command === command)
+    if (!item || item.target === activeSkill || !skillOptions.includes(item.target)) return
     setSlashDismissed(false)
     setSlashHighlight(0)
-    activateSkill.mutate(command, { onSuccess: () => setInput("") })
+    setSkill.mutate(item.target, { onSuccess: () => setInput("") })
   }
 
   // No-op when the menu is closed, so normal Enter-to-submit passes through.
@@ -316,9 +337,18 @@ export function ChatPane({
         })
       }
       disabled={send.isPending}
-      placeholder="Ask about your networks…"
+      placeholder={activeSkill === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
       autoFocus={fill}
-      chipSlot={studyType ? <StudyTypeChip id={studyType} /> : undefined}
+      chipSlot={
+        studyType || activeSkill ? (
+          <>
+            {studyType && <StudyTypeChip id={studyType} />}
+            {activeSkill && !(activeSkill === PLAYGROUND && studyType === PLAYGROUND) && (
+              <SkillChip skill={activeSkill} />
+            )}
+          </>
+        ) : undefined
+      }
       modelSlot={
         <ModelPicker
           value={sessionModel}
@@ -330,6 +360,7 @@ export function ChatPane({
           <SlashMenu
             items={slashItems}
             activeSkill={activeSkill}
+            options={skillOptions}
             highlightedIndex={slashHighlight}
             onHighlight={setSlashHighlight}
             onSelect={handleSlashSelect}

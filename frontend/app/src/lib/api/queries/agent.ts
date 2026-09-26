@@ -8,7 +8,7 @@ import { api, unwrap, unwrapVoid, type AgentSessionCreate, type AgentSessionResp
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
-/** One session artifact (report.md, specs.yaml, …) as it is on disk. */
+/** One session artifact (specs.yaml, bundle.yaml) as it is on disk. */
 export function useAgentArtifact(sessionId: string | undefined, name: string) {
   return useQuery({
     queryKey: keys.agentArtifact(sessionId, name),
@@ -215,16 +215,18 @@ export function useUpdateAgentSession(sessionId: string) {
 }
 
 /**
- * Deterministic activation of a skill on a session, the composer's `/study`
- * control, never routed through the model. One-way, it only sets a known
- * skill and never clears one, so re-activating the same skill is a no-op.
+ * Deterministic skill move on a session, the composer's `/study`,
+ * `/playground` and `/analyse` controls, never routed through the model.
+ * `null` is the main mode. The server validates the move against its
+ * transition table (409 for one it forbids), and the refreshed session
+ * carries the next `skill_options`.
  */
-export function useActivateSkill(sessionId: string) {
+export function useSetSkill(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (skill: string) =>
+    mutationFn: async (skill: string | null) =>
       unwrap(
-        await api.POST("/api/v1/agent/sessions/{session_id}/activate-skill", {
+        await api.POST("/api/v1/agent/sessions/{session_id}/skill", {
           params: { path: { session_id: sessionId } },
           body: { skill },
         }),

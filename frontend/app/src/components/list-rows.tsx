@@ -19,6 +19,7 @@ export function Row({
   title,
   role = "button",
   ariaSelected,
+  ariaExpanded,
   disabled,
   className,
 }: {
@@ -34,6 +35,8 @@ export function Row({
   /** Overrides the default "button" role, e.g. "option" inside a listbox. */
   role?: string
   ariaSelected?: boolean
+  /** For a row that folds content under it. */
+  ariaExpanded?: boolean
   /** Greys the row out and drops its click handlers, e.g. an unpickable file. */
   disabled?: boolean
   className?: string
@@ -59,6 +62,7 @@ export function Row({
       // A colour change alone says nothing to a screen reader.
       aria-current={role === "button" && active ? "true" : undefined}
       aria-selected={ariaSelected}
+      aria-expanded={ariaExpanded}
       aria-disabled={disabled || undefined}
       className={cn(
         "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-panel",

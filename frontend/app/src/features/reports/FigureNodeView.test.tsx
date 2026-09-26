@@ -57,6 +57,10 @@ function regenerateRoute(figureId: string) {
   return `/api/v1/projects/${PROJECT_ID}/figures/${figureId}/regenerate`
 }
 
+function metaRoute(figureId: string) {
+  return `/api/v1/projects/${PROJECT_ID}/figures/${figureId}/meta.json`
+}
+
 function mount(markdown: string, editable = true, client?: QueryClient) {
   const editor = newReportEditor({ content: markdown, editable })
   const qc = client ?? testQueryClient()
@@ -277,6 +281,30 @@ describe("FigureNodeView", () => {
     editor.commands.setNodeSelection(figurePos(editor))
 
     expect(await screen.findByPlaceholderText("Add a caption…")).toBeInTheDocument()
+  })
+
+  it("keeps a Findings block's headline out of the frame while showing its note", async () => {
+    http.route(figureRoute("fig1"), SPEC, 200)
+    http.route(
+      metaRoute("fig1"),
+      {
+        title: "Meta title",
+        caption: "Meta caption",
+        networks: "custom" as const,
+        regenerable: false,
+        created_at: "2026-09-08T10:00:00Z",
+        updated_at: "2026-09-08T10:00:00Z",
+      },
+      200,
+    )
+
+    const { editor } = mount('### Headline\n\nGist.\n\n::figure{id="fig1" title="" subtitle="" caption="Note"}')
+    await waitFor(() => expect(init).toHaveBeenCalled())
+
+    expect(await screen.findByText("Note")).toBeInTheDocument()
+    expect(screen.queryByText("Meta title")).not.toBeInTheDocument()
+    expect(screen.queryByText("Meta caption")).not.toBeInTheDocument()
+    expect(editorMarkdown(editor)).toContain('title="" subtitle="" caption="Note"')
   })
 
   it("never offers an editing surface or a pill in a read-only document, even selected", async () => {

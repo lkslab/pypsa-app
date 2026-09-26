@@ -22,7 +22,7 @@ export interface KnowledgeRef {
 export interface ContextFile {
   path: string
   /**
-   * A workdir path, one of the session's artifacts (report.md, …), or a
+   * A workdir path, one of the session's artifacts (specs.yaml, …), or a
    * knowledge document addressed the way the knowledge route reads it.
    */
   kind: "workdir" | "artifact" | "knowledge"
@@ -77,7 +77,6 @@ const SUBAGENT_LABEL: Record<string, string> = {
   policy_researcher: "Policy researcher",
   diagnostician: "Run diagnostician",
   results_analyst: "Results analyst",
-  report_writer: "Report writer",
   runner: "Runner",
   assumptions_planner: "Assumptions planner",
   plotter: "Plotter",
@@ -92,7 +91,6 @@ const DISPATCHES: Record<string, string> = {
   research_policy: "policy_researcher",
   diagnose_run: "diagnostician",
   analyse_results: "results_analyst",
-  compile_report: "report_writer",
   compile_bundle: "runner",
   show_assumptions: "assumptions_planner",
   plot: "plotter",
@@ -135,6 +133,10 @@ const TONES: Record<string, Tone> = {
   get_recipe: "chart-1",
   get_method: "chart-1",
   get_data_quality: "chart-1",
+  list_toy_models: "chart-1",
+  open_toy_model: "chart-1",
+  read_toy_code: "chart-1",
+  show_toy_figure: "chart-1",
   read_file: "chart-2",
   write_file: "chart-2",
   edit_file: "chart-2",
@@ -161,11 +163,11 @@ const TONES: Record<string, Tone> = {
   // The post-oracle dispatches: the diagnostician runs commands, the analyst plots.
   diagnose_run: "chart-3",
   analyse_results: "chart-4",
-  // The report writer and its own tools, next to the artifact calls they are.
-  compile_report: "chart-2",
-  write_report: "chart-2",
-  edit_report: "chart-2",
-  list_figures: "chart-2",
+  // The Findings tools, document writes like the artifact calls they sit next to.
+  add_finding: "chart-2",
+  replace_finding: "chart-2",
+  remove_finding: "chart-2",
+  list_findings: "chart-2",
   // The Runner and its own tools: bundle.yaml writes, and the fold preview.
   compile_bundle: "chart-2",
   write_bundle: "chart-2",
@@ -174,6 +176,12 @@ const TONES: Record<string, Tone> = {
 }
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"
+
+/** The tools that change Findings, the session's plots-only report. */
+const FINDING_TOOLS = new Set(["add_finding", "replace_finding", "remove_finding"])
+
+/** Whether a call changed the session's Findings. */
+export const isFindingCall = (name: string): boolean => FINDING_TOOLS.has(name)
 
 type Access = {
   kind: "workdir" | "artifact"
@@ -194,6 +202,7 @@ const TOOL_ACCESS: Record<string, Access> = {
 
 /** The arguments that say what a call was about, most telling first. */
 const SUMMARY_ARGS = [
+  "headline",
   "command",
   "script",
   "path",
@@ -243,6 +252,13 @@ function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
         : null
     case "get_method":
       return str(args, "method_id") ? { path: `methods/${str(args, "method_id")}` } : null
+    case "list_toy_models":
+      return { path: "toymodels" }
+    case "open_toy_model":
+    case "show_toy_figure":
+      return str(args, "slug") ? { path: `toymodels/${str(args, "slug")}` } : null
+    case "read_toy_code":
+      return str(args, "slug") ? { path: `toymodels/${str(args, "slug")}/model.py` } : null
     case "get_data_quality":
       return country(args) ? { path: `data-quality/${model(args)}/${country(args)}` } : null
     case "get_policy_coverage":

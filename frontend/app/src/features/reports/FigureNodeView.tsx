@@ -74,7 +74,10 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
     caption: attrs.caption,
     source: attrs.source,
   }
-  const pillTitle = frame.title ?? "figure"
+  // A Findings block writes `title=""` to keep the headline above the chart
+  // from repeating inside the frame; the export filename and the fullscreen
+  // title still need a name, so they fall back to the bundle's own.
+  const pillTitle = frame.title || meta?.title || "figure"
 
   return (
     <NodeViewWrapper data-type="figureDirective" data-width={inRow ? width : undefined}>

@@ -17,6 +17,15 @@ const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
 const TOOLS_PATH = "/api/v1/agent/sessions/s1/tools"
 const SUBAGENTS_PATH = "/api/v1/agent/sessions/s1/subagents"
+const SESSION_PATH = "/api/v1/agent/sessions/s1"
+const SESSION: components["schemas"]["AgentSessionResponse"] = {
+  id: "s1",
+  name: "chat",
+  model: null,
+  project_id: PROJECT_ID,
+  created_at: "2026-09-08T10:00:00Z",
+  updated_at: "2026-09-08T10:00:00Z",
+}
 const TOOLS = [
   { name: "read_file", description: "Read a file. Paths are relative.", parameters: {} },
   { name: "plot", description: "Render a plot card.", parameters: {} },
@@ -68,11 +77,16 @@ const assistant = (id: string, parts: Part[]): AgentMessage => ({
   created_at: "2026-09-08T10:00:00Z",
 })
 
-const setup = (messages: AgentMessage[]) => {
+const setup = (messages: AgentMessage[], reportId: string | null = null) => {
   http.route(MESSAGES_PATH, messages)
+  http.route(SESSION_PATH, { ...SESSION, report_id: reportId })
   http.route(TOOLS_PATH, TOOLS)
   http.route(SUBAGENTS_PATH, SUBAGENTS)
-  http.route(`/api/v1/projects/${PROJECT_ID}/contents`, EMPTY_CONTENTS)
+  // The Findings report is one of the project's own, so it opens as a tab.
+  http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
+    ...EMPTY_CONTENTS,
+    reports: reportId ? [{ id: reportId, name: "Findings" }] : [],
+  })
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
@@ -88,7 +102,7 @@ describe("ContextPanel", () => {
     setup([
       assistant("m1", [
         call("read_file", { path: "config/config.yaml" }),
-        call("read_artifact", { name: "report.md" }),
+        call("read_artifact", { name: "specs.yaml" }),
       ]),
       assistant("m2", [
         call("edit_file", {
@@ -102,7 +116,31 @@ describe("ContextPanel", () => {
     expect(screen.getByText("read ×1, written ×1")).toBeTruthy()
     expect(screen.getByText(/project files \(1\)/i)).toBeTruthy()
     expect(screen.getByText(/session artifacts \(1\)/i)).toBeTruthy()
-    expect(screen.getAllByText("report.md").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("specs.yaml").length).toBeGreaterThan(0)
+  })
+
+  it("lists the session's findings once they exist and opens the report tab", async () => {
+    setup(
+      [
+        assistant("m1", [
+          call("add_finding", { figure_id: "a".repeat(32), headline: "Wind dominates" }),
+          call("add_finding", { figure_id: "b".repeat(32), headline: "Storage carries the peak" }),
+          call("list_findings", {}),
+        ]),
+      ],
+      "r9",
+    )
+    expect(await screen.findByTitle("Open the findings")).toBeTruthy()
+    expect(screen.getByText("2 updates")).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("Open the findings"))
+    expect(openTabs()).toEqual([{ kind: "report", reportId: "r9" }])
+  })
+
+  it("shows no findings row before the first finding", async () => {
+    setup([assistant("m1", [call("read_file", { path: "Snakefile" })])])
+    expect((await screen.findAllByTitle("Open Snakefile")).length).toBeGreaterThan(0)
+    expect(screen.queryByTitle("Open the findings")).toBeNull()
   })
 
   it("opens a workdir file as a file tab, and an artifact with its session", async () => {
@@ -160,7 +198,7 @@ describe("ContextPanel", () => {
       assistant("m1", [
         call("get_topic_card", { topic_id: "capacity-expansion" }),
         call("query_policy", { country: "DE", table: "targets", year: 2030 }),
-        call("read_artifact", { name: "report.md" }),
+        call("read_artifact", { name: "specs.yaml" }),
       ]),
     ])
     expect(await screen.findByText(/knowledge \(2\)/i)).toBeTruthy()
@@ -261,12 +299,15 @@ describe("ContextPanel with subagents", () => {
     expect(screen.getByTitle("plot: fleet map").className).not.toContain("pl-6")
   })
 
-  it("lists each subagent with its instructions and tools, opening them as knowledge tabs", async () => {
+  it("folds each subagent to its name, unfolding to its instructions and tools as knowledge tabs", async () => {
     setup([])
     expect(await screen.findByText(/subagents \(1\)/i)).toBeTruthy()
-    expect(screen.getByText("List the plot cards.")).toBeTruthy()
     expect(screen.getByText("Plotter")).toBeTruthy()
+    expect(screen.queryByText("List the plot cards.")).toBeNull()
     const user = userEvent.setup()
+    await user.click(screen.getByTitle("Show the Plotter tools"))
+    expect(screen.getByTitle("Hide the Plotter tools").getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByText("List the plot cards.")).toBeTruthy()
     await user.click(screen.getByTitle("Open the Plotter instructions"))
     await user.click(screen.getByTitle("Open the Plotter render_card definition"))
     expect(openTabs()).toEqual([

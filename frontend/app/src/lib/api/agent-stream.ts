@@ -137,13 +137,24 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       )
       dirty = true
     })
-    source.addEventListener("report-created", (e) => {
-      const data = parse<Omit<ReportRefPart, "type">>(e, "report-created")
+    source.addEventListener("findings-updated", (e) => {
+      const data = parse<{ report_id: string; project_id?: string; name?: string }>(e, "findings-updated")
       if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "report-ref", report_id: data.report_id, name: data.name },
-      ]
+      const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name ?? "Findings" }
+      // Every block the turn adds fires one event; the chat shows one link
+      // to the report, not one per block, so a later event for the same
+      // report replaces the chip in place.
+      const replaces = partsRef.current.some((p) => p.type === "report-ref" && p.report_id === data.report_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "report-ref" && p.report_id === data.report_id ? part : p))
+        : [...partsRef.current, part]
+      // An open report tab reads `keys.report`; the first finding creates
+      // the row, which the sidebar and the project overview list.
+      void queryClient.invalidateQueries({ queryKey: keys.report(data.report_id) })
+      void queryClient.invalidateQueries({ queryKey: keys.reports() })
+      if (data.project_id) {
+        void queryClient.invalidateQueries({ queryKey: keys.projectContents(data.project_id) })
+      }
       dirty = true
     })
     source.addEventListener("run-created", (e) => {

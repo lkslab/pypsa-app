@@ -131,6 +131,22 @@ describe("figure directive", () => {
     const md = '::figure{id="x" note="y"}'
     expect(roundtrip(md)).toBe(md)
   })
+
+  it("keeps an explicitly empty attr, the Findings way of suppressing the bundle title", () => {
+    const md = '::figure{id="fig-1" title="" subtitle="" caption="Softer note"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a whole Findings block byte for byte", () => {
+    const md = [
+      "### Storage carries the evening peak",
+      "",
+      "Batteries discharge 4 GW each evening.",
+      "",
+      `::figure{id="${"a".repeat(32)}" title="" subtitle="" caption="Winter week."}`,
+    ].join("\n")
+    expect(roundtrip(md)).toBe(md)
+  })
 })
 
 describe("directive paste", () => {

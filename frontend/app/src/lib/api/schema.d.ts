@@ -438,30 +438,6 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/agent/activate-skill": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Skill
-         * @description Turn on a skill for the rest of the session, one-way and sticky.
-         *
-         *     The model calls this only after the user has confirmed they want the
-         *     guided flow, so a VIEWER's turn token is enough here, same as every
-         *     other read the assistant does on the caller's behalf.
-         */
-        post: operations["activate_skill_api_v1_agent_activate_skill_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -471,7 +447,7 @@ export interface paths {
         };
         /**
          * Check Agent Artifacts
-         * @description Run the report and specs checks at stage. Read-only, scaffolds on first read.
+         * @description Run the specs check at stage. Read-only, scaffolds on first read.
          *
          *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
          *     an artifact name. ``run_prefixes`` is only looked up for stage
@@ -710,6 +686,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Findings
+         * @description The blocks in Findings, in document order. Empty, with no report id,
+         *     before the first block is added; never creates the row.
+         */
+        get: operations["get_findings_api_v1_agent_findings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/findings/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Finding
+         * @description Append a block for a figure of the project; 422 when the figure is
+         *     already in Findings or is not a bundle of the project.
+         */
+        post: operations["add_finding_api_v1_agent_findings_blocks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/findings/blocks/{figure_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Finding
+         * @description Rewrite one block: a new figure, new words, or both; 404 when no
+         *     block carries `figure_id`.
+         */
+        put: operations["replace_finding_api_v1_agent_findings_blocks__figure_id__put"];
+        post?: never;
+        /**
+         * Remove Finding
+         * @description Delete one block; 404 when no block carries `figure_id`.
+         */
+        delete: operations["remove_finding_api_v1_agent_findings_blocks__figure_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/monitors": {
         parameters: {
             query?: never;
@@ -909,7 +952,7 @@ export interface paths {
         };
         /**
          * List Session Project Figures
-         * @description The bundles this session created, oldest first: what the report writer
+         * @description The bundles this session created, oldest first: what Findings
          *     embeds, each with the anchor it was drawn under and its directive line.
          */
         get: operations["list_session_project_figures_api_v1_agent_project_figures_get"];
@@ -974,31 +1017,6 @@ export interface paths {
          */
         put: operations["replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Report
-         * @description Save agent markdown as the session's own report, filed where the session is.
-         *
-         *     One report per session, created lazily on the first call and updated by
-         *     every later one, so calling this twice in a session updates the same
-         *     report instead of creating a second one. The markdown is stored verbatim,
-         *     headings and directives untouched.
-         */
-        post: operations["create_agent_report_api_v1_agent_reports_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1103,29 +1121,6 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/activate-skill": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Skill
-         * @description Deterministic, app-called activation (e.g. the composer's `/study`
-         *     control), never routed through the model. One-way, this only sets a
-         *     known skill and never clears one, so re-activating the same skill is an
-         *     idempotent no-op.
-         */
-        post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
         parameters: {
             query?: never;
@@ -1135,7 +1130,7 @@ export interface paths {
         };
         /**
          * Check Session Artifacts
-         * @description Run the report and specs checks at stage, owner only.
+         * @description Run the specs check at stage, owner only.
          *
          *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
          *     an artifact name.
@@ -1161,7 +1156,7 @@ export interface paths {
          * @description Peek a session artifact, owner only, never scaffolding it.
          *
          *     Unlike the model's own back-channel read, an observer leaves no trace.
-         *     A fresh report.md/specs.yaml stay unwritten.
+         *     A fresh specs.yaml stays unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -1340,6 +1335,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Skill
+         * @description Deterministic, app-called skill move (the composer's `/study`,
+         *     `/playground` and `/analyse` controls), never routed through the model.
+         *     Validated against the transition table: an unknown skill is 422, a move
+         *     the table forbids 409, staying put an idempotent no-op. The response's
+         *     `skill_options` says what the session may move to next.
+         */
+        post: operations["set_skill_api_v1_agent_sessions__session_id__skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/subagents": {
         parameters: {
             query?: never;
@@ -1374,6 +1393,33 @@ export interface paths {
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Skill
+         * @description Move the session to a skill (null for the main mode), validated
+         *     against the transition table like the session route.
+         *
+         *     The model opens the playground on its own reading of a concept question
+         *     and makes every other move only after the user has confirmed, so a
+         *     VIEWER's turn token is enough here, same as every other read the
+         *     assistant does on the caller's behalf. The summary fields become the
+         *     handover note when the playground closes.
+         */
+        post: operations["set_skill_api_v1_agent_skill_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2868,12 +2914,11 @@ export interface components {
         };
         /**
          * AgentArtifactCheckResponse
-         * @description The report and specs checks' verdicts at one stage of the harness.
+         * @description The specs check's verdict at one stage of the harness.
          */
         AgentArtifactCheckResponse: {
             /** Passed */
             passed: boolean;
-            report: components["schemas"]["Verdict"];
             /** Run Prefixes */
             run_prefixes: string[];
             specs: components["schemas"]["Verdict"];
@@ -3129,6 +3174,11 @@ export interface components {
             directive: string;
             /** Figure Id */
             figure_id: string;
+            /**
+             * Guidance
+             * @default
+             */
+            guidance: string;
             /** Kind */
             kind: string;
             /** Notes */
@@ -3155,7 +3205,7 @@ export interface components {
         };
         /**
          * AgentFigureBundleListed
-         * @description One of a session's bundles, as the report writer lists them: the
+         * @description One of a session's bundles, as the session lists them: the
          *     anchor it was drawn under is how the writer matches it to a slot.
          */
         AgentFigureBundleListed: {
@@ -3180,7 +3230,7 @@ export interface components {
         /**
          * AgentFigureBundleResponse
          * @description A bundle as the agent's tools get it back: the id, the project it
-         *     lives in, its title and the `::figure{...}` line a report embeds.
+         *     lives in, its title and the `::figure{...}` line that embeds it.
          */
         AgentFigureBundleResponse: {
             /** Directive */
@@ -3209,6 +3259,39 @@ export interface components {
             media_type: string;
             /** Name */
             name: string;
+        };
+        /** AgentFindingsMutated */
+        AgentFindingsMutated: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "added" | "replaced" | "removed";
+            /** Blocks */
+            blocks: components["schemas"]["FindingBlock"][];
+            /** Figure Id */
+            figure_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+        };
+        /** AgentFindingsResponse */
+        AgentFindingsResponse: {
+            /** Blocks */
+            blocks: components["schemas"]["FindingBlock"][];
+            /** Name */
+            name: string;
+            /** Report Id */
+            report_id: string | null;
         };
         /**
          * AgentGalleryRow
@@ -3377,6 +3460,11 @@ export interface components {
             /** Figure Id */
             figure_id: string;
             /**
+             * Guidance
+             * @default
+             */
+            guidance: string;
+            /**
              * Kind
              * @enum {string}
              */
@@ -3445,6 +3533,11 @@ export interface components {
             directive: string;
             /** Figure Id */
             figure_id: string;
+            /**
+             * Guidance
+             * @default
+             */
+            guidance: string;
             /**
              * Kind
              * @enum {string}
@@ -3596,23 +3689,6 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
-        };
-        /** AgentReportCreate */
-        AgentReportCreate: {
-            /** Markdown */
-            markdown: string;
-            /** Name */
-            name: string;
-        };
-        /** AgentReportCreatedResponse */
-        AgentReportCreatedResponse: {
-            /** Name */
-            name: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
         };
         /** AgentRunCreate */
         AgentRunCreate: {
@@ -3791,6 +3867,10 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Report Id */
+            report_id?: string | null;
+            /** Skill Options */
+            skill_options?: (string | null)[];
             /** Study Type */
             study_type?: string | null;
             /** Subagent Name */
@@ -3841,13 +3921,40 @@ export interface components {
         /** AgentSkillActivatedResponse */
         AgentSkillActivatedResponse: {
             /** Active Skill */
-            active_skill: string;
+            active_skill: string | null;
+        };
+        /**
+         * AgentSkillSet
+         * @description The model-proposed move, with the closing playground's own summary
+         *     for the handover note: what was covered, the toy models used, and the
+         *     topic card the study should scope from.
+         */
+        AgentSkillSet: {
+            /** Concepts */
+            concepts?: string[];
+            /** Skill */
+            skill?: string | null;
+            /** Suggested Topic */
+            suggested_topic?: string | null;
+            /** Toy Models */
+            toy_models?: string[];
         };
         /**
          * AgentStatisticSpec
          * @description One statistic of a batch, keyed by the caller; `resample` a pandas rule.
+         *
+         *     `drop` leaves the listed carriers' rows out; `groups` sums the rows into
+         *     named groups by carrier, or, as `"use_sector"`, into the sector each
+         *     carrier serves on the `bus_carrier` the parameters name (its consumers,
+         *     with the fuel's own transport, storage and supply left out).
          */
         AgentStatisticSpec: {
+            /** Drop */
+            drop?: string[] | null;
+            /** Groups */
+            groups?: {
+                [key: string]: string[];
+            } | "use_sector" | null;
             /** Key */
             key: string;
             /** Parameters */
@@ -4372,6 +4479,42 @@ export interface components {
             level: "pass" | "warn" | "fail" | "skip";
             /** Msg */
             msg: string;
+        };
+        /** FindingBlock */
+        FindingBlock: {
+            /** Figure Id */
+            figure_id: string;
+            /** Gist */
+            gist: string;
+            /** Headline */
+            headline: string;
+            /** Note */
+            note?: string | null;
+        };
+        /** FindingBlockCreate */
+        FindingBlockCreate: {
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Gist
+             * @default
+             */
+            gist: string;
+            /** Headline */
+            headline: string;
+            /** Note */
+            note?: string | null;
+        };
+        /** FindingBlockReplace */
+        FindingBlockReplace: {
+            /** Gist */
+            gist?: string | null;
+            /** Headline */
+            headline?: string | null;
+            /** New Figure Id */
+            new_figure_id?: string | null;
+            /** Note */
+            note?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5803,13 +5946,16 @@ export interface components {
             member_lookup: boolean;
         };
         /**
-         * SkillActivate
-         * @description Activate a skill, validated against the registry (`is_known_skill`),
-         *     never a hardcoded set, so a future skill slots in without a schema change.
+         * SkillSet
+         * @description Move the session to a skill, null for the skill-less main mode.
+         *
+         *     Validated against the registry (`is_known_skill`) and the transition
+         *     table (`is_transition`), never a hardcoded set, so a future skill slots
+         *     in without a schema change.
          */
-        SkillActivate: {
+        SkillSet: {
             /** Skill */
-            skill: string;
+            skill?: string | null;
         };
         /**
          * SourceEntry
@@ -7136,41 +7282,6 @@ export interface operations {
             };
         };
     };
-    activate_skill_api_v1_agent_activate_skill_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SkillActivate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -7584,6 +7695,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionFileWritten"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_findings_api_v1_agent_findings_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFindingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_finding_api_v1_agent_findings_blocks_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingBlockCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFindingsMutated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_finding_api_v1_agent_findings_blocks__figure_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingBlockReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFindingsMutated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_finding_api_v1_agent_findings_blocks__figure_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFindingsMutated"];
                 };
             };
             /** @description Validation Error */
@@ -8068,41 +8315,6 @@ export interface operations {
             };
         };
     };
-    create_agent_report_api_v1_agent_reports_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentReportCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentReportCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_agent_run_api_v1_agent_runs_post: {
         parameters: {
             query?: never;
@@ -8310,41 +8522,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AgentSessionUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    activate_skill_api_v1_agent_sessions__session_id__activate_skill_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SkillActivate"];
             };
         };
         responses: {
@@ -8699,6 +8876,41 @@ export interface operations {
             };
         };
     };
+    set_skill_api_v1_agent_sessions__session_id__skill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_session_subagents_api_v1_agent_sessions__session_id__subagents_get: {
         parameters: {
             query?: never;
@@ -8748,6 +8960,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolSpec"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_skill_api_v1_agent_skill_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentSkillSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
                 };
             };
             /** @description Validation Error */

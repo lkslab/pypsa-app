@@ -97,14 +97,11 @@
     "type": "object"
    },
    "AgentArtifactCheckResponse": {
-    "description": "The report and specs checks' verdicts at one stage of the harness.",
+    "description": "The specs check's verdict at one stage of the harness.",
     "properties": {
      "passed": {
       "title": "Passed",
       "type": "boolean"
-     },
-     "report": {
-      "$ref": "#/components/schemas/Verdict"
      },
      "run_prefixes": {
       "items": {
@@ -129,7 +126,6 @@
     "required": [
      "stage",
      "run_prefixes",
-     "report",
      "specs",
      "passed"
     ],
@@ -732,6 +728,11 @@
       "title": "Figure Id",
       "type": "string"
      },
+     "guidance": {
+      "default": "",
+      "title": "Guidance",
+      "type": "string"
+     },
      "kind": {
       "title": "Kind",
       "type": "string"
@@ -792,7 +793,7 @@
     "type": "object"
    },
    "AgentFigureBundleListed": {
-    "description": "One of a session's bundles, as the report writer lists them: the\nanchor it was drawn under is how the writer matches it to a slot.",
+    "description": "One of a session's bundles, as the session lists them: the\nanchor it was drawn under is how the writer matches it to a slot.",
     "properties": {
      "anchor": {
       "anyOf": [
@@ -855,7 +856,7 @@
     "type": "object"
    },
    "AgentFigureBundleResponse": {
-    "description": "A bundle as the agent's tools get it back: the id, the project it\nlives in, its title and the `::figure{...}` line a report embeds.",
+    "description": "A bundle as the agent's tools get it back: the id, the project it\nlives in, its title and the `::figure{...}` line that embeds it.",
     "properties": {
      "directive": {
       "title": "Directive",
@@ -911,6 +912,88 @@
      "media_type"
     ],
     "title": "AgentFigureCreatedResponse",
+    "type": "object"
+   },
+   "AgentFindingsMutated": {
+    "properties": {
+     "action": {
+      "enum": [
+       "added",
+       "replaced",
+       "removed"
+      ],
+      "title": "Action",
+      "type": "string"
+     },
+     "blocks": {
+      "items": {
+       "$ref": "#/components/schemas/FindingBlock"
+      },
+      "title": "Blocks",
+      "type": "array"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "project_id",
+     "name",
+     "figure_id",
+     "action",
+     "blocks"
+    ],
+    "title": "AgentFindingsMutated",
+    "type": "object"
+   },
+   "AgentFindingsResponse": {
+    "properties": {
+     "blocks": {
+      "items": {
+       "$ref": "#/components/schemas/FindingBlock"
+      },
+      "title": "Blocks",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
+     }
+    },
+    "required": [
+     "report_id",
+     "name",
+     "blocks"
+    ],
+    "title": "AgentFindingsResponse",
     "type": "object"
    },
    "AgentGalleryRow": {
@@ -1387,6 +1470,11 @@
       "title": "Figure Id",
       "type": "string"
      },
+     "guidance": {
+      "default": "",
+      "title": "Guidance",
+      "type": "string"
+     },
      "kind": {
       "enum": [
        "capacity_compare",
@@ -1541,6 +1629,11 @@
      },
      "figure_id": {
       "title": "Figure Id",
+      "type": "string"
+     },
+     "guidance": {
+      "default": "",
+      "title": "Guidance",
       "type": "string"
      },
      "kind": {
@@ -1928,46 +2021,6 @@
      "directive"
     ],
     "title": "AgentPlotRenderResponse",
-    "type": "object"
-   },
-   "AgentReportCreate": {
-    "properties": {
-     "markdown": {
-      "maxLength": 200000,
-      "title": "Markdown",
-      "type": "string"
-     },
-     "name": {
-      "maxLength": 255,
-      "minLength": 1,
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "markdown"
-    ],
-    "title": "AgentReportCreate",
-    "type": "object"
-   },
-   "AgentReportCreatedResponse": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "report_id",
-     "name"
-    ],
-    "title": "AgentReportCreatedResponse",
     "type": "object"
    },
    "AgentRunCreate": {
@@ -2500,6 +2553,32 @@
       "title": "Project Id",
       "type": "string"
      },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
+     },
+     "skill_options": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Skill Options",
+      "type": "array"
+     },
      "study_type": {
       "anyOf": [
        {
@@ -2621,8 +2700,15 @@
    "AgentSkillActivatedResponse": {
     "properties": {
      "active_skill": {
-      "title": "Active Skill",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Skill"
      }
     },
     "required": [
@@ -2631,9 +2717,92 @@
     "title": "AgentSkillActivatedResponse",
     "type": "object"
    },
-   "AgentStatisticSpec": {
-    "description": "One statistic of a batch, keyed by the caller; `resample` a pandas rule.",
+   "AgentSkillSet": {
+    "description": "The model-proposed move, with the closing playground's own summary\nfor the handover note: what was covered, the toy models used, and the\ntopic card the study should scope from.",
     "properties": {
+     "concepts": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Concepts",
+      "type": "array"
+     },
+     "skill": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skill"
+     },
+     "suggested_topic": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Suggested Topic"
+     },
+     "toy_models": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Toy Models",
+      "type": "array"
+     }
+    },
+    "title": "AgentSkillSet",
+    "type": "object"
+   },
+   "AgentStatisticSpec": {
+    "description": "One statistic of a batch, keyed by the caller; `resample` a pandas rule.\n\n`drop` leaves the listed carriers' rows out; `groups` sums the rows into\nnamed groups by carrier, or, as `\"use_sector\"`, into the sector each\ncarrier serves on the `bus_carrier` the parameters name (its consumers,\nwith the fuel's own transport, storage and supply left out).",
+    "properties": {
+     "drop": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 200,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Drop"
+     },
+     "groups": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "object"
+       },
+       {
+        "const": "use_sector",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groups"
+     },
      "key": {
       "maxLength": 64,
       "minLength": 1,
@@ -3935,6 +4104,134 @@
      "msg"
     ],
     "title": "Finding",
+    "type": "object"
+   },
+   "FindingBlock": {
+    "properties": {
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "gist": {
+      "title": "Gist",
+      "type": "string"
+     },
+     "headline": {
+      "title": "Headline",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "figure_id",
+     "headline",
+     "gist"
+    ],
+    "title": "FindingBlock",
+    "type": "object"
+   },
+   "FindingBlockCreate": {
+    "properties": {
+     "figure_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "gist": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Gist",
+      "type": "string"
+     },
+     "headline": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Headline",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "figure_id",
+     "headline"
+    ],
+    "title": "FindingBlockCreate",
+    "type": "object"
+   },
+   "FindingBlockReplace": {
+    "properties": {
+     "gist": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gist"
+     },
+     "headline": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Headline"
+     },
+     "new_figure_id": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{32}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "New Figure Id"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "title": "FindingBlockReplace",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -7853,20 +8150,23 @@
     "title": "SharingCapabilities",
     "type": "object"
    },
-   "SkillActivate": {
-    "description": "Activate a skill, validated against the registry (`is_known_skill`),\nnever a hardcoded set, so a future skill slots in without a schema change.",
+   "SkillSet": {
+    "description": "Move the session to a skill, null for the skill-less main mode.\n\nValidated against the registry (`is_known_skill`) and the transition\ntable (`is_transition`), never a hardcoded set, so a future skill slots\nin without a schema change.",
     "properties": {
      "skill": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Skill",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skill"
      }
     },
-    "required": [
-     "skill"
-    ],
-    "title": "SkillActivate",
+    "title": "SkillSet",
     "type": "object"
    },
    "SourceEntry": {
@@ -10559,62 +10859,9 @@
     ]
    }
   },
-  "/api/v1/agent/activate-skill": {
-   "post": {
-    "description": "Turn on a skill for the rest of the session, one-way and sticky.\n\nThe model calls this only after the user has confirmed they want the\nguided flow, so a VIEWER's turn token is enough here, same as every\nother read the assistant does on the caller's behalf.",
-    "operationId": "activate_skill_api_v1_agent_activate_skill_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/SkillActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentSkillActivatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Skill",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/artifacts/check": {
    "get": {
-    "description": "Run the report and specs checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefixes`` is only looked up for stage\n``post-oracle``: the run ids of the session's newest settled bundle\nsubmission, empty when none has settled.",
+    "description": "Run the specs check at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefixes`` is only looked up for stage\n``post-oracle``: the run ids of the session's newest settled bundle\nsubmission, empty when none has settled.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
     "parameters": [
      {
@@ -11280,6 +11527,214 @@
     ]
    }
   },
+  "/api/v1/agent/findings": {
+   "get": {
+    "description": "The blocks in Findings, in document order. Empty, with no report id,\nbefore the first block is added; never creates the row.",
+    "operationId": "get_findings_api_v1_agent_findings_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFindingsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Findings",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/findings/blocks": {
+   "post": {
+    "description": "Append a block for a figure of the project; 422 when the figure is\nalready in Findings or is not a bundle of the project.",
+    "operationId": "add_finding_api_v1_agent_findings_blocks_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FindingBlockCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFindingsMutated"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Finding",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/findings/blocks/{figure_id}": {
+   "delete": {
+    "description": "Delete one block; 404 when no block carries `figure_id`.",
+    "operationId": "remove_finding_api_v1_agent_findings_blocks__figure_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFindingsMutated"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Finding",
+    "tags": [
+     "agent"
+    ]
+   },
+   "put": {
+    "description": "Rewrite one block: a new figure, new words, or both; 404 when no\nblock carries `figure_id`.",
+    "operationId": "replace_finding_api_v1_agent_findings_blocks__figure_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FindingBlockReplace"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFindingsMutated"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Finding",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/monitors": {
    "post": {
     "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
@@ -11742,7 +12197,7 @@
   },
   "/api/v1/agent/project-figures": {
    "get": {
-    "description": "The bundles this session created, oldest first: what the report writer\nembeds, each with the anchor it was drawn under and its directive line.",
+    "description": "The bundles this session created, oldest first: what Findings\nembeds, each with the anchor it was drawn under and its directive line.",
     "operationId": "list_session_project_figures_api_v1_agent_project_figures_get",
     "parameters": [
      {
@@ -11998,59 +12453,6 @@
      }
     },
     "summary": "Replace Project Figure Bundle",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/reports": {
-   "post": {
-    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.",
-    "operationId": "create_agent_report_api_v1_agent_reports_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentReportCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentReportCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Report",
     "tags": [
      "agent"
     ]
@@ -12405,63 +12807,9 @@
     ]
    }
   },
-  "/api/v1/agent/sessions/{session_id}/activate-skill": {
-   "post": {
-    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. One-way, this only sets a\nknown skill and never clears one, so re-activating the same skill is an\nidempotent no-op.",
-    "operationId": "activate_skill_api_v1_agent_sessions__session_id__activate_skill_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/SkillActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Skill",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the report and specs checks at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the specs check at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -12520,7 +12868,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/specs.yaml stay unwritten.",
+    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
@@ -13031,6 +13379,60 @@
     ]
    }
   },
+  "/api/v1/agent/sessions/{session_id}/skill": {
+   "post": {
+    "description": "Deterministic, app-called skill move (the composer's `/study`,\n`/playground` and `/analyse` controls), never routed through the model.\nValidated against the transition table: an unknown skill is 422, a move\nthe table forbids 409, staying put an idempotent no-op. The response's\n`skill_options` says what the session may move to next.",
+    "operationId": "set_skill_api_v1_agent_sessions__session_id__skill_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SkillSet"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Skill",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/sessions/{session_id}/subagents": {
    "get": {
     "description": "The subagents a turn of this session can dispatch, with their tools.",
@@ -13122,6 +13524,59 @@
      }
     },
     "summary": "List Session Tools",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/skill": {
+   "post": {
+    "description": "Move the session to a skill (null for the main mode), validated\nagainst the transition table like the session route.\n\nThe model opens the playground on its own reading of a concept question\nand makes every other move only after the user has confirmed, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf. The summary fields become the\nhandover note when the playground closes.",
+    "operationId": "set_skill_api_v1_agent_skill_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentSkillSet"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSkillActivatedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Skill",
     "tags": [
      "agent"
     ]

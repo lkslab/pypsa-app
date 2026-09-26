@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { callSummary, dispatchedAgent, knowledgeTitle, resultText, sessionContext, subagentLabel, toolTone } from "./context"
+import {
+  callSummary,
+  dispatchedAgent,
+  isFindingCall,
+  knowledgeTitle,
+  resultText,
+  sessionContext,
+  subagentLabel,
+  toolTone,
+} from "./context"
 
 type Part = NonNullable<AgentMessageResponse["parts"]["parts"]>[number]
 
@@ -209,17 +218,26 @@ describe("sessionContext with subagents", () => {
     expect(subagentLabel("policy_researcher")).toBe("Policy researcher")
     expect(subagentLabel("diagnostician")).toBe("Run diagnostician")
     expect(subagentLabel("results_analyst")).toBe("Results analyst")
-    expect(subagentLabel("report_writer")).toBe("Report writer")
     expect(subagentLabel("runner")).toBe("Runner")
     expect(subagentLabel("assumptions_planner")).toBe("Assumptions planner")
     expect(subagentLabel("plotter")).toBe("Plotter")
     expect(subagentLabel("newcomer")).toBe("newcomer")
     expect(dispatchedAgent("scope_question")).toBe("scoper")
     expect(dispatchedAgent("analyse_results")).toBe("results_analyst")
-    expect(dispatchedAgent("compile_report")).toBe("report_writer")
     expect(dispatchedAgent("compile_bundle")).toBe("runner")
     expect(dispatchedAgent("show_assumptions")).toBe("assumptions_planner")
     expect(dispatchedAgent("read_file")).toBeUndefined()
+    expect(dispatchedAgent("add_finding")).toBeUndefined()
+  })
+
+  it("files the Findings tools with the document writes and summarises a finding by its headline", () => {
+    expect(toolTone("add_finding")).toBe("chart-2")
+    expect(toolTone("replace_finding")).toBe("chart-2")
+    expect(isFindingCall("add_finding")).toBe(true)
+    expect(isFindingCall("list_findings")).toBe(false)
+    expect(callSummary("add_finding", { figure_id: "a".repeat(32), headline: "Wind dominates" })).toBe(
+      "Wind dominates",
+    )
   })
 
   it("leaves a nested call unparented when its parent is not in the session", () => {

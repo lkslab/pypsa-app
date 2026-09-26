@@ -8,6 +8,11 @@
  * shows a ghost placeholder inviting the reader to type one once selected. Editing is never
  * on offer when the document itself is read-only (`editable` false), since there's nothing
  * to write it back to.
+ *
+ * `null` (or an absent attr) means "inherit the default"; an explicit empty string means
+ * "none": a Findings block writes `title=""` so the headline above the chart is not
+ * repeated inside the frame. Clearing a field by hand writes `null`, so the default comes
+ * back, which is the reset a reader expects.
  */
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"

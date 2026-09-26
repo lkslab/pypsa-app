@@ -47,6 +47,31 @@ describe("ChartFrame", () => {
     expect(screen.getByLabelText("title")).toHaveAttribute("placeholder", "Default title")
   })
 
+  it("treats an explicitly empty field as none, not as a fallback to the default", () => {
+    const { rerender } = render(
+      <ChartFrame
+        frame={{ title: "" }}
+        defaults={{ title: "Meta title" }}
+        selected={false}
+        editable
+        onFrameChange={vi.fn()}
+      >
+        <div />
+      </ChartFrame>,
+    )
+
+    expect(screen.queryByText("Meta title")).not.toBeInTheDocument()
+
+    rerender(
+      <ChartFrame frame={{ title: "" }} defaults={{ title: "Meta title" }} selected editable onFrameChange={vi.fn()}>
+        <div />
+      </ChartFrame>,
+    )
+
+    expect(screen.getByLabelText("title")).toHaveValue("")
+    expect(screen.getByLabelText("title")).toHaveAttribute("placeholder", "Add a title…")
+  })
+
   it("shows the resolved default as static text once the field isn't being edited", () => {
     render(
       <ChartFrame

@@ -21,6 +21,13 @@
  * Any other failure leaves the edit in place, in memory, and stashes it too.
  * There is no browser-local copy beyond that stash, a stale layout
  * resurfacing in one browser and nowhere else was worse than not saving.
+ *
+ * The server's copy also flows into the live editor outside a conflict: the
+ * assistant writes Findings while the tab is open, and the stream invalidates
+ * the report query. A fresher fetch is adopted only when nothing here is
+ * unsaved (no debounce armed, no save in flight, no failed save waiting), so
+ * the user's own words are never overwritten from under them; with unsaved
+ * work the next save's 409 takes the conflict path above instead.
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
@@ -86,6 +93,22 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   const saveRef = useRef(save)
   saveRef.current = save
+  // A PUT in the air. Its success writes the report into the query cache,
+  // which is a `fetched` change the adoption effect below must not mistake
+  // for someone else's edit.
+  const inFlight = useRef(false)
+
+  // Replace the editor's content with a server copy without emitting an
+  // update (no save is scheduled), keeping the caret where it was, clamped
+  // to the new document's size.
+  const replaceContent = useCallback((markdown: string) => {
+    const live = editorRef.current
+    if (!live || live.isDestroyed) return
+    const { from, to } = live.state.selection
+    live.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false })
+    const max = live.state.doc.content.size
+    live.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) })
+  }, [])
 
   // Hoisted above `send`, which disarms both on a conflict: a keystroke typed
   // while the losing save was in flight re-arms this debounce, and left alone
@@ -119,10 +142,16 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
         // stale, pre-queue token would 409 this save against the app's own
         // just-completed one and wipe whatever the user typed in between.
         const token = current.current?.updated_at ?? meta.updated_at
-        const saved = await saveRef.current.mutateAsync({
-          id: meta.id,
-          body: { updated_at: token, name: meta.name, markdown },
-        })
+        inFlight.current = true
+        let saved: ReportResponse
+        try {
+          saved = await saveRef.current.mutateAsync({
+            id: meta.id,
+            body: { updated_at: token, name: meta.name, markdown },
+          })
+        } finally {
+          inFlight.current = false
+        }
         // Keep the local metadata, a rename may have landed since, take the new token.
         const latest = current.current
         if (latest && latest.id === saved.id) apply({ ...latest, updated_at: saved.updated_at, markdown })
@@ -164,9 +193,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
             })
           }
           apply(server)
-          if (liveEditor && !liveEditor.isDestroyed) {
-            liveEditor.commands.setContent(server.markdown, { contentType: "markdown", emitUpdate: false })
-          }
+          replaceContent(server.markdown)
           setSaveError(null)
           markDirty(tabKey({ kind: "report", reportId: server.id }))
           toast.warning("This report was changed elsewhere — reloaded the newer version.")
@@ -193,7 +220,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
         })
       }
     },
-    [apply, navigate],
+    [apply, navigate, replaceContent],
   )
 
   // One save at a time, so the next one always sees the token the last one got.
@@ -283,6 +310,21 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     // Runs once per report arrival (guarded by `seeded` above), not per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetched])
+
+  // A fresher server copy (the assistant added a finding, the stream
+  // invalidated the query) is adopted into the live editor when nothing
+  // here is unsaved. An own save's cache write carries the token `send`
+  // already applied, so it is a no-op here; with a debounce armed, a save
+  // in flight or a failed save waiting, the local work stays and the next
+  // save's conflict path decides.
+  useEffect(() => {
+    const known = current.current
+    if (!fetched || !known || seeded.current !== fetched.id) return
+    if (fetched.updated_at === known.updated_at) return
+    if (pending.current || inFlight.current || saveError) return
+    apply(fetched)
+    replaceContent(fetched.markdown)
+  }, [fetched, saveError, apply, replaceContent])
 
   // The role can only be read once the report has loaded, keep the live
   // editor in step if a stale role were ever replaced by a fresher fetch.

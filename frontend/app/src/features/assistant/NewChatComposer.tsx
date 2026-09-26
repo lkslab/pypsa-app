@@ -3,6 +3,7 @@ import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { createAgentSession, showApiError } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { ModelPicker } from "./ModelPicker"
+import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
 import { StudyTypeTiles } from "./StudyTypeTiles"
 
@@ -52,7 +53,7 @@ export function NewChatComposer({
           status="ready"
           onStop={() => {}}
           disabled={sending}
-          placeholder="Ask about your networks…"
+          placeholder={studyType === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
           autoFocus
           chipSlot={
             studyType ? <StudyTypeChip id={studyType} onClear={() => setStudyType(null)} /> : undefined

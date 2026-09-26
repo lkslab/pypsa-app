@@ -21,7 +21,7 @@ import { encodeUrlPath } from "@/lib/url-path"
 /**
  * The artifacts the workspace can hold as tabs. A file tab is a read-only view
  * of one workdir file, or, with `sessionId`, of one assistant session artifact
- * (`report.md`, `specs.yaml`, …), which lives outside the listed workdir.
+ * (`specs.yaml`, `bundle.yaml`), which lives outside the listed workdir.
  */
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
