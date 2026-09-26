@@ -1,19 +1,17 @@
 /**
- * Regression: a long project name must truncate inside the sidebar's project
- * switcher instead of pushing the trigger past the sidebar's right border and
- * under the main header (lkslab/pypsa-app#305).
+ * Regression test for lkslab/pypsa-app#305. A long project name must truncate
+ * inside the sidebar's project switcher instead of pushing the trigger past
+ * the sidebar's right border and under the main header.
  *
- * The project is created through the API because seeding is not what this test
- * is about; both assertions are on what the app renders. Scoped to the desktop
- * rail: below 768px the sidebar is a Sheet and the switcher never shares a row
- * with the header.
+ * Desktop rail only. Below 768px the sidebar is a Sheet and the switcher
+ * never shares a row with the header.
  */
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
 test("a long project name truncates inside the sidebar switcher", async ({ page, request }) => {
-  // Unique name, because the stack is shared and never reset. The prefix is
-  // the name from the bug report, long enough to overflow a 256px rail.
+  // The bug report's own name with a unique suffix, long enough to overflow
+  // the 256px rail on a stack that is never reset.
   const projectName = `Minimal PyPSA-Eur Validator Run ${randomUUID().slice(0, 8)}`
 
   const project = await request.post("/api/v1/projects/", { data: { name: projectName } })
