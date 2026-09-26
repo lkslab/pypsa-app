@@ -30,9 +30,7 @@ export function ExplorerRow({ menu, trailing, ...row }: ComponentProps<typeof Ro
           trailing={
             <>
               {trailing}
-              {/* React events bubble through the menu's portal, so a click or
-                  key anywhere in it would otherwise reach the row and open it.
-                  Hidden until the row is hovered, focused into, or its menu open. */}
+              {/* React events bubble out of the menu's portal and would open the row. */}
               <span
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}

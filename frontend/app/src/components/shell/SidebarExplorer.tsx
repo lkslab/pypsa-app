@@ -1,9 +1,8 @@
 /**
  * The current project's explorer. A filter box with a sort menu beside it,
  * then three foldable categories, Networks, Reports and Runs, all uncapped. A
- * query narrows them at once with matches highlighted. Networks and Reports
- * come from the project contents; Runs reads the project's runs list instead,
- * so status follows the runs polling, and stays newest first whatever the sort.
+ * query narrows them at once with matches highlighted. Runs reads the runs list
+ * rather than the project contents, so status follows the runs polling.
  * Renders nothing off a project route or while the sidebar is collapsed.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"

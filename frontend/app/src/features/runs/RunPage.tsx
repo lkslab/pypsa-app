@@ -64,10 +64,7 @@ export default function RunPage() {
   const { data: project } = useProject(projectId ?? undefined)
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const showPanel = useWorkspaceLayout((s) => s.show)
-  // The section and job live in the tab's addressable state. A live run lands
-  // on Logs and a finished one on Overview, but the fallback is locked to the
-  // first resolved status so a later flip does not yank the viewer off the
-  // section they are reading. Neither is a history entry.
+  // Locked to the first resolved status, so a later flip does not move the viewer.
   const initialSection = useRef<string | null>(null)
   if (run && !initialSection.current)
     initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"

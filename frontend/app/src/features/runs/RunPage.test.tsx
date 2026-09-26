@@ -2,9 +2,8 @@
  * RunPage decides what a viewer is allowed to do with someone else's run, and
  * the server will refuse anything it gets wrong. The branches that matter
  * (runs switched off, a run you do not own, a run that has already finished)
- * are invisible to tsc, so they are rendered here. RunPage is tab content: it
- * reads its run id off the tab it is mounted in and keeps its section and job
- * in that tab's state, so the harness mounts it inside a live tab.
+ * are invisible to tsc, so they are rendered here. RunPage reads its run id and
+ * section off its tab, so the harness mounts it inside a live tab.
  */
 import { useState } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
@@ -436,9 +435,7 @@ describe("RunPage", () => {
     const client = setup({ runOverrides: { status: "COMPLETED" } })
     await screen.findByText("pypsa-eur")
 
-    // The confirm dialog shares the page's own query client, the same as the
-    // real app does through its one QueryClientProvider. It closes itself on
-    // success (mirroring AppDialogs).
+    // The confirm shares the page's query client, as in the real app.
     function ConfirmHarness() {
       const [open, setOpen] = useState(true)
       if (!open) return null
@@ -771,7 +768,7 @@ describe("RunPage config tab", () => {
     })
     const userEvent = await openConfigTab()
 
-    // Every other snapshotted run of the project is offered; the current run
+    // Every other snapshotted run of the project is offered, the current run
     // and the one without a snapshot are not.
     await userEvent.click(
       await screen.findByRole("combobox", { name: "Compare with another run" }),

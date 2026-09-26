@@ -20,7 +20,7 @@ export function isRefKind(s: string): s is RefKind {
   return (REF_KINDS as readonly string[]).includes(s)
 }
 
-/** Where a resolved reference opens: a workspace tab in the active project. */
+/** Where a resolved reference opens, a workspace tab in the active project. */
 export type RefTarget = { kind: "tab"; descriptor(id: string): TabDescriptor }
 
 /**
