@@ -151,6 +151,7 @@ def test_launcher_config_from_settings_maps_every_run_field() -> None:
     assert config.pixi_cache_dir == "/data/pixi-cache"
     assert config.download_cache_dir == "/data/download-cache"
     assert config.cache_dir is not None
+    assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
 def test_launcher_config_from_settings_pins_local_mode_to_unsafe_process() -> None:
@@ -160,6 +161,7 @@ def test_launcher_config_from_settings_pins_local_mode_to_unsafe_process() -> No
 
     assert settings.is_local is True
     assert config.local_runtime == "unsafe-process"
+    assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
 def test_launcher_busy_error_surfaces_as_a_503_compute_error() -> None:

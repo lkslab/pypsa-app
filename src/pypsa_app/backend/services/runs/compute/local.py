@@ -70,6 +70,11 @@ def launcher_config_from_settings(settings: Settings) -> LauncherConfig:
     return LauncherConfig(
         local_runtime=settings.resolved_run_runtime,
         pixi_path=settings.pixi_path,
+        # Snakemake refuses to run without a core count, and --keep-going lets
+        # jobs with no dependency on a failed one run to completion, so a run
+        # reports every reachable result and failure. Client args are appended
+        # after these, so an explicit --cores N from a client still wins.
+        default_snakemake_args=["--cores", "all", "--keep-going"],
         cache_dir=str(snakemake_cache_dir()),
         image=settings.run_vm_image,
         vm_cpus=settings.run_vm_cpus,
