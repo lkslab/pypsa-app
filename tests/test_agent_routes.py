@@ -2066,6 +2066,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "status_reason": None,
         "error": None,
         "failed_job": None,
+        "failed_jobs": [],
         "ref": f':run{{id="{run.id}"}}',
     }
 
@@ -2113,6 +2114,58 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
     assert body["failed_job"]["snakemake_job_id"] == 1
     assert body["failed_job"]["rule"] == "solve_network"
     assert body["failed_job"]["error_message"] == "boom"
+
+
+def test_agent_run_status_lists_every_failed_job_capped(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.FAILED,
+    )
+    db.add(run)
+    db.commit()
+    traceback = "x" * 9000 + "\nFileExistsError: [Errno 17] File exists"
+    db.add_all(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=jobid,
+            rule="base_network",
+            wildcards={"clusters": 37},
+            status=RunJobStatus.FAILED,
+            error_message="FileExistsError: [Errno 17] File exists\nError in rule",
+            traceback=traceback,
+            log_path=f"logs/base_{jobid}.log",
+            finished_at=datetime(2025, 1, 1, 10, 0, jobid),  # noqa: DTZ001
+        )
+        for jobid in range(25)
+    )
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["failed_job"]["snakemake_job_id"] == 0
+    failed = body["failed_jobs"]
+    assert [job["snakemake_job_id"] for job in failed] == list(range(20))
+    first = failed[0]
+    assert first["rule"] == "base_network"
+    assert first["wildcards"] == {"clusters": 37}
+    assert first["error_message"].startswith("FileExistsError")
+    assert first["log_path"] == "logs/base_0.log"
+    assert len(first["traceback"]) == 8000
+    assert first["traceback"].endswith("FileExistsError: [Errno 17] File exists")
 
 
 def test_agent_run_status_of_another_session_is_404(

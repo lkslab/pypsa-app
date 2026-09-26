@@ -26,6 +26,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
+from pypsa_app.backend.services.runs.failures import status_failed_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -116,4 +117,5 @@ def get_agent_run(
         status_reason=run.status_reason,
         error=run.error,
         failed_job=run.failed_job,
+        failed_jobs=status_failed_jobs(run),
     )

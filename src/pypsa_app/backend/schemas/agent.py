@@ -381,10 +381,13 @@ class AgentRunStatusResponse(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
-    # The workflow-level failure message, null unless the run's `error` event fired.
+    # The first failure's exception line, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
+    # Every failed job, earliest first, with its exception and traceback,
+    # capped in count and traceback size.
+    failed_jobs: list[RunJobFailure] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

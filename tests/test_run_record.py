@@ -167,9 +167,7 @@ def _paired_job_error(jobid: int, ts: str = "2025-01-01T10:05:00+00:00") -> dict
 
 
 class TestApplyEventsErrorAttachment:
-    def test_paired_job_error_stores_exception_and_traceback(
-        self, db: Session
-    ) -> None:
+    def test_paired_job_error_stores_exception_and_traceback(self, db: Session) -> None:
         run = _run(db)
         events = [
             {"event": "job_info", "jobid": 1, "rule": "solve"},
