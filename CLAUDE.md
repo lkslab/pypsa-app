@@ -192,6 +192,16 @@ fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither
 go green having skipped the sandbox suite. Both jobs are meant to be required checks; branch
 protection is configured out of band, not in this repo.
 
+The `slurm-ssh` compute backend has its own opt-in stack shape, alongside the KVM one:
+`SLURM_STACK=1 make test-stack-up` adds the Slurm fixture cluster (a single-node
+slurmctld/slurmd/slurmdbd container, `tests/integration/fixtures/slurm/`) alongside the
+base launcher backend, and `make test-integration-slurm` runs just the tests carrying
+`pytest.mark.slurm` against it (`-m "integration and slurm"`). `PYPSA_APP_TEST_REQUIRE_SLURM=1`,
+mirroring `PYPSA_APP_TEST_REQUIRE_SANDBOX`, turns the `slurm_backend_id` fixture's skip into
+a failure when the stack under test was booted without `SLURM_STACK=1`; the
+`Integration (Slurm)` CI job sets it, so a stack that silently lost its slurm backend fails
+the job instead of quietly skipping every slurm test back to green.
+
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through

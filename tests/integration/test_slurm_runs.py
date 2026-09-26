@@ -1,0 +1,181 @@
+"""The slurm-ssh backend end to end, against the fixture Slurm cluster.
+
+These drive the `slurm` snakedispatch backend (`SLURM_STACK=1`'s `slurm`
+service, `compose/compose.slurm.yaml`) rather than `launcher`, so a green run
+here proves the whole slurm-ssh chain: the workdir push over rsync, `sbatch`
+submission through the executor plugin, remote console/event tailing back
+over ssh, and `collect` pulling results home, including after a cancel.
+"""
+
+import time
+from typing import Any
+
+import httpx
+import pytest
+
+from tests.integration.conftest import (
+    POLL_INTERVAL,
+    RUN_TIMEOUT,
+    TERMINAL,
+    ensure_workflow,
+    poll_run,
+    submit_run,
+)
+
+# `slurm_backend_id` is a conftest fixture, resolved by pytest through its
+# parameter name alone, no import needed or possible without shadowing it.
+
+pytestmark = pytest.mark.slurm
+
+
+def test_round_trip_and_rerun_are_both_clean(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """A full run completes with matching job counts, and a rerun is a no-op.
+
+    `results/network.nc` is not asserted here: `config/config.yaml` carries no
+    `target` override, so `rule all`'s default input list never reaches
+    `make_network`, only `config/network.yaml`'s target override does. The
+    second submission reuses the same config on the same project, so
+    Snakemake finds every output already present and does nothing; its own
+    "Nothing to be done" message in the log is the proof, and since a no-op
+    run emits no progress events there is no job-count assertion on it.
+    """
+    ensure_workflow(api, project)
+    run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
+    status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+    assert status == "COMPLETED", status
+
+    finished = api.get(f"/api/v1/runs/{run['id']}")
+    assert finished.status_code == 200, finished.text
+    body = finished.json()
+    missing = f"missing job counts on a completed run: {body}"
+    assert body["total_job_count"] is not None, missing
+    assert body["jobs_finished"] is not None, missing
+    assert body["total_job_count"] == body["jobs_finished"] >= 1, body
+
+    listing = api.get(
+        f"/api/v1/projects/{project['id']}/workdir", params={"path": "results"}
+    )
+    assert listing.status_code == 200, listing.text
+    paths = [entry["path"] for entry in listing.json()["entries"]]
+    assert "results/output.txt" in paths, paths
+    assert "results/samples" in paths, paths
+
+    # The listing is one level deep, so the samples themselves need their own
+    # directory's listing rather than turning up under "results" directly.
+    samples_listing = api.get(
+        f"/api/v1/projects/{project['id']}/workdir",
+        params={"path": "results/samples"},
+    )
+    assert samples_listing.status_code == 200, samples_listing.text
+    sample_paths = [entry["path"] for entry in samples_listing.json()["entries"]]
+    assert "results/samples/a.txt" in sample_paths, sample_paths
+    assert "results/samples/b.txt" in sample_paths, sample_paths
+
+    content = api.get(
+        f"/api/v1/projects/{project['id']}/workdir/results/output.txt",
+        params={"format": "text"},
+    )
+    assert content.status_code == 200, content.text
+    assert "fixture workflow ok" in content.text, content.text
+
+    # Two per_sample jobs COMPLETED proves the launcher's per-job events
+    # reached run_jobs over the remote console/event tail, not only the run's
+    # own terminal status.
+    jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
+    assert jobs.status_code == 200, jobs.text
+    jobs_body = jobs.json()
+    per_sample_jobs = [j for j in jobs_body["jobs"] if j["rule"] == "per_sample"]
+    assert len(per_sample_jobs) == 2, jobs_body
+    for job in per_sample_jobs:
+        assert job["status"] == "COMPLETED", job
+
+    second_run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
+    second_status = poll_run(api, second_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+    assert second_status == "COMPLETED", second_status
+
+    logs = api.get(f"/api/v1/runs/{second_run['id']}/logs", params={"format": "text"})
+    assert logs.status_code == 200, logs.text
+    assert "Nothing to be done" in logs.text, logs.text[-2000:]
+
+
+def test_cancel_with_partial_pull_leaves_no_stale_controller(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """Cancelling mid-sleep still pulls back what finished, and a later run stays clean.
+
+    `config/slow.yaml` selects `slow_step`, which sleeps 600s once
+    `results/output.txt` is already built, alongside the workflow's other
+    default targets (samples, shared). Cancelling once `write_output` has
+    completed remotely, then finding `results/output.txt` in the workdir
+    afterwards, proves finalize's `collect` still runs its partial pull after
+    a cancellation rather than skipping it. A fresh run on the same project
+    afterwards proves the slurm-ssh backend tore down its controller and Slurm
+    jobs: a surviving controller would trip create's live-sibling 409 and that
+    run would fail instead of completing.
+    """
+    ensure_workflow(api, project)
+    run = submit_run(api, project, slurm_backend_id, "config/slow.yaml")
+
+    deadline = time.monotonic() + RUN_TIMEOUT
+    write_output_status = "<never fetched>"
+    while time.monotonic() < deadline:
+        jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
+        assert jobs.status_code == 200, jobs.text
+        write_output_jobs = [
+            j for j in jobs.json()["jobs"] if j["rule"] == "write_output"
+        ]
+        if write_output_jobs:
+            write_output_status = write_output_jobs[0]["status"]
+            if write_output_status == "COMPLETED":
+                break
+
+        # `slow_step`'s 600s sleep guarantees a healthy run is never terminal
+        # this early, so a terminal status here means the run itself died
+        # (a broken pixi env, a push failure, sbatch refusing the job) before
+        # write_output finished. Failing fast on that surfaces the real cause
+        # instead of burning the whole RUN_TIMEOUT to report "<never fetched>".
+        current = api.get(f"/api/v1/runs/{run['id']}")
+        assert current.status_code == 200, current.text
+        current_body = current.json()
+        if current_body["status"] in TERMINAL:
+            pytest.fail(f"run {run['id']} went terminal early: {current_body}")
+        time.sleep(POLL_INTERVAL)
+    else:
+        pytest.fail(
+            f"run {run['id']}'s write_output job was still "
+            f"{write_output_status!r} after {RUN_TIMEOUT}s"
+        )
+
+    cancelled = api.post(f"/api/v1/runs/{run['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    status = poll_run(api, run["id"], until=TERMINAL, timeout=120.0)
+    assert status == "CANCELLED", status
+
+    # Right after cancel, `results/` itself may not exist yet: collect's
+    # partial pull runs as part of finalize, which the cancel only requests,
+    # so a 404 here means "not pulled back yet", not a real absence.
+    deadline = time.monotonic() + 120.0
+    paths: list[str] = []
+    while time.monotonic() < deadline:
+        listing = api.get(
+            f"/api/v1/projects/{project['id']}/workdir", params={"path": "results"}
+        )
+        if listing.status_code == 200:
+            paths = [entry["path"] for entry in listing.json()["entries"]]
+            if "results/output.txt" in paths:
+                break
+        elif listing.status_code != 404:
+            pytest.fail(
+                f"GET workdir?path=results answered {listing.status_code}: "
+                f"{listing.text[:500]}"
+            )
+        time.sleep(POLL_INTERVAL)
+    else:
+        pytest.fail(f"results/output.txt never appeared after cancel: {paths}")
+    assert "results/slow.txt" not in paths, paths
+
+    third_run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
+    third_status = poll_run(api, third_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+    assert third_status == "COMPLETED", third_status

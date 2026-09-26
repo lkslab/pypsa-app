@@ -9,6 +9,7 @@ pulling the workdir. Nothing here knows about jobs or workdirs.
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import shlex
 from typing import TYPE_CHECKING
@@ -68,11 +69,35 @@ class SshSession:
             self._spec.key_path,
             "-o",
             "ControlMaster=auto",
+            # Not a fixed `mux` name, and not `%C` (ssh's own 40-hex-char
+            # hash of host/user/port) either: `ControlPersist=600` keeps the
+            # ControlMaster alive well after this process rebuilds the spec
+            # from `BACKENDS_FILE`, so a socket name keyed only on the
+            # backend's name would let an edited `host`/`user` under an
+            # unchanged name mux over a surviving master onto the wrong
+            # target, and one keyed on `control_dir` (which no longer
+            # carries the name either, to keep the path short) would collide
+            # two differently-named specs that happen to share a control
+            # root. `_mux_key` folds both name and target into one short
+            # digest so the socket name carries the backend's whole
+            # identity while staying inside macOS's 104-byte sun_path
+            # budget: a ~49-char per-user tempdir, `pypsa-app-ssh-<uid>/`
+            # (~19), `m` + 12 hex chars (13) and ssh's own `.<16 random>`
+            # temp suffix while binding (17) total ~98 of 103.
             "-o",
-            f"ControlPath={self._control_dir}/%C",
+            f"ControlPath={self._control_dir}/{self._mux_name()}",
             "-o",
             "ControlPersist=600",
         ]
+
+    def _mux_name(self) -> str:
+        """`m` + the first 12 hex characters of `sha256("name:target")`.
+
+        Keying on the backend's name as well as its target means a renamed
+        or retargeted spec never reuses a stale master's socket path.
+        """
+        digest = hashlib.sha256(f"{self._spec.name}:{self.target}".encode())
+        return f"m{digest.hexdigest()[:12]}"
 
     def _invoke(
         self, argv: Sequence[str], *, timeout: float, check: bool = True
