@@ -20,6 +20,7 @@ def _exec_config(**overrides: Any) -> ExecConfig:
         "output_cap": 65536,
         "default_repo_url": "http://repo",
         "dryrun_timeout": 300,
+        "report_run_timeout": 600,
     }
     values.update(overrides)
     return ExecConfig(**values)

@@ -1,7 +1,8 @@
 """HTTP client for the agent service. Mirrors the Snakedispatch client shape."""
 
+import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast
@@ -126,6 +127,64 @@ async def run_figure_script(payload: dict[str, Any]) -> dict[str, Any]:
         if response.status_code >= HTTPStatus.BAD_REQUEST:
             raise AgentServiceError(502, f"Agent service error: {response.text[:500]}")
         return cast("dict[str, Any]", response.json())
+    except httpx.ConnectError as e:
+        raise AgentServiceError(503, "Agent service is unreachable") from e
+    except httpx.TimeoutException as e:
+        raise AgentServiceError(504, "Agent service request timed out") from e
+
+
+async def _stream_cells_local(
+    payload: dict[str, Any],
+) -> AsyncGenerator[dict[str, Any]]:
+    """Drive `run_cells` in-process, the streaming counterpart of
+    `_run_figure_local` above."""
+    # Lazy so the agent package is only required when actually running local.
+    # Sanctioned backend->agent import, alongside this module's other lazy
+    # agent imports.
+    from agent.cell_run import CellRunRequest as _CellRunRequest  # noqa: PLC0415
+    from agent.cell_run import run_cells as _run_cells  # noqa: PLC0415
+    from agent.executor import LocalExecutor  # noqa: PLC0415
+
+    try:
+        request = _CellRunRequest.model_validate(payload)
+    except ValidationError as e:
+        raise AgentServiceError(502, f"Agent service error: {str(e)[:500]}") from e
+    async with contextlib.aclosing(
+        _run_cells(
+            LocalExecutor(),
+            cells=request.cells,
+            exec_config=request.exec,
+            project=request.project,
+        )
+    ) as events:
+        async for event in events:
+            yield event
+
+
+async def stream_cell_run(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    """Run one report's cells, streamed event by event: in-process in local
+    mode, else NDJSON POST to the agent service's `/cells/run` route. Same
+    error mapping as `stream_turn`."""
+    if settings.is_local:
+        async with contextlib.aclosing(_stream_cells_local(payload)) as events:
+            async for event in events:
+                yield event
+        return
+    url = f"{(settings.agent_service_url or '').rstrip('/')}/cells/run"
+    timeout = httpx.Timeout(10.0, read=None)
+    try:
+        async with (
+            httpx.AsyncClient(timeout=timeout) as client,
+            client.stream("POST", url, json=payload) as response,
+        ):
+            if response.status_code >= HTTPStatus.BAD_REQUEST:
+                await response.aread()
+                raise AgentServiceError(
+                    502, f"Agent service error: {response.text[:500]}"
+                )
+            async for line in response.aiter_lines():
+                if line:
+                    yield json.loads(line)
     except httpx.ConnectError as e:
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:

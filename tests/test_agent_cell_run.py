@@ -44,6 +44,7 @@ def _exec_config(**overrides: Any) -> ExecConfig:
         "output_cap": 8 * 1024 * 1024,
         "default_repo_url": "http://repo",
         "dryrun_timeout": 300,
+        "report_run_timeout": 30,
     }
     values.update(overrides)
     return ExecConfig(**values)
@@ -381,7 +382,7 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     gen = run_cells(
         LocalExecutor(),
         cells=cells,
-        exec_config=_exec_config(timeout=60),
+        exec_config=_exec_config(report_run_timeout=60),
         project=_project(tmp_path),
     )
 
@@ -432,6 +433,7 @@ def _cells_run_body() -> dict[str, Any]:
             "output_cap": 8 * 1024 * 1024,
             "default_repo_url": "http://repo",
             "dryrun_timeout": 300,
+            "report_run_timeout": 30,
         },
         "project": {
             "project_id": "11111111-1111-1111-1111-111111111111",

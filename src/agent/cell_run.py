@@ -7,7 +7,7 @@ the same stream as NDJSON without buffering the whole run.
 import importlib.resources
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -133,7 +133,7 @@ async def run_cells(
     cells: list[CellSpec],
     exec_config: ExecConfig,
     project: ProjectDirInfo,
-) -> AsyncIterator[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any]]:
     """Run `cells` in one driver process and stream their outcome.
 
     Every finished cell yields a `cell` event, forwarded verbatim from the
@@ -157,7 +157,7 @@ async def run_cells(
         input_text=driver_input,
         exec_config=exec_config,
         project=project,
-        timeout=exec_config.timeout,
+        timeout=exec_config.report_run_timeout,
     )
     async for item in stream:
         if isinstance(item, ExecResult):

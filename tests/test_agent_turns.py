@@ -387,6 +387,7 @@ def test_build_turn_request_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
     monkeypatch.setattr(turns.settings, "agent_dryrun_timeout", 300)
+    monkeypatch.setattr(turns.settings, "report_run_timeout", 900)
     monkeypatch.setattr(
         turns.settings,
         "default_workflow",
@@ -400,6 +401,7 @@ def test_build_turn_request_exec_present_when_enabled(
         "output_cap": 32768,
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
+        "report_run_timeout": 900,
     }
     assert request.exec.default_repo_url == "https://github.com/PyPSA/pypsa-eur"
 

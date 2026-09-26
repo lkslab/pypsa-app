@@ -24,6 +24,7 @@ def _exec_config(**overrides: Any) -> ExecConfig:
         "output_cap": 65536,
         "default_repo_url": "http://repo",
         "dryrun_timeout": 300,
+        "report_run_timeout": 600,
     }
     values.update(overrides)
     return ExecConfig(**values)
@@ -189,6 +190,7 @@ def _figure_run_body() -> dict[str, Any]:
             "output_cap": 4096,
             "default_repo_url": "http://repo",
             "dryrun_timeout": 300,
+            "report_run_timeout": 600,
         },
         "project": {
             "project_id": "11111111-1111-1111-1111-111111111111",

@@ -554,6 +554,11 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
+    report_run_timeout: int = Field(
+        default=600,
+        description="Wall clock limit in seconds for one report cell run.",
+        json_schema_extra={"category": "Agent"},
+    )
     knowledge_repo_token: str | None = Field(
         default=None,
         description=(

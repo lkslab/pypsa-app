@@ -162,6 +162,7 @@ def _turn_body(*, with_exec: bool = True) -> dict:
             "output_cap": 4096,
             "default_repo_url": "http://repo",
             "dryrun_timeout": 300,
+            "report_run_timeout": 600,
         }
         body["project"] = {
             "project_id": "11111111-1111-1111-1111-111111111111",
