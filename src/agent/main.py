@@ -139,6 +139,12 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
     whole time holding the agent-side workdir lock. Racing the two here
     means a disconnect instead cancels the priming advance and closes
     `lines` right away.
+
+    The same cleanup covers this coroutine's own task being cancelled while
+    still inside `asyncio.wait` (not just `watch` winning the race): `finally`
+    always cancels whichever of `prime`/`watch` is still pending and closes
+    `lines` when `prime` never finished, so neither survives this call to
+    keep driving the stream -- and the child/VM behind it -- unattended.
     """
     prime = asyncio.ensure_future(anext(lines))
     watch = asyncio.ensure_future(_watch_disconnect(request))
@@ -148,15 +154,16 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
         )
         if prime in done:
             return prime.result()
-        prime.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await prime
-        await lines.aclose()
         return None
     finally:
         watch.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watch
+        if not prime.done():
+            prime.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await prime
+            await lines.aclose()
 
 
 @app.post("/cells/run", response_model=None)

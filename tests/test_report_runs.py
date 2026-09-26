@@ -4,8 +4,11 @@ real `LocalExecutor` and IPython driver, boot healing, and authorization.
 """
 
 import asyncio
+import copy
 import hashlib
 import sys
+import threading
+import time
 import uuid
 
 import pytest
@@ -374,6 +377,58 @@ def test_stop_during_a_slow_run(
     assert outputs["run"]["state"] == "stopped"
     assert outputs["cells"][0]["outputs"]
     assert outputs["cells"][1]["outputs"] == []
+
+
+def test_stop_while_a_cell_write_is_in_flight_settles_terminal(
+    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancellation racing `_consume`'s per-cell write must not let that
+    write's stale "running" snapshot land on disk after the settle write --
+    `finally` has to wait for it first. Simulated by freezing the snapshot a
+    slow `write_report_outputs` receives before it sleeps, so the delayed
+    write, once released, always carries the stale state it started with,
+    regardless of when it actually reaches disk relative to the settle write.
+    """
+    report = create(client, project, markdown=_doc(PRINT_CELL, LONG_SLEEP_CELL))
+
+    write_started = threading.Event()
+    release_write = threading.Event()
+    original = report_runs.write_report_outputs
+
+    def _slow_write(project_, report_id_, data):
+        # Only the write following cell 0's own completion (`index` bumped
+        # off its initial 0) is the one to slow down -- `start_run`'s own
+        # initial write is synchronous, on the request's own thread, and
+        # blocking that one here would hang the `run` call itself.
+        if data["run"]["state"] == "running" and data["run"]["index"] > 0:
+            stale = copy.deepcopy(data)
+            write_started.set()
+            release_write.wait(timeout=10)
+            return original(project_, report_id_, stale)
+        return original(project_, report_id_, data)
+
+    monkeypatch.setattr(report_runs, "write_report_outputs", _slow_write)
+
+    client.post(f"/reports/{report['id']}/run", json={})
+    assert write_started.wait(timeout=10), "the per-cell write never started"
+
+    # Let the in-flight write stay blocked past the `stop` call itself, so a
+    # regression that stops waiting for it would return `stop` before the
+    # stale write lands.
+    threading.Timer(0.3, release_write.set).start()
+
+    stop = client.post(f"/reports/{report['id']}/run/stop")
+    assert stop.status_code == 200, stop.text
+
+    # What matters is what's on disk once the delayed write has had time to
+    # land, not just what `stop` itself returned.
+    time.sleep(0.5)
+
+    row = db.get(Report, uuid.UUID(report["id"]))
+    assert row is not None
+    on_disk = read_report_outputs(row.project, row.id)
+    assert on_disk is not None
+    assert on_disk["run"]["state"] == "stopped"
 
 
 def test_stop_with_no_active_run_is_a_noop(

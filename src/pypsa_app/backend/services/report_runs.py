@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import hashlib
 import logging
 import re
@@ -55,6 +56,11 @@ _ORPHANED_REASON = "The app restarted while the run was active"
 # giving the driver process room to notice its own timeout and report it
 # before this task's guard would otherwise fire first.
 _OUTER_TIMEOUT_SLACK = 30
+
+# How long `_consume`'s `finally` waits, once, for a per-cell write already
+# in flight when the run ends -- long enough for a normal disk write, short
+# enough that a stuck disk can't hang a cancel indefinitely.
+_PENDING_WRITE_TIMEOUT = 5
 
 # `agent.cell_run.Outcome`'s own values; anything else in an `end` event (a
 # stray None, a value from a future driver version this process predates)
@@ -343,16 +349,31 @@ async def _consume(
     tears down the child process or microVM through the transport's own path.
 
     The per-cell write below is the bulk one (a full `json.dump` of every
-    cell's outputs, per event) and runs off-loop through `asyncio.to_thread`;
-    the `finally` block's own write only stamps the settled state, so it
-    stays synchronous rather than risk a thread hop mid-cancellation.
+    cell's outputs, per event) and runs off-loop through `asyncio.to_thread`,
+    tracked via `write_fut` so a cancellation landing mid-write doesn't lose
+    it: `_write_async` awaits the future shielded, so cancelling the *await*
+    (what `asyncio.CancelledError`/`TimeoutError` do here) leaves the thread
+    itself running rather than orphaning it. It dumps a `copy.deepcopy` of
+    `sidecar` rather than the live dict, since the except/finally paths below
+    mutate `sidecar` right after such a cancellation, and a bare reference
+    would let the thread's `json.dump` either read a half-mutated dict or hit
+    `RuntimeError: dictionary changed size during iteration`. `finally` still
+    waits, once, for that in-flight write before its own settle write, so the
+    settle write is provably the last one to land on disk.
     """
+    write_fut: asyncio.Future[None] | None = None
 
     def _write() -> None:
         write_report_outputs(project, report_id, sidecar)
 
     async def _write_async() -> None:
-        await asyncio.to_thread(write_report_outputs, project, report_id, sidecar)
+        nonlocal write_fut
+        write_fut = asyncio.ensure_future(
+            asyncio.to_thread(
+                write_report_outputs, project, report_id, copy.deepcopy(sidecar)
+            )
+        )
+        await asyncio.shield(write_fut)
 
     try:
         async with asyncio.timeout(outer_timeout):
@@ -378,6 +399,17 @@ async def _consume(
         sidecar["run"]["state"] = "error"
         sidecar["run"]["reason"] = "The run failed unexpectedly"
     finally:
+        # A write thread cancelled out from under `_write_async`'s shielded
+        # await is still running here: wait for it, bounded, so its stale
+        # snapshot can't land on disk after the settle write below and
+        # resurrect "running". `wait_for`'s own timeout is shielded off the
+        # future too -- a slow disk just leaves the thread running detached,
+        # it never re-cancels it.
+        if write_fut is not None and not write_fut.done():
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(
+                    asyncio.shield(write_fut), timeout=_PENDING_WRITE_TIMEOUT
+                )
         sidecar["run"]["finished"] = utcnow().isoformat()
         try:
             _write()

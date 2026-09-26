@@ -119,11 +119,11 @@ export function bindCells(hashes: string[], outputs: ReportOutputs | undefined):
  *  `extract_cells`, which only accepts a `{python}` fence opener flush at
  *  column 0: a top-level code block is exactly what this editor serializes
  *  at column 0, while one nested in a blockquote or list serializes
- *  indented, so either is not a cell to the backend and must not be one
- *  here, or every later binding would shift against the sidecar's own
- *  numbering. `CodeCellNodeView`'s ordinal walk and the node-view factory in
- *  `doc/code-block.ts` apply the same top-level rule, so editor, provider and
- *  backend agree on what counts as a cell. */
+ *  prefixed or indented, so either is not a cell to the backend and must
+ *  not be one here, or every later binding would shift against the
+ *  sidecar's own numbering. `CodeCellNodeView`'s ordinal walk and the
+ *  node-view factory in `doc/code-block.ts` apply the same top-level rule,
+ *  so editor, provider and backend agree on what counts as a cell. */
 export function collectCellCodes(editor: Editor): string[] {
   const codes: string[] = []
   editor.state.doc.forEach((node) => {
