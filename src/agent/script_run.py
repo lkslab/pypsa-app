@@ -11,11 +11,11 @@ seam works for a model-authored script and a Prefect flow driving a stored
 `generate.py` bundle.
 """
 
+import contextlib
 import stat
 import tempfile
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import cast
 
 from pydantic import BaseModel
 
@@ -39,9 +39,15 @@ def oversized_output_error(output_max_bytes: int) -> str:
     """The message `run_script` reports when sys.argv[1] exceeds its cap.
 
     Exported so a mapping wrapper (`agent.figure_run`) can recognize the
-    generic wording and translate it to a caller-specific message.
+    generic wording and translate it to a caller-specific message. Rendered in
+    KiB below 1 MiB so a sub-MiB cap doesn't floor to "0 MiB".
     """
-    return f"The script's output exceeds {output_max_bytes // (1024 * 1024)} MiB"
+    mib = 1024 * 1024
+    if output_max_bytes >= mib:
+        size = f"{output_max_bytes / mib:g} MiB"
+    else:
+        size = f"{output_max_bytes / 1024:g} KiB"
+    return f"The script's output exceeds {size}"
 
 
 async def run_script(
@@ -218,11 +224,9 @@ async def stream_script(
                 exec_config.output_cap,
                 readonly_paths=project.record_paths(),
             )
-            try:
+            async with contextlib.aclosing(stream):
                 async for item in stream:
                     yield item
-            finally:
-                await cast("AsyncGenerator[str | ExecResult]", stream).aclose()
         finally:
             input_path.unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
     finally:

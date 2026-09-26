@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -58,7 +58,7 @@ class Executor(Protocol):
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
-    ) -> AsyncIterator[str | ExecResult]: ...
+    ) -> AsyncGenerator[str | ExecResult]: ...
 
 
 class ExecutorError(Exception):
@@ -318,7 +318,7 @@ class LocalExecutor:
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
-    ) -> AsyncIterator[str | ExecResult]:
+    ) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line as it arrives, then exactly one terminal
         `ExecResult`.
 

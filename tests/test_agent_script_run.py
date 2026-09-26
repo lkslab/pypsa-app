@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent.executor import ExecResult, LocalExecutor
+from agent.executor import ExecResult, LocalExecutor, workdir_lock
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.script_run import oversized_output_error, run_script, stream_script
 
@@ -98,6 +98,13 @@ async def test_oversized_output_is_refused(tmp_path: Path) -> None:
     assert result.ok is False
     assert result.output is None
     assert result.error == oversized_output_error(cap)
+
+
+def test_oversized_output_error_renders_sub_mib_caps_in_kib() -> None:
+    assert oversized_output_error(512 * 1024) == "The script's output exceeds 512 KiB"
+    assert (
+        oversized_output_error(8 * 1024 * 1024) == "The script's output exceeds 8 MiB"
+    )
 
 
 async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
@@ -229,3 +236,10 @@ async def test_stream_script_early_close_still_unlinks_temp_files(
     await gen.aclose()
 
     assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    # The inner executor.stream() generator holds the workdir lock for its
+    # whole life; if stream_script dropped the explicit aclose() and left it
+    # to garbage collection instead, this would still be held (or wedged)
+    # here, deadlocking every later call against the same workdir.
+    assert not workdir_lock(
+        tmp_path.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+    ).locked()

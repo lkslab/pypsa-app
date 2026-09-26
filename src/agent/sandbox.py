@@ -861,7 +861,7 @@ class MicroVMExecutor:
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
-    ) -> AsyncIterator[str | ExecResult]:
+    ) -> AsyncGenerator[str | ExecResult]:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
         # must not hold a VM slot while nothing of its own is running.
