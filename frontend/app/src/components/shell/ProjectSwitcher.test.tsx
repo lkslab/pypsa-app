@@ -1,10 +1,9 @@
 /**
- * The project switcher: on a project route, a name button (opens the
- * overview) plus a "Switch project" trigger; off one, a single "Open a
- * project" trigger. Either opens a menu of recents, all projects and a new
- * one. These tests pin the trigger's states, the menu's marking and
- * dropped-id behavior, navigation, new-project creation and the collapsed
- * tile.
+ * The project switcher: on a project route, one name-carrying "Switch
+ * project" trigger; off one, a single "Open a project" trigger. Either opens
+ * a menu of recents, all projects and a new one. These tests pin the
+ * trigger's states, the menu's marking and dropped-id behavior, navigation,
+ * new-project creation and the collapsed tile.
  */
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -74,23 +73,24 @@ describe("ProjectSwitcher on a project route", () => {
 
     expect(screen.queryByText("/")).not.toBeInTheDocument()
 
-    expect(await screen.findByRole("button", { name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Switch project" })).toBeInTheDocument()
     expect(screen.getByText("/")).toBeInTheDocument()
   })
 
-  it("reads the project's name on the name button", async () => {
+  it("reads the project's name on the trigger", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
-    expect(await screen.findByRole("button", { name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Switch project" })).toHaveTextContent("Alpha")
   })
 
-  it("navigates to the overview when the name button is clicked", async () => {
+  it("opens the menu when the project name is clicked, without navigating", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
-    expect(path()).toBe("/projects/A/overview")
+    await userEvent.click(await screen.findByText("Alpha"))
+    expect(await screen.findByRole("menuitem", { name: "All projects" })).toBeInTheDocument()
+    expect(path()).toBe("/projects/A")
   })
 
   it("opens the menu from the Switch project trigger, marking the URL project", async () => {

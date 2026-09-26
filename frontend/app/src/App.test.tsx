@@ -3,11 +3,9 @@
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import { useLocation, useNavigationType } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
-import { keys } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
@@ -31,7 +29,6 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
-import "@/features/projects/ProjectOverview"
 
 // The logs tab opens an EventSource, which jsdom does not implement.
 vi.stubGlobal(
@@ -218,7 +215,8 @@ describe("AppRoutes sidebar", () => {
     })
 
     const sidebar = await sidebarInner()
-    await within(sidebar).findByRole("button", { name: "Acme" })
+    const trigger = await within(sidebar).findByRole("button", { name: "Switch project" })
+    expect(trigger).toHaveTextContent("Acme")
     for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
@@ -251,8 +249,8 @@ describe("AppRoutes sidebar", () => {
   })
 })
 
-/** A pinned, populated project: the shape the overview renders as more than a skeleton. */
-const OVERVIEW_PROJECT = {
+/** A pinned, populated project row, detail-endpoint shaped. */
+const POPULATED_PROJECT = {
   id: "p1",
   name: "Acme",
   effective_role: "owner" as const,
@@ -267,7 +265,7 @@ const OVERVIEW_PROJECT = {
   updated_at: "2026-01-01T00:00:00Z",
 }
 
-const OVERVIEW_CONTENTS = {
+const POPULATED_CONTENTS = {
   networks: [{ id: "n1", name: "Base network" }],
   runs: [
     {
@@ -289,11 +287,12 @@ const OVERVIEW_CONTENTS = {
   sessions: [],
 }
 
-describe("AppRoutes project overview", () => {
+describe("AppRoutes bare project route", () => {
   // A preceding suite's project route (e.g. AppRoutes sidebar's own
   // /projects/p1/networks/n1 setup) persists an open tab for p1 into the tab
   // store's localStorage-backed slice, which would otherwise make the editor
-  // non-empty here and hide the overview these tests are about. Reset before and after.
+  // non-empty here and split the frame these tests want filled. Reset before
+  // and after.
   const resetStores = () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
     useDialogStore.setState({ open: null })
@@ -303,69 +302,42 @@ describe("AppRoutes project overview", () => {
   beforeEach(resetStores)
   afterEach(resetStores)
 
-  /** The bare project route, seeded with a pinned workflow and one of each content kind. */
-  const setupOverview = (effectiveRole: "owner" | "editor" | "viewer" = "owner") =>
+  it("keeps the chat filling the frame for a populated project with no open tab", async () => {
     setup("/projects/p1", (h) => {
-      h.route("/api/v1/projects/p1", { ...OVERVIEW_PROJECT, effective_role: effectiveRole })
-      h.route("/api/v1/projects/p1/contents", OVERVIEW_CONTENTS)
+      h.route("/api/v1/projects/p1", POPULATED_PROJECT)
+      h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
     })
-
-  it("shows the overview on the bare project route", async () => {
-    setupOverview()
-    expect(await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
-  })
-
-  it("raises the visible upload dialog from Import network", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Import network" }, { timeout: 4000 }))
-
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
-  })
-
-  it("brings up the assistant panel from Start chat", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Start chat" }, { timeout: 4000 }))
-
-    expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
-  })
-
-  it("renders neither action for a viewer", async () => {
-    setupOverview("viewer")
-    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
-
-    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
-  })
-
-  it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {
-    const client = setup("/projects/p1", (h) => {
-      h.route("/api/v1/projects/p1", OVERVIEW_PROJECT)
-      // setup() already routes /api/v1/projects/p1/contents to EMPTY_CONTENTS.
-    })
-
-    // Wait past the loading leg (which also fills the frame) so this exercises
-    // the all-empty branch, not the loading one.
-    await waitFor(
-      () => expect(client.getQueryState(keys.projectContents("p1"))?.status).toBe("success"),
-      { timeout: 5000 },
-    )
 
     expect(
       await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
+    expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+  })
+
+  it("renders no overview content on the withdrawn overview route, the chat filling instead", async () => {
+    setup("/projects/p1/overview", (h) => {
+      h.route("/api/v1/projects/p1", POPULATED_PROJECT)
+      h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
+    })
+
+    expect(
+      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
+    expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
+    expect(location()).toBe("/projects/p1/overview")
   })
 })
 
 describe("AppRoutes mis-filed artifacts", () => {
-  // An empty editor on a project route no longer shows a bare "not found" on
-  // its own. An untouched project hands the whole frame to the chat (AppRoutes
-  // project overview's last case above), and a populated one shows
-  // ProjectOverview instead (the rest of that suite). These tests preseed an
-  // open tab so the editor has something to lose, which is what still
-  // surfaces the URL's own "not found". Isolated to this block so it never
-  // bleeds into the run-tab tests below.
+  // An empty editor on a project route never shows a bare "not found" on its
+  // own: the chat fills the whole frame there (AppRoutes bare project route
+  // above). These tests preseed an open tab so the editor has something to
+  // lose, which is what still surfaces the URL's own "not found". Isolated to
+  // this block so it never bleeds into the run-tab tests below.
   beforeEach(() => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })

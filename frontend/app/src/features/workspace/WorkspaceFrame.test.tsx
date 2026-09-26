@@ -1,15 +1,15 @@
 /**
  * The workspace frame's three states, the chat filling the frame while the
- * editor is empty, the editor and the chat split once a tab is open, and the
- * editor alone when the chat is closed, off-screen, or the agent is disabled.
+ * editor has no open tab, the editor and the chat split once a tab is open,
+ * and the editor alone when the chat is closed, off-screen, or the agent is
+ * disabled.
  */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
-import { keys } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
 import { EMPTY_CONTENTS, LIST_META, ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -151,39 +151,22 @@ describe("WorkspaceFrame", () => {
   })
 
   it("fills the frame with the chat when the sole group is empty", async () => {
-    const { client } = renderFrame()
-
-    // Wait past the loading leg (which also fills, per useChatFill's docstring)
-    // so this exercises the all-empty branch, not the loading one.
-    await waitFor(() => expect(client.getQueryState(keys.projectContents("A"))?.status).toBe("success"))
+    renderFrame()
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
     expect(screen.queryByRole("tab")).not.toBeInTheDocument()
     expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
   })
 
-  it("renders the project overview split with the chat once a touched project's editor is empty", async () => {
+  it("fills the frame with the chat for a project with content but no open tab", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       networks: [{ id: "n1", name: "Base case" }],
     })
     renderFrame()
 
-    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
-    expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
-  })
-
-  it("renders the project overview alone once a touched project's editor is empty and the chat is closed", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [{ id: "n1", name: "Base case" }],
-    })
-    useWorkspaceLayout.setState({ chat: false })
-    renderFrame()
-
-    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.queryByTestId("chat-pane")).not.toBeInTheDocument()
+    expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
     expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
   })
 
@@ -241,6 +224,20 @@ describe("WorkspaceFrame", () => {
     expect(useWorkspaceLayout.getState().chat).toBe(false)
   })
 
+  it("returns to the filling chat once the last tab closes, even with the store's chat closed", async () => {
+    useWorkspaceLayout.setState({ chat: false })
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await screen.findByRole("tab")
+    expect(chat()).not.toBeInTheDocument()
+
+    act(() => closeTab())
+
+    expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(useWorkspaceLayout.getState().chat).toBe(false)
+  })
+
   it("shows the chat on mobile with no tab open and drops it once a tab opens", async () => {
     isMobile = true
     renderFrame()
@@ -284,11 +281,10 @@ describe("WorkspaceFrame", () => {
     expect(chat()).not.toBeInTheDocument()
   })
 
-  it("shows the project overview instead of the empty editor placeholder on a project route with no chat callback", async () => {
+  it("shows the empty editor placeholder on a project route with no chat callback", async () => {
     renderFrame({ chat: false })
 
-    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.queryByText(/no editor open/i)).not.toBeInTheDocument()
+    expect(await screen.findByText(/no editor open/i)).toBeInTheDocument()
   })
 
   it("discards sizes persisted under the old surface key but keeps the new one", async () => {
@@ -365,7 +361,7 @@ describe("ChatToggle", () => {
     expect(useWorkspaceLayout.getState().chat).toBe(true)
   })
 
-  it("is enabled once a touched project's contents load, even with the editor still empty", async () => {
+  it("stays disabled for a project with content while no tab is open", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       networks: [{ id: "n1", name: "Base case" }],
@@ -373,8 +369,7 @@ describe("ChatToggle", () => {
     renderFrameWithToggle()
 
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })
-    expect(toggle).not.toHaveAttribute("aria-disabled")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
   })
 
   it("is enabled once a tab is open and a click hides the chat", async () => {

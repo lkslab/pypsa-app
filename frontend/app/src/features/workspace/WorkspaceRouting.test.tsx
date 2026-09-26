@@ -1,7 +1,7 @@
 /**
  * URL <-> tab store routing through the real UrlSync bridge. Workspace pages
- * (the overview route) never become tabs, and the URL stays put while one is
- * on screen, exactly like an unresolvable route does today.
+ * (the run route) never become tabs, and the URL stays put while one is on
+ * screen, exactly like an unresolvable route does today.
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
@@ -104,7 +104,7 @@ function renderAt(path: string) {
 }
 
 describe("workspace page routing", () => {
-  it("shows the overview instead of an open network tab when navigating there, and the URL stays", async () => {
+  it("treats the withdrawn overview route as not found, keeping the URL and no tab", async () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
@@ -115,33 +115,33 @@ describe("workspace page routing", () => {
       await router.navigate("/projects/A/overview")
     })
 
-    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(await screen.findByText(/not found/i)).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/projects/A/overview")
   })
 
-  it("opens a run from an overview row, navigates to its URL, and back returns to the overview", async () => {
-    const router = renderAt("/projects/A/overview")
-    await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })
+  it("shows the run page instead of an open network tab when navigating there, and back restores the tab", async () => {
+    const router = renderAt("/projects/A")
+    expect(useTabStore.getState().activeProjectId).toBe("A")
 
-    const row = await screen.findByText("a.yaml")
+    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    await screen.findByRole("tab")
+
     await act(async () => {
-      row.click()
+      await router.navigate("/projects/A/runs/r1")
     })
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/runs/r1"))
-    // The run page chunk loads lazily, so the previous overview stays on
-    // screen behind the Suspense boundary until it resolves. AUTH disables
-    // runs, so the run page settles on this state rather than the run itself.
+    // AUTH disables runs, so the run page settles on this state rather than
+    // the run itself.
     expect(await screen.findByText("Runs unavailable")).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/projects/A/runs/r1")
 
     await act(async () => {
       await router.navigate(-1)
     })
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/overview"))
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/networks/n1"))
+    expect(await screen.findByRole("tab")).toBeInTheDocument()
   })
 
   it("still canonicalizes the bare project route to the focused tab", async () => {
