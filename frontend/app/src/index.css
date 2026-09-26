@@ -565,6 +565,12 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 .report-doc .ProseMirror pre code {
   font-size: 0.85em;
 }
+.report-doc .ProseMirror pre span[style*="--shiki-light"] {
+  color: var(--shiki-light);
+}
+.dark .report-doc .ProseMirror pre span[style*="--shiki-light"] {
+  color: var(--shiki-dark);
+}
 .report-doc .ProseMirror table {
   width: 100%;
   margin: 0.75em 0;
