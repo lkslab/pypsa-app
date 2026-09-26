@@ -529,21 +529,21 @@ def test_build_turn_request_model_resolution(
     assert stale.model.model == "default-model"
 
 
-def test_build_turn_request_model_falls_back_for_an_enabled_but_vanished_model(
+def test_build_turn_request_model_resolves_an_enabled_but_unlisted_model(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A session model with a curated, enabled row the last fetch stopped
-    returning degrades to the default too, the same as a model with no
-    row at all, since `allowed_models` filters both the same way."""
+    """A session model with a curated, enabled row the endpoint's `/models`
+    does not list still resolves, since the curated table is the allowlist
+    (a proxy may serve models it does not list)."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")
-    # The endpoint no longer offers "other-model", though its row survives.
+    # The endpoint does not list "other-model", though its row is enabled.
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
 
     request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert request.model.model == "default-model"
+    assert request.model.model == "other-model"
 
 
 def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(

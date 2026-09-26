@@ -64,8 +64,7 @@ class ModelsView:
 
 
 class ModelCurationError(DomainError):
-    """Raised when a curation edit would violate the one-default invariant or
-    enable a model the endpoint does not currently offer."""
+    """Raised when a curation edit would violate the one-default invariant."""
 
     status_code = 422
 
@@ -210,7 +209,7 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
     No connection resolves to an empty list with no error, since there is
     nothing to report on. Otherwise every fetched model appears in fetch
     order (enabled iff it has a row), then any enabled row the fetch did not
-    return, marked unavailable.
+    return, marked unavailable: unlisted, yet still allowed (`allowed_models`).
     """
     connection = resolve_connection(db)
     if connection is None:
@@ -267,26 +266,21 @@ def update_model(
 ) -> ModelsView:
     """Apply one curation edit and return the resulting catalogue view.
 
-    `default=True` implies enabling, refused with `ModelCurationError` for an
-    id the last successful fetch did not return (or when the fetch failed).
-    `enabled=False` on the default row is refused the same way, disabling
-    any other row (available or not) deletes it. A no-op edit (already
+    `default=True` implies enabling. Either may name an id the endpoint does
+    not list, which becomes an unlisted row (see `allowed_models`).
+    `enabled=False` on the default row is refused with `ModelCurationError`,
+    disabling any other row (listed or not) deletes it. A no-op edit (already
     enabled, missing row, or `default=False` alone) leaves the table as-is.
     """
-    not_offered_msg = "Model is not offered by the endpoint"
     still_default_msg = "Star another model before disabling the default"
 
     connection = resolve_connection(db)
-    fetched: list[_FetchedModel] | None = None
     if connection is not None:
-        fetched, _error = _fetch_and_bootstrap(db, connection, refresh=False)
-    offered = fetched is not None and any(model_id == fid for fid, _ in fetched)
+        _fetch_and_bootstrap(db, connection, refresh=False)
 
     row = db.get(AgentModel, model_id)
 
     if default is True:
-        if not offered:
-            raise ModelCurationError(not_offered_msg)
         if row is None:
             row = AgentModel(id=model_id)
             db.add(row)
@@ -300,12 +294,11 @@ def update_model(
         db.commit()
     elif enabled is True:
         if row is None:
-            if not offered:
-                raise ModelCurationError(not_offered_msg)
-            # Reaching here means `offered` fetched successfully, so
-            # `_fetch_and_bootstrap` has already seeded the table if it was
-            # empty: this row is never the first.
-            db.add(AgentModel(id=model_id))
+            # The first row is the default, so an id enabled into an empty
+            # table (no connection, or a fetch that seeded nothing) takes the
+            # star rather than leaving the table without one.
+            first = db.query(AgentModel).first() is None
+            db.add(AgentModel(id=model_id, is_default=first))
             db.commit()
         # Already enabled, a no-op.
     elif enabled is False:
@@ -321,25 +314,22 @@ def update_model(
 
 
 def allowed_models(db: Session) -> list[str]:
-    """Enabled and available model ids, default first, rest by id.
+    """Every enabled model id, default first, rest by id.
 
-    No connection resolves to an empty list. Otherwise bootstraps a fresh
-    table from the first fetched id before reading it.
+    An enabled row is allowed whether or not the endpoint's `/models` lists
+    it: a proxy's list is no authority on what it serves (the codex proxy
+    leaves out models its upstream accepts and lists ones it refuses), so the
+    curated table is the allowlist, and a model the provider refuses fails
+    its turn with the provider's own reason. No connection resolves to an
+    empty list. Otherwise bootstraps a fresh table from the first fetched id
+    before reading it.
     """
     connection = resolve_connection(db)
     if connection is None:
         return []
 
-    fetched, _error = _fetch_and_bootstrap(db, connection, refresh=False)
+    _fetch_and_bootstrap(db, connection, refresh=False)
     rows = db.query(AgentModel).order_by(AgentModel.id).all()
-    if fetched is None:
-        available_ids = {row.id for row in rows}
-    else:
-        fetched_ids = {fid for fid, _ in fetched}
-        available_ids = {row.id for row in rows if row.id in fetched_ids}
-
     default_id = next((row.id for row in rows if row.is_default), None)
-    rest = sorted(i for i in available_ids if i != default_id)
-    if default_id is not None and default_id in available_ids:
-        return [default_id, *rest]
-    return rest
+    rest = [row.id for row in rows if row.id != default_id]
+    return [default_id, *rest] if default_id is not None else rest

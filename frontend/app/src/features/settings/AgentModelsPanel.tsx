@@ -2,13 +2,15 @@
  * The instance-wide assistant connection (base URL + API key) and the
  * curated model table it feeds, one place to point the assistant at an
  * OpenAI-compatible endpoint, refresh its catalogue, and decide which of its
- * models the assistant may pick from. Mounted in Admin > Models and, in
+ * models the assistant may pick from. A model the endpoint does not list can
+ * be enabled by typing its id into the search, since a proxy's list is no
+ * authority on what it serves; such a row is badged Unlisted. Mounted in Admin > Models and, in
  * local mode only, in Settings; the connection form renders card-free and
  * only the model table carries its own `Card`, so either caller can drop
  * this straight into a plain section without doubling up on containers.
  */
 import { useMemo, useRef, useState } from "react"
-import { ChevronRight, Loader2, RefreshCw, Star } from "lucide-react"
+import { ChevronRight, Loader2, Plus, RefreshCw, Star } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -134,7 +136,14 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
             space when the row is tight. */}
         <span className="shrink-0 truncate font-medium">{name}</span>
         {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
-        {!model.available && <Badge variant="secondary" className="shrink-0">Not returned by endpoint</Badge>}
+        {!model.available && (
+          <Tooltip>
+            <TooltipTrigger render={<span className="shrink-0" />}>
+              <Badge variant="secondary">Unlisted</Badge>
+            </TooltipTrigger>
+            <TooltipContent>Not in the endpoint's model list, offered to the assistant anyway</TooltipContent>
+          </Tooltip>
+        )}
       </div>
       <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">
         {model.context_length !== null ? compactTokens(model.context_length) : "–"}
@@ -184,6 +193,7 @@ function GroupSection({
 export function AgentModelsPanel() {
   const { data, isPending } = useAgentModels()
   const refreshModels = useRefreshAgentModels()
+  const addModel = useUpdateAgentModel()
   const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState("")
   const [enabledOnly, setEnabledOnly] = useState(false)
@@ -191,6 +201,10 @@ export function AgentModelsPanel() {
 
   const models = useMemo(() => data?.models ?? [], [data])
   const searching = search.trim() !== ""
+  // A typed id matching no row can be enabled as it is, for a model the
+  // endpoint serves without listing it.
+  const typedId = search.trim()
+  const canAdd = typedId !== "" && !models.some((m) => m.id === typedId)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -287,6 +301,21 @@ export function AgentModelsPanel() {
               />
             ))}
           </Card>
+        )}
+
+        {!isPending && canAdd && (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={addModel.isPending}
+              onClick={() => addModel.mutate({ id: typedId, enabled: true }, { onSuccess: () => setSearch("") })}
+            >
+              <Plus className="size-3.5" />
+              Enable {typedId}
+            </Button>
+            <span className="text-xs text-muted-foreground">For a model the endpoint serves without listing it</span>
+          </div>
         )}
       </div>
     </div>

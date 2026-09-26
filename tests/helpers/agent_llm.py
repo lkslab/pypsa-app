@@ -5,10 +5,10 @@ runtime setting or hand-roll an `httpx.Client` fake.
 Seeding rows alone is not enough to make `allowed_models`/`agent_capability`
 see them. `resolve_connection` also needs a resolved connection (an api key
 via `runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, ...)` is
-the simplest), and `allowed_models` fetches `/models` before trusting a row,
-so a seeded test also calls `stub_models_fetch`, with a payload naming the
-seeded ids as available, or with no payload at all so a failed fetch falls
-back to trusting every curated row.
+the simplest), and `allowed_models` fetches `/models` (to bootstrap an empty
+table) before reading the rows, so a seeded test also calls
+`stub_models_fetch`, with a payload or with none so every fetch fails; every
+enabled row is allowed either way.
 """
 
 from typing import Self

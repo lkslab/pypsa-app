@@ -3,7 +3,7 @@
  * prefix, open/closed defaults driven by whether a group holds an enabled
  * model, the enabled/search filters, the switch and star PATCH bodies, and
  * that the connection form never renders or sends a key value it doesn't
- * have to.
+ * have to, plus enabling a typed id the endpoint does not list.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -119,12 +119,32 @@ describe("AgentModelsPanel model table", () => {
     expect(screen.getByText("mistral-large")).toBeInTheDocument()
   })
 
-  it("shows an unavailable badge and formats context length, or a dash when null", async () => {
+  it("badges an unlisted row and formats context length, or a dash when null", async () => {
     setup()
     await screen.findByText("gpt-4o")
-    expect(screen.getByText("Not returned by endpoint")).toBeInTheDocument()
+    expect(screen.getByText("Unlisted")).toBeInTheDocument()
     expect(screen.getAllByText("128k").length).toBeGreaterThan(0)
     expect(screen.getByText("–")).toBeInTheDocument()
+  })
+
+  it("enables a typed id the endpoint does not list, clearing the search", async () => {
+    setup()
+    await screen.findByText("gpt-4o")
+    const search = screen.getByLabelText("Search models")
+    await userEvent.type(search, "gpt-5.6-sol")
+    await userEvent.click(screen.getByRole("button", { name: "Enable gpt-5.6-sol" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
+    const patch = http.requests.find((r) => r.method === "PATCH")
+    expect(patch?.body).toEqual({ id: "gpt-5.6-sol", enabled: true })
+    await waitFor(() => expect(search).toHaveValue(""))
+  })
+
+  it("offers no enable button for a search that names an existing id", async () => {
+    setup()
+    await screen.findByText("gpt-4o")
+    await userEvent.type(screen.getByLabelText("Search models"), "mistral-large")
+    expect(screen.queryByRole("button", { name: /^Enable / })).toBeNull()
   })
 
   it("renders the inline error when the catalogue reports one", async () => {

@@ -323,26 +323,31 @@ def test_disabling_the_default_is_422(
     assert res.status_code == 422, res.text
 
 
-def test_enabling_an_unoffered_id_is_422(
+def test_enabling_an_unlisted_id_adds_it_as_unlisted(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An id the endpoint does not list is enabled anyway: a proxy's `/models`
+    is no authority on what it serves. The row shows as unavailable."""
     _mark_base_url_set_via_env(monkeypatch)
     stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
     res = local_app.patch(
-        f"{API}/settings/agent-models", json={"id": "unknown-model", "enabled": True}
+        f"{API}/settings/agent-models", json={"id": "unlisted-model", "enabled": True}
     )
 
-    assert res.status_code == 422, res.text
+    assert res.status_code == 200, res.text
+    models = _by_id(res.json())
+    assert models["unlisted-model"]["enabled"] is True
+    assert models["unlisted-model"]["available"] is False
+    assert models["llama3"]["default"] is True
 
 
-def test_starring_an_enabled_but_vanished_model_is_422(
+def test_starring_an_enabled_but_vanished_model_moves_the_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An enabled row the endpoint stopped returning cannot be made the
-    default: the `not offered` refusal applies to an existing row too, not
-    just a fresh one."""
+    """An enabled row the endpoint stopped returning can still be made the
+    default, the star moving off the old one."""
     _mark_base_url_set_via_env(monkeypatch)
     stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
@@ -357,11 +362,11 @@ def test_starring_an_enabled_but_vanished_model_is_422(
         f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
     )
 
-    assert res.status_code == 422, res.text
-    with new_session() as db:
-        row = db.get(llm.AgentModel, "mistral")
-        assert row is not None
-        assert row.is_default is False
+    assert res.status_code == 200, res.text
+    models = _by_id(res.json())
+    assert models["mistral"]["default"] is True
+    assert models["mistral"]["available"] is False
+    assert models["llama3"]["default"] is False
 
 
 # --- base URL change, availability, failed fetch ----------------------------
