@@ -9,6 +9,7 @@ faked so no real turn runs.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,8 @@ from pypsa_app.backend.models import (
     MonitorState,
     Project,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     User,
 )
@@ -40,9 +43,16 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.record import apply_events
+from runbox.events import parse_events
+from runbox.plugin.snakemake_logger_plugin_pypsa_app import (
+    LogHandler,
+    LogHandlerSettings,
+)
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
@@ -991,6 +1001,162 @@ def test_active_monitors_carries_child_session_id_for_subagent_kind(
     assert response.run_status is None
 
 
+# --- active_monitors: pending (settled, undelivered) monitors ---------------
+
+
+def test_active_monitors_includes_a_fired_undelivered_monitor_as_pending(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+
+    by_session = monitors_module.active_monitors(db, [session.id])
+
+    assert len(by_session[session.id]) == 1
+    response = by_session[session.id][0]
+    assert response.id == monitor.id
+    assert response.state == "fired"
+    assert response.settled_at == monitor.settled_at
+
+
+def test_active_monitors_includes_an_expired_undelivered_monitor_as_pending(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.EXPIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+
+    by_session = monitors_module.active_monitors(db, [session.id])
+
+    assert len(by_session[session.id]) == 1
+    assert by_session[session.id][0].state == "expired"
+
+
+def test_active_monitors_excludes_a_delivered_fired_monitor(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    monitor.delivered_message_id = uuid.uuid4()
+    db.commit()
+
+    assert monitors_module.active_monitors(db, [session.id]) == {}
+
+
+def test_active_monitors_excludes_a_cleared_monitor(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CANCELLED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.CLEARED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+
+    assert monitors_module.active_monitors(db, [session.id]) == {}
+
+
+# --- live_message_ids -------------------------------------------------------
+
+
+def test_live_message_ids_maps_only_sessions_with_a_streaming_row(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    streaming_session = add_session(db, user, project)
+    idle_session = add_session(db, user, project)
+    complete_session = add_session(db, user, project)
+    live_message = add_message(db, streaming_session, status="streaming")
+    add_message(db, complete_session, status="complete")
+
+    result = session_module.live_message_ids(
+        db, [streaming_session.id, idle_session.id, complete_session.id]
+    )
+
+    assert result == {streaming_session.id: live_message.id}
+
+
+def test_live_message_ids_empty_input_returns_empty_dict(db: Session) -> None:
+    assert session_module.live_message_ids(db, []) == {}
+
+
+# --- reset_delivered ---------------------------------------------------------
+
+
+def test_reset_delivered_nulls_both_delivered_at_and_delivered_message_id(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    monitor.delivered_at = monitors_module.utcnow()
+    monitor.delivered_message_id = uuid.uuid4()
+    db.commit()
+
+    monitors_module.reset_delivered(db, [monitor.id])
+    db.commit()
+
+    db.refresh(monitor)
+    assert monitor.delivered_at is None
+    assert monitor.delivered_message_id is None
+
+
 # --- claim_deliveries ----------------------------------------------------
 
 
@@ -1411,6 +1577,11 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     assert calls[0].session_id == session.id
     assert calls[0].message_id == assistant_msg.id
 
+    db.refresh(monitor_a)
+    db.refresh(monitor_b)
+    assert monitor_a.delivered_message_id == event_msg.id
+    assert monitor_b.delivered_message_id == event_msg.id
+
 
 async def test_start_resume_turn_session_gone_returns_without_writing(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
@@ -1456,14 +1627,19 @@ async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimabl
     delivery = deliveries[0]
     with_msgs = db.get(AgentSession, session.id)
 
-    # First tick: turns.start fails. The pair it committed must not survive.
+    # First tick: turns.start fails. The pair it committed must not survive,
+    # and the monitor stays reclaimable: pending, not delivered.
     await resume_module.start_resume_turn(delivery, app.state.turns)
 
     refreshed = db.get(AgentMonitor, monitor.id)
     db.refresh(refreshed)
     assert refreshed.delivered_at is None
+    assert refreshed.delivered_message_id is None
     db.refresh(with_msgs)
     assert [m.role for m in with_msgs.messages] == []
+    assert monitors_module.active_monitors(db, [session.id])[session.id][0].state == (
+        "fired"
+    )
 
     # Second tick: reclaims and fails the same way again. Still no pair.
     again = monitors_module.claim_deliveries()
@@ -1473,11 +1649,14 @@ async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimabl
 
     db.refresh(refreshed)
     assert refreshed.delivered_at is None
+    assert refreshed.delivered_message_id is None
     db.refresh(with_msgs)
     assert [m.role for m in with_msgs.messages] == []
 
     # Third tick: turns.start now succeeds, producing exactly one pair, not
-    # a second one stacked on a leftover from the earlier failures.
+    # a second one stacked on a leftover from the earlier failures. The
+    # monitor is now delivered into that pair's event message, so it drops
+    # out of the pending list.
     calls = _capture_start_turn(app, monkeypatch)
     final = monitors_module.claim_deliveries()
     assert len(final) == 1
@@ -1486,6 +1665,10 @@ async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimabl
     assert len(calls) == 1
     db.refresh(with_msgs)
     assert [m.role for m in with_msgs.messages] == ["event", "assistant"]
+    event_msg = next(m for m in with_msgs.messages if m.role == "event")
+    db.refresh(refreshed)
+    assert refreshed.delivered_message_id == event_msg.id
+    assert monitors_module.active_monitors(db, [session.id]) == {}
 
 
 async def test_start_resume_turn_context_failure_leaves_unrelated_monitor_unclaimed(
@@ -1597,6 +1780,7 @@ async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(
     refreshed = db.get(AgentMonitor, monitor.id)
     db.refresh(refreshed)
     assert refreshed.delivered_at is None
+    assert refreshed.delivered_message_id is None
 
 
 # --- start_resume_turn: subagent kind --------------------------------------
@@ -1960,7 +2144,7 @@ async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
 
-    context = monitors_module.monitor_context(db, session)
+    context = monitors_module.monitor_context(db, session, delivered_message_id=None)
     db.commit()
     assert context["notes"] == [monitors_module.outcome_text(db, monitor)]
 
@@ -2076,6 +2260,135 @@ def test_run_outcome_text_log_tail_degrades_without_a_log_file(
     text = monitors_module.outcome_text(db, monitor)
 
     assert "logs unavailable" in text
+
+
+def _fired_run_monitor(db: Session, run: Run, session: AgentSession) -> AgentMonitor:
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": run.status.name, "exit_code": 1}
+    db.commit()
+    return monitor
+
+
+_CACHE_TRACEBACK = (
+    "Traceback (most recent call last):\n"
+    '  File "/env/snakemake/caching/local.py", line 118, in fetch\n'
+    "    os.symlink(cachefile, outputfile)\n"
+    "FileExistsError: [Errno 17] File exists: 'base.nc'"
+)
+
+
+def test_run_outcome_text_leads_with_the_plugins_paired_exception(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """Snakemake's real record order, ERROR (class name only, traceback as
+    message) then JOB_ERROR, through the plugin, the projection and the text."""
+
+    def _record(event: str, msg: str, **extra: object) -> logging.LogRecord:
+        record = logging.LogRecord("snakemake", logging.ERROR, "", 0, msg, (), None)
+        record.event = event  # type: ignore[attr-defined]
+        for key, value in extra.items():
+            setattr(record, key, value)
+        return record
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(events=str(events_path)),
+    )
+    handler.emit(_record("job_info", "", jobid=4, rule_name="base_network"))
+    handler.emit(_record("error", _CACHE_TRACEBACK, exception="FileExistsError"))
+    handler.emit(
+        _record(
+            "job_error",
+            "Error in rule base_network:",
+            jobid=4,
+            rule_name="base_network",
+        )
+    )
+    handler.close()
+
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    storage.append_console(run.id, "WARNING: harmless pypsa warning\n")
+    apply_events(db, run, parse_events(events_path.read_text()))
+    db.commit()
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    body = text.split("\n\n", 1)[1]
+    assert body.startswith(
+        "Failed jobs:\n- base_network (jobid 4): FileExistsError: [Errno 17] "
+        "File exists: 'base.nc' @ /env/snakemake/caching/local.py:118"
+    )
+    assert "harmless pypsa warning" not in text
+    assert "Recent logs:" not in text
+    assert text.endswith(
+        f"Call get_run_status({run.id}) for each failed job's details."
+    )
+    assert _reload_run(db, run).error == (
+        "FileExistsError: [Errno 17] File exists: 'base.nc'"
+    )
+
+
+def _reload_run(db: Session, run: Run) -> Run:
+    db.expire_all()
+    return db.get(Run, run.id)
+
+
+def test_run_outcome_text_keeps_the_tail_when_no_job_has_an_exception(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            error_message="Error in rule write_output:",
+        )
+    )
+    db.commit()
+    storage.append_console(run.id, "fixture workflow: failing on purpose\n")
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    assert "- write_output (jobid 2): no exception captured" in text
+    assert "Recent logs:" in text
+    assert "failing on purpose" in text
+    assert "get_run_status" in text
+
+
+def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CRASHED, exit_code=None)
+    storage.append_console(
+        run.id, "".join(f"line {n}\n" for n in range(50)) + "snakemake died\n"
+    )
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    assert "Failed jobs:" not in text
+    assert "snakemake died" in text
+    assert "line 20" not in text
+    assert "line 21" in text
 
 
 # --- task success text ----------------------------------------------------

@@ -340,10 +340,17 @@ def upgrade() -> None:
         ),
         sa.Column("settled_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("delivered_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("delivered_message_id", sa.Uuid(), nullable=True),
         sa.ForeignKeyConstraint(
             ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_delivered_message_id"),
+        "agent_monitors",
+        ["delivered_message_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_agent_monitors_session_id"),

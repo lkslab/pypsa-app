@@ -412,8 +412,10 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         fresh_monitor = fresh.get(AgentMonitor, monitor.id)
         assert fresh_monitor.state == MonitorState.FIRED
         assert fresh_monitor.delivered_at is not None
+        assert fresh_monitor.delivered_message_id is not None
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
+        assert monitors_module.active_monitors(fresh, [session.id]) == {}
 
 
 # --- lifespan wiring ---------------------------------------------------------

@@ -314,6 +314,10 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("badges a session with a run monitor by its status", async () => {
+    // The header reads monitors off the active session's own detail (the same
+    // query ChatPane polls), never the list item, so the badge tracks a
+    // monitor arming or settling mid-turn even though the list is never
+    // reinvalidated for that.
     const waiting = {
       ...session("s1", "Grid capacity", ALPHA),
       monitors: [
@@ -328,11 +332,12 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Running" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Running" })).toBeInTheDocument()
   })
 
   it("falls back to the waiting spinner for a run monitor with no run_status", async () => {
@@ -353,11 +358,12 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Waiting" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Waiting" })).toBeInTheDocument()
   })
 
   it("shows the waiting spinner for a session with only a task monitor armed", async () => {
@@ -375,11 +381,24 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Waiting" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Waiting" })).toBeInTheDocument()
+  })
+
+  it("names the header from the session detail's own name, ahead of the list item", async () => {
+    // The assistant assigns a session's real title after the first turn ends,
+    // which invalidates only the detail key (keys.agentSession), never the
+    // list - so the header must read the name from the same detail query, not
+    // fall back to whatever the list item happens to carry.
+    routes({ sessions: [session("s1", "New chat", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", session("s1", "Grid capacity", ALPHA), 200)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
   })
 
   it("offers Chat menu's Rename and Delete only while a session is open", async () => {

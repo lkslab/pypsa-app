@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -127,6 +128,48 @@ def _error(record: LogRecord) -> dict[str, Any]:
         "file": _attr(record, "file"),
         "line": _attr(record, "line"),
     }
+
+
+_FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
+_ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
+
+
+def exception_line(text: str | None) -> str | None:
+    """The `Class: message` line of a Snakemake-logged error, or None.
+
+    Duplicated from `pypsa_app.backend.services.runs.record.exception_line`,
+    which this module cannot import.
+    """
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines:
+        return None
+    first = lines[0]
+    if first.startswith("Traceback"):
+        return lines[-1]
+    # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
+    # message, then frame lines, so the last line is a frame, not the cause.
+    header = _ERROR_HEADER.fullmatch(first)
+    if header is None:
+        return first
+    name = header.group(1)
+    # A wrapper header (`RuleException:`) over the cause's own header.
+    if first.endswith(":") and len(lines) > 1 and _ERROR_HEADER.fullmatch(lines[1]):
+        return exception_line("\n".join(lines[1:]))
+    if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
+        return f"{name}: {lines[1]}"
+    return name
+
+
+def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
+    """The `exception` line and `traceback` a paired `job_error` gains.
+
+    A shell rule's non-zero exit logs a frameless `format_error` block, which
+    is no traceback, so the job falls back to its log instead.
+    """
+    paired: dict[str, Any] = {"exception": exception_line(message) or exception}
+    if message.lstrip().startswith("Traceback") or _FRAME_LINE.search(message):
+        paired["traceback"] = message
+    return paired
 
 
 # The five benchmark metrics this plugin extracts from a job's TSV file,
@@ -253,6 +296,10 @@ class LogHandler(LogHandlerBase):
     # The output-cache directory a hit or store must land under, or None
     # when the run has no cache configured.
     _cache_root: Path | None
+    # Originating thread id -> its last `error` record's (message, class),
+    # keyed by `record.thread` since `emit` runs in Snakemake's QueueListener
+    # thread, where a thread-local would merge every job's errors.
+    _pending_errors: dict[int | None, tuple[str, str | None]]
 
     def __post_init__(self) -> None:
         settings = self.settings
@@ -265,6 +312,7 @@ class LogHandler(LogHandlerBase):
         self._benchmarks = {}
         self._outputs = {}
         self._started = {}
+        self._pending_errors = {}
         cache_root = os.environ.get(OUTPUT_CACHE_ENV)
         self._cache_root = Path(cache_root).resolve() if cache_root else None
 
@@ -280,6 +328,14 @@ class LogHandler(LogHandlerBase):
         if builder is None:
             return
         payload = builder(record)
+        pending = self._pending_errors.pop(record.thread, None)
+        if event_name == "error":
+            self._pending_errors[record.thread] = (
+                payload["message"],
+                payload["exception"],
+            )
+        elif event_name == "job_error" and pending is not None:
+            payload.update(_paired_exception(*pending))
         if event_name == "job_finished":
             payload["cache"] = self._classify(payload.get("jobid"))
         self._write(record, event_name, payload)

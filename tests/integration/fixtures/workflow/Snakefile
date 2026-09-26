@@ -17,16 +17,20 @@ rule all:
         "results/shared-run/nested/shared.txt",
 
 
+# Its failure is a shell exit, which raises no in-process exception, so the
+# run-finished event falls back to the tail of this rule's `log:` file.
 rule write_output:
     output:
         "results/output.txt",
+    log:
+        "logs/write_output.log",
     params:
         # Shell has no booleans, so hand it 1/0.
         fail=int(bool(config.get("fail", False))),
     shell:
         """
         if [ {params.fail} -eq 1 ]; then
-            echo "fixture workflow: failing on purpose" >&2
+            echo "fixture workflow: failing on purpose" | tee {log} >&2
             exit 1
         fi
         echo "fixture workflow ok" > {output}

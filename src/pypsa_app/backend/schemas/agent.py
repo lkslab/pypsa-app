@@ -173,6 +173,10 @@ class MonitorResponse(BaseModel):
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]
     started_at: datetime
+    # Null while armed, stamped once fired/expired/cleared. The client's own
+    # one-minute polling backoff for a pending (settled, undelivered) monitor
+    # is measured from here.
+    settled_at: datetime | None = None
     # Set for a run-kind monitor, null for a task-kind one or a run-kind one
     # whose subject no longer exists (the outer join in active_monitors).
     run_status: RunStatus | None = None
@@ -221,10 +225,16 @@ class AgentSessionResponse(BaseModel):
     parent_session_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM, every currently armed monitor on this
-    # session. Kept separate from the ORM's own ``monitor_rows`` relationship
-    # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
+    # Set by the route, not the ORM, every currently armed or pending monitor
+    # on this session. Kept separate from the ORM's own ``monitor_rows``
+    # relationship (see its docstring) to avoid a lazy-load collision under
+    # ``from_attributes``.
     monitors: list[MonitorResponse] = Field(default_factory=list)
+    # Set by the route: the session's currently streaming assistant message,
+    # if any. The only way a client finds a live turn to attach to besides
+    # the immediate ``TurnStartedResponse.message_id`` from its own post --
+    # the messages list itself is history only.
+    live_message_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -381,10 +391,13 @@ class AgentRunStatusResponse(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
-    # The workflow-level failure message, null unless the run's `error` event fired.
+    # The first failure's exception line, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
+    # Every failed job, earliest first, with its exception and traceback,
+    # capped in count and traceback size.
+    failed_jobs: list[RunJobFailure] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -536,7 +536,10 @@ class AgentMonitor(Base):
 
     Evaluated by the reconcile tick rather than a dedicated polling loop.
     Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
-    that actually carries the outcome to the model stamps ``delivered_at``.
+    that actually carries the outcome to the model stamps ``delivered_at``
+    plus ``delivered_message_id`` (that turn's event message). A monitor is
+    "pending" while settled (fired or expired) but ``delivered_message_id``
+    is still null -- cleared monitors are never pending.
     """
 
     __tablename__ = "agent_monitors"
@@ -566,6 +569,14 @@ class AgentMonitor(Base):
     )
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # The resume turn's event message this monitor's outcome was carried
+    # into, set in the same commit that writes that row. No FK (would be
+    # circular between agent_monitors and agent_messages in the squashed
+    # migration, same as AgentSession.parent_message_id), so the delete
+    # cascade is service-owned.
+    delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        index=True, default=None
+    )
 
 
 class RunStatus(enum.StrEnum):

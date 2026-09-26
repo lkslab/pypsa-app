@@ -40,6 +40,11 @@ updates:
   groups:
     frontend:
       patterns: ["*"]
+  ignore:
+  # jsdom 30.1's private-field wrappers break vitest's symbol-based
+  # FormData/Blob shim, drop once vitest reads the new layout.
+  - dependency-name: "jsdom"
+    versions: [">=30.1.0"]
 
 - package-ecosystem: "npm"
   directory: "/e2e"
