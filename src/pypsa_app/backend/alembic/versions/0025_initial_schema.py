@@ -2,7 +2,7 @@
 
 Revision ID: 0025
 Revises:
-Create Date: 2026-09-26 11:17:22.101272
+Create Date: 2026-09-26 12:25:23.522072
 
 """
 
@@ -50,6 +50,9 @@ def upgrade() -> None:
         ),
         sa.Column(
             "is_personal", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column(
+            "name_is_default", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
         sa.Column(
             "created_at",
