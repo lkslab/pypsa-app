@@ -459,14 +459,16 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                 )
             await buffer.append(TurnEvent("done", {}))
             # Titling may delay only the close, by at most TITLE_TIMEOUT,
-            # never `done`.
-            if (
-                payload is not None
-                and acc.status == "complete"
-                and any(p["type"] == "text" and p["text"] for p in acc.parts)
-            ):
-                await _title_turn(session_id, project_id, payload["model"], buffer)
-            await buffer.close()
+            # never `done`. The close survives a cancellation mid-titling.
+            try:
+                if (
+                    payload is not None
+                    and acc.status == "complete"
+                    and any(p["type"] == "text" and p["text"] for p in acc.parts)
+                ):
+                    await _title_turn(session_id, project_id, payload["model"], buffer)
+            finally:
+                await buffer.close()
         finally:
             registry._buffers.pop(message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:

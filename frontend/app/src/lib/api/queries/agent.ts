@@ -242,8 +242,10 @@ export function applyGeneratedTitles(qc: QueryClient, titles: GeneratedTitles): 
     qc.setQueryData<ProjectResponse>(keys.project(projectId), (old) =>
       old ? { ...old, name: projectName, name_is_default: false } : old,
     )
+    // The ["projects"] prefix also matches workflow-status queries
+    // (keys.workflowStatus), so the shape is checked before mapping rows.
     qc.setQueriesData<ProjectListResponse>({ queryKey: keys.projects() }, (old) =>
-      old
+      old && Array.isArray(old.data)
         ? {
             ...old,
             data: old.data.map((p) =>

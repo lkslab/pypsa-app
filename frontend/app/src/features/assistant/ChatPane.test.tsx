@@ -1275,6 +1275,17 @@ describe("ChatPane live titles", () => {
       data: [PROJECT_ROW],
       meta: { count: 1, limit: 100, offset: 0, total: 1 },
     })
+    // Lives under the same ["projects"] prefix with a row-less shape, so it
+    // pins the title write's shape guard.
+    client.setQueryData(keys.workflowStatus("p1"), WORKFLOW_STATUS)
+  }
+
+  const WORKFLOW_STATUS = {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: null,
+    branch: null,
   }
 
   it("applies the session title and project name from a title event with no refetch", async () => {
@@ -1310,6 +1321,8 @@ describe("ChatPane live titles", () => {
     expect(project?.name_is_default).toBe(false)
     const list = client.getQueryData<{ data: (typeof PROJECT_ROW)[] }>(keys.projectsList({ limit: 100 }))
     expect(list?.data[0]?.name).toBe("Nordic Grid 2040")
+    // The row-less entry under the same prefix passes through untouched.
+    expect(client.getQueryData(keys.workflowStatus("p1"))).toEqual(WORKFLOW_STATUS)
     // No project request went out for the update.
     expect(projectGets()).toBe(before)
     expect(ScriptedEventSource.instances[0].closed).toBe(true)
