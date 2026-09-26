@@ -189,6 +189,10 @@ async def stream_cell_run(payload: dict[str, Any]) -> AsyncIterator[dict[str, An
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
         raise AgentServiceError(504, "Agent service request timed out") from e
+    except httpx.TransportError as e:
+        raise AgentServiceError(502, "Agent service connection dropped") from e
+    except json.JSONDecodeError as e:
+        raise AgentServiceError(502, "Agent service sent a malformed line") from e
 
 
 async def _request_title_local(payload: dict[str, Any]) -> str:

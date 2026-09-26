@@ -556,6 +556,7 @@ class Settings(BaseSettings):
     )
     report_run_timeout: int = Field(
         default=600,
+        ge=1,
         description="Wall clock limit in seconds for one report cell run.",
         json_schema_extra={"category": "Agent"},
     )

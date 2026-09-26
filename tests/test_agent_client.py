@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sys
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -243,6 +244,59 @@ async def test_stream_cell_run_parses_ndjson_lines() -> None:
     )
     events = [e async for e in stream_cell_run({})]
     assert [e["event"] for e in events] == ["cell", "end"]
+
+
+@respx.mock
+async def test_stream_cell_run_timeout_maps_to_504() -> None:
+    respx.post("http://agent:8000/cells/run").mock(
+        side_effect=httpx.ReadTimeout("boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        _ = [e async for e in stream_cell_run({})]
+    assert err.value.status_code == 504
+
+
+@respx.mock
+async def test_stream_cell_run_mid_stream_drop_closes_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transport error partway through the NDJSON body maps to 502 and still
+    closes the underlying response, rather than leaking the connection."""
+    closed: list[bool] = []
+    original_aclose = httpx.Response.aclose
+
+    async def _tracking_aclose(self: httpx.Response) -> None:
+        closed.append(True)
+        await original_aclose(self)
+
+    monkeypatch.setattr(httpx.Response, "aclose", _tracking_aclose)
+
+    async def _broken_lines() -> AsyncIterator[str]:
+        yield '{"event": "cell", "index": 0, "hash": "h", "ok": true, "outputs": []}'
+        raise httpx.RemoteProtocolError("connection dropped mid-stream")
+
+    respx.post("http://agent:8000/cells/run").mock(
+        return_value=httpx.Response(
+            200, headers={"content-type": "application/x-ndjson"}
+        )
+    )
+    monkeypatch.setattr(httpx.Response, "aiter_lines", lambda self: _broken_lines())
+
+    with pytest.raises(AgentServiceError) as err:
+        _ = [e async for e in stream_cell_run({})]
+    assert err.value.status_code == 502
+    assert closed  # closed at least once, never left dangling open
+
+
+async def test_stream_cell_run_local_validation_failure_maps_to_502(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The local branch's `CellRunRequest.model_validate` failure maps to the
+    same 502 the HTTP branch's upstream-error case does."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    with pytest.raises(AgentServiceError) as err:
+        _ = [e async for e in stream_cell_run({})]
+    assert err.value.status_code == 502
 
 
 def _title_payload() -> dict:
