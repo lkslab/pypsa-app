@@ -11,8 +11,10 @@ Runs against the fake `ssh`/`scancel`/`squeue`/`sinfo` shim
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,8 +27,10 @@ from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
     SlurmSshComputeBackend,
+    _ssh_control_root,
 )
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
+from pypsa_app.backend.settings import settings
 from snakedispatch import control
 from snakedispatch.models import JobCreate
 from tests.helpers.git import git
@@ -107,6 +111,128 @@ def make_backend(
         return SlurmSshComputeBackend(spec, session)
 
     return _make
+
+
+_MUX_NAME_RE = re.compile(r"^m[0-9a-f]{12}$")
+
+
+def _make_spec(tmp_path: Path, **overrides: object) -> SlurmSshBackendSpec:
+    key_path = tmp_path / "id_ed25519"
+    known_hosts = tmp_path / "known_hosts"
+    key_path.touch(exist_ok=True)
+    known_hosts.touch(exist_ok=True)
+    defaults: dict[str, object] = {
+        "name": "cluster",
+        "type": "slurm-ssh",
+        "host": "cluster",
+        "user": "u",
+        "key_path": str(key_path),
+        "known_hosts": str(known_hosts),
+        "remote_root": str(tmp_path / "remote"),
+        "pixi_path": "pixi",
+    }
+    defaults.update(overrides)
+    return SlurmSshBackendSpec(**defaults)
+
+
+def _control_path(backend: SlurmSshComputeBackend) -> str:
+    option = next(
+        option
+        for option in backend._session.ssh_options()
+        if option.startswith("ControlPath=")
+    )
+    return option.removeprefix("ControlPath=")
+
+
+def test_from_spec_keeps_the_control_dir_off_the_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`from_spec`'s control dir sits directly under this process's own
+    per-uid temp dir, never the app's data dir and never a per-backend
+    subdirectory (the name lives in the socket filename's digest instead,
+    so the path length does not grow with it), and its socket filename is a
+    short digest of the backend's name and target rather than a fixed name
+    or `%C`.
+    """
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    spec = _make_spec(tmp_path)
+
+    backend = SlurmSshComputeBackend.from_spec(spec)
+
+    control_dir = backend._session._control_dir
+    assert not str(control_dir).startswith(str(settings.data_dir_path))
+    assert control_dir == tmp_path / f"pypsa-app-ssh-{os.getuid()}"
+    control_path = _control_path(backend)
+    socket_name = control_path.removeprefix(f"{control_dir}/")
+    assert control_path == f"{control_dir}/{socket_name}"
+    assert _MUX_NAME_RE.match(socket_name)
+
+
+def test_mux_socket_name_is_stable_and_keyed_by_target(tmp_path: Path) -> None:
+    """The same spec always yields the same socket name, but a spec that
+    differs only in `host` yields a different one -- the identity guard
+    `%C` used to provide, restored without `%C`'s own length cost.
+    """
+    session_a = SshSession(_make_spec(tmp_path), tmp_path / "control")
+    session_b = SshSession(_make_spec(tmp_path), tmp_path / "control")
+    session_other_host = SshSession(
+        _make_spec(tmp_path, host="other"), tmp_path / "control"
+    )
+
+    assert session_a._mux_name() == session_b._mux_name()
+    assert session_a._mux_name() != session_other_host._mux_name()
+
+
+def test_mux_socket_path_fits_macos_sun_path_budget() -> None:
+    """The full ControlPath, plus the 17-char `.<16 random>` suffix ssh
+    appends while binding the socket, must stay within macOS's 104-byte
+    `sun_path` (103 usable characters plus a NUL). Computed with a literal
+    49-char stand-in for a real macOS per-user tempdir
+    (`/var/folders/xx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/T`), not this host's own
+    `tempfile.gettempdir()`, so the assertion holds regardless of where the
+    suite runs.
+    """
+    macos_tempdir = "/var/folders/xx/" + "x" * 31 + "/T"
+    assert len(macos_tempdir) == 49
+
+    session = SshSession(_make_spec(Path("/tmp")), Path("/tmp/control"))
+    control_dir = Path(macos_tempdir) / f"pypsa-app-ssh-{os.getuid()}"
+    control_path = f"{control_dir}/{session._mux_name()}"
+
+    ssh_bind_suffix_len = 17  # ssh's own ".<16 random>" temp suffix
+    assert len(control_path) + ssh_bind_suffix_len <= 103
+
+
+def test_ssh_control_root_refuses_a_planted_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink-to-directory control root, planted before this process ever
+    runs, fails the post-`mkdir` `lstat` check rather than being silently
+    followed.
+    """
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    root = tmp_path / f"pypsa-app-ssh-{os.getuid()}"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    root.symlink_to(elsewhere)
+
+    with pytest.raises(ComputeError):
+        _ssh_control_root()
+
+
+def test_ssh_control_root_refuses_a_dangling_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dangling symlink control root fails `mkdir(exist_ok=True)` itself,
+    as a raw `FileExistsError`; that must still surface as the domain
+    refusal, not escape uncaught.
+    """
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    root = tmp_path / f"pypsa-app-ssh-{os.getuid()}"
+    root.symlink_to(tmp_path / "does-not-exist")
+
+    with pytest.raises(ComputeError):
+        _ssh_control_root()
 
 
 def _wait_for_exit(

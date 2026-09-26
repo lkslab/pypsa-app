@@ -1,0 +1,66 @@
+# Test overlay adding the Slurm fixture cluster (tests/integration/fixtures/slurm/),
+# opt-in behind `SLURM_STACK=1` (see the Makefile) since it needs `privileged: true`
+# and is only exercised by the slurm-ssh compute backend's own tests. Stacked onto
+# compose.test.yaml (`SLURM_STACK=1 make test-stack-up`). Run
+# scripts/build_slurm_fixture.sh first (the Makefile's `slurm-fixture` target does
+# this for `make`): without the key material already in place, Docker creates the
+# `../data/slurm-fixture/pixi-cache` bind source itself, as root, and the script
+# can no longer write the keypairs there:
+#
+#   bash scripts/build_slurm_fixture.sh && SLURM_STACK=1 docker compose \
+#     -f compose/compose.yaml -f compose/compose.test.yaml \
+#     -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
+#     --env-file compose/.env.local up --build
+
+name: pypsa-app
+
+services:
+  # Single-node Slurm cluster: slurmctld, slurmd, slurmdbd, mariadb and sshd,
+  # reached by the slurm-ssh backend (backends.slurm.yaml below) over the
+  # compose network.
+  slurm:
+    build:
+      context: ../tests/integration/fixtures/slurm
+    # Not `container_name`: COMPOSE_ISO stacks this overlay after
+    # compose.headless.yaml, whose whole job is resetting every fixed name so
+    # two isolated stacks coexist on one host, and a fixed name here would
+    # still collide between them. The service name is enough for `logs slurm`;
+    # known_hosts pins the per-network `hostname` instead.
+    hostname: slurm
+    init: true
+    restart: unless-stopped
+    # slurmd's cgroup v2 init cannot be disabled in Ubuntu 24.04's slurm build,
+    # and an unprivileged container's cgroup2 mount is read-only (see the
+    # fixture's entrypoint.sh header).
+    privileged: true
+    volumes:
+    - ../data/slurm-fixture:/run/slurm-fixture:ro
+    - ../data/slurm-fixture/pixi-cache:/var/cache/pixi
+    healthcheck:
+      # idle/mix/alloc: registered and taking scheduling decisions, whether or
+      # not a job currently holds the node. The fixture's own slow_step test
+      # can occupy the node for minutes, and a job-holding node must not flip
+      # the container unhealthy and block `up --wait` on a later boot.
+      test: ["CMD", "bash", "-c", "sinfo -h -N -o %t | grep -qxE 'idle|mix|alloc'"]
+      interval: 5s
+      retries: 20
+      start_period: 30s
+
+  # Points the app at the slurm-ssh backend instead of the base file's single
+  # launcher entry (compose merges volumes by container target, so this
+  # replaces the base mount).
+  api:
+    volumes:
+    - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    environment:
+      # Exercises the backends file's ${VAR} expansion in a real boot.
+      SLURM_FIXTURE_USER: hpc
+    depends_on:
+      slurm:
+        condition: service_healthy
+
+  prefect-worker:
+    volumes:
+    - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    environment:
+      SLURM_FIXTURE_USER: hpc
