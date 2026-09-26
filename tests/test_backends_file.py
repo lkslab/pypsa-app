@@ -72,7 +72,7 @@ def test_unknown_type_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="cluster-a"):
+    with pytest.raises(BackendsFileError, match=r"'cluster-a'\) has unknown type"):
         load_backends_file(path)
 
 

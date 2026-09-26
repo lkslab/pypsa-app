@@ -3,7 +3,7 @@
 Three properties a fixture-workflow run alone can prove from outside the
 seams. The run VM cannot reach private, stack-internal or metadata addresses.
 A cancel landing right after launch does not leak a VM that blocks a later
-run in the same project. Two concurrent runs share the pixi cache and the
+run in the same project. Two concurrent runs share the pixi cache and
 runbox's between-workflow cache without corrupting either.
 
 The network probe and the cache-hit test assert on `sandboxed_stack`, since

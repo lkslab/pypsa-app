@@ -1,4 +1,4 @@
-"""Sandbox image resolution shared by the agent's tool runtime and the
+"""Sandbox image resolution shared by the agent's tool runtime and
 runbox's microVM transport, over the microsandbox SDK.
 
 `microsandbox` is imported lazily, inside `prepare_image` itself, never at

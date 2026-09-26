@@ -344,7 +344,7 @@ runbox - a toolkit for running workflow jobs in processes and microVMs.
 - `transport.py`: The abstract execution boundary every runbox command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and the runbox's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runbox's microVM transport, over the microsandbox SDK.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runbox/plugin
