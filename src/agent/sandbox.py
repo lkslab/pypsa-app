@@ -341,6 +341,14 @@ async def _drain_events(
 # nobody is reading.
 _STREAM_BACKLOG_CAP = STREAM_LINE_CAP
 
+# Per-item accounting the pump adds and every consumer get site subtracts
+# alongside `len(line)`, so an empty or near-empty line still charges
+# something: a bare `len(line)` undercounts real memory (a stripped newline
+# plus the str object's and deque node's own overhead), and a stream of
+# empty lines would otherwise never trip `_STREAM_BACKLOG_CAP` at all. One
+# constant so the put side and the three get sides can't drift apart.
+_QUEUE_ITEM_OVERHEAD = 64
+
 
 @dataclass
 class _StreamOutcome:
@@ -364,15 +372,16 @@ class _StreamOutcome:
     # direct-`anext` read.
     pump_error: Exception | None = None
     # Bytes of decoded lines the pump has put but the consumer hasn't yet
-    # processed: the pump adds `len(line)` on each put, the consumer
-    # subtracts it on each get it processes off the queue. One event loop,
-    # so no locking needed. The pump compares this against
-    # `_STREAM_BACKLOG_CAP` to decide whether to keep pumping.
+    # processed, plus `_QUEUE_ITEM_OVERHEAD` per item: the pump adds
+    # `len(line) + _QUEUE_ITEM_OVERHEAD` on each put, the consumer subtracts
+    # the same on each get it processes off the queue. One event loop, so no
+    # locking needed. The pump compares this against `_STREAM_BACKLOG_CAP` to
+    # decide whether to keep pumping.
     in_flight: int = 0
-    # Set the moment either the pump (backlog cap) or `_stream_events` (the
-    # per-line cap) has already killed the exec for a truncation, so the
-    # fallback kill-on-truncated check in `_stream_locked` doesn't fire a
-    # second time for a backlog that was already killed here.
+    # Set the moment the pump has killed the exec for a backlog-cap
+    # truncation, so the fallback kill-on-truncated check in `_stream_locked`
+    # - which handles the separate oversized-single-line case `_stream_events`
+    # detects - doesn't fire a second time for a backlog already killed here.
     killed: bool = False
 
 
@@ -473,7 +482,7 @@ async def _pump_events(
     try:
         async for line in events:
             queue.put_nowait(line)
-            outcome.in_flight += len(line)
+            outcome.in_flight += len(line) + _QUEUE_ITEM_OVERHEAD
             if outcome.in_flight > _STREAM_BACKLOG_CAP:
                 outcome.truncated = True
                 outcome.killed = True
@@ -513,11 +522,13 @@ async def _drain_events_after_deadline(
     slow-draining queue can't be mistaken for a still-running exec.
 
     `outcome.exited` true means an EXITED/FAILED event was already read ahead
-    of the deadline, a normal finish, so `outcome.timed_out` stays false and
-    the caller's terminal result reads `outcome.exit_code`. Otherwise the exec
-    is genuinely still running: `outcome.timed_out` is set and it is killed
-    best-effort immediately, before anything is flushed, so a chatty process
-    is silenced up front rather than while the drain below is still running.
+    of the deadline, a normal finish; `outcome.killed` true means the pump
+    already killed the exec for a backlog-cap truncation. Either way
+    `outcome.timed_out` stays false, and the caller's terminal result reads
+    `outcome.exit_code` in the former case. Otherwise the exec is genuinely
+    still running: `outcome.timed_out` is set and it is killed best-effort
+    immediately, before anything is flushed, so a chatty process is silenced
+    up front rather than while the drain below is still running.
 
     Two flushes follow, both bounded so this can't be held open indefinitely:
     first exactly what was already queued at the moment the deadline hit -
@@ -527,8 +538,8 @@ async def _drain_events_after_deadline(
     so a process still emitting output at least that often can't hold this
     open forever.
     """
-    outcome.timed_out = not outcome.exited
-    if outcome.timed_out:
+    outcome.timed_out = not (outcome.exited or outcome.killed)
+    if outcome.timed_out and not outcome.killed:
         try:
             await handle.kill()
         except MicrosandboxError:
@@ -546,7 +557,7 @@ async def _drain_events_after_deadline(
         if item is None:
             _raise_pump_error(outcome)
             return
-        outcome.in_flight -= len(item)
+        outcome.in_flight -= len(item) + _QUEUE_ITEM_OVERHEAD
         yield item
 
     loop = asyncio.get_running_loop()
@@ -562,7 +573,7 @@ async def _drain_events_after_deadline(
         if item is None:
             _raise_pump_error(outcome)
             return
-        outcome.in_flight -= len(item)
+        outcome.in_flight -= len(item) + _QUEUE_ITEM_OVERHEAD
         yield item
 
 
@@ -609,7 +620,7 @@ async def _stream_events_bounded(
         if item is None:
             _raise_pump_error(outcome)
             return
-        outcome.in_flight -= len(item)
+        outcome.in_flight -= len(item) + _QUEUE_ITEM_OVERHEAD
         yield item
 
 

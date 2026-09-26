@@ -796,6 +796,35 @@ async def test_pump_kills_and_truncates_past_the_backlog_cap(
     assert outcome.truncated
 
 
+async def test_pump_kills_and_truncates_on_a_stream_of_empty_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bare `len(line)` charge is 0 for an empty line, so a `\\n`-looping
+    exec (e.g. `yes ""`) would never trip `_STREAM_BACKLOG_CAP` and the pump
+    would buffer it forever; `_QUEUE_ITEM_OVERHEAD` must charge something per
+    item regardless of its length, so this still gets killed and truncated
+    the same way a byte-heavy backlog does."""
+    monkeypatch.setattr(sandbox_module, "_STREAM_BACKLOG_CAP", 100)
+    outcome = sandbox_module._StreamOutcome()
+
+    async def fake_events() -> AsyncIterator[str]:
+        for _ in range(1000):
+            yield ""
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    handle = _FakeExecHandle([])
+    pump = asyncio.create_task(
+        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+    )
+    await pump
+
+    assert outcome.truncated
+    assert outcome.killed
+    assert handle.kill_calls == 1
+    # the pump stopped well short of producing every line
+    assert queue.qsize() < 1000
+
+
 async def test_pump_never_kills_on_a_normal_finish() -> None:
     """A stream that finishes normally - EXITED read well under the backlog
     cap - must never reach for `kill`: only a timeout or a truncation does."""
@@ -825,4 +854,3 @@ async def test_pump_never_kills_on_a_normal_finish() -> None:
     assert not outcome.truncated
     assert not outcome.timed_out
     assert handle.kill_calls == 0
-    await pump
