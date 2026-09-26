@@ -697,6 +697,35 @@ def test_get_session_returns_own_session(agent_client) -> None:
     body = r.json()
     assert body["id"] == session_id
     assert body["monitors"] == []
+    assert body["live_message_id"] is None
+
+
+def test_get_session_live_message_id_tracks_the_streaming_message(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    message = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+    )
+    db.add(message)
+    db.commit()
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    assert body["live_message_id"] == str(message.id)
+
+
+def test_list_sessions_live_message_id_tracks_the_streaming_message(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    message = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+    )
+    db.add(message)
+    db.commit()
+
+    assert _session_row(agent_client, session_id)["live_message_id"] == str(message.id)
 
 
 def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
@@ -797,7 +826,13 @@ def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
     assert monitors[1]["run_status"] is None
 
 
-def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> None:
+def test_session_monitors_shows_a_fired_monitor_as_pending_until_delivered(
+    agent_client, db: Session
+) -> None:
+    """A settled (fired/expired) monitor stays in the monitors list, with its
+    settled state and ``settled_at``, until ``delivered_message_id`` is set --
+    it disappears only once the resume turn's event message actually claims
+    it, never merely on settling."""
     session_id = _create_session(agent_client)
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(agent_client.app, db, session_id, status=RunStatus.COMPLETED)
@@ -810,6 +845,90 @@ def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> No
         message="watching the run",
     )
     monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+
+    monitors = _session_row(agent_client, session_id)["monitors"]
+    assert [m["id"] for m in monitors] == [str(monitor.id)]
+    assert monitors[0]["state"] == "fired"
+    assert monitors[0]["settled_at"] is not None
+
+    monitor.delivered_message_id = uuid.uuid4()
+    db.commit()
+
+    assert _session_row(agent_client, session_id)["monitors"] == []
+
+
+def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
+    agent_client, app: FastAPI, db: Session, monkeypatch
+) -> None:
+    """A monitor fired before the user's next message must not wait on a
+    resume turn that will never come: opening that turn claims it inline
+    through `monitor_context`, stamping `delivered_message_id` with the new
+    turn's own prompt row, so the outcome reaches the model right away and
+    the monitor drops out of the session's `monitors` list for good instead
+    of showing "pending" forever."""
+    started: dict = {}
+    monkeypatch.setattr(
+        app.state.turns, "start", lambda spec: started.update(monitors=spec.monitors)
+    )
+
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(app, db, session_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+    assert _session_row(agent_client, session_id)["monitors"] != []
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "what happened?"},
+    )
+    assert r.status_code == 200
+
+    # The note delivery happened: the opened turn's own spec carried it.
+    assert len(started["monitors"]["notes"]) == 1
+    assert str(run.id) in started["monitors"]["notes"][0]
+
+    assert (
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()["monitors"]
+        == []
+    )
+    with new_session() as fresh:
+        refreshed = fresh.get(AgentMonitor, monitor.id)
+        assert refreshed is not None
+        prompt_row = fresh.scalars(
+            select(AgentMessage).where(
+                AgentMessage.session_id == uuid.UUID(session_id),
+                AgentMessage.role == "user",
+            )
+        ).one()
+        assert refreshed.delivered_message_id == prompt_row.id
+
+
+def test_session_monitors_drops_a_cleared_monitor(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(agent_client.app, db, session_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    monitor.state = MonitorState.CLEARED
+    monitor.settled_at = monitors_module.utcnow()
     db.commit()
 
     assert _session_row(agent_client, session_id)["monitors"] == []

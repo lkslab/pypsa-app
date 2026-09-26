@@ -56,6 +56,7 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
+    live_message_ids,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.turn_open import (
@@ -109,11 +110,14 @@ def list_sessions(
         {"project": FieldSpec(AgentSession.project_id, project_coercer)},
     )
     sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
-    monitors_by_session = active_monitors(db, [s.id for s in sessions])
+    session_ids = [s.id for s in sessions]
+    monitors_by_session = active_monitors(db, session_ids)
+    live_ids = live_message_ids(db, session_ids)
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
         response.monitors = monitors_by_session.get(session.id, [])
+        response.live_message_id = live_ids.get(session.id)
         responses.append(response)
     return responses
 
@@ -127,6 +131,7 @@ def get_session(
     session = _own_session(db, user, session_id)
     response = AgentSessionResponse.model_validate(session)
     response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
     return response
 
 

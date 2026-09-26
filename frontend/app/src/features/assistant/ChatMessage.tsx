@@ -11,7 +11,7 @@ import {
   Unplug,
   Workflow,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
@@ -48,7 +48,11 @@ function tokenTooltip(usage: AgentUsage): string {
   )
 }
 
-export function ChatMessage({
+/** Memoized so a stream flush that only changes the live turn's props leaves
+ * every other message's subtree untouched - the caller (ChatPane, SubagentView)
+ * is responsible for handing it the same `view`/`onRetry` identity across
+ * renders where nothing about that message changed. */
+export const ChatMessage = memo(function ChatMessage({
   view,
   onRetry,
   isLast,
@@ -149,7 +153,7 @@ export function ChatMessage({
       </MessageContent>
     </Message>
   )
-}
+})
 
 /** A system event, e.g. a settled run, task or subagent resuming the chat.
  * Only the first line renders here, full logs live on the run page. The text

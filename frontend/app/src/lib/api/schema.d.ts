@@ -3048,6 +3048,8 @@ export interface components {
             id: string;
             /** Instructions */
             instructions?: string | null;
+            /** Live Message Id */
+            live_message_id?: string | null;
             /** Model */
             model: string | null;
             /** Monitors */
@@ -3828,6 +3830,8 @@ export interface components {
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
+            /** Settled At */
+            settled_at?: string | null;
             /**
              * Started At
              * Format: date-time
