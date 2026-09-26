@@ -53,7 +53,7 @@ PyPSA App
 
 Admin routes (users, networks, projects, runs, backends, cache).
 
-- `backends.py`: Admin Snakedispatch-backend management.
+- `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `meta.py`: Admin meta endpoints (permission catalogue).
 - `networks.py`: Admin network management routes (bypasses project-membership rules).

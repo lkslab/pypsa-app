@@ -28,10 +28,10 @@ from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     utcnow,
 )
 from pypsa_app.backend.observability.correlation import bound
@@ -209,7 +209,7 @@ def _resolve_backend(backend_id: uuid.UUID) -> ComputeBackend:
     ``compute_backend_for`` rather than the registry.
     """
     with new_session() as db:
-        backend = db.get(SnakedispatchBackend, backend_id)
+        backend = db.get(ComputeBackendRow, backend_id)
     if backend is None:
         msg = f"backend {backend_id} no longer exists"
         raise RunNotFoundError(msg)

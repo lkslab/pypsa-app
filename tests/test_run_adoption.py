@@ -22,10 +22,10 @@ import pytest
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.runs import reconcile, storage
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
@@ -97,7 +97,7 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     exactly what a restart leaves: registered project at ``workdir``, real
     backend row, ``created_at`` past the submit-visibility lag."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}", path=str(workdir))
-    backend_row = SnakedispatchBackend(
+    backend_row = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,

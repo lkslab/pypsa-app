@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
@@ -27,8 +27,8 @@ def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
 
 
-def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH)
+def add_backend(db: Session, name: str = "local") -> ComputeBackendRow:
+    b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b
@@ -193,7 +193,7 @@ def test_put_allowlist_unknown_user_is_404_and_unchanged(
 
 def test_registry_registers_and_returns_a_backend(app: FastAPI) -> None:
     registry = BackendRegistry()
-    row = SnakedispatchBackend(id=uuid.uuid4(), name="local", type=BackendType.LOCAL)
+    row = ComputeBackendRow(id=uuid.uuid4(), name="local", type=BackendType.LOCAL)
 
     registry.register(row)
 

@@ -56,7 +56,7 @@ backend_allowlist = Table(
     Column(
         "backend_id",
         Uuid,
-        ForeignKey("snakedispatch_backends.id", ondelete="CASCADE"),
+        ForeignKey("compute_backends.id", ondelete="CASCADE"),
         primary_key=True,
     ),
 )
@@ -74,15 +74,15 @@ class BackendType(enum.StrEnum):
     SLURM_SSH = "slurm-ssh"
 
 
-class SnakedispatchBackend(Base):
-    """A registered Snakedispatch execution backend.
+class ComputeBackendRow(Base):
+    """A registered compute backend (`local` or `slurm-ssh`).
 
     A backend with no ``allowlist_users`` rows is open to every active
     member; one or more rows restrict it to admins plus the listed users
     (see ``services/runs/dispatch.get_user_backends``).
     """
 
-    __tablename__ = "snakedispatch_backends"
+    __tablename__ = "compute_backends"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
@@ -665,10 +665,10 @@ class Run(Base):
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("snakedispatch_backends.id", ondelete="SET NULL"),
+        ForeignKey("compute_backends.id", ondelete="SET NULL"),
         index=True,
     )
-    backend: Mapped["SnakedispatchBackend | None"] = relationship(
+    backend: Mapped["ComputeBackendRow | None"] = relationship(
         foreign_keys=[backend_id]
     )
     # Every run lives in a project, so this cascades with it rather than
@@ -713,7 +713,7 @@ class Run(Base):
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
 
-    # Job metadata (synced from Snakedispatch)
+    # Job metadata (synced from the backend)
     git_sha: Mapped[str | None] = mapped_column(String(40))
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)

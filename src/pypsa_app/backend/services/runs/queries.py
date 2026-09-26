@@ -23,11 +23,11 @@ from pypsa_app.backend.filters import (
     project_coercer,
 )
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Project,
     ProjectRole,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.pagination import (
@@ -124,7 +124,7 @@ def _build_run_field_map(db: Session) -> FieldMap:
         "workflow": FieldSpec(Run.workflow, str),
         "configfile": FieldSpec(Run.configfile, str),
         "backend": FieldSpec(
-            Run.backend_id, name_to_id(db, SnakedispatchBackend, "name", "backend")
+            Run.backend_id, name_to_id(db, ComputeBackendRow, "name", "backend")
         ),
         "project": FieldSpec(Run.project_id, project_coercer),
     }
@@ -157,9 +157,9 @@ def _run_filter_options(
         "configfiles": distinct(Run.configfile),
         "backends": (
             db.scalars(
-                select(SnakedispatchBackend)
-                .where(SnakedispatchBackend.id.in_(backend_ids))
-                .order_by(SnakedispatchBackend.name)
+                select(ComputeBackendRow)
+                .where(ComputeBackendRow.id.in_(backend_ids))
+                .order_by(ComputeBackendRow.name)
             ).all()
             if backend_ids
             else None

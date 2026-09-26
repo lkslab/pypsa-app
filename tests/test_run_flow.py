@@ -24,11 +24,11 @@ from prefect.exceptions import TerminationSignal
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunJobStatus,
     RunStatus,
-    SnakedispatchBackend,
     utcnow,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -84,8 +84,8 @@ def _make_clone_dir(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
-def _backend(db: Session) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(
+def _backend(db: Session) -> ComputeBackendRow:
+    backend = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,
@@ -96,7 +96,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
 
 
 def _queued_run(
-    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+    db: Session, project: Project, backend: ComputeBackendRow, **kwargs: object
 ) -> Run:
     flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
@@ -781,7 +781,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
 
 
 def _running_run(
-    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+    db: Session, project: Project, backend: ComputeBackendRow, **kwargs: object
 ) -> Run:
     """A RUNNING row with no flow run behind it, as a dead worker leaves one."""
     run = Run(

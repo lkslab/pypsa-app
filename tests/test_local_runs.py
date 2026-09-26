@@ -33,10 +33,10 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.services.runs import storage
@@ -100,15 +100,13 @@ def _materialize_clone(project: Project, origin: Path) -> None:
     )
 
 
-def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     existing = db.scalar(
-        select(SnakedispatchBackend).where(
-            SnakedispatchBackend.type == BackendType.LOCAL
-        )
+        select(ComputeBackendRow).where(ComputeBackendRow.type == BackendType.LOCAL)
     )
     if existing:
         return existing
-    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, is_active=True)
+    backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)

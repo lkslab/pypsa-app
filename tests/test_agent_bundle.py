@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     MonitorKind,
     MonitorState,
     Project,
@@ -36,7 +37,6 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -281,9 +281,9 @@ def add_user(
 
 def _add_backend(
     db: Session, name: str = "local", *, local: bool = True
-) -> SnakedispatchBackend:
+) -> ComputeBackendRow:
     type_ = BackendType.LOCAL if local else BackendType.SLURM_SSH
-    backend = SnakedispatchBackend(name=name, type=type_, is_active=True)
+    backend = ComputeBackendRow(name=name, type=type_, is_active=True)
     db.add(backend)
     db.commit()
     return backend

@@ -18,10 +18,10 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
@@ -37,8 +37,8 @@ def app(app_factory) -> FastAPI:
 
 def add_backend(
     db: Session, name: str = "local", *, type_: BackendType = BackendType.SLURM_SSH
-) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, type=type_)
+) -> ComputeBackendRow:
+    b = ComputeBackendRow(name=name, type=type_)
     db.add(b)
     db.commit()
     return b

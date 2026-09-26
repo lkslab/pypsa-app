@@ -196,7 +196,7 @@ caller is demoting or removing themselves as the sole remaining owner.
 ## Compute backend access
 
 `services/runs/dispatch.py::get_user_backends` is the single source of which
-`SnakedispatchBackend` rows a user may run against, and both the listing route
+`ComputeBackendRow`s a user may run against, and both the listing route
 (`GET /api/v1/runs/backends`) and run creation (`POST /api/v1/runs/`, via
 `resolve_run_target`) call it rather than querying backends directly:
 

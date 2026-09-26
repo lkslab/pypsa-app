@@ -47,7 +47,7 @@ export type DialogRequest =
   | { kind: "deleteSession"; id: string; label: string; admin?: boolean }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  /** Admin-only: edit which users may use a snakedispatch backend. */
+  /** Admin-only: edit which users may use a compute backend. */
   | { kind: "backendAllowlist"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }

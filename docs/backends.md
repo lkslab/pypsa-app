@@ -17,7 +17,7 @@ exist fails boot outright; leaving it unset and having no file at the default lo
 not, it just means zero backends configured (server mode with `RUN_RUNTIME=disabled`) or
 the local sentinel alone (local mode, or server mode with a `RUN_RUNTIME` configured).
 
-At boot, every parsed entry is upserted into the `snakedispatch_backends` table by `name`:
+At boot, every parsed entry is upserted into the `compute_backends` table by `name`:
 a name that already has a row updates its type and flips `is_active` back on, a new
 name inserts an active row, and a row whose name is no longer present in the file is
 deactivated (`is_active = False`), never deleted -- a run that still points at it keeps a
@@ -115,7 +115,7 @@ installation reachable at `pixi_path`, and a `remote_root` writable by `user`.
 
 ## Health probing and boot behavior
 
-Boot never probes a configured backend: a `slurm-ssh` entry gets its `snakedispatch_backends`
+Boot never probes a configured backend: a `slurm-ssh` entry gets its `compute_backends`
 row from the file alone, appears in `GET /api/v1/runs/backends`, and a user with access to it
 can create a run against it, whether or not the login node is actually reachable right now.
 That run is accepted and queued; it only fails once the run flow actually reaches the host,

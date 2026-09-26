@@ -58,8 +58,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import (
         AgentSession,
+        ComputeBackendRow,
         Project,
-        SnakedispatchBackend,
         User,
     )
     from pypsa_app.backend.referee.bundle import Invocation
@@ -392,7 +392,7 @@ async def ensure_baseline(
     user: User,
     session: AgentSession,
     project: Project,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
     model: ModelName,
     variant: str,
 ) -> tuple[Run, bool]:

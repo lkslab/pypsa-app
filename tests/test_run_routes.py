@@ -26,6 +26,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     MonitorKind,
     Network,
     Project,
@@ -35,7 +36,6 @@ from pypsa_app.backend.models import (
     RunJobCache,
     RunJobStatus,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserStatus,
 )
@@ -67,12 +67,12 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def backend(db: Session) -> SnakedispatchBackend:
+def backend(db: Session) -> ComputeBackendRow:
     """One shared backend row: RunSummary serializes it as required."""
-    existing = db.scalar(select(SnakedispatchBackend))
+    existing = db.scalar(select(ComputeBackendRow))
     if existing:
         return existing
-    b = SnakedispatchBackend(name="local", type=BackendType.SLURM_SSH)
+    b = ComputeBackendRow(name="local", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b
@@ -409,8 +409,8 @@ def test_get_run_monitored_matches_the_list_value(app: FastAPI, db: Session) -> 
     assert listed[str(run.id)] is True
 
 
-def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
+def _add_hpc_backend(db: Session) -> ComputeBackendRow:
+    b = ComputeBackendRow(
         name=f"hpc-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,
@@ -606,15 +606,15 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 # --- local-backend creation: dispatches the run flow ----------------------
 
 
-def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", type=BackendType.LOCAL, is_active=True)
+def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
+    b = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
     return b
 
 
-def add_allowlist_row(db: Session, backend: SnakedispatchBackend, user: User) -> None:
+def add_allowlist_row(db: Session, backend: ComputeBackendRow, user: User) -> None:
     backend.allowlist_users.append(user)
     db.commit()
 
@@ -719,9 +719,7 @@ def test_admin_uses_a_restricted_backend_without_being_allowlisted(
 def test_inactive_backend_stays_hidden_regardless_of_allowlist(
     app: FastAPI, db: Session
 ) -> None:
-    backend = SnakedispatchBackend(
-        name="off", type=BackendType.SLURM_SSH, is_active=False
-    )
+    backend = ComputeBackendRow(name="off", type=BackendType.SLURM_SSH, is_active=False)
     db.add(backend)
     db.commit()
     member = add_user(db)
@@ -885,7 +883,7 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
 # --- a backend with no registered adapter refuses at request time --------
 
 
-def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
+def add_slurm_ssh_backend(db: Session) -> ComputeBackendRow:
     """An active row added straight to the DB, bypassing ``sync_backends`` and
     the lifespan's ``BackendRegistry.load``: the app's registry, built once at
     startup, never sees it. A row synced from a declared backends-file entry
@@ -894,7 +892,7 @@ def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
     exercises neither path, only the simpler "never registered at all" gap a
     run request against an unknown backend id hits either way.
     """
-    b = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
+    b = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
     return b
@@ -923,13 +921,11 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
 # --- HPC-backend creation: dispatches the run flow -----------------------
 
 
-def add_hpc_backend(
-    app: FastAPI, db: Session, name: str = "hpc"
-) -> SnakedispatchBackend:
+def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBackendRow:
     """Registers through the live registry, so `compute_backend_for` must
     already be patched (`backend_registry_module`, not just `run_flow`'s own
     import of it) by the time a caller reaches this."""
-    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH, is_active=True)
+    b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -1352,11 +1348,11 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
     return project
 
 
-def remote_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+def remote_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     """Registers through the live registry, so a caller must already have
     patched `backend_registry_module.compute_backend_for` (this row is not
     the local sentinel, and no backends file declares it)."""
-    b = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH)
+    b = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)

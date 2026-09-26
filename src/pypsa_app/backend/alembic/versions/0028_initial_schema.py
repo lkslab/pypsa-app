@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0027
+Revision ID: 0028
 Revises:
-Create Date: 2026-09-26 21:33:25.509317
+Create Date: 2026-09-26 22:19:20.340381
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0027"
+revision: str = "0028"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -36,6 +36,27 @@ def upgrade() -> None:
         unique=True,
         sqlite_where=sa.text("is_default = 1"),
         postgresql_where=sa.text("is_default"),
+    )
+    op.create_table(
+        "compute_backends",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("type", sa.String(length=32), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=True,
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name"),
     )
     op.create_table(
         "projects",
@@ -88,27 +109,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("key"),
     )
     op.create_table(
-        "snakedispatch_backends",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("type", sa.String(length=32), nullable=False),
-        sa.Column("is_active", sa.Boolean(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=True,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=True,
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("name"),
-    )
-    op.create_table(
         "users",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("username", sa.String(length=255), nullable=False),
@@ -139,7 +139,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=False),
         sa.ForeignKeyConstraint(
-            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
+            ["backend_id"], ["compute_backends.id"], ondelete="CASCADE"
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "backend_id"),
@@ -409,7 +409,7 @@ def upgrade() -> None:
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
         sa.ForeignKeyConstraint(
-            ["backend_id"], ["snakedispatch_backends.id"], ondelete="SET NULL"
+            ["backend_id"], ["compute_backends.id"], ondelete="SET NULL"
         ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),

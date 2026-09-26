@@ -30,10 +30,10 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -125,10 +125,10 @@ def add_run(
     return run
 
 
-def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]:
+def add_project_and_backend(db: Session) -> tuple[Project, ComputeBackendRow]:
     """A project (for the probe's workdir) and a backend row to resolve."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
-    backend = SnakedispatchBackend(
+    backend = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,
@@ -1084,7 +1084,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "cluster")
+            select(ComputeBackendRow).where(ComputeBackendRow.name == "cluster")
         ).one()
         assert row.type == BackendType.SLURM_SSH
         assert row.is_active is True
@@ -1104,7 +1104,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         ratelimit_enabled=False,
     )
     with new_session() as db:
-        db.add(SnakedispatchBackend(name="stale", type=BackendType.SLURM_SSH))
+        db.add(ComputeBackendRow(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
     monkeypatch.setattr(
         main_module,
@@ -1119,7 +1119,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "stale")
+            select(ComputeBackendRow).where(ComputeBackendRow.name == "stale")
         ).one()
         assert row.is_active is False
 
@@ -1187,8 +1187,8 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(
-                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
+            select(ComputeBackendRow).where(
+                ComputeBackendRow.name == LOCAL_BACKEND_NAME
             )
         ).one()
         assert row.type == BackendType.LOCAL
@@ -1228,8 +1228,8 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(
-                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
+            select(ComputeBackendRow).where(
+                ComputeBackendRow.name == LOCAL_BACKEND_NAME
             )
         ).one()
         assert row.is_active is False

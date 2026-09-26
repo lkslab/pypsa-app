@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import SnakedispatchBackend, User
+    from pypsa_app.backend.models import ComputeBackendRow, User
     from pypsa_app.backend.referee.bundle import ModelName
 
 logger = logging.getLogger(__name__)
@@ -212,7 +212,7 @@ async def submit_bundle(
     user: User,
     session: AgentSession,
     project: Project,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
 ) -> tuple[Run, int]:
     """Gate the session's bundle, materialize its run, and dispatch it.
 

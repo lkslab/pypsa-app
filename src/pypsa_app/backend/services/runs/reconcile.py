@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from prefect.client.schemas.objects import FlowRun
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
+from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus, utcnow
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import PendingCallback, pending_callback
@@ -340,7 +340,7 @@ def _probe_candidates(
             dead.append(candidate.run_id)
             continue
         with new_session() as db:
-            backend_row = db.get(SnakedispatchBackend, candidate.backend_id)
+            backend_row = db.get(ComputeBackendRow, candidate.backend_id)
         if backend_row is None:
             dead.append(candidate.run_id)
             continue

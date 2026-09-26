@@ -8,7 +8,7 @@ wraps `runbox.backend.ShellBackend` in-process, over whichever runtime
 the app's `RUN_*` settings name, for the `local` sentinel backend in either
 deployment mode. `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
 drives a Slurm cluster over SSH for a `slurm-ssh` backend. `compute_backend_for`
-is the one place a `SnakedispatchBackend` row becomes one or the other.
+is the one place a `ComputeBackendRow` becomes one or the other.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Protocol
 from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.settings import settings
 from runbox.control import validate_job_id as _validate_job_id_format
 
@@ -163,8 +163,8 @@ def require_valid_job_id(job_id: str) -> None:
         raise ComputeError(422, str(exc)) from exc
 
 
-def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
-    """The `ComputeBackend` for a `SnakedispatchBackend` row, matched on its type.
+def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
+    """The `ComputeBackend` for a `ComputeBackendRow` row, matched on its type.
 
     `local` builds the in-process adapter, `slurm-ssh` the SSH one built
     from its matching entry in `settings.backends_file_path`.

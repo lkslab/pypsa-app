@@ -5301,7 +5301,7 @@
         "type": "null"
        }
       ],
-      "description": "Snakedispatch backend that executes this run. Required when more than one backend is active.",
+      "description": "Compute backend that executes this run. Required when more than one backend is active.",
       "title": "Backend Id"
      },
      "callback_url": {
@@ -7663,7 +7663,7 @@
   },
   "/api/v1/admin/backends": {
    "get": {
-    "description": "List all registered Snakedispatch backends.",
+    "description": "List all registered compute backends.",
     "operationId": "list_backends_api_v1_admin_backends_get",
     "responses": {
      "200": {
@@ -13906,7 +13906,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over Snakedispatch's HTTP routes for anything else.",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

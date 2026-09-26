@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     MonitorKind,
     MonitorState,
     Network,
@@ -40,7 +41,6 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
-    SnakedispatchBackend,
     TaskOwner,
     User,
     UserRole,
@@ -1625,10 +1625,8 @@ def test_version_reports_agent_ready(agent_client) -> None:
 # --- back-channel run endpoints -------------------------------------------
 
 
-def _add_backend(
-    app: FastAPI, db: Session, name: str = "local"
-) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH)
+def _add_backend(app: FastAPI, db: Session, name: str = "local") -> ComputeBackendRow:
+    b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -1788,7 +1786,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
+    local_backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -1856,7 +1854,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     repo = local_git_origin()
     project.path = repo
     db.commit()
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
+    local_backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -1988,7 +1986,7 @@ def test_agent_run_picks_the_local_backend_when_ambiguous(
     origin = local_git_origin()
     token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    local_backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
+    local_backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
     db.add(local_backend)
     db.commit()
     agent_client.app.state.backend_registry.register(local_backend)
@@ -2024,7 +2022,7 @@ def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
-    backend = SnakedispatchBackend(
+    backend = ComputeBackendRow(
         name="cluster", type=BackendType.SLURM_SSH, is_active=True
     )
     db.add(backend)

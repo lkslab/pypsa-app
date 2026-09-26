@@ -26,13 +26,13 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     MonitorKind,
     Project,
     ProjectMember,
     ProjectRole,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -273,9 +273,9 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _add_backend(
     db: Session, name: str = "local", *, local: bool = True
-) -> SnakedispatchBackend:
+) -> ComputeBackendRow:
     type_ = BackendType.LOCAL if local else BackendType.SLURM_SSH
-    backend = SnakedispatchBackend(name=name, type=type_, is_active=True)
+    backend = ComputeBackendRow(name=name, type=type_, is_active=True)
     db.add(backend)
     db.commit()
     return backend
