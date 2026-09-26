@@ -9,9 +9,14 @@
  * `start` awaits the caller's own `flush` (the report's pending debounced
  * save, handed in by `ReportEditor` from `useReportDoc`) before firing the
  * run mutation, so a run always executes the bytes the editor currently
- * holds rather than whatever the server had before the last keystroke.
+ * holds rather than whatever the server had before the last keystroke. When
+ * that flush resolves `false` (the save never landed — a network failure, a
+ * server error, or a 409 that adopted someone else's copy instead), `start`
+ * skips the run mutation entirely: the existing save-error toast/chip is
+ * already the user's feedback for that, and running would otherwise execute
+ * stale server bytes while the UI claims the save failed.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Editor, EditorEvents } from "@tiptap/core"
 import { useReportOutputs, useRunReport, useStopReportRun } from "@/lib/api/queries"
 import { bindCells, CellRunContext, cellHash, collectCellCodes, type CellRunState } from "./cell-bindings"
@@ -34,8 +39,9 @@ export function CellRunProvider({
   reportId: string
   editor: Editor
   /** The report's own `flush` (from `useReportDoc`), awaited by `start`
-   *  before it fires the run mutation. */
-  flush: () => Promise<void>
+   *  before it fires the run mutation. Resolves `false` when the save did
+   *  not go through, which `start` treats as a reason to skip the run. */
+  flush: () => Promise<boolean>
   children: ReactNode
 }) {
   const [hashes, setHashes] = useState<string[]>([])
@@ -80,9 +86,29 @@ export function CellRunProvider({
   const runMutation = useRunReport()
   const stopMutation = useStopReportRun()
 
+  // True from the click through the awaited flush and the run mutation's own
+  // request, so a second click in that window (before the outputs refetch
+  // reports `isRunning`) sees the button already disabled instead of posting
+  // a second run. A ref, not just the state below, guards `start` itself:
+  // two clicks dispatched close enough together can both run before React
+  // re-renders the disabled button, so the state flip alone isn't enough to
+  // keep the second one from ever calling `flush`/`mutate` at all.
+  const starting = useRef(false)
+  const [isFlushingForRun, setIsFlushingForRun] = useState(false)
+
   const start = useCallback(
     (upto?: number) => {
-      void flush().then(() => runMutation.mutate({ reportId, upto }))
+      if (starting.current) return
+      starting.current = true
+      setIsFlushingForRun(true)
+      void flush()
+        .then((saved) => {
+          if (saved) runMutation.mutate({ reportId, upto })
+        })
+        .finally(() => {
+          starting.current = false
+          setIsFlushingForRun(false)
+        })
     },
     [flush, runMutation, reportId],
   )
@@ -90,9 +116,12 @@ export function CellRunProvider({
     stopMutation.mutate(reportId)
   }, [stopMutation, reportId])
 
+  const isStarting = isFlushingForRun || runMutation.isPending
+  const isStopping = stopMutation.isPending
+
   const value = useMemo<CellRunState>(
-    () => ({ bindings, run, isRunning, start, stop }),
-    [bindings, run, isRunning, start, stop],
+    () => ({ bindings, run, isRunning, isStarting, isStopping, start, stop }),
+    [bindings, run, isRunning, isStarting, isStopping, start, stop],
   )
 
   return <CellRunContext.Provider value={value}>{children}</CellRunContext.Provider>

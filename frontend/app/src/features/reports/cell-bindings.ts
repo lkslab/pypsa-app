@@ -137,8 +137,16 @@ export interface CellRunState {
   bindings: CellBinding[]
   run: ReportRun | null | undefined
   isRunning: boolean
+  /** True from the moment `start` is called (flushing the pending save)
+   *  through the run mutation's own request, so a double-click can't post
+   *  two runs in the gap before the outputs refetch reports `isRunning`. */
+  isStarting: boolean
+  /** True while the stop mutation's own request is in flight. */
+  isStopping: boolean
   /** Flushes the pending save, then starts a run. `upto` is a 0-based
-   *  document cell index (a prefix run); absent runs every cell. */
+   *  document cell index (a prefix run); absent runs every cell. Skips the
+   *  run entirely when the flush's save did not go through, the save-error
+   *  chip is the user feedback for that, not a second toast here. */
   start: (upto?: number) => void
   /** Stops the live run. A no-op server-side when nothing is running. */
   stop: () => void
@@ -154,6 +162,8 @@ const UNBOUND_STATE: CellRunState = {
   bindings: [],
   run: undefined,
   isRunning: false,
+  isStarting: false,
+  isStopping: false,
   start: () => {},
   stop: () => {},
 }

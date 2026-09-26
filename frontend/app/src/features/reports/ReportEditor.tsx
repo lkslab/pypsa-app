@@ -119,7 +119,7 @@ function ReportEditorBody({
   saveError: string | null
   retry: () => void
 }) {
-  const { run, isRunning, start, stop } = useCellRun()
+  const { run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
   const clearOutputs = useClearReportOutputs()
 
   return (
@@ -129,7 +129,7 @@ function ReportEditorBody({
         actions={
           <>
             {editable && (
-              <Button variant="ghost" size="sm" disabled={isRunning} onClick={() => start()}>
+              <Button variant="ghost" size="sm" disabled={isRunning || isStarting} onClick={() => start()}>
                 <Play className="size-4" />
                 Run all
               </Button>
@@ -237,7 +237,7 @@ function ReportEditorBody({
           <span>
             Running cell {Math.min(run.index + 1, run.total)} of {run.total}
           </span>
-          <Button variant="ghost" size="xs" onClick={stop}>
+          <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop
           </Button>
         </div>

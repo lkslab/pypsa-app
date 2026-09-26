@@ -53,8 +53,13 @@ export interface ReportDoc {
   rename: (name: string) => void
   /** Fires any pending debounce and awaits the save chain, so a caller (a
    *  run) that reads the editor's saved bytes right after this resolves never
-   *  races the debounce that would otherwise still be waiting to send them. */
-  flush: () => Promise<void>
+   *  races the debounce that would otherwise still be waiting to send them.
+   *  Resolves to whether the save actually landed: a network failure, a
+   *  server error, or a 409 that adopted someone else's copy instead all
+   *  resolve `false` (the existing save-error toast/chip is the user
+   *  feedback for that; a caller must not act as though its own edit made
+   *  it to the server), a report with nothing pending resolves `true`. */
+  flush: () => Promise<boolean>
   isLoading: boolean
   error: unknown
   refetch: () => void
@@ -111,7 +116,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
   // cleanup in the same synchronous pass that calls `flush`, so a snapshot
   // taken here, after that destroy has already happened, would read nothing.
   const send = useCallback(
-    async (meta: ReportResponse, markdown: string, generation: number) => {
+    async (meta: ReportResponse, markdown: string, generation: number): Promise<boolean> => {
       if (generation !== conflictGen.current) {
         // A conflict adopted the server's copy after this save was queued but
         // before its turn came up. Drop it rather than send it, the stash and
@@ -119,7 +124,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         // dropped edit is not a clean save, so the beat must not claim it is.
         setSaveError("This report changed elsewhere. A later edit was not saved.")
         markDirty(tabKey({ kind: "report", reportId: meta.id }))
-        return
+        return false
       }
       try {
         // The token, read fresh here rather than off the `meta` this save was
@@ -139,6 +144,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         setSaveError(null)
         clearStash(meta.id)
         clearDirty(tabKey({ kind: "report", reportId: meta.id }))
+        return true
       } catch (thrown) {
         if (thrown instanceof ReportConflictError && thrown.current) {
           conflictGen.current += 1
@@ -180,7 +186,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
           setSaveError(null)
           markDirty(tabKey({ kind: "report", reportId: server.id }))
           toast.warning("This report was changed elsewhere — reloaded the newer version.")
-          return
+          return false
         }
         // This branch runs even after the tab unmounted, which is what makes the
         // stash sufficient, every path that can lose edits comes through here.
@@ -201,16 +207,19 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
           id: `report-save-${meta.id}`,
           action: target ? { label: "Open report", onClick: () => navigate(target) } : undefined,
         })
+        return false
       }
     },
     [apply, navigate],
   )
 
   // One save at a time, so the next one always sees the token the last one got.
+  // Also doubles as the last known save outcome: nothing pending resolves the
+  // way the previous send left it (`true` before any save has ever run).
   // `timer`/`pending` are hoisted above `send`, declared with `saveRef` above.
-  const chain = useRef<Promise<void>>(Promise.resolve())
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true))
 
-  const flush = useCallback(() => {
+  const flush = useCallback((): Promise<boolean> => {
     if (!pending.current) return chain.current
     pending.current = false
     if (timer.current) clearTimeout(timer.current)

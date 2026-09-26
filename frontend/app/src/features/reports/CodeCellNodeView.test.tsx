@@ -28,7 +28,7 @@ function mount(markdown: string, editable = true) {
   const editor = newReportEditor({ content: markdown, editable })
   const utils = render(
     <QueryClientProvider client={testQueryClient()}>
-      <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve()}>
+      <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve(true)}>
         <EditorContent editor={editor} />
       </CellRunProvider>
     </QueryClientProvider>,

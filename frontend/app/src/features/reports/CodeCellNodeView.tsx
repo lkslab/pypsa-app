@@ -117,8 +117,8 @@ function renderOutput(output: Record<string, unknown>, key: number) {
   }
 }
 
-export function CodeCellNodeView({ editor, getPos, selected, node, deleteNode }: ReactNodeViewProps) {
-  const { bindings, start, isRunning } = useCellRun()
+export function CodeCellNodeView({ editor, getPos, selected, deleteNode }: ReactNodeViewProps) {
+  const { bindings, start, isRunning, isStarting } = useCellRun()
   // Counts only top-level fences (direct children of `doc`), the same rule
   // `collectCellCodes` and the node-view factory (`doc/code-block.ts`) apply,
   // so this ordinal, the provider's bindings array and the backend's
@@ -141,12 +141,6 @@ export function CodeCellNodeView({ editor, getPos, selected, node, deleteNode }:
   const state: CellState = binding?.state ?? "none"
   const outputs = binding?.outputs ?? []
 
-  // Belt and suspenders: `addNodeView` only ever renders this view for a
-  // real top-level `{python}` fence, but a mid-transaction language flip
-  // (`updateAttributes`) can hand a stale node through before ProseMirror
-  // remounts, and rendering the cell pill/chrome off that would be wrong.
-  if (!isCellLanguage(node.attrs.language as string | null)) return null
-
   return (
     <NodeViewWrapper data-type="codeCell" data-cell-state={state} className="relative">
       {selected && editor.isEditable && (
@@ -155,7 +149,7 @@ export function CodeCellNodeView({ editor, getPos, selected, node, deleteNode }:
             variant="ghost"
             size="xs"
             shape="pill"
-            disabled={isRunning || ordinal === null}
+            disabled={isRunning || isStarting || ordinal === null}
             onClick={() => {
               if (ordinal !== null) start(ordinal - 1)
             }}
