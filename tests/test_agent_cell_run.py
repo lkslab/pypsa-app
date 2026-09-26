@@ -4,6 +4,7 @@ plus the POST /cells/run route's NDJSON stream and disabled-runtime refusal."""
 
 import asyncio
 import hashlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -14,8 +15,9 @@ from fastapi.testclient import TestClient
 
 import agent.main as agent_main
 from agent.cell_run import CellSpec, run_cells
-from agent.executor import LocalExecutor, SandboxBusyError
+from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.schemas import ExecConfig, ProjectDirInfo, ProjectNetworkInfo
+from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
 FIGURE_CODE = (
@@ -54,14 +56,32 @@ def _project(workdir: Path, **overrides: Any) -> ProjectDirInfo:
 
 
 async def _collect(
-    executor: Any, *, cells: list[CellSpec], project: ProjectDirInfo
+    executor: Any, *, cells: list[CellSpec], project: ProjectDirInfo, **overrides: Any
 ) -> list[dict]:
     return [
         event
         async for event in run_cells(
-            executor, cells=cells, exec_config=_exec_config(), project=project
+            executor,
+            cells=cells,
+            exec_config=_exec_config(**overrides),
+            project=project,
         )
     ]
+
+
+class _BareIntLineExecutor:
+    """A stub `Executor` whose stream emits a bare-int NDJSON line ahead of
+    its terminal `ExecResult`, standing in for a driver line that isn't a
+    JSON object - without needing a real subprocess to produce one."""
+
+    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
+        raise NotImplementedError
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        yield "1"
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
 
 
 async def test_three_cell_fixture_prints_figures_then_stops_on_error(
@@ -144,6 +164,158 @@ async def test_run_stops_at_first_error(tmp_path: Path) -> None:
     assert events[-1]["outcome"] == "error"
 
 
+async def test_raw_fd1_write_does_not_corrupt_the_ndjson_stream(
+    tmp_path: Path,
+) -> None:
+    """A cell writing straight to the raw fd 1 (bypassing `sys.stdout`, so
+    `capture_output` never sees it) must not splice into the protocol
+    stream: the next cell's own NDJSON line still has to parse."""
+    raw_write_code = "import os\nos.write(1, b'partial')\n"
+    cells = [_cell(0, raw_write_code), _cell(1, PRINT_CODE)]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    assert [e["event"] for e in events] == ["cell", "cell", "end"]
+    assert events[0]["ok"] is True
+    assert events[1]["ok"] is True
+    assert events[1]["index"] == 1
+    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+
+
+async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
+    tmp_path: Path,
+) -> None:
+    """A subprocess a cell launches inherits fd 1 by default; it must land
+    on the stderr side (post-dup2), not splice into the protocol stream."""
+    subprocess_code = "import subprocess\nsubprocess.run(['echo', 'hi'])\n"
+    cells = [_cell(0, subprocess_code), _cell(1, PRINT_CODE)]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    assert [e["event"] for e in events] == ["cell", "cell", "end"]
+    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+
+
+async def test_bare_int_line_is_skipped_not_a_crash(tmp_path: Path) -> None:
+    """`json.loads` on a driver line can return a non-dict (`json.loads("1")`
+    is `1`); `parsed.get("ok")` would raise AttributeError on that. It must
+    instead be treated like a malformed line: logged, skipped, and counted
+    as a missing report."""
+    cells = [_cell(0, PRINT_CODE)]
+
+    events = [
+        event
+        async for event in run_cells(
+            _BareIntLineExecutor(),
+            cells=cells,
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+        )
+    ]
+
+    assert [e["event"] for e in events] == ["end"]
+    assert events[-1]["outcome"] == "error"
+
+
+async def test_os_exit_zero_reports_error_not_done(tmp_path: Path) -> None:
+    """A cell that tears the whole process down (`os._exit(0)`) never gets
+    to write its NDJSON line - zero cell events for one requested cell must
+    not read as `done`."""
+    cells = [_cell(0, "import os\nos._exit(0)\n")]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    assert not any(e["event"] == "cell" for e in events)
+    assert events[-1]["outcome"] == "error"
+
+
+async def test_syntax_error_cell_yields_clean_error_no_ansi(tmp_path: Path) -> None:
+    bad_code = "def f(:\n    pass\n"
+    cells = [_cell(0, bad_code)]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    cell0 = events[0]
+    assert cell0["ok"] is False
+    error_outputs = [o for o in cell0["outputs"] if o["output_type"] == "error"]
+    assert len(error_outputs) == 1
+    assert "SyntaxError" in error_outputs[0]["ename"]
+    for output in cell0["outputs"]:
+        if output["output_type"] == "stream":
+            assert "\x1b[" not in output["text"]
+    assert events[-1]["outcome"] == "error"
+
+
+async def test_history_disabled_creates_no_sqlite_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+
+    events = await _collect(
+        LocalExecutor(), cells=[_cell(0, PRINT_CODE)], project=_project(workdir)
+    )
+
+    assert events[-1]["outcome"] == "done"
+    assert list(home.rglob("*.sqlite")) == []
+
+
+async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> None:
+    """A repr with a side effect (here, a counter) must run exactly once:
+    formatting the execute_result a second time after the capture window
+    closed both duplicates the side effect and, before fd separation, could
+    print straight into the protocol stream."""
+    define_code = (
+        "class R:\n"
+        "    calls = 0\n"
+        "    def __repr__(self):\n"
+        "        R.calls += 1\n"
+        "        return 'R()'\n"
+        "R()\n"
+    )
+    cells = [_cell(0, define_code), _cell(1, "print(R.calls)")]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    stream = next(o for o in events[1]["outputs"] if o["output_type"] == "stream")
+    assert stream["text"].strip() == "1"
+
+
+async def test_truncated_stderr_with_all_cells_ok_still_reports_done(
+    tmp_path: Path,
+) -> None:
+    """A cell writing straight to fd 2 (bypassing capture, so it counts
+    against the executor's own output cap) trips `ExecResult.truncated` even
+    though the cell reported in fine; that must not be misreported as a
+    cap-exceeded error."""
+    code = "import os\nos.write(2, b'e' * 500)\nprint('done')\n"
+    cells = [_cell(0, code)]
+
+    events = await _collect(
+        LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
+    )
+
+    assert events[0]["ok"] is True
+    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+
+
+async def test_truncated_stderr_with_missing_cell_reports_cap_detail(
+    tmp_path: Path,
+) -> None:
+    code = "import os\nos.write(2, b'e' * 500)\nos._exit(1)\n"
+    cells = [_cell(0, code)]
+
+    events = await _collect(
+        LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
+    )
+
+    assert events[-1]["outcome"] == "error"
+    assert "event cap" in (events[-1]["detail"] or "")
+
+
 async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None:
     pidfile = tmp_path / "child.pid"
     write_pid_code = (
@@ -154,16 +326,19 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     sleep_code = "import time\ntime.sleep(30)\n"
     cells = [_cell(0, write_pid_code), _cell(1, sleep_code)]
 
-    async def consume() -> None:
-        async for _event in run_cells(
-            LocalExecutor(),
-            cells=cells,
-            exec_config=_exec_config(timeout=60),
-            project=_project(tmp_path),
-        ):
-            pass
+    gen = run_cells(
+        LocalExecutor(),
+        cells=cells,
+        exec_config=_exec_config(timeout=60),
+        project=_project(tmp_path),
+    )
 
-    task = asyncio.create_task(consume())
+    # Cell 0 has fully run (and so already written the pid file) by the time
+    # its `cell` event reaches us - consuming it is what puts us "mid-stream",
+    # with cell 1's 30 s sleep next, no sleep needed to get there.
+    first_event = await anext(gen)
+    assert first_event["event"] == "cell"
+    assert first_event["ok"] is True
 
     def _pid_written() -> int | None:
         if pidfile.exists():
@@ -172,36 +347,27 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
                 return int(text)
         return None
 
-    deadline = asyncio.get_event_loop().time() + 10
-    pid = None
-    while asyncio.get_event_loop().time() < deadline:
-        pid = _pid_written()
-        if pid is not None:
-            break
-        await asyncio.sleep(0.1)
-    assert pid is not None
+    pid = wait_for(_pid_written, timeout=5, message="child never wrote its pid file")
 
-    # Give the first cell's event a moment to actually arrive before cancelling.
-    await asyncio.sleep(0.2)
+    async def consume_rest() -> None:
+        async for _event in gen:
+            pass
+
+    task = asyncio.create_task(consume_rest())
+    # Let cell 1 actually start running the child before cancelling it.
+    await asyncio.sleep(0)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    async def _dead() -> bool:
+    def _dead() -> bool | None:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
-        return False
+        return None
 
-    dead_deadline = asyncio.get_event_loop().time() + 10
-    dead = False
-    while asyncio.get_event_loop().time() < dead_deadline:
-        if await _dead():
-            dead = True
-            break
-        await asyncio.sleep(0.1)
-    assert dead
+    wait_for(_dead, timeout=10, message="child still alive after cancel")
 
 
 def _cells_run_body() -> dict[str, Any]:
@@ -235,8 +401,10 @@ def test_cells_run_streams_ndjson(
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/x-ndjson")
-    lines = [line for line in response.text.splitlines() if line]
-    assert len(lines) >= 2
+    events = [json.loads(line) for line in response.text.splitlines() if line]
+    assert events[0]["event"] == "cell"
+    assert events[0]["ok"] is True
+    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
 def test_cells_run_returns_503_when_runtime_disabled(

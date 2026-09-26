@@ -6,8 +6,9 @@ which is the boot refusal (the process exits non-zero instead of serving
 turns it cannot execute against a working runtime).
 """
 
+import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -85,7 +86,9 @@ async def post_figure_run(
         return JSONResponse(status_code=503, content={"detail": e.detail})
 
 
-async def _cells_ndjson(executor: Executor, body: CellRunRequest) -> AsyncIterator[str]:
+async def _cells_ndjson(
+    executor: Executor, body: CellRunRequest
+) -> AsyncGenerator[str]:
     async for event in run_cells(
         executor, cells=body.cells, exec_config=body.exec, project=body.project
     ):
@@ -120,10 +123,15 @@ async def post_cells_run(
         return JSONResponse(status_code=503, content={"detail": e.detail})
 
     async def _replay() -> AsyncIterator[str]:
-        if first_line is not None:
-            yield first_line
-        async for line in lines:
-            yield line
+        # `lines` holds the workdir lock for its whole life (`stream_script`'s
+        # docstring); closing it deterministically here, rather than relying
+        # on GC, is what unwinds that lock promptly on a client disconnect
+        # that stops this generator mid-`yield`.
+        async with contextlib.aclosing(lines):
+            if first_line is not None:
+                yield first_line
+            async for line in lines:
+                yield line
 
     return StreamingResponse(_replay(), media_type="application/x-ndjson")
 

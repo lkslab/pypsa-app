@@ -10,6 +10,14 @@ Reads a JSON payload from argv[1]: `{"cells": [{"index", "hash", "code"}, ...],
 `{"index", "hash", "ok", "outputs": [<Jupyter output objects>]}`. Stops after
 the first cell whose `ok` is false. Always exits 0: a cell's own failure is
 reported in its line, not the process exit code.
+
+The NDJSON stream owns fd 1: at startup the driver dups the original fd 1
+aside as `protocol_fd` and points fd 1 at fd 2, so anything a cell writes
+straight to the raw file descriptor (a subprocess it launches, a C
+extension, `os.write(1, ...)`) lands in the stderr tail instead of splicing
+raw bytes into the middle of an NDJSON line. `capture_output` only swaps the
+Python-level `sys.stdout`/`sys.stderr` objects, so a cell's `print()` is
+unaffected by the dup2 - it's still captured as that cell's `stream` output.
 """
 
 import base64
@@ -19,7 +27,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 # Must run before IPython (or matplotlib) pulls in a GUI backend that needs a
 # display this headless driver never has.
@@ -28,23 +36,30 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 from IPython.core.displayhook import DisplayHook
 from IPython.core.interactiveshell import InteractiveShell
 from IPython.utils.capture import capture_output
+from traitlets.config import Config
 
 
 class _QuietDisplayHook(DisplayHook):
     """Fills `ExecutionResult.result` without IPython's own text/prompt
-    printing: the driver formats that value into its own `execute_result`
-    output instead, so a cell's auto-printed expression never leaks into its
-    `stream` output."""
+    printing. `write_format_data` runs inside `capture_output`'s window, so it
+    stashes the formatted mime bundle here instead of publishing it; the
+    driver reads it back as the cell's `execute_result` output rather than
+    re-formatting the value after the capture window has already closed
+    (formatting can itself print, and that second run wouldn't be captured)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[no-untyped-call]
+        self.captured_format_data: tuple[dict[str, Any], dict[str, Any]] | None = None
 
     def write_output_prompt(self) -> None:
         return None
 
     def write_format_data(
         self,
-        format_dict: dict[str, Any],  # noqa: ARG002 DisplayHook interface, unused when quiet
-        md_dict: dict[str, Any] | None = None,  # noqa: ARG002 same
+        format_dict: dict[str, Any],
+        md_dict: dict[str, Any] | None = None,
     ) -> None:
-        return None
+        self.captured_format_data = (format_dict, md_dict or {})
 
 
 class _QuietShell(InteractiveShell):
@@ -60,6 +75,30 @@ class _QuietShell(InteractiveShell):
         **kwargs: Any,  # noqa: ARG002 same
     ) -> None:
         return None
+
+    def showsyntaxerror(
+        self,
+        *args: Any,  # noqa: ARG002 InteractiveShell interface, unused when quiet
+        **kwargs: Any,  # noqa: ARG002 same
+    ) -> None:
+        # Mirrors showtraceback above: a syntax/indentation error still builds
+        # `result.error_before_exec` (run_cell does that regardless), this
+        # only suppresses the ANSI-coloured traceback print that would
+        # otherwise land in the cell's stream output.
+        return None
+
+
+def _build_shell() -> _QuietShell:
+    """One process-lifetime `_QuietShell`, history persistence disabled.
+
+    The default `HistoryManager` writes every cell's code to a
+    `history.sqlite` under `$HOME/.ipython/`, shared across users under
+    `unsafe-process`. Disabling it through config (rather than a hist_file
+    path) means `HistoryManager.init_db` never opens a database at all.
+    """
+    config = Config()
+    config.HistoryManager.enabled = False
+    return _QuietShell.instance(config=config)
 
 
 def _b64_bundle(data: dict[str, Any]) -> dict[str, Any]:
@@ -94,7 +133,9 @@ def _figure_outputs() -> list[dict[str, Any]]:
     return outputs
 
 
-def _run_cell(shell: InteractiveShell, code: str) -> tuple[list[dict[str, Any]], bool]:
+def _run_cell(shell: _QuietShell, code: str) -> tuple[list[dict[str, Any]], bool]:
+    hook = cast("_QuietDisplayHook", shell.displayhook)
+    hook.captured_format_data = None
     with capture_output(display=True) as captured:
         result = shell.run_cell(code, store_history=True)  # type: ignore[no-untyped-call]
 
@@ -117,12 +158,8 @@ def _run_cell(shell: InteractiveShell, code: str) -> tuple[list[dict[str, Any]],
         for rich in captured.outputs
     )
 
-    # display_formatter is only None before InteractiveShell finishes its own
-    # init, never true for a shell this driver has already run a cell on.
-    if result.result is not None and shell.display_formatter is not None:
-        data, metadata = shell.display_formatter.format(  # type: ignore[no-untyped-call]
-            result.result
-        )
+    if hook.captured_format_data is not None:
+        data, metadata = hook.captured_format_data
         outputs.append(
             {
                 "output_type": "execute_result",
@@ -149,8 +186,17 @@ def _run_cell(shell: InteractiveShell, code: str) -> tuple[list[dict[str, Any]],
 
 
 def main() -> int:
+    # Reserve the real fd 1 for the NDJSON protocol before anything else runs,
+    # then point fd 1 itself at fd 2: a cell writing straight to the raw file
+    # descriptor 1 (a subprocess it launches, a C extension, `os.write(1,
+    # ...)`) now lands in the stderr tail instead of corrupting the protocol
+    # stream. Python-level `sys.stdout` writes (a cell's `print()`) are
+    # unaffected - `capture_output` swaps that object, never fd 1 itself.
+    protocol_fd = os.dup(1)
+    os.dup2(2, 1)
+
     payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    shell = _QuietShell.instance()
+    shell = _build_shell()
     shell.user_ns["networks"] = payload.get("networks", {})
 
     for cell in payload["cells"]:
@@ -161,8 +207,7 @@ def main() -> int:
             "ok": ok,
             "outputs": outputs,
         }
-        sys.stdout.write(json.dumps(line) + "\n")
-        sys.stdout.flush()
+        os.write(protocol_fd, (json.dumps(line) + "\n").encode("utf-8"))
         if not ok:
             break
     return 0
