@@ -1,4 +1,5 @@
 import { KeyRound, MoreHorizontal } from "lucide-react"
+import { useMemo } from "react"
 import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
@@ -12,11 +13,12 @@ import { AppTable } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { DateTime } from "@/components/date-time"
+import { useIsMobile } from "@/hooks/use-mobile"
 import type { BackendResponse } from "@/lib/api/client"
 import { useAdminBackends } from "@/lib/api/queries"
 import { showDialog } from "@/stores/dialogs"
 
-const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
+const ALL_BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
   {
     id: "name",
     accessorKey: "name",
@@ -27,7 +29,11 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
     id: "active",
     header: "Active",
     cell: ({ row }) =>
-      row.original.is_active ? <Badge>active</Badge> : <Badge variant="secondary">inactive</Badge>,
+      row.original.is_active ? (
+        <Badge variant="success">Active</Badge>
+      ) : (
+        <Badge variant="muted">Inactive</Badge>
+      ),
   },
   {
     id: "created",
@@ -81,12 +87,22 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
 
 export function BackendsTab() {
   const { data: backends, isLoading } = useAdminBackends()
+  // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
+  // responsive classes, so the columns themselves drop out.
+  const isMobile = useIsMobile()
+  const columns = useMemo(
+    () =>
+      isMobile
+        ? ALL_BACKEND_COLUMNS.filter((c) => c.id !== "created" && c.id !== "access")
+        : ALL_BACKEND_COLUMNS,
+    [isMobile],
+  )
 
   if (isLoading) return <Spinner className="py-8" />
 
   return (
     <AppTable<BackendResponse>
-      columns={BACKEND_COLUMNS}
+      columns={columns}
       data={backends ?? []}
       emptyState={
         <Empty className="border-0 py-0">
