@@ -41,6 +41,7 @@ from pypsa_app.backend.services.projects.project import (
     delete_project_cascade,
     ensure_personal_project,
 )
+from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
@@ -267,8 +268,13 @@ def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
     )
 
 
-def delete_user(
-    db: Session, user: User, *, actor: User, registry: BackendRegistry
+async def delete_user(
+    db: Session,
+    user: User,
+    *,
+    actor: User,
+    registry: BackendRegistry,
+    report_run_registry: ReportRunRegistry | None = None,
 ) -> str:
     """Delete a user, their personal project, and return the deleted username.
 
@@ -290,7 +296,13 @@ def delete_user(
     username = user.username
     personal_project = ensure_personal_project(db, user)
     try:
-        delete_project_cascade(personal_project, db, registry, allow_personal=True)
+        await delete_project_cascade(
+            personal_project,
+            db,
+            registry,
+            report_run_registry,
+            allow_personal=True,
+        )
     except Exception:
         db.rollback()
         raise

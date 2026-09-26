@@ -143,10 +143,7 @@ async def delete_report(
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
 ) -> MessageResponse:
-    # Cancel a live run first, so its background task never writes a sidecar
-    # for a report whose row (and project) may be gone by the time it runs.
-    await registry.cancel(auth.model.id, mark="stopped")
-    report_service.delete_report(db, auth.model)
+    await report_service.delete_report(db, auth.model, registry)
     return MessageResponse(message="Report deleted")
 
 

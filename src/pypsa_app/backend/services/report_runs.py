@@ -56,6 +56,11 @@ _ORPHANED_REASON = "The app restarted while the run was active"
 # before this task's guard would otherwise fire first.
 _OUTER_TIMEOUT_SLACK = 30
 
+# `agent.cell_run.Outcome`'s own values; anything else in an `end` event (a
+# stray None, a value from a future driver version this process predates)
+# maps to "error" rather than landing raw in a Literal-typed sidecar field.
+_TERMINAL_OUTCOMES = frozenset({"done", "error", "timeout"})
+
 
 class ReportExecDisabledError(DomainError):
     """Report cell execution is off instance-wide (`agent_exec_active`)."""
@@ -97,7 +102,7 @@ _PYTHON_CELL_RE = re.compile(r"^\{python\}")
 def _cell_hash(code: str) -> str:
     """SHA-256 hex of `code`, one trailing newline stripped -- the hash rule
     shared with the agent-side driver (`agent.cell_run`/`agent.cell_driver`)."""
-    return hashlib.sha256(code.rstrip("\n").encode()).hexdigest()
+    return hashlib.sha256(code.removesuffix("\n").encode()).hexdigest()
 
 
 def extract_cells(markdown: str) -> list[dict[str, Any]]:
@@ -209,25 +214,50 @@ class ReportRunRegistry:
     A process-wide singleton lives on ``app.state.report_runs``, reached from
     routes through ``api/deps.get_report_run_registry``, mirroring
     ``services.agent.turns.TurnRegistry``.
+
+    ``lock`` serialises start/stop/clear/delete per report: two concurrent
+    starts (a double-click, two editors) would otherwise both observe the
+    same live task, both supersede it, and both schedule a replacement --
+    `schedule` just overwrites ``_tasks[report_id]``, so the loser's task
+    would run on unreferenced and unstoppable. Locks are created on demand and
+    never evicted: a report is run at most a handful of times per process
+    life, so the dict stays small, and removing a lock while another waiter
+    might still be queued on it would let a fresh caller create a second,
+    unsynchronized lock for the same report.
     """
 
     def __init__(self) -> None:
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._marks: dict[uuid.UUID, str] = {}
+        self._locks: dict[uuid.UUID, asyncio.Lock] = {}
 
     def is_active(self, report_id: uuid.UUID) -> bool:
         task = self._tasks.get(report_id)
         return task is not None and not task.done()
 
+    def lock(self, report_id: uuid.UUID) -> asyncio.Lock:
+        """The lock guarding `report_id`'s cancel-then-mutate sequence.
+
+        Every caller that cancels a live run and then changes what the
+        registry tracks (superseding it, clearing its sidecar, deleting the
+        report) must hold this for the whole sequence, not just the cancel.
+        """
+        existing = self._locks.get(report_id)
+        if existing is None:
+            existing = self._locks[report_id] = asyncio.Lock()
+        return existing
+
     def schedule(self, report_id: uuid.UUID, coro: Any) -> None:
-        """Spawn `coro` as the live task for `report_id`."""
+        """Spawn `coro` as the live task for `report_id`. Caller must hold
+        `self.lock(report_id)`."""
         self._tasks[report_id] = asyncio.get_running_loop().create_task(coro)
 
     async def cancel(self, report_id: uuid.UUID, *, mark: str) -> bool:
         """Cancel `report_id`'s live task, tagged `mark` for its own except
         clause to read back. Returns whether a live task actually existed.
 
-        Idempotent: a no-op, returning False, when nothing is running.
+        Idempotent: a no-op, returning False, when nothing is running. Caller
+        must hold `self.lock(report_id)`.
         """
         task = self._tasks.get(report_id)
         if task is None or task.done():
@@ -239,6 +269,32 @@ class ReportRunRegistry:
         self._tasks.pop(report_id, None)
         self._marks.pop(report_id, None)
         return True
+
+
+def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
+    """Fold one `stream_cell_run` event into `sidecar` in place.
+
+    Returns whether the sidecar actually changed and should be persisted
+    right away: a "cell" event with an in-range index, never an "end" one
+    (the run's `finally` writes the settled state once the stream closes).
+    """
+    kind = event.get("event")
+    if kind == "cell":
+        index = event["index"]
+        total = sidecar["run"]["total"]
+        if not (0 <= index < total):
+            return False
+        sidecar["cells"][index] = {
+            "hash": event["hash"],
+            "outputs": event.get("outputs", []),
+        }
+        sidecar["run"]["index"] = index + 1
+        return True
+    if kind == "end":
+        outcome = event.get("outcome")
+        sidecar["run"]["state"] = outcome if outcome in _TERMINAL_OUTCOMES else "error"
+        sidecar["run"]["reason"] = event.get("detail")
+    return False
 
 
 # ── the run task ─────────────────────────────────────────────────────────────
@@ -264,20 +320,13 @@ async def _consume(
     try:
         async with asyncio.timeout(outer_timeout):
             async for event in stream_cell_run(payload):
-                kind = event.get("event")
-                if kind == "cell":
-                    index = event["index"]
-                    cells = sidecar["cells"]
-                    if 0 <= index < len(cells):
-                        cells[index] = {
-                            "hash": event["hash"],
-                            "outputs": event.get("outputs", []),
-                        }
-                    sidecar["run"]["index"] = index + 1
+                if _apply_event(sidecar, event):
                     _write()
-                elif kind == "end":
-                    sidecar["run"]["state"] = event.get("outcome")
-                    sidecar["run"]["reason"] = event.get("detail")
+        # The stream closed without an `end` event (a clean but silent end):
+        # leaving "running" forever would 500 every later `GET /outputs`.
+        if sidecar["run"]["state"] == "running":
+            sidecar["run"]["state"] = "error"
+            sidecar["run"]["reason"] = "The run ended without reporting an outcome"
     except TimeoutError:
         sidecar["run"]["state"] = "timeout"
         sidecar["run"]["reason"] = "The run exceeded its time limit"
@@ -293,9 +342,22 @@ async def _consume(
         sidecar["run"]["reason"] = "The run failed unexpectedly"
     finally:
         sidecar["run"]["finished"] = utcnow().isoformat()
-        _write()
-        registry._tasks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
-        registry._marks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
+        try:
+            _write()
+        except OSError:
+            logger.warning(
+                "Could not write a report run's final sidecar",
+                extra={"report_id": str(report_id)},
+                exc_info=True,
+            )
+        finally:
+            # Only pop an entry that is still ours: a task cancelled by
+            # something other than `registry.cancel` (should not happen, but
+            # cheap to guard) must never remove a run that has since
+            # superseded it.
+            if registry._tasks.get(report_id) is asyncio.current_task():  # noqa: SLF001 same-module registry internals
+                registry._tasks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
+            registry._marks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
 
 
 # ── entry points ─────────────────────────────────────────────────────────────
@@ -327,41 +389,47 @@ async def start_run(
 
     total = (upto + 1) if upto is not None else len(cells)
 
-    await registry.cancel(report.id, mark="superseded")
+    # Cancel-then-schedule is one atomic unit: without the lock, two
+    # concurrent starts can both supersede the same live task and then both
+    # schedule a replacement, the second silently orphaning the first.
+    async with registry.lock(report.id):
+        await registry.cancel(report.id, mark="superseded")
 
-    previous = read_report_outputs(project, report.id)
-    cell_entries = _carry_over(previous, cells)
+        previous = read_report_outputs(project, report.id)
+        cell_entries = _carry_over(previous, cells)
 
-    run = ReportRun(
-        state="running",
-        started=utcnow(),
-        finished=None,
-        total=total,
-        index=0,
-        reason=None,
-    )
-    sidecar: dict[str, Any] = {
-        "run": run.model_dump(mode="json"),
-        "cells": [ReportCellEntry.model_validate(e).model_dump() for e in cell_entries],
-    }
-    write_report_outputs(project, report.id, sidecar)
+        run = ReportRun(
+            state="running",
+            started=utcnow(),
+            finished=None,
+            total=total,
+            index=0,
+            reason=None,
+        )
+        sidecar: dict[str, Any] = {
+            "run": run.model_dump(mode="json"),
+            "cells": [
+                ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
+            ],
+        }
+        write_report_outputs(project, report.id, sidecar)
 
-    payload = {
-        "user_id": user_id,
-        "cells": cells[:total],
-        "exec": payload_exec,
-        "project": {
-            "project_id": str(project.id),
-            "workflow_url": project.workflow_url,
-            "workdir": str(project_dir(project)),
-            "networks": project_networks_payload(db, project.id),
-        },
-    }
-    outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
-    registry.schedule(
-        report.id,
-        _consume(report.id, project, registry, payload, sidecar, outer_timeout),
-    )
+        payload = {
+            "user_id": user_id,
+            "cells": cells[:total],
+            "exec": payload_exec,
+            "project": {
+                "project_id": str(project.id),
+                "workflow_url": project.workflow_url,
+                "workdir": str(project_dir(project)),
+                "networks": project_networks_payload(db, project.id),
+            },
+        }
+        outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
+        registry.schedule(
+            report.id,
+            _consume(report.id, project, registry, payload, sidecar, outer_timeout),
+        )
     return run
 
 
@@ -370,7 +438,8 @@ async def stop_run(
 ) -> ReportOutputs:
     """Cancel `report`'s live run, if any. A no-op (200, current sidecar)
     when nothing is running."""
-    await registry.cancel(report.id, mark="stopped")
+    async with registry.lock(report.id):
+        await registry.cancel(report.id, mark="stopped")
     return load_outputs(project, report.id)
 
 
@@ -378,8 +447,9 @@ async def clear_outputs(
     report: Report, project: Project, registry: ReportRunRegistry
 ) -> None:
     """Cancel any live run, then delete the sidecar."""
-    await registry.cancel(report.id, mark="stopped")
-    delete_report_outputs(project, report.id)
+    async with registry.lock(report.id):
+        await registry.cancel(report.id, mark="stopped")
+        delete_report_outputs(project, report.id)
 
 
 def mark_orphaned_report_runs() -> int:

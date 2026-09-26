@@ -333,13 +333,25 @@ def report_outputs_path(project: Project, report_id: uuid.UUID) -> Path:
 def read_report_outputs(
     project: Project, report_id: uuid.UUID
 ) -> dict[str, Any] | None:
-    """The sidecar's parsed JSON, or ``None`` when no run has ever started."""
+    """The sidecar's parsed JSON, or ``None`` when no run has ever started.
+
+    A sidecar that exists but fails to parse (hand-edited, truncated by a
+    crash mid-write outside the usual mkstemp-then-replace path) heals to
+    ``None`` too, logged, rather than 500ing every route that reads it
+    (`GET /outputs`, `start_run`'s carry-over) or blocking boot healing.
+    """
     try:
         return cast(
             "dict[str, Any]",
             json.loads(report_outputs_path(project, report_id).read_text()),
         )
     except FileNotFoundError:
+        return None
+    except json.JSONDecodeError:
+        logger.warning(
+            "Report run sidecar is not valid JSON, treating as absent",
+            extra={"report_id": str(report_id)},
+        )
         return None
 
 

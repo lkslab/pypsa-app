@@ -353,22 +353,24 @@ def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
 # --- delete_user -------------------------------------------------------------
 
 
-def test_delete_user_self_raises_400(db: Session) -> None:
+async def test_delete_user_self_raises_400(db: Session) -> None:
     admin = _system_admin(db)
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, admin, actor=admin, registry=BackendRegistry())
+        await users_service.delete_user(
+            db, admin, actor=admin, registry=BackendRegistry()
+        )
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot delete yourself"
 
 
-def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
+async def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     user_id = user.id
 
-    username = users_service.delete_user(
+    username = await users_service.delete_user(
         db, user, actor=admin, registry=BackendRegistry()
     )
 
@@ -376,7 +378,7 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
     assert db.get(User, user_id) is None
 
 
-def test_delete_user_removes_the_personal_project_and_its_workdir(
+async def test_delete_user_removes_the_personal_project_and_its_workdir(
     db: Session,
 ) -> None:
     admin = _system_admin(db)
@@ -386,13 +388,13 @@ def test_delete_user_removes_the_personal_project_and_its_workdir(
     workdir = project_dir(personal)
     assert workdir.exists()
 
-    users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+    await users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
 
     assert db.get(Project, personal_id) is None
     assert not workdir.exists()
 
 
-def test_delete_user_removes_a_network_record_inside_the_personal_project(
+async def test_delete_user_removes_a_network_record_inside_the_personal_project(
     db: Session, make_record
 ) -> None:
     admin = _system_admin(db)
@@ -402,13 +404,13 @@ def test_delete_user_removes_a_network_record_inside_the_personal_project(
     network = add_network(db, personal, record_path=str(record_path))
     network_id = network.id
 
-    users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+    await users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
 
     assert db.get(Network, network_id) is None
     assert not record_path.exists()
 
 
-def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
+async def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     db: Session,
 ) -> None:
     admin = _system_admin(db)
@@ -418,7 +420,9 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     add_project(db, user, name="two")
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+        await users_service.delete_user(
+            db, user, actor=admin, registry=BackendRegistry()
+        )
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 2 project(s)"
@@ -426,7 +430,7 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     assert db.get(Project, personal.id) is not None
 
 
-def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
+async def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     db: Session,
 ) -> None:
     """Ownership lives only in ``project_members`` now, so a second OWNER row
@@ -455,7 +459,7 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
         lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
     )
 
-    username = users_service.delete_user(
+    username = await users_service.delete_user(
         db,
         db.get(User, user_id),
         actor=db.get(User, admin_id),
@@ -475,7 +479,7 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     )
 
 
-def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
+async def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     db: Session,
 ) -> None:
     """user holds an OWNER row alongside admin's, so the delete leaves the
@@ -485,7 +489,7 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     project = add_project(db, admin, name="shared")
     add_member(db, project, user, ProjectRole.OWNER)
 
-    username = users_service.delete_user(
+    username = await users_service.delete_user(
         db, user, actor=admin, registry=BackendRegistry()
     )
 
@@ -493,7 +497,7 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     assert db.get(Project, project.id) is not None
 
 
-def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
+async def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     db: Session,
 ) -> None:
     """The project row itself carries no creator; alice's only stake in it is
@@ -507,7 +511,9 @@ def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     add_member(db, project, user, ProjectRole.OWNER)
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+        await users_service.delete_user(
+            db, user, actor=admin, registry=BackendRegistry()
+        )
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 1 project(s)"

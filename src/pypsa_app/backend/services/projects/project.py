@@ -44,6 +44,7 @@ from pypsa_app.backend.services.networks.queries import delete_network_and_recor
 from pypsa_app.backend.services.projects.workdir import (
     delete_project_dir,
     delete_report_file,
+    delete_report_outputs,
     ensure_app_dir,
 )
 from pypsa_app.backend.services.runs import control
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
+    from pypsa_app.backend.services.report_runs import ReportRunRegistry
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
@@ -125,10 +127,11 @@ def project_contents(
     )
 
 
-def delete_project_cascade(
+async def delete_project_cascade(
     project: Project,
     db: Session,
     registry: BackendRegistry,
+    report_run_registry: ReportRunRegistry | None = None,
     *,
     allow_personal: bool = False,
 ) -> None:
@@ -138,6 +141,15 @@ def delete_project_cascade(
     source_run_id is SET NULL anyway, so nothing here depends on the order.
     A personal project refuses unless ``allow_personal`` is set: it cascades
     away with the account (``users_service.delete_user``), never on its own.
+
+    ``report_run_registry`` is optional: every route that reaches this passes
+    its process-wide registry, so a report's live cell run is cancelled before
+    its files go (otherwise the run's own task keeps writing into a workdir
+    that is being removed, recreating `.pypsa-app/` after `delete_project_dir`
+    for a provisioned project). ``None`` only covers a caller with no registry
+    of its own to pass (there is none today; a future CLI-side delete would be
+    one) -- it skips cancellation and just removes each report's files, same
+    as before this parameter existed.
     """
     if project.is_personal and not allow_personal:
         raise PersonalProjectError
@@ -147,10 +159,15 @@ def delete_project_cascade(
     for network in contents.networks:
         delete_network_and_record(network, db)
     for report in contents.reports:
+        if report_run_registry is not None:
+            async with report_run_registry.lock(report.id):
+                await report_run_registry.cancel(report.id, mark="stopped")
         # Even for a registered directory, whose own tree `delete_project_dir`
-        # never touches: a report's file lives in the app-owned `.pypsa-app/`
-        # regardless, and would otherwise outlive its row.
+        # never touches: a report's file (and its run sidecar) live in the
+        # app-owned `.pypsa-app/` regardless, and would otherwise outlive its
+        # row.
         delete_report_file(project, report.id)
+        delete_report_outputs(project, report.id)
         db.delete(report)
     db.commit()
     for session in contents.sessions:

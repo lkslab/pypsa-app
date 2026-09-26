@@ -143,22 +143,31 @@ async def _stream_cells_local(
     # agent imports.
     from agent.cell_run import CellRunRequest as _CellRunRequest  # noqa: PLC0415
     from agent.cell_run import run_cells as _run_cells  # noqa: PLC0415
-    from agent.executor import LocalExecutor  # noqa: PLC0415
+    from agent.executor import (  # noqa: PLC0415
+        ExecutorError,
+        LocalExecutor,
+    )
 
     try:
         request = _CellRunRequest.model_validate(payload)
     except ValidationError as e:
         raise AgentServiceError(502, f"Agent service error: {str(e)[:500]}") from e
-    async with contextlib.aclosing(
-        _run_cells(
-            LocalExecutor(),
-            cells=request.cells,
-            exec_config=request.exec,
-            project=request.project,
-        )
-    ) as events:
-        async for event in events:
-            yield event
+    try:
+        async with contextlib.aclosing(
+            _run_cells(
+                LocalExecutor(),
+                cells=request.cells,
+                exec_config=request.exec,
+                project=request.project,
+            )
+        ) as events:
+            async for event in events:
+                yield event
+    except ExecutorError as e:
+        # Mirrors the agent service's own /cells/run mapping (main.py's
+        # post_cells_run): admission exhaustion or a sandbox that failed to
+        # start is a retryable service condition, not a run bug.
+        raise AgentServiceError(503, e.detail) from e
 
 
 async def stream_cell_run(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, ProjectRole
     from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.report_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -122,17 +123,23 @@ def save_report(
     return report
 
 
-def delete_report(db: Session, report: Report) -> None:
-    """Delete a report's row, commit, then its file.
+async def delete_report(
+    db: Session, report: Report, registry: ReportRunRegistry
+) -> None:
+    """Cancel any live run, then delete a report's row, commit, then its file.
 
     Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. The file removal
-    is best-effort: the row is already gone and committed by the time it
-    runs, so a filesystem failure here (permissions, a vanished mount) must
-    not turn an otherwise-successful delete into a 500 — it's logged instead.
+    attributes are unusable once it's gone from the session. The cancel runs
+    under the report's own lock, so it never races a concurrent start (see
+    `ReportRunRegistry.lock`). The file removal is best-effort: the row is
+    already gone and committed by the time it runs, so a filesystem failure
+    here (permissions, a vanished mount) must not turn an otherwise-successful
+    delete into a 500 — it's logged instead.
     """
     project = report.project
     report_id = report.id
+    async with registry.lock(report_id):
+        await registry.cancel(report_id, mark="stopped")
     db.delete(report)
     db.commit()
     try:
