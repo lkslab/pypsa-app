@@ -4,16 +4,13 @@
  * app sidebar. Everything else in the app is an ordinary routed page.
  */
 import { lazy } from "react"
-import { useLocation, useParams } from "react-router"
+import { useParams } from "react-router"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { UrlSync } from "@/components/shell/UrlSync"
-import { runsPath, useProjectMembership } from "@/lib/open"
-import { runLabel } from "@/lib/run-label"
-import { resolvePage } from "@/stores/tabs"
+import { useProjectMembership } from "@/lib/open"
 import { WorkspaceFrame } from "./WorkspaceFrame"
 import { WorkspaceTitle } from "./WorkspaceTitle"
-import { useAuth } from "@/stores/auth"
-import { useProject, useRun } from "@/lib/api/queries"
+import { useProject } from "@/lib/api/queries"
 import { useBreadcrumb, type BreadcrumbSegment } from "@/stores/breadcrumb"
 
 const ProjectAssistantPanel = lazy(() => import("@/features/assistant/ProjectAssistantPanel"))
@@ -31,27 +28,12 @@ export function ProjectUrlSync() {
 
 export default function WorkspaceShell() {
   const { projectId } = useParams()
-  const { pathname } = useLocation()
   const { data: project } = useProject(projectId)
-  const { runsEnabled } = useAuth()
 
-  // A child's useBreadcrumb would be overwritten by this effect, so every
-  // workspace page's crumbs are published from here, the one place that owns
-  // the header breadcrumb for the whole workspace route.
-  const page = resolvePage(pathname)
-  const runId = page?.page.kind === "run" ? page.page.runId : undefined
-  const { data: run } = useRun(runsEnabled ? runId : undefined)
-
-  let crumbs: BreadcrumbSegment[] = []
-  if (project && projectId) {
-    crumbs = runId
-      ? [
-          { label: project.name, href: `/projects/${projectId}` },
-          { label: "Runs", href: runsPath(projectId) },
-          { label: run ? runLabel(run.configfile, run.workflow) : "…" },
-        ]
-      : [{ label: project.name }]
-  }
+  // A child's useBreadcrumb would be overwritten by this effect, so the
+  // workspace's crumbs are published from here, the one place that owns the
+  // header breadcrumb for the whole workspace route.
+  const crumbs: BreadcrumbSegment[] = project ? [{ label: project.name }] : []
   useBreadcrumb(crumbs)
 
   return (

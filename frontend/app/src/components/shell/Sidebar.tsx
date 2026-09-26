@@ -7,9 +7,9 @@
  * project's explorer, nothing off a project route. The footer ends in the
  * account profile. Collapsed, labels move into right-side tooltips.
  */
-import { useEffect, type ComponentType, type ReactNode } from "react"
-import { ChevronsUpDown, LogOut, Play, Search, Settings, Shield } from "lucide-react"
-import { NavLink, Link, matchPath, useLocation } from "react-router"
+import { useEffect, type ComponentType } from "react"
+import { ChevronsUpDown, LogOut, Search, Settings, Shield } from "lucide-react"
+import { NavLink, Link, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -33,32 +33,27 @@ import {
   SidebarRail,
   Sidebar as SidebarRoot,
 } from "@/components/ui/sidebar"
-import { useActiveRunCount } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
-import { runsPath } from "@/lib/open"
 import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { cn } from "@/lib/utils"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { SidebarExplorer } from "./SidebarExplorer"
 
 /** One global-nav entry, a link with a right-side tooltip when collapsed. Active
- *  matches on the pathname part of `to`, so a query (a project scope) never
- *  keeps a link from highlighting on its own page. */
+ *  matches on the pathname part of `to`, so a query never keeps a link from
+ *  highlighting on its own page. */
 function NavItem({
   to,
   icon: Icon,
   label,
   end = false,
-  badge,
 }: {
   to: string
   icon: ComponentType<{ className?: string }>
   label: string
   end?: boolean
-  badge?: ReactNode
 }) {
   const { pathname } = useLocation()
   const base = to.split("?")[0]
@@ -73,34 +68,7 @@ function NavItem({
         <Icon className="size-4" />
         <span>{label}</span>
       </SidebarMenuButton>
-      {badge}
     </SidebarMenuItem>
-  )
-}
-
-/**
- * Active-run count, an absolutely-positioned pill on the Runs row. A menu badge
- * hides when the rail collapses, which is exactly when the count matters most,
- * so it overlays the icon corner instead and stays visible in both states.
- * `projectId` scopes the count to the footer link's own project, or the whole
- * instance off one.
- */
-function RunsBadge({ projectId }: { projectId?: string }) {
-  const { runsEnabled } = useAuth()
-  const runs = useActiveRunCount({ enabled: runsEnabled, projectId })
-  if (runs.active === 0 && !runs.failed) return null
-  const label = `${runs.active} active run(s)${runs.failed ? ", latest run failed" : ""}`
-  return (
-    <span
-      role="status"
-      aria-label={label}
-      className={cn(
-        "pointer-events-none absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums",
-        runs.failed ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
-      )}
-    >
-      {runs.active}
-    </span>
   )
 }
 
@@ -205,10 +173,8 @@ function AccountMenu() {
 
 export function Sidebar() {
   const openPalette = usePaletteStore((s) => s.setOpen)
-  const { runsEnabled, canAdminister } = useAuth()
+  const { canAdminister } = useAuth()
   const expanded = useWorkspaceLayout((s) => s.sidebar)
-  const { pathname } = useLocation()
-  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
 
   // App-wide mod+B toggles the sidebar, mirroring the frame's mac/ctrl guard.
   // The block's built-in shortcut is left off so this stays the only handler and
@@ -254,14 +220,6 @@ export function Sidebar() {
 
       <SidebarFooter>
         <SidebarMenu>
-          {runsEnabled && (
-            <NavItem
-              to={runsPath(projectId)}
-              icon={Play}
-              label="Runs"
-              badge={<RunsBadge projectId={projectId} />}
-            />
-          )}
           <NavItem to="/settings" icon={Settings} label="Settings" />
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />

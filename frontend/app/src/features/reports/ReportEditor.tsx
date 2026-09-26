@@ -201,7 +201,7 @@ export default function ReportEditor({
           <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
         </IdentityBar>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="@container min-h-0 flex-1 overflow-y-auto">
           <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
             <textarea
               ref={titleRef}

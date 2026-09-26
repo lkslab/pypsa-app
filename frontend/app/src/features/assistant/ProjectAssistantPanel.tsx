@@ -1,7 +1,7 @@
 /**
- * The assistant as a side panel of a project workspace. Same chat as the global
- * page, but every session it opens or starts belongs to this project, which is
- * also what the agent is allowed to reach. The open session lives in the layout
+ * The assistant as a side panel of a project workspace. Every session it opens
+ * or starts belongs to this project, which is also what the agent is allowed to
+ * reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on, and a write-back
  * effect keeps that pointer naming whatever session is actually on screen, so an
  * outside reader (the command palette) can tell which one is open.

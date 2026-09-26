@@ -9,7 +9,7 @@
  * workspace route. Components never navigate to switch or mutate tabs; they
  * call store actions and the URL follows. Content components read their own tab
  * through the tab context (stores/tab-context.tsx), never "the active tab".
- * Everything outside the workspace (lists, runs, settings, admin) is ordinary
+ * Everything outside the workspace (lists, settings, admin) is ordinary
  * routing.
  */
 import { create } from "zustand"
@@ -20,6 +20,7 @@ import { matchPath } from "react-router"
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
+  | { kind: "run"; runId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField =
@@ -38,6 +39,8 @@ export type AddressableField =
   | "split"
   | "scale"
   | "t"
+  | "section"
+  | "job"
 
 export interface TabEntry {
   key: string
@@ -65,8 +68,11 @@ export interface ProjectTabs {
   focusedGroupId: string
 }
 
-export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network" ? `network:${d.networkId}` : `report:${d.reportId}`
+export const tabKey = (d: TabDescriptor): string => {
+  if (d.kind === "network") return `network:${d.networkId}`
+  if (d.kind === "report") return `report:${d.reportId}`
+  return `run:${d.runId}`
+}
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -88,6 +94,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
     "scale",
   ],
   report: [],
+  run: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -106,6 +113,14 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const base = `/projects/${projectId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   const params = new URLSearchParams()
+  if (desc.kind === "run") {
+    const section = str(state.section)
+    const job = str(state.job)
+    if (section) params.set("section", section)
+    if (job) params.set("job", job)
+    const query = params.toString()
+    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
+  }
   const component = str(state.component)
   const row = str(state.row)
   const view = str(state.view)
@@ -138,23 +153,6 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (t) params.set("t", t)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
-}
-
-/**
- * A workspace page, a project-scoped route the URL sync never turns into a
- * tab, rendered by EditorArea in place of the editor groups instead. Named
- * PageRoute, not WorkspacePage, so it does not collide with the
- * WorkspacePage component (features/workspace/WorkspacePage.tsx).
- */
-export type PageRoute = { kind: "run"; runId: string }
-
-/** Resolve a location to the workspace page it addresses, or null for a tab route. */
-export function resolvePage(pathname: string): { projectId: string; page: PageRoute } | null {
-  const run = matchPath("/projects/:projectId/runs/:id", pathname)
-  if (run?.params.projectId && run.params.id) {
-    return { projectId: run.params.projectId, page: { kind: "run", runId: run.params.id } }
-  }
-  return null
 }
 
 export interface ResolvedTab {
@@ -199,6 +197,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         scale: q.get("scale"),
         t: q.get("t"),
       },
+    }
+  }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return {
+      projectId: run.params.projectId,
+      desc: { kind: "run", runId: run.params.id },
+      addressable: { section: q.get("section"), job: q.get("job") },
     }
   }
   return null
@@ -673,6 +679,10 @@ export function useFocusedReportId(): string | undefined {
 /** Narrow a descriptor to its report id. The one place that knows the payload shape. */
 export const reportIdOf = (d: TabDescriptor | undefined): string | undefined =>
   d?.kind === "report" ? d.reportId : undefined
+
+/** Narrow a descriptor to its run id. The one place that knows the payload shape. */
+export const runIdOf = (d: TabDescriptor | undefined): string | undefined =>
+  d?.kind === "run" ? d.runId : undefined
 
 /** Patch the focused tab's addressable state — how workspace panels act on whatever is focused. */
 export function setFocusedTabState(patch: Partial<Record<AddressableField, string | null>>) {
