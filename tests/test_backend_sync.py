@@ -1,7 +1,7 @@
 """Startup backend-sync: the DB half (`sync_backends`) and the registry it
 feeds (`BackendRegistry.load`), plus dispatch by type (`compute_backend_for`).
 
-Boot no longer probes a compute backend at all: `/health`'s `checks["runs"]`
+Boot does not probe any compute backend. `/health`'s `checks["runs"]`
 (`tests/test_health.py`) reports the resolved run runtime straight from
 config, no round trip.
 

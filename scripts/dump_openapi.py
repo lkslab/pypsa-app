@@ -28,7 +28,7 @@ Settings.model_config["env_file"] = None
 
 # Its mere existence, not its content, is what makes the server-mode app
 # mount the runs router the same way a real deployment's BACKENDS_FILE would
-# (`Settings.runs_enabled`); the content is never parsed here.
+# (`Settings.runs_enabled`). The content is never parsed here.
 _tmp_dir = tempfile.TemporaryDirectory()
 _backends_file = Path(_tmp_dir.name) / "backends.yaml"
 _backends_file.write_text("backends: []\n")

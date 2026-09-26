@@ -969,8 +969,8 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         health_response=None,
     )
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: blocking_client)
-    # This row is not the local sentinel; register() resolves it through
-    # `backend_registry_module`'s own import, so that is patched too, ahead
+    # This row is not the local sentinel, so register() resolves it through
+    # `backend_registry_module`'s own import, and that is patched too, ahead
     # of `add_hpc_backend`'s own registration call below.
     monkeypatch.setattr(
         backend_registry_module, "compute_backend_for", lambda _b: blocking_client

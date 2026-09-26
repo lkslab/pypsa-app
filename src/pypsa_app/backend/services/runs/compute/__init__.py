@@ -6,7 +6,7 @@ so a caller (the run flow, later phases) speaks one language regardless of
 which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
 wraps `snakedispatch.backend.ShellBackend` in-process, over whichever runtime
 the app's `RUN_*` settings name, for the `local` sentinel backend in either
-deployment mode; `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
+deployment mode. `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
 drives a Slurm cluster over SSH for a `slurm-ssh` backend. `compute_backend_for`
 is the one place a `SnakedispatchBackend` row becomes one or the other.
 """

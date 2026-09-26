@@ -1,7 +1,7 @@
 """Unit tests for `LocalComputeBackend`: lazy start, config mapping, error mapping.
 
 `test_compute_contract.py` already exercises `LocalComputeBackend` end to end
-through a real `ProcessTransport`; these tests instead use a fake transport to
+through a real `ProcessTransport`. These tests instead use a fake transport to
 pin down behavior a contract test cannot see directly: how many times the
 underlying shell's `start()` runs, and the exact mapping from `Settings` to
 `LauncherConfig`.

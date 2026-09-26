@@ -2,7 +2,7 @@
 # KVM_GID probe). Gives the agent and prefect-worker containers the KVM device
 # and lets entrypoint.sh add appuser to the host's KVM group, and points the
 # agent at the sandbox image tarball `make sandbox-images` builds. Stack default
-# stays unsafe-process; this overlay turns both tool calls and workflow runs
+# stays unsafe-process. This overlay turns both tool calls and workflow runs
 # into microVMs (it also flips the worker's, and the api's, own RUN_RUNTIME
 # to microvm).
 #

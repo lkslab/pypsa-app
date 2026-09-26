@@ -2,8 +2,8 @@
 the guard that skips it for a run on the `local` sentinel in server mode.
 
 Server mode's local sentinel executes in the worker container, not this API
-process: cancelling or deleting by a stale pid here could hit an unrelated
-process on this host, so `cancel_run`/`delete_run` still settle the row and
+process, so cancelling or deleting by a stale pid here could hit an unrelated
+process on this host. `cancel_run`/`delete_run` still settle the row and
 fire the Prefect cancel, but skip the backend call for that one case. Local
 mode's own local run has no such split (the API process is the one running
 the flow), so both calls still fire there.
@@ -130,8 +130,8 @@ def test_delete_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
 def test_cancel_run_on_a_non_local_backend_in_server_mode_still_calls_it(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only the local sentinel is skipped; a real slurm-ssh backend's
-    courtesy call still fires in server mode."""
+    """Skipping applies only to the local sentinel. A real slurm-ssh
+    backend's courtesy call still fires in server mode."""
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
     registry = app.state.backend_registry
     run = _local_run(db, registry)

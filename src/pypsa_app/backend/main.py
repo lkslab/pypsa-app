@@ -159,7 +159,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     configured one that does not exist) propagates and fails boot, the same
     treatment a bad setting gets elsewhere. A server deployment with an
     empty file and no run runtime still syncs, so stale rows deactivate
-    instead of lingering active; turning the run runtime off retires the
+    instead of lingering active. Turning the run runtime off retires the
     sentinel row the same way.
     """
     if settings.backends_file and not settings.backends_file_path.exists():

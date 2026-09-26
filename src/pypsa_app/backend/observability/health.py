@@ -179,9 +179,9 @@ async def _check_agent(settings: Settings) -> Check:
 
 
 def _check_runs(settings: Settings) -> Check:
-    """The resolved run runtime, no probe: it is this process's own config,
-    not a remote spawner to ask. Always healthy, since a lying config fails
-    the real sandboxed run tests, not this check; `checks["runs"]` is the
+    """The resolved run runtime, not a probe. It is this process's own config,
+    not a remote spawner to ask, and always reports healthy since a lying
+    config fails the real sandboxed run tests instead. `checks["runs"]` is the
     integration suite's own signal for which shape the stack came up in.
     """
     return _healthy(settings.resolved_run_runtime)

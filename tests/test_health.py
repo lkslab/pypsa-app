@@ -366,8 +366,8 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
 
 
 def test_server_health_runs_check_reports_the_configured_runtime() -> None:
-    """No probe: the check is this process's own config, not a remote
-    spawner to ask, so it reports whatever RUN_RUNTIME resolves to."""
+    """The check is this process's own config, not a remote spawner to ask,
+    so it reports whatever RUN_RUNTIME resolves to without probing anything."""
     body = (
         TestClient(build_authenticated(run_runtime="unsafe-process"))
         .get("/health")
@@ -386,7 +386,7 @@ def test_server_health_runs_check_defaults_to_disabled() -> None:
 
 def test_check_runs_is_always_healthy_and_never_degrades_overall() -> None:
     """A `disabled` run runtime is a deliberate deployment choice, not a
-    failure: it must never turn the aggregate status degraded on its own."""
+    failure, so it must never turn the aggregate status degraded on its own."""
     settings = settings_module.Settings(
         mode="server",
         database_url="postgresql://x/y",

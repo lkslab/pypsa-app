@@ -852,9 +852,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_microvm_run_runtime(self) -> Self:
         # Mirrors LauncherConfig's own per-field microvm validators
-        # (snakedispatch/config.py), moving the failure to boot instead of
-        # to the worker's first flow run, the way the launcher service used
-        # to refuse to boot on this same config.
+        # (snakedispatch/config.py), so a bad RUN_* config fails at boot
+        # instead of on the worker's first flow run.
         if self.run_runtime == "microvm":
             if self.run_vm_image is None:
                 msg = "RUN_VM_IMAGE is required when RUN_RUNTIME is 'microvm'"

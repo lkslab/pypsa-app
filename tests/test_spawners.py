@@ -2,7 +2,7 @@
 verification that the agent service's reported runtime matches what this
 process is configured to expect.
 
-`probe_agent` never raises, mirroring `ComputeBackend.health()` itself;
+`probe_agent` never raises, mirroring `ComputeBackend.health()` itself.
 `verify_agent_runtime` is the one function that can, and only for a real
 mismatch, never for an agent that simply isn't reachable yet.
 """

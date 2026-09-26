@@ -3,11 +3,11 @@ shape it answers with.
 
 `SpawnerHealth` reads the agent's ad hoc JSON `/health` payload
 (`extra="ignore"` tolerates fields this process does not look at).
-`probe_agent` never raises, mirroring `ComputeBackend.health()` itself: an
+`probe_agent` never raises, mirroring `ComputeBackend.health()` itself. An
 unreachable or unparsable spawner is a value, not an exception.
 `verify_agent_runtime` is the one function here that can raise, and only for
 a real mismatch between what this process is configured to expect and what
-the agent reports; an agent that simply isn't reachable yet only warns.
+the agent reports. An agent that simply isn't reachable yet only warns.
 """
 
 import logging

@@ -103,7 +103,7 @@ def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(autouse=True)
 def _stub_backend_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     """`_add_backend` registers a real row through the live registry so
-    dispatch and allowlist logic run for real; no test in this file drives
+    dispatch and allowlist logic run for real. No test in this file drives
     a registered row's own compute adapter (that contract lives in
     `test_compute_contract.py`), so every row here resolves to a cheap stub
     instead of one that would need a declared backends file entry.

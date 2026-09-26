@@ -353,8 +353,8 @@ def is_sandboxed(health: dict[str, Any]) -> bool:
 
     Mirrors the detail strings `observability/health.py` builds. The agent
     check's detail is `f"microvm {image_digest}"` under the microvm runtime,
-    and the `runs` check's detail is the resolved run runtime verbatim, no
-    probe: config, not a live report from any backend.
+    and the `runs` check's detail is the resolved run runtime verbatim,
+    config rather than a live report from any backend.
     """
     checks = health["checks"]
     agent_detail = checks["agent"]["detail"]

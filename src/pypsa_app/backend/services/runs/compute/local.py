@@ -1,7 +1,7 @@
 """`LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
 `ShellBackend` runs over the launcher's own runtime here (an unsandboxed
-process, or a microVM when the worker's host has `/dev/kvm`); its methods are
+process, or a microVM when the worker's host has `/dev/kvm`). Its methods are
 async, and the run flow is a synchronous Prefect flow polling in a loop, so
 this hides that async surface behind one private event loop rather than an
 `asyncio.run` per call, which would tear down and rebuild the loop (and,
@@ -94,19 +94,18 @@ def _map_errors() -> Iterator[None]:
 
     `job_id`/`workdir` are validated client-side before this is ever entered
     (`require_valid_job_id`, `require_valid_workdir`), so a `ValueError`
-    reaching here was never one of those checks: it is a launcher-side
-    failure (a corrupt control file: a partially written `exitcode` or `pid`,
-    a truncated `git.json`). `WorkdirBusyError` -> 409 reports a live sibling
-    run's client-facing reason instead of escaping as an unmapped
-    `RuntimeError`. `LauncherBusyError` -> 503 is transient (every run VM
-    slot is already held), so the flow's own retry policy applies; the
-    `run-vm-slots` Prefect limit makes it near-unreachable in practice.
-    `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`), `VmHostError` (the
-    worker's host fails the microvm preflight, no `/dev/kvm` say) and
+    reaching here was never one of those checks. It is a launcher-side
+    failure, a corrupt control file such as a partially written `exitcode`
+    or `pid`, or a truncated `git.json`. `WorkdirBusyError` -> 409 reports a
+    live sibling run's client-facing reason instead of escaping as an
+    unmapped `RuntimeError`. `LauncherBusyError` -> 503 is transient since
+    every run VM slot is already held, so the flow's own retry policy
+    applies. The `run-vm-slots` Prefect limit makes it near-unreachable in
+    practice. `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`), `VmHostError`
+    (the worker's host fails the microvm preflight, no `/dev/kvm` say) and
     `VmImageError` (the configured guest image will not load or boot) are
     all config refusals, not something a retry fixes, so they map to 500
-    like `LaunchError` rather than the transient 503 the deleted
-    `routes.py` used.
+    like `LaunchError` rather than a transient 503.
     """
     try:
         yield
@@ -131,7 +130,7 @@ class LocalComputeBackend:
     running every `ShellBackend` coroutine on it with `run_until_complete`.
     One instance is shared across every request in the API process (the
     registry hands out the same object) and one instance is built fresh per
-    flow run in the worker process; `run_until_complete` raises if called
+    flow run in the worker process. `run_until_complete` raises if called
     again while the loop is already running one call, so a `threading.Lock`
     serializes every method onto the loop, one call at a time, rather than
     letting two overlapping callers crash.
@@ -150,8 +149,8 @@ class LocalComputeBackend:
         `build_backend` picks the transport `resolved_run_runtime` names
         (an unsandboxed process, or a microVM one when the host offers
         `/dev/kvm`), so the API process, which only ever constructs the
-        adapter, never boot-probes an image; the worker's own instance runs
-        that probe lazily on its first `create` (see `create`).
+        adapter, never boot-probes an image, while the worker's own instance
+        runs that probe lazily on its first `create` (see `create`).
         """
         return cls(build_backend(launcher_config_from_settings(settings)))
 
@@ -161,8 +160,9 @@ class LocalComputeBackend:
         A fresh `LocalComputeBackend` is built per flow run in the worker
         (see `from_settings`), so under the microvm runtime this lazy start
         pays a guest-image boot probe plus a host-wide sandbox sweep on
-        every run, not once per worker: a few seconds per run, by design
-        rather than an oversight, and no caching across runs is planned.
+        every run, not once per worker. That costs a few seconds per run,
+        by design rather than an oversight, and no caching across runs is
+        planned.
         """
         require_valid_job_id(job_id)
         with self._lock, _map_errors():

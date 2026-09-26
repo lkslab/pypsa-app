@@ -25,8 +25,8 @@ def _expected_env_keys() -> set[str]:
     """Every env var name the two settings classes are expected to render.
 
     AGENT_EXEC_RUNTIME is deliberately in both the app's Settings and
-    AgentSettings (as exec_runtime); the union just holds it once, matching
-    the generator rendering it a single time.
+    AgentSettings (as exec_runtime), and the union just holds it once,
+    matching the generator rendering it a single time.
     """
     keys = {name.upper() for name in Settings.model_fields}
     keys |= {f"AGENT_{name.upper()}" for name in AgentSettings.model_fields}
