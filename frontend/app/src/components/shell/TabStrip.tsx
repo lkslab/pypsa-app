@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, X } from "lucide-react"
+import { FileText, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -14,7 +14,8 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { useNetwork, useReport } from "@/lib/api/queries"
+import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { runLabel } from "@/lib/run-label"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   focusedGroupIdOf,
@@ -39,6 +40,11 @@ function ReportName({ reportId }: { reportId: string }) {
   return <>{report ? report.name : "…"}</>
 }
 
+function RunName({ runId }: { runId: string }) {
+  const { data: run } = useRun(runId)
+  return <>{run ? runLabel(run.configfile, run.workflow) : "…"}</>
+}
+
 /** A tab's icon and name, one shape per descriptor kind. */
 function TabLabel({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network")
@@ -47,6 +53,15 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <PypsaIcon className="size-3.5 shrink-0 opacity-60" />
         <span className="truncate">
           <NetworkName networkId={desc.networkId} />
+        </span>
+      </>
+    )
+  if (desc.kind === "run")
+    return (
+      <>
+        <Play className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">
+          <RunName runId={desc.runId} />
         </span>
       </>
     )
