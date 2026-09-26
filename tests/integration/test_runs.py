@@ -126,6 +126,17 @@ def test_failing_run_reaches_a_failed_status(
     assert failed_job is not None, body
     assert failed_job["rule"] == "write_output", failed_job
     assert failed_job["error_message"], failed_job
+    # A shell exit raises no in-process exception, so no traceback pairs with
+    # the job. What the run-finished event falls back to instead is the tail
+    # of the job's own log file, read at the path the row records.
+    assert failed_job["traceback"] is None, failed_job
+    assert failed_job["log_path"] == "logs/write_output.log", failed_job
+    job_log = api.get(
+        f"/api/v1/projects/{project['id']}/workdir/{failed_job['log_path']}",
+        params={"format": "text"},
+    )
+    assert job_log.status_code == 200, job_log.text
+    assert "fixture workflow: failing on purpose" in job_log.text, job_log.text
 
     jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
     assert jobs.status_code == 200, jobs.text
