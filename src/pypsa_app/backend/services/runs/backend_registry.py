@@ -12,10 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, SnakedispatchBackend
-from pypsa_app.backend.services.runs.backends_file import (
-    BackendSpec,
-    LauncherBackendSpec,
-)
+from pypsa_app.backend.services.runs.backends_file import BackendSpec
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
     ComputeError,
@@ -58,8 +55,9 @@ class BackendRegistry:
         501 `ComputeError`) is logged at WARNING and skipped rather than
         failing boot. The row still lists through the API, and
         `require_backend` answers 503 for it. Any other `ComputeError` (a
-        launcher row with no url, for instance) is a misconfiguration, not a
-        missing adapter, and re-raises through to the caller.
+        slurm-ssh row not declared in the backends file, for instance) is a
+        misconfiguration, not a missing adapter, and re-raises through to
+        the caller.
         """
         try:
             backend = compute_backend_for(row)
@@ -122,23 +120,18 @@ class BackendRegistry:
                 self.register(row)
 
 
-def _url_for(spec: BackendSpec) -> str | None:
-    """The url a spec carries, or None for every non-launcher type."""
-    return spec.url if isinstance(spec, LauncherBackendSpec) else None
-
-
 def sync_backends(
     db: Session, specs: Sequence[BackendSpec]
 ) -> list[SnakedispatchBackend]:
     """Upsert ``specs`` into the DB by name. Commits, returns every row.
 
-    A spec whose name matches an existing row updates its type and url
-    (``None`` for every non-launcher type) and flips ``is_active`` on. A row
-    whose name is absent from ``specs`` flips off rather than being deleted,
-    so a run that still points at it keeps a display name. A name with no
-    matching row is a brand new backend, inserted active. Includes both
-    active and inactive rows in the return, so a caller wanting only the live
-    set filters on ``is_active`` itself (``BackendRegistry.load`` does).
+    A spec whose name matches an existing row updates its type and flips
+    ``is_active`` on. A row whose name is absent from ``specs`` flips off
+    rather than being deleted, so a run that still points at it keeps a
+    display name. A name with no matching row is a brand new backend,
+    inserted active. Includes both active and inactive rows in the return,
+    so a caller wanting only the live set filters on ``is_active`` itself
+    (``BackendRegistry.load`` does).
     """
     remaining = {spec.name: spec for spec in specs}
     for backend in db.scalars(select(SnakedispatchBackend)).all():
@@ -147,7 +140,6 @@ def sync_backends(
             backend.is_active = False
             continue
         backend.type = BackendType(spec.type)
-        backend.url = _url_for(spec)
         backend.is_active = True
 
     for spec in remaining.values():
@@ -155,7 +147,6 @@ def sync_backends(
             SnakedispatchBackend(
                 name=spec.name,
                 type=BackendType(spec.type),
-                url=_url_for(spec),
                 is_active=True,
             )
         )

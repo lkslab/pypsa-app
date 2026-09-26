@@ -19,9 +19,6 @@ services:
   prefect-worker:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
-  snakedispatch:
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"
   agent:
     labels:
       com.centurylinklabs.watchtower.enable: "true"

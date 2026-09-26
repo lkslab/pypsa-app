@@ -1,9 +1,9 @@
 """The run lifecycle end to end: submit, poll to terminal, read logs and outputs.
 
-These drive the real snakedispatch backend against the fixture workflow the
+These drive the real `local` compute backend against the fixture workflow the
 compose test overlay serves, so a green run here means the whole chain (API,
-the Prefect worker executing the run flow, backend registry, snakedispatch,
-pixi, snakemake, the shared project tree) actually works together.
+the Prefect worker executing the run flow in-process, backend registry,
+snakedispatch, pixi, snakemake, the shared project tree) actually works together.
 """
 
 from typing import Any

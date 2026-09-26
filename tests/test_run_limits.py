@@ -258,8 +258,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
     suffix = uuid.uuid4().hex[:6]
     backend = SnakedispatchBackend(
         name=f"b-{suffix}",
-        type=BackendType.LAUNCHER,
-        url=f"http://backend-{suffix}.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add(backend)

@@ -1,6 +1,6 @@
-# The full dev stack: postgres/redis/prefect + API, worker, snakedispatch and the
-# agent, all in Docker. Backend source is bind-mounted with --reload everywhere,
-# so edits are live. Run it through `make dev`, or directly with:
+# The full dev stack: postgres/redis/prefect + API, worker and the agent, all
+# in Docker. Backend source is bind-mounted with --reload everywhere, so edits
+# are live. Run it through `make dev`, or directly with:
 #   docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
 
 name: pypsa-app
@@ -19,7 +19,7 @@ services:
     container_name: pypsa-app-api
     restart: unless-stopped
     # Bind-mounted src + --reload, so backend edits are live without `make dev` again
-    # (matches the worker/agent/snakedispatch).
+    # (matches the worker/agent).
     command: ["pypsa-app", "--reload"]
     env_file: .env.local
     environment:
@@ -31,7 +31,7 @@ services:
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       AGENT_SERVICE_URL: http://agent:8000
       AGENT_APP_URL: http://api:8000
-      # Absolute in-container mount path, shared with snakedispatch and the agent.
+      # Absolute in-container mount path, shared with the agent.
       PROJECTS_ROOT: /data/projects
       # Container-perspective overrides of the host-relative .env.local values.
       # The storage path must be the same string in the api and worker
@@ -45,7 +45,7 @@ services:
     # Live backend source for --reload.
     - ../src:/app/src
     - ../alembic.ini:/app/alembic.ini:ro
-    # The one project tree, shared with snakedispatch and the agent so a run's outputs
+    # The one project tree, shared with the worker and the agent so a run's outputs
     # are visible in place. A named volume here would not be shared across containers.
     - ../data/projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
@@ -95,6 +95,11 @@ services:
       # absent /data/backends.yaml default and every slurm-ssh run fails at flow
       # start.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
+      # A run executes pixi in-process here (unsafe-process by default, the
+      # sandbox overlay flips this to microvm). Puts pixi's package cache
+      # on the /data bind mount instead of the container's writable layer, so
+      # a CI cache step can persist it.
+      PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
@@ -165,41 +170,6 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:4200/api/health\")'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  # Runs backend. Reached by service name only (backends.yaml above, mounted
-  # into the api container as BACKENDS_FILE), no published port.
-  snakedispatch:
-    # Built from the vendored src/snakedispatch, mirroring the agent service.
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        # Host-computed version, passed in by `make dev`. Empty default so non-build
-        # compose commands never need it, the Dockerfile requires it at build time.
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-snakedispatch
-    restart: unless-stopped
-    # watchfiles restarts the app on src changes, matching the API's --reload.
-    command: ["watchfiles", "--filter", "python", "uvicorn snakedispatch.main:app --host 0.0.0.0 --port 8000", "/app/src"]
-    environment:
-      # Puts pixi's package cache on the /data bind mount instead of the
-      # container's writable layer, so a CI cache step can persist it.
-      PIXI_CACHE_DIR: /data/pixi-cache
-    volumes:
-    - ../src:/app/src
-    - ./snakedispatch.config.yaml:/app/config.yaml:ro
-    - ../data/snakedispatch:/data
-    # The shared project tree. The app clones a project's workflow here and
-    # hands snakedispatch the resolved absolute workdir_path, so a job runs
-    # in place and the app reads its outputs from the same path.
-    - ../data/projects:/data/projects
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 5

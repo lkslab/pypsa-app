@@ -518,9 +518,9 @@ class SlurmSshComputeBackend:
 
         Never raises. An unreachable login node, or one whose `sinfo` times
         out or otherwise fails at the transport level, is reported as
-        `degraded` rather than escaping as a `ComputeError` -- boot's
-        `verify_launcher_runtimes` calls this, and a stalled `slurmctld`
-        must not fail startup.
+        `degraded` rather than escaping as a `ComputeError` -- the run flow's
+        own `_backend_runtime` calls this after a run finishes, and a
+        stalled `slurmctld` must not fail that reporting.
         """
         if not self._session.probe():
             return HealthResponse(status="degraded", transport=False, runtime="slurm")

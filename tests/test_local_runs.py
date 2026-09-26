@@ -108,9 +108,7 @@ def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
     )
     if existing:
         return existing
-    backend = SnakedispatchBackend(
-        name="local", type=BackendType.LOCAL, url=None, is_active=True
-    )
+    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)

@@ -2,7 +2,7 @@
 
 Revision ID: 0027
 Revises:
-Create Date: 2026-09-26 21:22:04.545606
+Create Date: 2026-09-26 21:33:25.509317
 
 """
 
@@ -92,7 +92,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("type", sa.String(length=32), nullable=False),
-        sa.Column("url", sa.String(length=512), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column(
             "created_at",
@@ -108,7 +107,6 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
-        sa.UniqueConstraint("url"),
     )
     op.create_table(
         "users",

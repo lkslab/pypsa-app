@@ -4,10 +4,9 @@ Each test builds a fresh git checkout and a fake `pixi`
 (`tests.snakedispatch.fakes.write_fake_pixi`), then drives the same
 `ComputeBackend` surface through whichever adapter the `kind` fixture
 parametrizes: `LocalComputeBackend` over a real in-process
-`ShellBackend`/`ProcessTransport`, or `HttpComputeBackend` over the launcher's
-real FastAPI routes through `SyncASGITransport` (`tests/helpers/asgi.py`), no
-socket in between. Anything that passes for one adapter and not the other is
-a compliance gap in that adapter, not a test bug.
+`ShellBackend`/`ProcessTransport`, or `SlurmSshComputeBackend` over shimmed
+`ssh`/`rsync` binaries. Anything that passes for one adapter and not the
+other is a compliance gap in that adapter, not a test bug.
 """
 
 from __future__ import annotations
@@ -19,21 +18,17 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
-from snakedispatch.backend import ShellBackend, build_backend
+from snakedispatch.backend import ShellBackend
 from snakedispatch.config import LauncherConfig
-from snakedispatch.main import create_app
 from snakedispatch.models import JobCreate
 from snakedispatch.transports.process import ProcessTransport
-from tests.helpers.asgi import SyncASGITransport
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_shims
 from tests.snakedispatch.fakes import write_fake_pixi
@@ -66,7 +61,6 @@ def workdir(tmp_path: Path) -> Path:
 @pytest.fixture(
     params=[
         "local",
-        "http",
         pytest.param(
             "slurm",
             marks=pytest.mark.skipif(
@@ -77,15 +71,6 @@ def workdir(tmp_path: Path) -> Path:
 )
 def kind(request: pytest.FixtureRequest) -> str:
     return request.param
-
-
-def _build_backend(kind: str, config: LauncherConfig) -> ComputeBackend:
-    if kind == "local":
-        return LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    app = create_app(config)
-    app.state.launcher = build_backend(config)
-    client = httpx.Client(transport=SyncASGITransport(app), base_url="http://launcher")
-    return HttpComputeBackend(client)
 
 
 def _build_slurm_backend(
@@ -126,7 +111,7 @@ def make_backend(
             pixi_path=str(pixi),
             launch_timeout=5.0,
         )
-        return _build_backend(kind, config)
+        return LocalComputeBackend(ShellBackend(ProcessTransport(), config))
 
     return _make
 
@@ -227,10 +212,10 @@ def test_delete_removes_the_control_directory(
 def test_collect_returns_an_empty_result_after_a_clean_run(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    """`LocalComputeBackend` and `HttpComputeBackend` already execute at the
-    hub, so `collect` is a no-op for them. `SlurmSshComputeBackend` pulls for
-    real but a freshly finished run has nothing on the hub to conflict with,
-    so it comes back empty here too."""
+    """`LocalComputeBackend` already executes at the hub, so `collect` is a
+    no-op for it. `SlurmSshComputeBackend` pulls for real but a freshly
+    finished run has nothing on the hub to conflict with, so it comes back
+    empty here too."""
     backend = make_backend(sleep=0.1)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     _wait_for_exit(backend, JOB_ID, str(workdir))

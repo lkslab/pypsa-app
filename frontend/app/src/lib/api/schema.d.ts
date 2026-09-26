@@ -3191,7 +3191,7 @@ export interface components {
         };
         /**
          * BackendPublicResponse
-         * @description Backend info visible to regular users (no internal URL).
+         * @description Backend info visible to regular users.
          */
         BackendPublicResponse: {
             /**
@@ -3227,8 +3227,6 @@ export interface components {
             name: string;
             /** Updated At */
             updated_at?: string | null;
-            /** Url */
-            url: string | null;
         };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {

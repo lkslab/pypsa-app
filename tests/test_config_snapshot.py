@@ -90,9 +90,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(select(SnakedispatchBackend))
     if existing:
         return existing
-    b = SnakedispatchBackend(
-        name="local", type=BackendType.LAUNCHER, url="http://backend.invalid"
-    )
+    b = SnakedispatchBackend(name="local", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b

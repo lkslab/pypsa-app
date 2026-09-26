@@ -272,10 +272,10 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _add_backend(
-    db: Session, name: str = "local", url: str | None = None
+    db: Session, name: str = "local", *, local: bool = True
 ) -> SnakedispatchBackend:
-    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
-    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
+    type_ = BackendType.LOCAL if local else BackendType.SLURM_SSH
+    backend = SnakedispatchBackend(name=name, type=type_, is_active=True)
     db.add(backend)
     db.commit()
     return backend
@@ -511,7 +511,7 @@ def test_post_baseline_on_an_hpc_backend_is_422(
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     token, _project = _mint_turn_with_registered_project(db, user, repo)
-    _add_backend(db, name="remote", url="http://remote.invalid")
+    _add_backend(db, name="remote", local=False)
 
     r = client.post(
         f"{AGENT_PREFIX}/baseline",

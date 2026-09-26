@@ -40,8 +40,7 @@ def app(app_factory) -> FastAPI:
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
         name=f"hpc-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://hpc.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add(b)

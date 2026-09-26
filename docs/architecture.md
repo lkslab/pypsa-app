@@ -252,7 +252,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
-- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
+- `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
 - `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
@@ -261,7 +261,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
-- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
@@ -335,17 +334,14 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 ### src/snakedispatch
 
-snakedispatch - FastAPI microservice for dispatching workflows.
+snakedispatch - a library for dispatching workflow runs.
 
 - `backend.py`: `ShellBackend`, the launcher's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
-- `config.py`: The launcher's one settings class, env over YAML, env always wins.
+- `config.py`: The launcher's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
-- `deps.py`: FastAPI dependency wiring for the launcher.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
-- `main.py`: The launcher's ASGI app, a small standalone FastAPI service.
-- `models.py`: Pydantic request/response schemas for the launcher's stateless API.
-- `routes.py`: The launcher's six routes and its one error-translation seam.
+- `models.py`: Pydantic models for a job's request and status shapes.
 - `transport.py`: The abstract execution boundary every launcher command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
