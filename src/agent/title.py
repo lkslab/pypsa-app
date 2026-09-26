@@ -23,11 +23,14 @@ _TRAILING_PUNCTUATION = ".!?…:"
 _QUOTE_CHARS = "\"'\u2018\u2019\u201c\u201d`"
 
 
+TitleKind = Literal["session", "project"]
+
+
 class TitleRequest(BaseModel):
     model: ModelConfig
     user_text: str
     assistant_text: str
-    kind: Literal["session", "project"] = "session"
+    kind: TitleKind = "session"
 
 
 class TitleResponse(BaseModel):
@@ -37,7 +40,7 @@ class TitleResponse(BaseModel):
 title_agent: Agent[None, str] = Agent(instructions=interview.TITLE)
 project_title_agent: Agent[None, str] = Agent(instructions=interview.PROJECT_TITLE)
 
-_AGENTS_BY_KIND: dict[str, Agent[None, str]] = {
+_AGENTS_BY_KIND: dict[TitleKind, Agent[None, str]] = {
     "session": title_agent,
     "project": project_title_agent,
 }

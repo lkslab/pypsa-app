@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload, selectinload
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from sqlalchemy import ScalarSelect, Select
+    from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -334,6 +334,8 @@ def _next_untitled_project_name(db: Session, owner: User) -> str:
         select(Project.name)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .where(ProjectMember.user_id == owner.id)
+        # A coarse SQL prefilter; the regex above stays the exact check.
+        .where(Project.name.like("Untitled project %"))
     ).all()
     used = {
         int(match.group(1))
@@ -463,15 +465,15 @@ _MAX_PROJECT_NAME_LENGTH = 255
 def _clean_generated_project_name(name: str) -> str:
     """Collapse whitespace and truncate to the column's max length."""
     cleaned = " ".join(name.split())
-    return cleaned[:_MAX_PROJECT_NAME_LENGTH]
+    return cleaned[:_MAX_PROJECT_NAME_LENGTH].rstrip()
 
 
 def apply_generated_project_name(
     db: Session, project_id: uuid.UUID, name: str
 ) -> str | None:
-    """Write an auto-generated project name, guarded by a fresh read of
-    ``name_is_default`` so a user rename (or the registered-directory name it
-    started with) during the model call wins.
+    """Write an auto-generated project name, guarded on ``name_is_default``
+    inside the UPDATE itself so a user rename (or the registered-directory
+    name it started with) landing at any point before the write wins.
 
     Returns ``None`` without writing when the project is gone, the flag is
     already clear, or the cleaned name is empty (the flag stays set in that
@@ -485,16 +487,22 @@ def apply_generated_project_name(
     new_name = _clean_generated_project_name(name)
     if not new_name:
         return None
-    # Uses a Core update instead of attribute assignment. Naming updated_at's
-    # prior value explicitly in the SET clause suppresses the column's own
-    # `onupdate`, so the write bumps nothing else on the row (the same
-    # pattern as `apply_generated_title` in `services/agent/session.py`).
-    db.execute(
-        update(Project)
-        .where(Project.id == project_id)
-        .values(name=new_name, name_is_default=False, updated_at=project.updated_at)
+    # Uses a Core update instead of attribute assignment. Setting updated_at
+    # to its own column value suppresses the column's `onupdate`, so the write
+    # bumps nothing else on the row (the same intent as `apply_generated_title`
+    # in `services/agent/session.py`), and the flag in the WHERE makes
+    # rename-wins hold atomically rather than by the read above.
+    result = cast(
+        "CursorResult[Any]",
+        db.execute(
+            update(Project)
+            .where(Project.id == project_id, Project.name_is_default.is_(True))
+            .values(name=new_name, name_is_default=False, updated_at=Project.updated_at)
+        ),
     )
     db.commit()
+    if result.rowcount == 0:
+        return None
     return new_name
 
 
