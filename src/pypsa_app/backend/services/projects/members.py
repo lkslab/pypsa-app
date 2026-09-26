@@ -1,9 +1,9 @@
 """Project-membership service: add, promote/demote, remove and search members.
 
 Ownership lives only in ``project_members`` rows (no per-project creator
-column), so every invariant here — no owner-less project, no second owner on
-a personal one — is enforced by counting membership rows rather than reading
-a stored "owner" field off the project itself.
+column), so the only invariant here — no owner-less project — is enforced by
+counting membership rows rather than reading a stored "owner" field off the
+project itself.
 """
 
 from __future__ import annotations
@@ -89,8 +89,6 @@ def add_member(
         raise MembershipError(404, "User not found")
     if _get_member(db, project, user_id) is not None:
         raise MembershipError(409, "User is already a member")
-    if role == ProjectRole.OWNER and project.is_personal:
-        raise MembershipError(409, "A personal project has exactly one owner")
 
     member = ProjectMember(project_id=project.id, user_id=user_id, role=role)
     db.add(member)
@@ -112,9 +110,8 @@ def change_role(
 ) -> ProjectMember:
     """Change an existing member's role.
 
-    Refuses to demote a project's only owner, and to promote anyone but a
-    personal project's single, permanent owner to OWNER on it. An owner may
-    change their own role, subject to the same last-owner rule.
+    Refuses to demote a project's only owner. An owner may change their own
+    role, subject to the same last-owner rule.
     """
     member = _get_member(db, project, user_id)
     if member is None:
@@ -127,12 +124,6 @@ def change_role(
         and _owner_count(db, project) == 1
     ):
         raise MembershipError(409, "A project needs at least one owner")
-    if (
-        role == ProjectRole.OWNER
-        and old_role != ProjectRole.OWNER
-        and project.is_personal
-    ):
-        raise MembershipError(409, "A personal project has exactly one owner")
 
     member.role = role
     db.commit()

@@ -140,18 +140,16 @@ def test_startup_boots_over_a_clean_database(
         body = client.get("/health").json()
         assert body["checks"]["database"]["status"] == "healthy"
 
-    # ensure_system_user runs in this same boot, so it gets a personal project too.
+    # ensure_system_user runs in this same boot, and leaves it with zero projects.
     with new_session() as db:
         system = db.scalar(select(User).where(User.username == "system"))
         assert system is not None
-        project = db.scalar(
+        owned = db.scalar(
             select(Project)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .where(
                 ProjectMember.user_id == system.id,
                 ProjectMember.role == ProjectRole.OWNER,
-                Project.is_personal.is_(True),
             )
         )
-        assert project is not None
-        assert project.is_personal is True
+        assert owned is None

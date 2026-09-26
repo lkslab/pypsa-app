@@ -8,19 +8,14 @@ import httpx
 from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workflow
 
 
-def test_new_user_has_a_personal_project(member: httpx.Client) -> None:
-    """Every user gets a project named `Personal`, owned outright, on first contact.
-
-    `ensure_personal_project` runs off the registration path, so the `member`
-    fixture's user already has one without ever creating a project.
+def test_new_registered_user_owns_no_project(member: httpx.Client) -> None:
+    """Registration creates no project; the `member` fixture's user owns
+    none until they create one or are added to someone else's.
     """
     listing = member.get("/api/v1/projects/")
     assert listing.status_code == 200, listing.text
-    personal = [p for p in listing.json()["data"] if p["is_personal"]]
-    assert len(personal) == 1, listing.json()["data"]
-    assert personal[0]["name"] == "Personal"
-    assert personal[0]["effective_role"] == "owner"
-    assert personal[0]["via_admin"] is False
+    owned = [p for p in listing.json()["data"] if p["effective_role"] == "owner"]
+    assert owned == []
 
 
 def test_project_lifecycle(api: httpx.Client, project: dict[str, Any]) -> None:

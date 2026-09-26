@@ -25,7 +25,6 @@ from pypsa_app.backend.services.networks.registration import (
     register_network_path,
     register_single_file,
 )
-from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 from tests.helpers.users import add_project
 
@@ -70,10 +69,6 @@ def row_of(db: Session, network_id: str) -> Network:
 
 def system_user(db: Session) -> User:
     return db.scalar(select(User).where(User.username == "system"))
-
-
-def personal_project(db: Session, user: User):
-    return ensure_personal_project(db, user)
 
 
 def _project(db: Session) -> Project:
@@ -291,7 +286,7 @@ def test_the_service_refuses_an_unconvertible_file_too(
 
     user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, source, user, personal_project(db, user))
+        register_network_path(db, source, user, _project(db))
 
     assert excinfo.value.status_code == 422
 
@@ -489,7 +484,7 @@ def test_register_network_path_returns_the_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
     user = system_user(db)
-    network = register_network_path(db, source_nc, user, personal_project(db, user))
+    network = register_network_path(db, source_nc, user, _project(db))
 
     assert network.source_path == str(source_nc)
     assert Path(network.record_path).is_dir()
@@ -500,7 +495,7 @@ def test_register_network_path_refuses_a_relative_path(
 ) -> None:
     user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, Path("study.nc"), user, personal_project(db, user))
+        register_network_path(db, Path("study.nc"), user, _project(db))
 
     assert excinfo.value.status_code == 422
 

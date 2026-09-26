@@ -38,10 +38,6 @@
       "title": "Instance Visible",
       "type": "boolean"
      },
-     "is_personal": {
-      "title": "Is Personal",
-      "type": "boolean"
-     },
      "member_count": {
       "title": "Member Count",
       "type": "integer"
@@ -82,7 +78,6 @@
     "required": [
      "id",
      "name",
-     "is_personal",
      "instance_visible",
      "owners",
      "member_count",
@@ -4780,11 +4775,6 @@
       "title": "Instance Visible",
       "type": "boolean"
      },
-     "is_personal": {
-      "default": false,
-      "title": "Is Personal",
-      "type": "boolean"
-     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -8586,7 +8576,7 @@
   },
   "/api/v1/admin/users/{user_id}": {
    "delete": {
-    "description": "Delete a user, taking their personal project along with it.",
+    "description": "Delete a user.",
     "operationId": "delete_user_api_v1_admin_users__user_id__delete",
     "parameters": [
      {
@@ -12554,7 +12544,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead, since it cascades away with the user\nrather than being deleted on its own.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -12642,7 +12632,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
+    "description": "Update project properties. Owner (or admin) only.",
     "operationId": "update_project_endpoint_api_v1_projects__project_id__patch",
     "parameters": [
      {
