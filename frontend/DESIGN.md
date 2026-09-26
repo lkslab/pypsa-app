@@ -153,7 +153,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   Never "New X", never "Add", never bare "OK".
 - Enums and API values pass through `humanize()` (`src/lib/format.ts`) or the label maps in
   `features/runs/status.tsx`. Never render a raw enum.
-- Plain language at primary surfaces. One clause, no tool names (Snakemake, snakedispatch, env vars) in
+- Plain language at primary surfaces. One clause, no tool names (Snakemake, runbox, env vars) in
   page subtitles or empty states.
 - Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.
 

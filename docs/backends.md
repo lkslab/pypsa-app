@@ -26,7 +26,7 @@ sentinel row, the in-process `local` backend, ahead of the file's own entries; s
 prepends the same sentinel whenever `RUN_RUNTIME` is not `disabled`, so the `prefect-worker`
 container executes those runs directly on its own host, running the runtime `RUN_RUNTIME`
 names (`microvm` needs the container's own `/dev/kvm`; `unsafe-process` needs none), no
-separate launcher needed. Turning `RUN_RUNTIME` back to `disabled` retires the row the next
+separate service needed. Turning `RUN_RUNTIME` back to `disabled` retires the row the next
 time boot syncs, the same deactivation a removed file entry gets. A file entry is not
 allowed to name itself `local` (`RESERVED_LOCAL_NAME`), and a duplicate name within the file
 itself fails to load.

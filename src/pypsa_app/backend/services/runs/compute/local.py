@@ -8,9 +8,9 @@ this hides that async surface behind one private event loop rather than an
 for a real transport, whatever it holds open) on every single method call.
 
 The only module under `pypsa_app` allowed to import `runbox.backend`,
-`runbox.transports` or `runbox.config` (`test_layering.py`'s
-`test_runbox_internals_are_confined_to_the_local_adapter`) — everywhere
-else reaches runbox only through the `ComputeBackend` seam.
+`runbox.transports` or `runbox.config` (the `runbox-internals-confined`
+import-linter contract); everywhere else reaches runbox only through the
+`ComputeBackend` seam.
 """
 
 from __future__ import annotations
