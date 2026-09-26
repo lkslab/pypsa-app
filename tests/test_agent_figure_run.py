@@ -1,6 +1,7 @@
-"""run_figure_script: the sandboxed figure-script runner, seamed through
-LocalExecutor and a real python3 (mirrors tests/test_agent_executor.py's
-seam), plus the POST /figures/run route's disabled-runtime refusal."""
+"""run_figure_script: the wrapper's mapping onto the generic `run_script`
+seam (its own coverage lives in tests/test_agent_script_run.py) and its
+figure-specific messages, plus the POST /figures/run route's
+disabled-runtime refusal."""
 
 import json
 import sys

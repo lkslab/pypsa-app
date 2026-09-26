@@ -264,7 +264,7 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
         resolve_workdir_file(project, ".pypsa-app/project.json")
 
 
-def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
+def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
     tmp_path: Path,
 ) -> None:
     (tmp_path / ".git").mkdir()
@@ -273,7 +273,7 @@ def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
 
     lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
     assert ".pypsa-app/" in lines
-    assert ".figure-*" in lines
+    assert ".script-*" in lines
 
 
 def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
@@ -284,7 +284,7 @@ def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
 
     lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
     assert lines.count(".pypsa-app/") == 1
-    assert lines.count(".figure-*") == 1
+    assert lines.count(".script-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:

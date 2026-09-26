@@ -307,7 +307,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_guide.py`: The chart figure guide, appended to the consultant's instructions.
-- `figure_run.py`: The figure-script runner: one script, one JSON output, shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
+- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `interview.py`: The assistant's instruction text, identity plus the interview method.
 - `knowledge.py`: Resolver for the assistant's knowledge base.
@@ -322,6 +322,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `runtime.py`: The tool-call execution runtime seam.
 - `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
+- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
 - `skills.py`: The skill registry, what is available beyond the always-on floor.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
