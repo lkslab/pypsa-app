@@ -377,20 +377,34 @@ async def _drain_events_after_deadline(
     events: AsyncIterator[str],
     outcome: _StreamOutcome,
 ) -> AsyncIterator[str]:
-    """Once the deadline has passed, keep pulling already-queued events for
-    one short `_DRAIN_TIMEOUT` bound instead of declaring a timeout right
-    away: an EXITED/FAILED event (and any trailing stdout) queued ahead of
-    the deadline is still a normal finish. Only a child genuinely still
-    running past this bound sets `outcome.timed_out`.
+    """Once the deadline has passed, keep pulling already-queued events under
+    one absolute `_DRAIN_TIMEOUT` bound for the whole drain, not a fresh
+    window per read (the latter lets a command that keeps emitting output at
+    least that often hold the drain open forever): an EXITED/FAILED event
+    (and any trailing stdout) queued ahead of the deadline is still a normal
+    finish. A read that fails because the bound was already spent when we
+    checked (a slow consumer ate the budget between yields, not the sandboxed
+    process) is a quiet, ordinary finish; only a read that was actively
+    waited on and still failed, after at least one event already came
+    through this drain, means the process is genuinely still running past
+    this bound, and sets `outcome.timed_out` (the caller's `finally` destroys
+    the VM either way).
     """
+    loop = asyncio.get_running_loop()
+    drain_deadline = loop.time() + _DRAIN_TIMEOUT
+    produced = False
     while True:
+        remaining = drain_deadline - loop.time()
+        if remaining <= 0:
+            return
         try:
-            line = await asyncio.wait_for(anext(events), timeout=_DRAIN_TIMEOUT)
+            line = await asyncio.wait_for(anext(events), timeout=remaining)
         except StopAsyncIteration:
             return
         except (TimeoutError, ExecTimeoutError):
-            outcome.timed_out = True
+            outcome.timed_out = produced
             return
+        produced = True
         yield line
 
 
@@ -407,11 +421,13 @@ async def _stream_events_bounded(
     The latter arms a timer against whatever task is currently driving the
     generator, so a slow consumer working between yields would get cancelled
     instead of the sandboxed process (`LocalExecutor.stream` has the same
-    fix, readline-by-readline). Sets `outcome.timed_out`; time spent between
-    yields still counts against the deadline. The deadline bounds the
-    child's wall clock, not the consumer's pace: a child that has already
-    finished by the deadline has its queued events drained instead, and is
-    never reported timed out.
+    fix, readline-by-readline). Time spent between yields still counts
+    against the deadline. The deadline bounds the child's wall clock, not the
+    consumer's pace: a child that has already finished by the deadline has
+    its queued events drained instead. That drain is itself bounded
+    (`_drain_events_after_deadline`), so it only reports timed out if the
+    process turns out to still be genuinely running past the drain's own
+    bound.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout

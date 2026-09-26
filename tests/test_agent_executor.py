@@ -473,6 +473,43 @@ async def test_stream_matches_run_when_grandchild_outlives_exited_child(
     assert not result.timed_out
 
 
+async def test_stream_chatty_grandchild_is_bounded_and_killed(tmp_path: Path) -> None:
+    """A grandchild that keeps writing faster than `_DRAIN_TIMEOUT` must not
+    hold the drain open forever: it used to, since each read got a fresh
+    bound instead of one absolute cutoff for the whole drain. The stream must
+    still end within a few seconds, report `timed_out=True`, and the
+    grandchild must actually be dead afterwards."""
+    pid_file = tmp_path / "grandchild.pid"
+    argv = [
+        "sh",
+        "-c",
+        f"(echo $$ > {pid_file}; while true; do echo x; sleep 0.2; done) & exit 0",
+    ]
+
+    start = time.monotonic()
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            argv, tmp_path, timeout=1, output_cap=1024
+        )
+    ]
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 10
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+
+    def is_dead() -> bool | None:
+        try:
+            os.kill(int(pid_file.read_text()), 0)
+        except (ProcessLookupError, ValueError, FileNotFoundError):
+            return True
+        return None
+
+    wait_for(is_dead, timeout=5, message="grandchild still alive after drain cutoff")
+
+
 async def test_stream_overrunning_child_with_slow_consumer_times_out_cleanly(
     tmp_path: Path,
 ) -> None:

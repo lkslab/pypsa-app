@@ -706,6 +706,31 @@ async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
     assert not result.timed_out
 
 
+async def test_stream_chatty_overrunning_command_times_out_within_bound(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A command that keeps emitting output faster than `_DRAIN_TIMEOUT`
+    must not hold the drain open forever: it used to, since each event read
+    got a fresh bound instead of one absolute cutoff for the whole drain."""
+    executor = microvm_runtime.executor_for("user-a")
+    start = time.monotonic()
+    items: list[str | ExecResult] = [
+        item
+        async for item in executor.stream(
+            ["/bin/sh", "-c", "while true; do echo x; sleep 0.5; done"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
+    ]
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 30
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+
+
 async def test_stream_aclose_mid_stream_returns_promptly(
     microvm_runtime, tmp_path: Path
 ) -> None:
