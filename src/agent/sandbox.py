@@ -21,11 +21,12 @@ user through `agent.admission.SandboxAdmission`.
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -48,6 +49,7 @@ from microsandbox import (
 
 from agent.admission import SandboxAdmission
 from agent.executor import (
+    STREAM_LINE_CAP,
     ExecResult,
     JobClass,
     SandboxStartError,
@@ -311,6 +313,56 @@ async def _drain_events(
     return -1
 
 
+@dataclass
+class _StreamOutcome:
+    """Out-parameter `_stream_events` fills in, since an async generator can't
+    also return a value the way `_drain_events` does."""
+
+    exit_code: int = -1
+    truncated: bool = False
+
+
+async def _stream_events(
+    handle: ExecHandle,
+    output_cap: int,
+    stderr_buf: bytearray,
+    outcome: _StreamOutcome,
+) -> AsyncIterator[str]:
+    """Consume one exec's event stream, yielding complete decoded stdout
+    lines; stderr collects into `stderr_buf` and the outcome into `outcome`.
+
+    Mirrors `_drain_events`'s event handling, split into lines instead of a
+    single buffer. A line growing past `STREAM_LINE_CAP` with no newline in
+    sight sets `outcome.truncated` and stops consuming.
+    """
+    stdout_carry = bytearray()
+    async for event in handle:
+        if event.event_type == ExecEventType.STDOUT:
+            if not event.data:
+                continue
+            stdout_carry.extend(event.data)
+            while True:
+                idx = stdout_carry.find(b"\n")
+                if idx == -1:
+                    break
+                yield bytes(stdout_carry[:idx]).decode(errors="replace")
+                del stdout_carry[: idx + 1]
+            if len(stdout_carry) > STREAM_LINE_CAP:
+                outcome.truncated = True
+                return
+        elif event.event_type == ExecEventType.STDERR:
+            if event.data and len(stderr_buf) <= output_cap:
+                stderr_buf.extend(event.data)
+        elif event.event_type == ExecEventType.EXITED:
+            outcome.exit_code = event.code if event.code is not None else -1
+            return
+        elif event.event_type == ExecEventType.FAILED:
+            if event.data:
+                stderr_buf.extend(event.data)
+            outcome.exit_code = -1
+            return
+
+
 @dataclass(frozen=True)
 class _SandboxSpec:
     """The per-job-class shape of one `Sandbox.create` call."""
@@ -513,5 +565,165 @@ class MicroVMExecutor:
             stderr=stderr,
             exit_code=exit_code,
             truncated=stdout_truncated or stderr_truncated,
+            timed_out=timed_out,
+        )
+
+    async def stream(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+        *,
+        job: JobClass = "tool",
+        readonly_paths: Sequence[Path] = (),
+    ) -> AsyncIterator[str | ExecResult]:
+        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        # Workdir lock first: a call queued behind another on the same project
+        # must not hold a VM slot while nothing of its own is running.
+        async with (
+            workdir_lock(resolved_cwd),
+            self._runtime.admission.slot(self._user_id),
+        ):
+            gen = self._stream_locked(
+                argv, resolved_cwd, timeout, output_cap, job, readonly_paths
+            )
+            # `async for` alone never closes an early-abandoned generator;
+            # aclosing forces _stream_locked's own finally (sandbox.destroy)
+            # to run the moment this generator is closed too.
+            async with contextlib.aclosing(gen):
+                async for item in gen:
+                    yield item
+
+    async def _stream_locked(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+        job: JobClass,
+        readonly_paths: Sequence[Path] = (),
+    ) -> AsyncGenerator[str | ExecResult]:
+        runtime = self._runtime
+        settings = runtime.settings
+        spec = self._sandbox_spec(job)
+        sandbox_name = f"{job}-{uuid4().hex[:12]}"
+        sandbox: Sandbox | None = None
+        shadow_root: Path | None = None
+        stderr_buf = bytearray()
+        outcome = _StreamOutcome()
+        timed_out = False
+
+        try:
+            # Host-uid-owned scratch holding the empty dirs `tool_volumes`/
+            # `dryrun_volumes` bind over `.pypsa-app` (and `.git` when there is
+            # no checkout yet). Discarded in the finally so nothing survives
+            # the call.
+            shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
+            volumes = (
+                dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
+                if job == "dryrun"
+                else tool_volumes(
+                    cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
+                )
+            )
+            try:
+                sandbox = await Sandbox.create(
+                    name=sandbox_name,
+                    image=Image.oci(
+                        spec.image_ref,
+                        root_disk=RootDisk.managed(spec.rootfs_mib),
+                    ),
+                    cpus=spec.cpus,
+                    memory=spec.memory_mib,
+                    security=SecurityProfile.RESTRICTED,
+                    user=f"{os.getuid()}:{os.getgid()}",
+                    network=spec.network,
+                    workdir=str(cwd),
+                    env=spec.env,
+                    volumes=volumes,
+                    ephemeral=True,
+                    max_duration=timeout + 30,
+                    pull_policy=spec.pull_policy,
+                )
+            except MicrosandboxError:
+                logger.warning(
+                    "sandbox failed to start",
+                    exc_info=True,
+                    extra={"sandbox": sandbox_name},
+                )
+                msg = "The sandbox failed to start"
+                raise SandboxStartError(msg) from None
+
+            try:
+                handle = await sandbox.exec_stream(
+                    argv[0], argv[1:], cwd=str(cwd), timeout=timeout
+                )
+            except MicrosandboxError as e:
+                # The sandbox itself booted; only the exec inside it failed to
+                # start, the same shape as LocalExecutor's missing-binary
+                # OSError branch, so it comes back as a result, not a raise.
+                logger.warning(
+                    "sandbox exec failed to start",
+                    exc_info=True,
+                    extra={"sandbox": sandbox_name},
+                )
+                yield ExecResult(
+                    stdout="",
+                    stderr=(
+                        "The command could not be started in the sandbox: "
+                        f"{type(e).__name__}"
+                    ),
+                    exit_code=-1,
+                    truncated=False,
+                    timed_out=False,
+                )
+                return
+
+            try:
+                async with asyncio.timeout(timeout):
+                    async for line in _stream_events(
+                        handle, output_cap, stderr_buf, outcome
+                    ):
+                        yield line
+            except (TimeoutError, ExecTimeoutError):
+                timed_out = True
+                outcome.exit_code = -1
+
+            if timed_out or outcome.truncated:
+                try:
+                    await handle.kill()
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to kill timed-out sandbox exec",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
+        finally:
+            if sandbox is not None:
+                try:
+                    await sandbox.destroy(force=True)
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to destroy sandbox",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
+            if shadow_root is not None:
+                try:
+                    shutil.rmtree(shadow_root)
+                except OSError:
+                    logger.warning(
+                        "failed to remove sandbox shadow scratch",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
+
+        stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
+        yield ExecResult(
+            stdout="",
+            stderr=stderr,
+            exit_code=-1 if (timed_out or outcome.truncated) else outcome.exit_code,
+            truncated=outcome.truncated or stderr_truncated,
             timed_out=timed_out,
         )

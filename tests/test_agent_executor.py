@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from agent.executor import (
+    STREAM_LINE_CAP,
+    ExecResult,
     ExecutorError,
     LocalExecutor,
     SandboxBusyError,
@@ -300,6 +302,124 @@ async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
     assert result.stdout == ""
     assert "definitely-not-a-real-binary" in result.stderr
     assert result.timed_out is False
+
+
+async def test_stream_yields_lines_in_order_then_terminal_result(
+    tmp_path: Path,
+) -> None:
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            [sys.executable, "-c", "print('a'); print('b'); print('c')"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+        )
+    ]
+
+    assert items[:-1] == ["a", "b", "c"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+    assert not result.truncated
+
+
+async def test_stream_timeout_kills_child_and_returns_promptly(tmp_path: Path) -> None:
+    start = time.monotonic()
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            [sys.executable, "-c", "import time; time.sleep(300)"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
+    ]
+    elapsed = time.monotonic() - start
+
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+    assert result.exit_code == -1
+    assert elapsed < 30
+
+
+async def test_stream_oversized_line_is_truncated_and_kills_run(tmp_path: Path) -> None:
+    # no newline ever appears, so readline() trips the asyncio stream limit
+    # before yielding any line at all
+    script = (
+        "import sys, time\n"
+        f"sys.stdout.write('a' * ({STREAM_LINE_CAP} + 1000))\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(30)\n"
+    )
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            [sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024
+        )
+    ]
+
+    assert len(items) == 1
+    result = items[0]
+    assert isinstance(result, ExecResult)
+    assert result.truncated
+    assert result.exit_code == -1
+
+
+async def test_stream_aclose_mid_stream_kills_process_group(tmp_path: Path) -> None:
+    pid_file = tmp_path / "child.pid"
+    script = (
+        f"import os, sys, time\n"
+        f"with open(r'{pid_file}', 'w') as f:\n"
+        f"    f.write(str(os.getpid()))\n"
+        f"print('line1')\n"
+        f"sys.stdout.flush()\n"
+        f"time.sleep(30)\n"
+    )
+    gen = LocalExecutor().stream(
+        [sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024
+    )
+    first = await anext(gen)
+    assert first == "line1"
+    await gen.aclose()
+
+    def is_dead() -> bool | None:
+        try:
+            os.kill(int(pid_file.read_text()), 0)
+        except ProcessLookupError:
+            return True
+        return None
+
+    wait_for(is_dead, timeout=5, message="child still alive after generator aclose")
+
+
+async def test_stream_stderr_collects_into_terminal_result_capped(
+    tmp_path: Path,
+) -> None:
+    cap = 100
+    items: list[str | ExecResult] = [
+        item
+        async for item in LocalExecutor().stream(
+            [
+                sys.executable,
+                "-c",
+                "import sys; print('out'); sys.stderr.write('b' * 1000)",
+            ],
+            tmp_path,
+            timeout=5,
+            output_cap=cap,
+        )
+    ]
+
+    lines = [item for item in items if isinstance(item, str)]
+    result = items[-1]
+    assert lines == ["out"]
+    assert isinstance(result, ExecResult)
+    assert result.stdout == ""
+    assert len(result.stderr.encode()) == cap
+    assert result.truncated
 
 
 async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:

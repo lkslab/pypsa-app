@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from agent.admission import SandboxAdmission
-from agent.executor import SandboxBusyError
+from agent.executor import ExecResult, SandboxBusyError
 from snakedispatch.control import APP_DIR
 from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 
@@ -659,3 +659,41 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
         readonly_paths=[net_dir],
     )
     assert listing.stdout.strip() == "networks"
+
+
+async def test_stream_yields_lines_then_terminal_result(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+    items = [
+        item
+        async for item in executor.stream(
+            ["/bin/sh", "-c", "echo a; echo b"], tmp_path, timeout=10, output_cap=1024
+        )
+    ]
+
+    assert items[:-1] == ["a", "b"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+    assert not result.truncated
+
+
+async def test_stream_aclose_mid_stream_returns_promptly(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+    gen = executor.stream(
+        ["/bin/sh", "-c", "echo line1; sleep 30; echo line2"],
+        tmp_path,
+        timeout=20,
+        output_cap=1024,
+    )
+    first = await anext(gen)
+    assert first == "line1"
+
+    start = time.monotonic()
+    await gen.aclose()
+    elapsed = time.monotonic() - start
+    assert elapsed < 15

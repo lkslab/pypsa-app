@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -18,6 +18,10 @@ from pydantic import BaseModel
 # cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
 # tells the two apart.
 JobClass = Literal["tool", "dryrun"]
+
+# a single stdout line over this many bytes truncates the stream instead of
+# growing an unbounded buffer waiting for a newline that may never come
+STREAM_LINE_CAP = 8 * 1024 * 1024
 
 # ponytail: in-process lock dict, fine for single-process agent service
 # asyncio.Lock binds to the running event loop, fine for a single-loop service
@@ -43,6 +47,17 @@ class Executor(Protocol):
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
     ) -> ExecResult: ...
+
+    def stream(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,
+        output_cap: int,
+        *,
+        job: JobClass = "tool",
+        readonly_paths: Sequence[Path] = (),
+    ) -> AsyncIterator[str | ExecResult]: ...
 
 
 class ExecutorError(Exception):
@@ -181,3 +196,101 @@ class LocalExecutor:
             truncated=stdout_truncated or stderr_truncated,
             timed_out=timed_out,
         )
+
+    async def stream(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+        *,
+        job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
+        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
+    ) -> AsyncIterator[str | ExecResult]:
+        """Yield each stdout line as it arrives, then exactly one terminal
+        `ExecResult`.
+
+        Holds the workdir lock for the generator's whole life; closing the
+        generator early (`aclose`) unwinds through the `finally` below the
+        same way a timeout does, killing the process group.
+        """
+        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
+        async with workdir_lock(resolved_cwd):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    cwd=cwd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
+                    limit=STREAM_LINE_CAP,
+                )
+            except OSError as e:
+                yield ExecResult(
+                    stdout="",
+                    stderr=str(e),
+                    exit_code=-1,
+                    truncated=False,
+                    timed_out=False,
+                )
+                return
+
+            stderr_buf = bytearray()
+            stderr_task = asyncio.create_task(
+                _drain(proc.stderr, stderr_buf, output_cap)
+            )
+            truncated = False
+            timed_out = False
+
+            stdout = proc.stdout
+            if stdout is None:  # pragma: no cover, PIPE requested above
+                msg = "subprocess stdout pipe missing"
+                raise RuntimeError(msg)
+
+            try:
+                try:
+                    async with asyncio.timeout(timeout):
+                        while True:
+                            line = await stdout.readline()
+                            if not line:
+                                break
+                            yield line.decode(errors="replace").rstrip("\n")
+                except TimeoutError:
+                    pass
+                except ValueError:
+                    # a line grew past STREAM_LINE_CAP with no newline in sight
+                    truncated = True
+
+                if not truncated:
+                    # loop hit EOF or the outer timeout; either way, bound the
+                    # wait for the process to actually be reaped
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+                    timed_out = proc.returncode is None
+
+                if timed_out or truncated:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stderr_task, timeout=_DRAIN_TIMEOUT)
+            finally:
+                stderr_task.cancel()
+                if proc.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+
+            returncode = proc.returncode
+            exit_code = (
+                -1 if (timed_out or truncated or returncode is None) else returncode
+            )
+            stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
+            yield ExecResult(
+                stdout="",
+                stderr=stderr,
+                exit_code=exit_code,
+                truncated=truncated or stderr_truncated,
+                timed_out=timed_out,
+            )
