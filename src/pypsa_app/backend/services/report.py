@@ -129,32 +129,37 @@ async def delete_report(
     """Cancel any live run, then delete a report's row, commit, then its file.
 
     Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. The cancel runs
-    under the report's own lock, so it never races a concurrent start (see
-    `ReportRunRegistry.lock`). The file removal is best-effort: the row is
-    already gone and committed by the time it runs, so a filesystem failure
-    here (permissions, a vanished mount) must not turn an otherwise-successful
-    delete into a 500 — it's logged instead.
+    attributes are unusable once it's gone from the session. The whole
+    sequence -- cancel, row delete, commit, file removal -- runs under the
+    report's own lock, not just the cancel: releasing it early would let a
+    `start_run` queued behind it observe the row still present (or its files
+    still on disk) and schedule a fresh run for a report this call is in the
+    middle of removing (`start_run` also re-checks under the same lock that
+    the report still exists, so a queued start that only reaches the front of
+    the queue after this returns refuses cleanly instead). The file removal
+    is best-effort: the row is already gone and committed by the time it
+    runs, so a filesystem failure here (permissions, a vanished mount) must
+    not turn an otherwise-successful delete into a 500 — it's logged instead.
     """
     project = report.project
     report_id = report.id
     async with registry.lock(report_id):
         await registry.cancel(report_id, mark="stopped")
-    db.delete(report)
-    db.commit()
-    try:
-        delete_report_file(project, report_id)
-    except OSError:
-        logger.warning(
-            "Could not remove report file after deleting its row",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
-        )
-    try:
-        delete_report_outputs(project, report_id)
-    except OSError:
-        logger.warning(
-            "Could not remove report outputs sidecar after deleting its row",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
-        )
+        db.delete(report)
+        db.commit()
+        try:
+            delete_report_file(project, report_id)
+        except OSError:
+            logger.warning(
+                "Could not remove report file after deleting its row",
+                extra={"report_id": str(report_id)},
+                exc_info=True,
+            )
+        try:
+            delete_report_outputs(project, report_id)
+        except OSError:
+            logger.warning(
+                "Could not remove report outputs sidecar after deleting its row",
+                extra={"report_id": str(report_id)},
+                exc_info=True,
+            )

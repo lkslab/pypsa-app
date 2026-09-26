@@ -55,13 +55,18 @@ async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
 def _cancel_prefect_run_blocking(run_id: uuid.UUID) -> None:
     """Bridge into async ``cancel_prefect_run`` from sync code, loop or no loop.
 
-    Every known caller (the cancel/delete routes) runs on FastAPI's sync
-    threadpool — a plain OS thread with no event loop of its own — so
-    ``asyncio.run`` is the common path taken below. A caller that somehow
-    already had a loop running in this thread would make ``asyncio.run``
-    raise "cannot be called from a running event loop"; the fallback bridges
-    through a short-lived thread instead, so this stays safe without forcing
-    the whole call chain up to the route to become async.
+    Every known caller runs on a plain OS thread with no event loop of its
+    own, so ``asyncio.run`` is the common path taken below: the cancel/delete
+    routes' own sync handlers get FastAPI's automatic threadpool dispatch,
+    and the project/user delete cascades that reach here through
+    ``services.projects.project.delete_project_cascade`` do the same
+    explicitly, via ``starlette.concurrency.run_in_threadpool`` — deliberately,
+    so this call's own blocking ``ThreadPoolExecutor.result()`` fallback below
+    never has an event loop to actually block. A caller that somehow already
+    had a loop running in this thread would make ``asyncio.run`` raise
+    "cannot be called from a running event loop"; the fallback bridges through
+    a short-lived thread instead, so this stays safe without forcing the
+    whole call chain up to the route to become async.
     """
     try:
         asyncio.get_running_loop()

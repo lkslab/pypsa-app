@@ -335,24 +335,31 @@ def read_report_outputs(
 ) -> dict[str, Any] | None:
     """The sidecar's parsed JSON, or ``None`` when no run has ever started.
 
-    A sidecar that exists but fails to parse (hand-edited, truncated by a
-    crash mid-write outside the usual mkstemp-then-replace path) heals to
+    A sidecar that exists but fails to parse or decode (hand-edited, truncated
+    by a crash mid-write outside the usual mkstemp-then-replace path) heals to
     ``None`` too, logged, rather than 500ing every route that reads it
-    (`GET /outputs`, `start_run`'s carry-over) or blocking boot healing.
+    (`GET /outputs`, `start_run`'s carry-over) or blocking boot healing. Same
+    for one that parses to something other than a JSON object -- a bare list
+    or scalar is not a shape any writer here ever produces, so it heals the
+    same way rather than blowing up on ``data["run"]`` downstream.
     """
     try:
-        return cast(
-            "dict[str, Any]",
-            json.loads(report_outputs_path(project, report_id).read_text()),
-        )
+        data = json.loads(report_outputs_path(project, report_id).read_text())
     except FileNotFoundError:
         return None
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         logger.warning(
             "Report run sidecar is not valid JSON, treating as absent",
             extra={"report_id": str(report_id)},
         )
         return None
+    if not isinstance(data, dict):
+        logger.warning(
+            "Report run sidecar is not a JSON object, treating as absent",
+            extra={"report_id": str(report_id)},
+        )
+        return None
+    return cast("dict[str, Any]", data)
 
 
 def write_report_outputs(

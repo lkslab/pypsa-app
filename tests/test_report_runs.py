@@ -41,6 +41,10 @@ EXPR_CELL = "1 + 1"
 EXPR_CELL_2 = "2 + 2"
 FAIL_CELL = "1 / 0"
 LONG_SLEEP_CELL = "import time\ntime.sleep(30)"
+# Long enough that an orphaned loser task (the bug the race tests below exist
+# to catch) is still asleep well after the race and the stop that follows it
+# settle, short enough to keep those tests fast.
+RACE_SLEEP_CELL = "import time\ntime.sleep(2)"
 
 
 def _hash(code: str) -> str:
@@ -419,11 +423,45 @@ def test_start_run_is_503_when_exec_is_disabled(
 # ---------------------------------------------------------------------------
 
 
+async def _wait_cell0_reported(
+    project: Project, report_id: uuid.UUID, *, wait_seconds: float = 10
+) -> None:
+    """Async-poll (never `time.sleep`: this test drives the background task
+    on the very same event loop) until cell 0's outputs land, i.e. the
+    process is genuinely past its first cell and into the sleep."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + wait_seconds
+    while loop.time() < deadline:
+        data = read_report_outputs(project, report_id)
+        cells = (data or {}).get("cells") or []
+        if cells and cells[0]["outputs"]:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("cell 0 never reported outputs")
+
+
 async def test_concurrent_starts_leave_exactly_one_stoppable_run(
     db: Session, project: Project
 ) -> None:
-    """Two starts racing (a double-click, two editors) must not both schedule
-    a run: the loser would run on, orphaned, unreachable by `/run/stop`.
+    """Two starts racing while a run is already live (a double-click, two
+    editors) must not both schedule a replacement: the loser would run on,
+    orphaned, unreachable by `/run/stop`, and would keep writing to the
+    sidecar after the "winner" is stopped.
+
+    A genuine race needs `registry.cancel` to actually suspend (awaiting a
+    live task's own cancellation) rather than short-circuit on "nothing
+    running" -- without something already live, two `start_run` calls
+    launched together would run back to back within one event-loop tick, with
+    no real window to lose a race in. So a first run is started and left
+    running the *slow* half of `RACE_SLEEP_CELL`, then raced against two more
+    starts of the same report.
+
+    `registry.schedule` is spied on to remember every task it ever creates
+    for this report, not just the one currently tracked: a lost race
+    (removing `start_run`'s lock reproduces it) leaves exactly one of those
+    tasks superseded without ever being cancelled, so it is still running --
+    and thus not `.done()` -- long after the "winner" has been stopped and
+    `is_active` has gone quiet, which is the orphan this test exists to catch.
 
     `project` (like `db`) resolves through this module's own `app` fixture,
     which sets `agent_exec_python=sys.executable` -- no client/HTTP layer
@@ -431,28 +469,50 @@ async def test_concurrent_starts_leave_exactly_one_stoppable_run(
     inside `report_runs.py`, not whatever ordering a TestClient happens to
     give two threads.
     """
-    report = report_service.create_report(db, project, "R", _doc(LONG_SLEEP_CELL))
+    report = report_service.create_report(
+        db, project, "R", _doc(PRINT_CELL, RACE_SLEEP_CELL)
+    )
     registry = report_runs.ReportRunRegistry()
+
+    created: list[asyncio.Task[None]] = []
+    original_schedule = registry.schedule
+
+    def _spy_schedule(report_id_: uuid.UUID, coro: object) -> None:
+        original_schedule(report_id_, coro)
+        created.append(registry._tasks[report_id_])
+
+    registry.schedule = _spy_schedule  # type: ignore[method-assign]
 
     async def _start() -> report_runs.ReportRun:
         return await report_runs.start_run(
             db, report, project, registry, None, user_id="tester"
         )
 
-    await asyncio.gather(_start(), _start())
+    await _start()
+    await _wait_cell0_reported(project, report.id)
+    assert registry.is_active(report.id)
 
-    # Exactly one task survives the race, and stopping it actually reaches
-    # everything: a lost race that left an orphan would keep writing to the
-    # sidecar after this returns, and `is_active` would still report True.
+    await asyncio.gather(_start(), _start())
+    # Let the surviving task's own first tick actually run before cancelling
+    # it below, rather than cancelling a task that has not been scheduled
+    # onto the loop even once yet.
+    await asyncio.sleep(0)
+
+    # Exactly one task survives the race and is the one `is_active`/`stop_run`
+    # can actually reach.
     assert registry.is_active(report.id)
     outputs = await report_runs.stop_run(report, project, registry)
     assert outputs.run is not None
     assert outputs.run.state == "stopped"
     assert not registry.is_active(report.id)
 
-    # The sidecar has converged: no further writes land after `stop_run`
-    # returns, from whichever task lost the race.
-    await asyncio.sleep(0.2)
+    # Every task this test ever caused to be scheduled -- the initial one and
+    # both racers' replacements -- has actually reached a terminal state. An
+    # orphaned loser would still be pending here: invisible to `is_active`,
+    # unreachable by `stop_run`, yet still running its sleep and still able to
+    # write to the sidecar.
+    assert all(t.done() for t in created)
+
     settled = read_report_outputs(project, report.id)
     assert settled is not None
     assert settled["run"]["state"] == "stopped"
@@ -579,6 +639,56 @@ async def test_deleting_a_project_cancels_a_live_run_and_recreates_no_dir(
 
     # A would-be orphaned task gets a moment to (wrongly) recreate the dir;
     # the cascade already awaited its cancellation, so nothing is left to.
+    await asyncio.sleep(0.2)
+    assert not workdir.exists()
+
+
+async def test_start_queued_on_a_project_delete_refuses_once_the_report_is_gone(
+    db: Session, project: Project
+) -> None:
+    """A `start_run` queued on the report's lock while a project delete holds
+    it must not schedule a run for a report the delete has since removed --
+    recreating the sidecar (and this provisioned project's `.pypsa-app/`
+    dir) behind the delete's back.
+
+    `delete_project_cascade` acquires every affected report's lock before it
+    does anything else and holds it for its whole synchronous remainder (see
+    its docstring), so the queued start below is guaranteed to still be
+    waiting on the lock when the delete finally releases it -- at which
+    point the report row is already gone and committed, and `start_run`'s own
+    existence recheck under that same lock is what makes it refuse instead of
+    reviving the report.
+    """
+    report = report_service.create_report(db, project, "R", _doc(LONG_SLEEP_CELL))
+    registry = report_runs.ReportRunRegistry()
+    await report_runs.start_run(db, report, project, registry, None, user_id="tester")
+    assert registry.is_active(report.id)
+    workdir = project_dir(project)
+
+    queued: list[BaseException] = []
+
+    async def _queued_start() -> None:
+        try:
+            await report_runs.start_run(
+                db, report, project, registry, None, user_id="tester"
+            )
+        except report_runs.ReportGoneError as exc:
+            queued.append(exc)
+
+    # Listed first, so its task is scheduled -- and gets to acquire the
+    # report's lock -- before `_queued_start`'s task ever gets a turn; see the
+    # docstring above.
+    await asyncio.gather(
+        delete_project_cascade(project, db, BackendRegistry(), registry),
+        _queued_start(),
+    )
+
+    assert len(queued) == 1
+
+    assert not registry.is_active(report.id)
+    assert not workdir.exists()
+
+    # No orphan is left running that could recreate the just-removed dir.
     await asyncio.sleep(0.2)
     assert not workdir.exists()
 

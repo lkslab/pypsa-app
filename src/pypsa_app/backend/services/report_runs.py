@@ -89,6 +89,19 @@ class ReportRunRangeError(DomainError):
         super().__init__(f"upto={upto} is out of range for {total} cell(s)")
 
 
+class ReportGoneError(DomainError):
+    """`start_run` re-checked under the report's own lock and found the row
+    gone -- a concurrent delete (a single report, or a project/user cascade)
+    finished while this call was queued behind it. Refusing here is what
+    keeps a queued start from resurrecting a deleted report's sidecar and
+    `.pypsa-app/` dir."""
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("Report not found")
+
+
 # ── fence extraction ─────────────────────────────────────────────────────────
 # Byte-identical to `referee.report._blank_fences`'s opener/closer grammar: a
 # backtick fence's info string cannot itself contain a backtick (the trailing
@@ -381,19 +394,31 @@ async def start_run(
     if payload_exec is None:
         raise ReportExecDisabledError
 
-    cells = extract_cells(read_report_file(project, report.id))
-    if not cells:
-        raise ReportNoCellsError
-    if upto is not None and not (0 <= upto < len(cells)):
-        raise ReportRunRangeError(upto, len(cells))
-
-    total = (upto + 1) if upto is not None else len(cells)
-
-    # Cancel-then-schedule is one atomic unit: without the lock, two
-    # concurrent starts can both supersede the same live task and then both
-    # schedule a replacement, the second silently orphaning the first.
+    # The whole sequence -- existence recheck, cancel, cell extraction,
+    # carry-over, sidecar write, schedule -- is one atomic unit under the
+    # report's own lock. Without it, two concurrent starts could both
+    # supersede the same live task and then both schedule a replacement, the
+    # second silently orphaning the first. And without the recheck, a start
+    # queued behind a report/project delete that already holds this lock
+    # would wake up once the delete releases it and schedule a run for a
+    # report whose row and files are already gone, recreating the sidecar
+    # (and, for a provisioned project, `.pypsa-app/` itself) behind the
+    # delete's back -- see `services.projects.project.delete_project_cascade`
+    # and `services.report.delete_report`, which hold this same lock for
+    # their whole delete for exactly this reason.
     async with registry.lock(report.id):
+        if db.get(Report, report.id) is None:
+            raise ReportGoneError
+
         await registry.cancel(report.id, mark="superseded")
+
+        cells = extract_cells(read_report_file(project, report.id))
+        if not cells:
+            raise ReportNoCellsError
+        if upto is not None and not (0 <= upto < len(cells)):
+            raise ReportRunRangeError(upto, len(cells))
+
+        total = (upto + 1) if upto is not None else len(cells)
 
         previous = read_report_outputs(project, report.id)
         cell_entries = _carry_over(previous, cells)
@@ -500,6 +525,7 @@ def mark_orphaned_report_runs() -> int:
 
 __all__ = [
     "ReportExecDisabledError",
+    "ReportGoneError",
     "ReportNoCellsError",
     "ReportRunRangeError",
     "ReportRunRegistry",
