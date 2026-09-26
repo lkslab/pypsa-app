@@ -191,6 +191,22 @@ def dryrun_volumes(
     return volumes
 
 
+def _job_volumes(
+    cwd: Path,
+    shadow_root: Path,
+    settings: "AgentSettings",
+    job: JobClass,
+    readonly_paths: Sequence[Path] = (),
+) -> dict[str, MountConfig]:
+    """`dryrun_volumes` for the `dryrun` job class, `tool_volumes` otherwise -
+    the one call `_run_locked` and `_stream_locked` share."""
+    if job == "dryrun":
+        return dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
+    return tool_volumes(
+        cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
+    )
+
+
 class MicroVMRuntime:
     """The `microvm` runtime: KVM/kernel/image checks, health, executor factory."""
 
@@ -373,80 +389,141 @@ async def _stream_events(
         yield bytes(stdout_carry).decode(errors="replace")
 
 
-async def _drain_events_after_deadline(
+async def _pump_events(
     events: AsyncIterator[str],
+    queue: asyncio.Queue[str | None],
     outcome: _StreamOutcome,
-) -> AsyncIterator[str]:
-    """Once the deadline has passed, keep pulling already-queued events under
-    one absolute `_DRAIN_TIMEOUT` bound for the whole drain, not a fresh
-    window per read (the latter lets a command that keeps emitting output at
-    least that often hold the drain open forever): an EXITED/FAILED event
-    (and any trailing stdout) queued ahead of the deadline is still a normal
-    finish. A read that fails because the bound was already spent when we
-    checked (a slow consumer ate the budget between yields, not the sandboxed
-    process) is a quiet, ordinary finish; only a read that was actively
-    waited on and still failed, after at least one event already came
-    through this drain, means the process is genuinely still running past
-    this bound, and sets `outcome.timed_out` (the caller's `finally` destroys
-    the VM either way).
+) -> None:
+    """Drive `_stream_events` into `queue`, `None` marking the stream's end.
+
+    Runs as its own task so the consumer can read through `asyncio.Queue.get`,
+    which is safe to cancel - `asyncio.wait_for(anext(events), ...)` is not:
+    cancelling into the generator on timeout closes it, so every read after
+    that raised `StopAsyncIteration` instead of resuming it (the bug this
+    replaces). A live sandboxed exec's own timeout (same value as the caller's
+    deadline) can raise `ExecTimeoutError` out of the event iteration; that's
+    as authoritative a "still running" signal as this stream gets, so it sets
+    `outcome.timed_out` directly rather than leaving it to the consumer to
+    infer from an empty queue.
     """
+    try:
+        async for line in events:
+            await queue.put(line)
+    except ExecTimeoutError:
+        outcome.timed_out = True
+    await queue.put(None)
+
+
+async def _drain_events_after_deadline(
+    queue: asyncio.Queue[str | None],
+    handle: ExecHandle,
+    outcome: _StreamOutcome,
+    sandbox_name: str,
+) -> AsyncIterator[str]:
+    """Once the deadline has passed, first drain whatever the pump has
+    already queued, non-blocking: an EXITED/FAILED event (and any trailing
+    stdout) queued ahead of the deadline is still a normal finish, so
+    `outcome.timed_out` stays false and the caller's terminal result reads
+    `outcome.exit_code`.
+
+    Only once that leaves nothing marking the run as finished is it
+    genuinely still running past the deadline: `outcome.timed_out` is set,
+    the exec is killed best-effort, and one absolute `_DRAIN_TIMEOUT` bound -
+    not a fresh window per read, so a process still emitting output at least
+    that often can't hold this open forever - flushes anything left in
+    flight before the caller's terminal result forces `exit_code=-1`.
+    """
+    while True:
+        try:
+            item = queue.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+        if item is None:
+            return
+        yield item
+
+    outcome.timed_out = True
+    try:
+        await handle.kill()
+    except MicrosandboxError:
+        logger.warning(
+            "failed to kill timed-out sandbox exec",
+            exc_info=True,
+            extra={"sandbox": sandbox_name},
+        )
+
     loop = asyncio.get_running_loop()
     drain_deadline = loop.time() + _DRAIN_TIMEOUT
-    produced = False
     while True:
         remaining = drain_deadline - loop.time()
         if remaining <= 0:
             return
         try:
-            line = await asyncio.wait_for(anext(events), timeout=remaining)
-        except StopAsyncIteration:
+            item = await asyncio.wait_for(queue.get(), timeout=remaining)
+        except TimeoutError:
             return
-        except (TimeoutError, ExecTimeoutError):
-            outcome.timed_out = produced
+        if item is None:
             return
-        produced = True
-        yield line
+        yield item
 
 
 async def _stream_events_bounded(
+    queue: asyncio.Queue[str | None],
     handle: ExecHandle,
-    output_cap: int,
-    stderr_buf: bytearray,
     outcome: _StreamOutcome,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+    sandbox_name: str,
 ) -> AsyncIterator[str]:
-    """`_stream_events`, bounded by a fixed deadline applied to each event
+    """Consume the pump's queue, bounded by a fixed deadline applied to each
     read separately instead of one `asyncio.timeout` spanning every yield.
 
     The latter arms a timer against whatever task is currently driving the
     generator, so a slow consumer working between yields would get cancelled
     instead of the sandboxed process (`LocalExecutor.stream` has the same
     fix, readline-by-readline). Time spent between yields still counts
-    against the deadline. The deadline bounds the child's wall clock, not the
-    consumer's pace: a child that has already finished by the deadline has
-    its queued events drained instead. That drain is itself bounded
-    (`_drain_events_after_deadline`), so it only reports timed out if the
-    process turns out to still be genuinely running past the drain's own
-    bound.
+    against the deadline. `timeout` bounds the exec's wall clock: at expiry
+    it is killed immediately and `timed_out` is true iff it had not already
+    finished; either way, whatever it had already produced is flushed next
+    (`_drain_events_after_deadline`), under its own short absolute bound,
+    before the caller yields the terminal result.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    events = _stream_events(handle, output_cap, stderr_buf, outcome)
     while True:
         remaining = deadline - loop.time()
         if remaining <= 0:
-            async for line in _drain_events_after_deadline(events, outcome):
+            async for line in _drain_events_after_deadline(
+                queue, handle, outcome, sandbox_name
+            ):
                 yield line
             return
         try:
-            line = await asyncio.wait_for(anext(events), timeout=remaining)
-        except StopAsyncIteration:
-            return
-        except (TimeoutError, ExecTimeoutError):
-            async for line in _drain_events_after_deadline(events, outcome):
+            item = await asyncio.wait_for(queue.get(), timeout=remaining)
+        except TimeoutError:
+            async for line in _drain_events_after_deadline(
+                queue, handle, outcome, sandbox_name
+            ):
                 yield line
             return
-        yield line
+        if item is None:
+            return
+        yield item
+
+
+async def _cancel_pump(pump: asyncio.Task[None], sandbox_name: str) -> None:
+    """Cancel and await the event pump task, best-effort, in the caller's
+    cleanup path alongside the sandbox destroy it precedes."""
+    pump.cancel()
+    try:
+        await pump
+    except asyncio.CancelledError:
+        pass
+    except MicrosandboxError:
+        logger.warning(
+            "sandbox exec event pump failed",
+            exc_info=True,
+            extra={"sandbox": sandbox_name},
+        )
 
 
 @dataclass(frozen=True)
@@ -460,6 +537,42 @@ class _SandboxSpec:
     rootfs_mib: int
     network: Network
     env: dict[str, str]
+
+
+async def _create_sandbox(
+    sandbox_name: str,
+    spec: _SandboxSpec,
+    cwd: Path,
+    volumes: dict[str, MountConfig],
+    timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+) -> Sandbox:
+    """`Sandbox.create` for one call, translating a boot failure to
+    `SandboxStartError`; the one call `_run_locked` and `_stream_locked`
+    share."""
+    try:
+        return await Sandbox.create(
+            name=sandbox_name,
+            image=Image.oci(
+                spec.image_ref, root_disk=RootDisk.managed(spec.rootfs_mib)
+            ),
+            cpus=spec.cpus,
+            memory=spec.memory_mib,
+            security=SecurityProfile.RESTRICTED,
+            user=f"{os.getuid()}:{os.getgid()}",
+            network=spec.network,
+            workdir=str(cwd),
+            env=spec.env,
+            volumes=volumes,
+            ephemeral=True,
+            max_duration=timeout + 30,
+            pull_policy=spec.pull_policy,
+        )
+    except MicrosandboxError:
+        logger.warning(
+            "sandbox failed to start", exc_info=True, extra={"sandbox": sandbox_name}
+        )
+        msg = "The sandbox failed to start"
+        raise SandboxStartError(msg) from None
 
 
 class MicroVMExecutor:
@@ -549,40 +662,8 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = (
-                dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
-                if job == "dryrun"
-                else tool_volumes(
-                    cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
-                )
-            )
-            try:
-                sandbox = await Sandbox.create(
-                    name=sandbox_name,
-                    image=Image.oci(
-                        spec.image_ref,
-                        root_disk=RootDisk.managed(spec.rootfs_mib),
-                    ),
-                    cpus=spec.cpus,
-                    memory=spec.memory_mib,
-                    security=SecurityProfile.RESTRICTED,
-                    user=f"{os.getuid()}:{os.getgid()}",
-                    network=spec.network,
-                    workdir=str(cwd),
-                    env=spec.env,
-                    volumes=volumes,
-                    ephemeral=True,
-                    max_duration=timeout + 30,
-                    pull_policy=spec.pull_policy,
-                )
-            except MicrosandboxError:
-                logger.warning(
-                    "sandbox failed to start",
-                    exc_info=True,
-                    extra={"sandbox": sandbox_name},
-                )
-                msg = "The sandbox failed to start"
-                raise SandboxStartError(msg) from None
+            volumes = _job_volumes(cwd, shadow_root, settings, job, readonly_paths)
+            sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
 
             try:
                 handle = await sandbox.exec_stream(
@@ -696,6 +777,7 @@ class MicroVMExecutor:
         sandbox_name = f"{job}-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
         shadow_root: Path | None = None
+        pump: asyncio.Task[None] | None = None
         stderr_buf = bytearray()
         outcome = _StreamOutcome()
         # Set on an exec-start failure instead of yielded immediately, so the
@@ -709,40 +791,8 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = (
-                dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
-                if job == "dryrun"
-                else tool_volumes(
-                    cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
-                )
-            )
-            try:
-                sandbox = await Sandbox.create(
-                    name=sandbox_name,
-                    image=Image.oci(
-                        spec.image_ref,
-                        root_disk=RootDisk.managed(spec.rootfs_mib),
-                    ),
-                    cpus=spec.cpus,
-                    memory=spec.memory_mib,
-                    security=SecurityProfile.RESTRICTED,
-                    user=f"{os.getuid()}:{os.getgid()}",
-                    network=spec.network,
-                    workdir=str(cwd),
-                    env=spec.env,
-                    volumes=volumes,
-                    ephemeral=True,
-                    max_duration=timeout + 30,
-                    pull_policy=spec.pull_policy,
-                )
-            except MicrosandboxError:
-                logger.warning(
-                    "sandbox failed to start",
-                    exc_info=True,
-                    extra={"sandbox": sandbox_name},
-                )
-                msg = "The sandbox failed to start"
-                raise SandboxStartError(msg) from None
+            volumes = _job_volumes(cwd, shadow_root, settings, job, readonly_paths)
+            sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
 
             try:
                 handle = await sandbox.exec_stream(
@@ -768,14 +818,18 @@ class MicroVMExecutor:
                     timed_out=False,
                 )
             else:
+                events = _stream_events(handle, output_cap, stderr_buf, outcome)
+                queue: asyncio.Queue[str | None] = asyncio.Queue()
+                pump = asyncio.create_task(_pump_events(events, queue, outcome))
                 async for line in _stream_events_bounded(
-                    handle, output_cap, stderr_buf, outcome, timeout
+                    queue, handle, outcome, timeout, sandbox_name
                 ):
                     yield line
 
-                # the final yield below recomputes exit_code as -1 whenever
-                # timed_out or truncated, regardless of outcome.exit_code
-                if outcome.timed_out or outcome.truncated:
+                # the deadline-expiry path (_drain_events_after_deadline)
+                # already killed the exec whenever it set outcome.timed_out;
+                # only the truncated-line path still needs one here.
+                if outcome.truncated:
                     try:
                         await handle.kill()
                     except MicrosandboxError:
@@ -785,6 +839,8 @@ class MicroVMExecutor:
                             extra={"sandbox": sandbox_name},
                         )
         finally:
+            if pump is not None:
+                await _cancel_pump(pump, sandbox_name)
             if sandbox is not None:
                 try:
                     await sandbox.destroy(force=True)

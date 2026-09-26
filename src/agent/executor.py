@@ -115,10 +115,16 @@ _DRAIN_TIMEOUT = 2
 
 
 def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
-    """Best-effort SIGKILL to the whole process group, swallowing the case
-    where `proc.pid` no longer resolves (already reaped)."""
+    """Best-effort SIGKILL to the whole process group.
+
+    Every spawn here uses `start_new_session=True`, so the pgid always equals
+    `proc.pid` - no need to look it up via `os.getpgid`, which raises
+    `ProcessLookupError` once asyncio has already reaped the child (killing
+    the group would then silently no-op) and, worse, could resolve a recycled
+    pid to an unrelated group.
+    """
     with contextlib.suppress(ProcessLookupError):
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 @dataclass
@@ -133,47 +139,34 @@ class _LineStreamOutcome:
 
 async def _drain_buffered_lines(
     stdout: asyncio.StreamReader,
-    proc: asyncio.subprocess.Process,
     outcome: _LineStreamOutcome,
 ) -> AsyncIterator[str]:
-    """Once the deadline has passed but the child has already exited, read
-    whatever is already buffered for one short, absolute `_DRAIN_TIMEOUT`
-    bound instead of discarding it: a fast child with a slow consumer must
-    still get its whole tail streamed out.
+    """Flush whatever's already buffered after the deadline-expiry kill, so a
+    fast child with a slow consumer still gets its whole tail streamed out
+    instead of it being discarded.
 
-    The bound is computed once for the whole drain, not re-armed per read, so
-    a grandchild that keeps writing faster than the bound can't hold the
-    drain open forever (the bug this replaces). A read that fails because the
-    bound was already spent when we checked (a slow consumer ate the budget
-    between yields, not the process) is a quiet, ordinary finish; only a read
-    that was actively waited on and still failed, after at least one line
-    already came through this drain, means something is genuinely still
-    producing — that path reports `outcome.timed_out` and kills the process
-    group; every exit path but a clean EOF kills it regardless, to reap a
-    lingering grandchild.
+    Bounded by one absolute `_DRAIN_TIMEOUT`, computed once for the whole
+    drain rather than re-armed per read, so a grandchild that kept writing
+    until the moment it died can't hold this open past the bound. The process
+    group is already dead by the time this runs, so reaching EOF is the
+    expected, common case; the bound is a safety net, not the usual exit.
     """
     loop = asyncio.get_running_loop()
     drain_deadline = loop.time() + _DRAIN_TIMEOUT
-    produced = False
     while True:
         remaining = drain_deadline - loop.time()
         if remaining <= 0:
-            _kill_process_group(proc)
             return
         try:
             line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
         except TimeoutError:
-            outcome.timed_out = produced
-            _kill_process_group(proc)
             return
         except ValueError:
             # a line grew past STREAM_LINE_CAP with no newline in sight
             outcome.truncated = True
-            _kill_process_group(proc)
             return
         if not line:
             return
-        produced = True
         yield line.decode(errors="replace").rstrip("\n")
 
 
@@ -190,14 +183,15 @@ async def _stream_lines_bounded(
     generator, so a slow consumer working between yields would get cancelled
     instead of the child (`MicroVMExecutor`'s stream has the same fix, one
     event read at a time). Time spent between yields still counts against the
-    deadline. On EOF, waits out whatever's left of the deadline for the
-    process to actually exit, rather than a fixed short bound, so a command
-    that closes stdout early and keeps working isn't killed the moment EOF
-    hits. The deadline bounds the child's wall clock, not the consumer's
-    pace: a child that has already exited by the deadline has its buffered
-    tail drained instead. That drain is itself bounded (`_drain_buffered_lines`),
-    so it only reports timed out if something turns out to still be actively
-    producing past the drain's own bound.
+    deadline. `timeout` bounds the child's wall clock: at expiry it is killed
+    immediately - reaping any grandchild still holding the pipe, so EOF then
+    follows promptly - and `timed_out` is true iff the child had not already
+    finished; either way, whatever it had already produced is flushed next
+    (`_drain_buffered_lines`), under its own short absolute bound, before the
+    caller yields the terminal result. On EOF before the deadline, waits out
+    whatever's left of it for the process to actually exit, rather than a
+    fixed short bound, so a command that closes stdout early and keeps
+    working isn't killed the moment EOF hits.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -205,19 +199,17 @@ async def _stream_lines_bounded(
         while True:
             remaining = deadline - loop.time()
             if remaining <= 0:
-                if proc.returncode is None:
-                    outcome.timed_out = True
-                    return
-                async for tail_line in _drain_buffered_lines(stdout, proc, outcome):
+                outcome.timed_out = proc.returncode is None
+                _kill_process_group(proc)
+                async for tail_line in _drain_buffered_lines(stdout, outcome):
                     yield tail_line
                 return
             try:
                 line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
             except TimeoutError:
-                if proc.returncode is None:
-                    outcome.timed_out = True
-                    return
-                async for tail_line in _drain_buffered_lines(stdout, proc, outcome):
+                outcome.timed_out = proc.returncode is None
+                _kill_process_group(proc)
+                async for tail_line in _drain_buffered_lines(stdout, outcome):
                     yield tail_line
                 return
             if not line:

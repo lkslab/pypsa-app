@@ -477,14 +477,20 @@ async def test_stream_chatty_grandchild_is_bounded_and_killed(tmp_path: Path) ->
     """A grandchild that keeps writing faster than `_DRAIN_TIMEOUT` must not
     hold the drain open forever: it used to, since each read got a fresh
     bound instead of one absolute cutoff for the whole drain. The stream must
-    still end within a few seconds, report `timed_out=True`, and the
-    grandchild must actually be dead afterwards."""
+    still end within a few seconds and the grandchild must actually be dead
+    afterwards.
+
+    The shell child itself exits almost immediately (`exit 0`) after
+    backgrounding the loop, so by the time the deadline hits, `timed_out`
+    reads false - matching what `run()` reports for the same command; only
+    the still-running grandchild gets killed. `echo $$` inside `( ... )`
+    would capture the *parent* shell's pid, not the subshell actually running
+    the loop, so the pid file is written from an `exec`'d subshell whose `$$`
+    is its own.
+    """
     pid_file = tmp_path / "grandchild.pid"
-    argv = [
-        "sh",
-        "-c",
-        f"(echo $$ > {pid_file}; while true; do echo x; sleep 0.2; done) & exit 0",
-    ]
+    loop_cmd = f"echo $$ > {pid_file}; while true; do echo x; sleep 0.2; done"
+    argv = ["sh", "-c", f"(exec sh -c '{loop_cmd}') & exit 0"]
 
     start = time.monotonic()
     items: list[str | ExecResult] = [
@@ -498,7 +504,8 @@ async def test_stream_chatty_grandchild_is_bounded_and_killed(tmp_path: Path) ->
     assert elapsed < 10
     result = items[-1]
     assert isinstance(result, ExecResult)
-    assert result.timed_out
+    assert not result.timed_out
+    assert result.exit_code == 0
 
     def is_dead() -> bool | None:
         try:
