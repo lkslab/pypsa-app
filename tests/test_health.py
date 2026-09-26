@@ -8,6 +8,7 @@ report type. Prefect is never live, the worker check gets a fake
 
 import asyncio
 import re
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -562,12 +563,30 @@ async def test_snakedispatch_check_times_out_on_a_hanging_backend(
     assert "timed out" in check["detail"]
 
 
+class _RendezvousBackend:
+    """A `ComputeBackend` double whose `health()` only answers once every
+    sibling probe is in flight at the same time, and reports unreachable when
+    they never overlap within `timeout`."""
+
+    def __init__(self, barrier: threading.Barrier, health: HealthResponse) -> None:
+        self._barrier = barrier
+        self._health = health
+
+    def health(self) -> HealthResponse | None:
+        try:
+            self._barrier.wait()
+        except threading.BrokenBarrierError:
+            return None
+        return self._health
+
+
 def test_snakedispatch_check_probes_backends_concurrently(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two backends each answering after `delay` must add up to roughly one
-    `delay`, not two, proving the fan-out runs concurrently rather than
-    summing each backend's latency."""
+    """Two backends that each answer only while the other is probed at the
+    same time must both come back healthy, proving the fan-out runs
+    concurrently rather than one backend after the other. A rendezvous rather
+    than a wall-clock bound, so a loaded runner cannot flake it."""
     monkeypatch.setattr(health_module, "SNAKEDISPATCH_PROBE_TIMEOUT", 5.0)
     monkeypatch.setattr(
         health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
@@ -576,14 +595,12 @@ def test_snakedispatch_check_probes_backends_concurrently(
         backend_registry as backend_registry_module,
     )
 
-    delay = 0.5
+    barrier = threading.Barrier(2, timeout=2.0)
     healths = {
-        "a": _SlowBackend(
-            delay, HealthResponse(status="ok", transport=True, runtime="disabled")
-        ),
-        "b": _SlowBackend(
-            delay, HealthResponse(status="ok", transport=True, runtime="disabled")
-        ),
+        name: _RendezvousBackend(
+            barrier, HealthResponse(status="ok", transport=True, runtime="disabled")
+        )
+        for name in ("a", "b")
     }
     monkeypatch.setattr(
         backend_registry_module, "compute_backend_for", lambda row: healths[row.name]
@@ -594,12 +611,9 @@ def test_snakedispatch_check_probes_backends_concurrently(
     app = build_authenticated()
     app.state.backend_registry = registry
 
-    started = time.monotonic()
     body = TestClient(app).get("/health").json()
-    elapsed = time.monotonic() - started
 
-    assert elapsed < delay * 1.8, elapsed
-    assert body["checks"]["snakedispatch"]["status"] == "healthy"
+    assert body["checks"]["snakedispatch"]["status"] == "healthy", body
 
 
 async def test_check_health_runs_prefect_worker_agent_snakedispatch_concurrently(
