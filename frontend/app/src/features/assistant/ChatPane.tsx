@@ -40,6 +40,9 @@ const RESUME_POLL_ATTEMPTS = 12
 // pending session springs from.
 const RUN_DISPATCH_TOOLS = new Set(["snakemake", "run_config", "ensure_baseline", "submit_bundle"])
 
+// While a task monitor is armed, how often the sessions list is re-read to see it settle.
+const TASK_MONITOR_POLL_MS = 2000
+
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
  * A project id only says which session list this pane reads from, so the
@@ -85,11 +88,17 @@ export function ChatPane({
     [sessions, sessionId],
   )
   const runMonitors = useMemo(() => monitors.filter((m) => m.kind === "run"), [monitors])
+  const taskMonitorIds = useMemo(
+    () => monitors.filter((m) => m.kind === "task").map((m) => m.id),
+    [monitors],
+  )
+  const seenTaskMonitorsRef = useRef<Set<string>>(new Set())
   // Fired-once guard so a settled run invalidates exactly once, and a run seen
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
   const seenActiveRef = useRef<Set<string>>(new Set())
   const runDispatchCountRef = useRef(0)
+  const cloneCountRef = useRef(0)
   const changeCardCountRef = useRef(0)
   const [awaitingResume, setAwaitingResume] = useState(false)
   const [input, setInput] = useState("")
@@ -186,6 +195,28 @@ export function ChatPane({
     setAwaitingResume(true)
   }, [qc, sessionId])
 
+  // Live pickup for a task monitor (a workflow clone): nothing else polls
+  // the sessions list, so re-read it while one is armed, and treat an armed
+  // monitor dropping out of it as settled, the same trigger as a run settle.
+  useEffect(() => {
+    if (taskMonitorIds.length === 0) return
+    const timer = setInterval(
+      () => qc.invalidateQueries({ queryKey: keys.agentSessions() }),
+      TASK_MONITOR_POLL_MS,
+    )
+    return () => clearInterval(timer)
+  }, [taskMonitorIds.length, qc])
+  useEffect(() => {
+    if (!sessions) return
+    const armed = new Set(taskMonitorIds)
+    const settled = [...seenTaskMonitorsRef.current].some((id) => !armed.has(id))
+    seenTaskMonitorsRef.current = armed
+    if (!settled) return
+    if (projectId) qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
+    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    setAwaitingResume(true)
+  }, [sessions, taskMonitorIds, qc, sessionId, projectId])
+
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.
   useEffect(() => {
@@ -207,6 +238,7 @@ export function ChatPane({
   // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
     runDispatchCountRef.current = 0
+    cloneCountRef.current = 0
     changeCardCountRef.current = 0
   }, [liveMessageId])
   useEffect(() => {
@@ -218,6 +250,18 @@ export function ChatPane({
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
     }
   }, [turn.parts, qc])
+  // A clone queued mid-turn flips the workflow status to cloning, whose own
+  // poll then tracks it to ready, and arms a task monitor on the session.
+  useEffect(() => {
+    const count = turn.parts.filter(
+      (p) => p.type === "tool-call" && p.name === "clone_workflow" && p.summary !== "",
+    ).length
+    if (count > cloneCountRef.current) {
+      cloneCountRef.current = count
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      if (projectId) qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
+    }
+  }, [turn.parts, qc, projectId])
   // A change card means the turn touched the tree, so the project's diff and
   // workdir views are stale and refetch.
   useEffect(() => {

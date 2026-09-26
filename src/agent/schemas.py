@@ -3,27 +3,35 @@
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ModelConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     model: str
     api_key: str | None = None
     base_url: str
 
 
 class AppConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     base_url: str
     turn_token: str
 
 
 class TextEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["text"] = "text"
     role: Literal["user", "assistant"]
     content: str
 
 
 class RecordedEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["recorded"] = "recorded"
     messages: list[dict[str, Any]]
 
@@ -32,6 +40,8 @@ HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
 
 
 class ExecConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     python: str
     timeout: int
     output_cap: int
@@ -47,6 +57,8 @@ WorkflowStatus = Literal["absent", "cloning", "ready", "failed"]
 
 
 class SnapshotInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     count: int
     start: str | None = None
     end: str | None = None
@@ -55,6 +67,8 @@ class SnapshotInfo(BaseModel):
 
 class ProjectNetwork(BaseModel):
     """One network of the project as the landing block lists it."""
+
+    model_config = ConfigDict(extra="forbid")
 
     id: str
     name: str = ""
@@ -65,6 +79,9 @@ class ProjectNetwork(BaseModel):
     snapshots: SnapshotInfo | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
+    created_at: str | None = None
+    # The record has gone from disk: listed, never readable.
+    record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the payload:
     # the sandbox mounts it read-only for figure scripts (`agent.sandbox`).
     record_path: str | None = None
@@ -78,6 +95,8 @@ ProjectNetworkInfo = ProjectNetwork
 
 
 class ProjectDirInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     project_id: str
     workflow_url: str | None = None
     workdir: str
@@ -102,10 +121,14 @@ class ProjectDirInfo(BaseModel):
 
 
 class KnowledgeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     root: str
 
 
 class ArmedMonitor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     kind: Literal["run", "task", "subagent"]
     subject_id: str
@@ -115,6 +138,8 @@ class ArmedMonitor(BaseModel):
 
 
 class MonitorContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     armed: list[ArmedMonitor] = Field(default_factory=list)
     # One line per monitor settled since the last turn that no event message
     # carried (a cancelled or cleared watch, or one the reconcile tick fired
@@ -129,6 +154,8 @@ class SubagentBlock(BaseModel):
     it), checked against `agent.subagents.DEPTH_CAP` before any run starts.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     input: dict[str, Any]
     call_id: str | None = None
@@ -136,6 +163,8 @@ class SubagentBlock(BaseModel):
 
 
 class TurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     session_id: str
     message_id: str
     user_id: str

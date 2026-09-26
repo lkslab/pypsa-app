@@ -293,6 +293,11 @@ class Project(Base):
     is_personal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    # True while `name` is still the app-assigned placeholder, cleared once a
+    # user rename or the auto-naming turn writes one.
+    name_is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -471,6 +476,18 @@ class AgentMessage(Base):
     """
 
     __tablename__ = "agent_messages"
+    __table_args__ = (
+        # At most one streaming row per session, so a second turn opening (or
+        # resume delivery) while one streams hits this instead of a Python
+        # scan. Same dialect split as `uq_agent_models_default`.
+        Index(
+            "uq_agent_messages_streaming",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status = 'streaming'"),
+            postgresql_where=text("status = 'streaming'"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(

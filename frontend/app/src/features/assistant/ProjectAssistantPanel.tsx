@@ -115,7 +115,7 @@ export default function ProjectAssistantPanel({
     if (active && active.id !== openedId) setActiveSession(projectId, active.id)
   }, [active, openedId, projectId, setActiveSession])
 
-  // An outside trigger (ProjectOverview's New chat action) asks this panel to
+  // An outside trigger (e.g. the palette's New chat action) asks this panel to
   // open its empty composer. Only the panel for the requested project reacts,
   // and only if the reader is allowed to start one.
   useEffect(() => {

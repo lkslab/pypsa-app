@@ -4,11 +4,21 @@
  * covers folding events into ordered parts, resetting on reconnect, and telling
  * a cancel apart from a failure and from a transport drop.
  */
+import type { ReactNode } from "react"
 import { act, renderHook } from "@testing-library/react"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 import { useAgentTurn } from "./agent-stream"
+
+// The hook reads the provider's QueryClient for the title cache writes.
+const hookWrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+)
+
+const renderTurn = (sessionId: string | null = "s1", messageId: string | null = "m1") =>
+  renderHook(() => useAgentTurn(sessionId, messageId), { wrapper: hookWrapper })
 
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
 class MockEventSource {
@@ -64,7 +74,7 @@ afterEach(() => {
 describe("useAgentTurn", () => {
   it("folds deltas and tool calls into ordered parts", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -90,7 +100,7 @@ describe("useAgentTurn", () => {
   it("folds every findings update of a turn into one report link and refreshes the report", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -113,7 +123,7 @@ describe("useAgentTurn", () => {
 
   it("folds a change-card event into a change-card part", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -139,7 +149,7 @@ describe("useAgentTurn", () => {
 
   it("folds a figure event into a figure part", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -166,7 +176,7 @@ describe("useAgentTurn", () => {
 
   it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -202,7 +212,7 @@ describe("useAgentTurn", () => {
 
   it("folds a plot event into a plot part, always appending", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -231,7 +241,7 @@ describe("useAgentTurn", () => {
   it("replaces a custom-figure part with the same figure_id and invalidates its report cache on every event", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -271,7 +281,7 @@ describe("useAgentTurn", () => {
   it("does not invalidate the report cache for an unrelated tool call", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    renderHook(() => useAgentTurn("s1", "m1"))
+    renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -287,7 +297,7 @@ describe("useAgentTurn", () => {
 
   it("patches each tool call's summary by id when results arrive out of order", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -313,7 +323,7 @@ describe("useAgentTurn", () => {
 
   it("surfaces the usage event's token counts", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => source.emit("usage", { input_tokens: 1200, output_tokens: 340 }))
@@ -322,7 +332,7 @@ describe("useAgentTurn", () => {
 
   it("reports a cancelled turn as cancelled rather than as a failure", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -343,7 +353,7 @@ describe("useAgentTurn", () => {
    */
   it("ends a failed turn in error status, surviving the backend's terminal done", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -361,7 +371,7 @@ describe("useAgentTurn", () => {
 
   it("tolerates a single payload-less transport error", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -378,7 +388,7 @@ describe("useAgentTurn", () => {
 
   it("errors immediately on a payload-less error once the source has fatally closed", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -394,7 +404,7 @@ describe("useAgentTurn", () => {
 
   it("gives up after the reconnect cap of consecutive transport errors", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -409,7 +419,7 @@ describe("useAgentTurn", () => {
 
   it("resets the transport error count on a reconnect open", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -426,7 +436,7 @@ describe("useAgentTurn", () => {
 
   it("reports a malformed text-delta frame as an error and closes the source", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -441,7 +451,7 @@ describe("useAgentTurn", () => {
 
   it("reports a malformed usage frame as an error", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -456,7 +466,7 @@ describe("useAgentTurn", () => {
 
   it("drops the previous connection's parts on reconnect open", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -475,15 +485,15 @@ describe("useAgentTurn", () => {
   })
 
   it("stays idle and opens no connection without a session or message id", () => {
-    const { result } = renderHook(() => useAgentTurn(null, "m1"))
+    const { result } = renderTurn(null)
     expect(result.current.status).toBe("idle")
     expect(result.current.parts).toEqual([])
     expect(MockEventSource.instances).toHaveLength(0)
   })
 
-  it("finishes and closes the connection on done", () => {
+  it("finishes on done, holds the stream for a title, and closes quietly on the server's drop", () => {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { result } = renderTurn()
     const source = MockEventSource.last()
 
     act(() => {
@@ -493,12 +503,22 @@ describe("useAgentTurn", () => {
 
     expect(result.current.status).toBe("done")
     expect(result.current.parts).toEqual([{ type: "text", text: "hi" }])
+    // A `title` event may still follow, so the source stays open until the
+    // server ends the stream.
+    expect(source.closed).toBe(false)
+
+    act(() => {
+      source.emit("error")
+    })
+
     expect(source.closed).toBe(true)
+    expect(result.current.status).toBe("done")
+    expect(result.current.error).toBeNull()
   })
 
   it("closes the connection and stops the flush timer on unmount", () => {
     vi.useFakeTimers()
-    const { unmount } = renderHook(() => useAgentTurn("s1", "m1"))
+    const { unmount } = renderTurn()
     const source = MockEventSource.last()
     unmount()
     expect(source.closed).toBe(true)

@@ -116,7 +116,10 @@ def create_project_endpoint(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectResponse:
-    """Create a project owned by the caller."""
+    """Create a project owned by the caller.
+
+    An absent or null ``name`` assigns the next free "Untitled project N".
+    """
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )

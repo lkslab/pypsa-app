@@ -1,10 +1,18 @@
 /**
  * The assistant's sessions and messages.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { queryClient } from "../query-client"
-import { api, unwrap, unwrapVoid, type AgentSessionCreate, type AgentSessionResponse } from "../client"
+import {
+  api,
+  unwrap,
+  unwrapVoid,
+  type AgentSessionCreate,
+  type AgentSessionResponse,
+  type ProjectListResponse,
+  type ProjectResponse,
+} from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -341,4 +349,51 @@ export function useCancelAgentSession(sessionId: string) {
     },
     onError: showApiError,
   })
+}
+
+export interface GeneratedTitles {
+  sessionId: string
+  sessionTitle: string | null
+  projectName: string | null
+  projectId: string | null
+}
+
+/**
+ * Fold the turn stream's `title` event into the caches directly. The event
+ * carries the applied values, so the session lists/detail and the project
+ * row/lists (the sidebar switcher and the projects page read the latter)
+ * update without a refetch.
+ */
+export function applyGeneratedTitles(qc: QueryClient, titles: GeneratedTitles): void {
+  const { sessionId, sessionTitle, projectName, projectId } = titles
+  if (sessionTitle) {
+    // One prefix covers the filtered lists and the nested per-session detail.
+    qc.setQueriesData<AgentSessionResponse[] | AgentSessionResponse>(
+      { queryKey: keys.agentSessions() },
+      (old) => {
+        if (!old) return old
+        if (Array.isArray(old)) {
+          return old.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s))
+        }
+        return old.id === sessionId ? { ...old, name: sessionTitle } : old
+      },
+    )
+  }
+  if (projectName && projectId) {
+    qc.setQueryData<ProjectResponse>(keys.project(projectId), (old) =>
+      old ? { ...old, name: projectName, name_is_default: false } : old,
+    )
+    // The ["projects"] prefix also matches workflow-status queries
+    // (keys.workflowStatus), so the shape is checked before mapping rows.
+    qc.setQueriesData<ProjectListResponse>({ queryKey: keys.projects() }, (old) =>
+      old && Array.isArray(old.data)
+        ? {
+            ...old,
+            data: old.data.map((p) =>
+              p.id === projectId ? { ...p, name: projectName, name_is_default: false } : p,
+            ),
+          }
+        : old,
+    )
+  }
 }

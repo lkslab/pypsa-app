@@ -34,6 +34,8 @@ class ProjectResponse(BaseModel):
     # Whether a viewer role is open to every active user with no membership row.
     instance_visible: bool = False
     is_personal: bool = False
+    # Whether ``name`` is still the app-assigned placeholder.
+    name_is_default: bool = False
     # The caller's own role on this project, and whether it came from the
     # admin capability rather than an explicit membership row.
     effective_role: ProjectRole
@@ -51,7 +53,9 @@ class ProjectResponse(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
+    """``name`` absent (or ``None``) assigns the next free "Untitled project N"."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
 
 

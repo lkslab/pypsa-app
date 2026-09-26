@@ -18,7 +18,7 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.agent.turns import (
+from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
     project_networks_payload,
 )

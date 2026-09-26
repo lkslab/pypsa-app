@@ -68,7 +68,7 @@ def _full_request(stage: Stage) -> TurnRequest:
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
             stage=stage,
         ),
-        knowledge=KnowledgeConfig(root="/nonexistent/knowledge", token=None),
+        knowledge=KnowledgeConfig(root="/nonexistent/knowledge"),
     )
 
 

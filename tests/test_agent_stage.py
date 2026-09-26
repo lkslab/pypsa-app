@@ -21,11 +21,13 @@ from pypsa_app.backend.referee.specs import specs_scaffold
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
+from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     submission_file_relpath,
 )
+from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_referee_specs import GOOD_SPECS
 
@@ -179,10 +181,11 @@ def test_session_stage_reads_the_sessions_project(db: Session) -> None:
     assert session_stage(db, session) == "pre-bundle"
 
 
-def test_build_payload_stage_follows_the_bundle_run(
+def test_build_turn_request_stage_follows_the_bundle_run(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -191,15 +194,16 @@ def test_build_payload_stage_follows_the_bundle_run(
     project, session = _session(db, user)
     _run(db, user, project, session)
 
-    payload = turns._build_payload(
-        session.id,
-        uuid.uuid4(),
-        user.id,
-        [],
-        project_id=project.id,
-        workflow_url="https://github.com/PyPSA/pypsa-eur",
-        workdir=Path("/data/projects/x"),
-        db=db,
+    request = build_turn_request(
+        db,
+        make_turn_spec(
+            session_id=session.id,
+            user_id=user.id,
+            project_id=project.id,
+            workflow_url="https://github.com/PyPSA/pypsa-eur",
+            workdir=Path("/data/projects/x"),
+        ),
     )
 
-    assert payload["project"]["stage"] == "post-oracle"
+    assert request.project is not None
+    assert request.project.stage == "post-oracle"

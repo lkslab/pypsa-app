@@ -5,7 +5,9 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { keys, projectFilterQ } from "@/lib/api/queries"
 import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
@@ -455,6 +457,21 @@ describe("ChatPane live turn", () => {
 
     await waitFor(() => {
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
+  })
+
+  it("invalidates the workflow status once a clone tool call gains a summary", async () => {
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "clone_workflow", args: {} }]]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await screen.findByText("Tools used (1)")
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "cloning" }),
+    )
+
+    await waitFor(() => {
+      expect(invalidated).toContainEqual(["projects", "p1", "workflow"])
     })
   })
 })
@@ -1165,6 +1182,23 @@ describe("ChatPane waiting on monitors", () => {
     })
   })
 
+  it("polls sessions while a task monitor is armed and picks up its settle", async () => {
+    const { client } = setup({ sessions: [session({ monitors: [taskMonitor()] })] })
+    await screen.findByText("Import network")
+
+    const invalidated = recordInvalidations(client)
+    // The tick loop settles the monitor, so the next poll no longer lists it.
+    http.route("/api/v1/agent/sessions/", [session({ monitors: [] })])
+
+    await waitFor(
+      () => {
+        expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+        expect(invalidated.some((k) => k[0] === "projects" && k[2] === "workflow")).toBe(true)
+      },
+      { timeout: 4000 },
+    )
+  })
+
   it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
     const { client } = setup({
       sessions: [session({ monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2" })] })],
@@ -1274,5 +1308,127 @@ describe("ChatPane subagent monitor", () => {
     })
 
     expect(await screen.findByText("Waiting on 1 run and 1 task and 1 subagent")).toBeInTheDocument()
+  })
+})
+
+/**
+ * The `title` event lands after `done` on a first exchange, carrying the
+ * generated session title and (when written) project name. The stream folds
+ * both straight into the caches, so the session list and the project rows
+ * update without a refetch.
+ */
+describe("ChatPane live titles", () => {
+  const PROJECT_ROW = {
+    id: "p1",
+    name: "Untitled project 1",
+    effective_role: "owner" as const,
+    instance_visible: false,
+    is_personal: false,
+    via_admin: false,
+    path_missing: false,
+    name_is_default: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  }
+
+  const seedProjectCaches = (client: QueryClient) => {
+    // The harness client garbage-collects unobserved entries at once
+    // (gcTime 0), and these seeds have no component reading them, so pin them.
+    client.setQueryDefaults(keys.projectRoot(), { gcTime: Infinity })
+    client.setQueryDefaults(keys.projects(), { gcTime: Infinity })
+    client.setQueryData(keys.project("p1"), PROJECT_ROW)
+    client.setQueryData(keys.projectsList({ limit: 100 }), {
+      data: [PROJECT_ROW],
+      meta: { count: 1, limit: 100, offset: 0, total: 1 },
+    })
+    // Lives under the same ["projects"] prefix with a row-less shape, so it
+    // pins the title write's shape guard.
+    client.setQueryData(keys.workflowStatus("p1"), WORKFLOW_STATUS)
+  }
+
+  const WORKFLOW_STATUS = {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: null,
+    branch: null,
+  }
+
+  it("applies the session title and project name from a title event with no refetch", async () => {
+    const { client } = setup({ messages: [streamingMessage] })
+    seedProjectCaches(client)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    // The sessions list must have landed, or the later refetch would race the
+    // direct cache write this test is about.
+    await waitFor(() =>
+      expect(client.getQueryData(keys.agentSessionsList(projectFilterQ("p1")))).toBeTruthy(),
+    )
+    const projectGets = () => http.requests.filter((r) => r.path.startsWith("/api/v1/projects")).length
+    const before = projectGets()
+
+    act(() => {
+      const source = ScriptedEventSource.instances[0]
+      source.emit("text-delta", { delta: "Hello" })
+      source.emit("done")
+      source.emit("title", {
+        session_title: "Nordic grid study",
+        project_name: "Nordic Grid 2040",
+        project_id: "p1",
+      })
+    })
+
+    // The caches are written directly on the event, before any refetch could
+    // answer. (`done` separately invalidates the sessions list, whose refetch
+    // returns the server-persisted title in production.)
+    const sessions = client.getQueryData<AgentSession[]>(keys.agentSessionsList(projectFilterQ("p1")))
+    expect(sessions?.[0]?.name).toBe("Nordic grid study")
+    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
+    expect(project?.name).toBe("Nordic Grid 2040")
+    expect(project?.name_is_default).toBe(false)
+    const list = client.getQueryData<{ data: (typeof PROJECT_ROW)[] }>(keys.projectsList({ limit: 100 }))
+    expect(list?.data[0]?.name).toBe("Nordic Grid 2040")
+    // The row-less entry under the same prefix passes through untouched.
+    expect(client.getQueryData(keys.workflowStatus("p1"))).toEqual(WORKFLOW_STATUS)
+    // No project request went out for the update.
+    expect(projectGets()).toBe(before)
+    expect(ScriptedEventSource.instances[0].closed).toBe(true)
+  })
+
+  it("keeps status done and surfaces no error when the stream ends after done with no title", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Hi" }], ["done"]]
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The server closing the stream reaches the client as a payload-less
+    // error event. After `done` that is the normal end, not a reconnect.
+    act(() => ScriptedEventSource.instances[0].emit("error"))
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(ScriptedEventSource.instances).toHaveLength(1)
+    expect(ScriptedEventSource.instances[0].closed).toBe(true)
+    expect(screen.queryByText(/connection to the assistant was lost/i)).toBeNull()
+  })
+
+  it("touches no project cache when the title event carries a null project name", async () => {
+    const { client } = setup({ messages: [streamingMessage] })
+    seedProjectCaches(client)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    await waitFor(() =>
+      expect(client.getQueryData(keys.agentSessionsList(projectFilterQ("p1")))).toBeTruthy(),
+    )
+
+    act(() => {
+      const source = ScriptedEventSource.instances[0]
+      source.emit("done")
+      source.emit("title", { session_title: "Nordic grid study", project_name: null, project_id: "p1" })
+    })
+
+    const sessions = client.getQueryData<AgentSession[]>(keys.agentSessionsList(projectFilterQ("p1")))
+    expect(sessions?.[0]?.name).toBe("Nordic grid study")
+    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
+    expect(project?.name).toBe("Untitled project 1")
+    expect(project?.name_is_default).toBe(true)
   })
 })

@@ -57,10 +57,10 @@ export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
 
 /**
  * A project's workflow clone status, one of absent, cloning, ready or failed.
- * Polls every 2s while cloning, off otherwise, so the overview's empty-state
- * form and read-only row track a clone landing without a manual refresh. When
- * a poll observes cloning flip to ready, the project itself is invalidated
- * too, since that is when its own workflow_url/workflow_sha actually land.
+ * Polls every 2s while cloning, off otherwise, so a watcher tracks a clone
+ * landing without a manual refresh. When a poll observes cloning flip to
+ * ready, the project itself is invalidated too, since that is when its own
+ * workflow_url/workflow_sha actually land.
  */
 export function useWorkflowStatus(projectId: string) {
   const qc = useQueryClient()
@@ -206,11 +206,11 @@ export function usePromoteNetwork(projectId: string) {
 }
 
 /**
- * Clone a workflow into a project's empty workdir, the overview empty-state
- * form's action. `workflow` is a git URL, the form never sends the agent's
- * default (`null`). Invalidates the workflow status so the queued clone
- * (`cloning`) shows right away, and also invalidates the project, though it
- * is usually a no-op this early since the clone has not landed yet. The
+ * Clone a workflow into a project's empty workdir. `workflow` is a git URL,
+ * callers never send the agent's default (`null`). Invalidates the workflow
+ * status so the queued clone (`cloning`) shows right away, and also
+ * invalidates the project, though it is usually a no-op this early since the
+ * clone has not landed yet. The
  * project row's own workflow_url/workflow_sha only change once it does,
  * which `useWorkflowStatus`'s own cloning-to-ready transition invalidates
  * again.

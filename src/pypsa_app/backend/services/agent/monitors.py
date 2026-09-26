@@ -645,15 +645,37 @@ def unclaim_delivery(
         db.commit()
 
 
+def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
+    """A cheap pre-filter: whether ``session_id`` has any streaming row.
+
+    Not the guard against a colliding resume turn, that is the partial
+    unique index on ``agent_messages`` (``_prepare_delivery``'s commit hits
+    it and defers). This only spares an obviously-live session the cost of
+    building its delivery, without loading every message's stored
+    transcript the way scanning ``session.messages`` would.
+    """
+    return (
+        db.scalar(
+            select(AgentMessage.id)
+            .where(
+                AgentMessage.session_id == session_id,
+                AgentMessage.status == "streaming",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def claim_deliveries() -> list[Delivery]:
     """Claim every session's settled, undelivered monitors as one delivery.
 
     Selects fired or expired rows with ``delivered_at`` still null, skips a
-    session that has any streaming message (a turn is already live in it, so
-    a resume turn would collide), and atomically stamps ``delivered_at`` on
-    the rest before returning. Cleared rows are never claimed here, they ride
-    the next turn's opening context instead, whenever the model starts one on
-    its own.
+    session that looks already live (deleted, or a streaming message present
+    per ``_has_streaming_message``'s cheap pre-filter), and atomically stamps
+    ``delivered_at`` on the rest before returning. Cleared rows are never
+    claimed here, they ride the next turn's opening context instead,
+    whenever the model starts one on its own.
     """
     with new_session() as db:
         settled = db.scalars(
@@ -675,9 +697,7 @@ def claim_deliveries() -> list[Delivery]:
         deliveries: list[Delivery] = []
         for session_id, monitors in by_session.items():
             session = db.get(AgentSession, session_id)
-            if session is None or any(
-                m.status == "streaming" for m in session.messages
-            ):
+            if session is None or _has_streaming_message(db, session_id):
                 continue
             claimed_ids = [
                 monitor.id
@@ -853,7 +873,9 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     a row the reconcile tick claims in the same window is skipped here
     rather than turned into a duplicate note. A cleared row's note reuses
     ``outcome_text``'s CLEARED wording, which already names what happened
-    (cancelled, deleted, revoked) instead of one generic phrase.
+    (cancelled, deleted, revoked) instead of one generic phrase. Does not
+    commit -- the caller's own commit (opening the turn this context feeds)
+    covers these claims too.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)
@@ -892,8 +914,6 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
         for monitor in undelivered
         if _claim_delivered(db, monitor.id, now)
     ]
-    if undelivered:
-        db.commit()
 
     return {"armed": armed, "notes": notes}
 

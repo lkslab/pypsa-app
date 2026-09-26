@@ -209,6 +209,8 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
+- `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
+- `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
@@ -380,7 +382,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
-- `title.py`: One-shot session title generator. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls.
+- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
 - `tools.py`: The study consultant agent and its own tools.
 - `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.

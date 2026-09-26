@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload, selectinload
 
 from pypsa_app.backend.audit import audit_event
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from sqlalchemy import ScalarSelect, Select
+    from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -319,15 +320,48 @@ def list_all_projects_page(
     )
 
 
+_UNTITLED_PROJECT_RE = re.compile(r"^Untitled project (\d+)$")
+
+
+def _next_untitled_project_name(db: Session, owner: User) -> str:
+    """The lowest-numbered free "Untitled project N" name for ``owner``.
+
+    Scanned over the names of projects ``owner`` holds a membership row on
+    (names need no global uniqueness), so a freed number is reused rather than
+    always growing past the current max.
+    """
+    names = db.scalars(
+        select(Project.name)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == owner.id)
+        # A coarse SQL prefilter, the regex above stays the exact check.
+        .where(Project.name.like("Untitled project %"))
+    ).all()
+    used = {
+        int(match.group(1))
+        for name in names
+        if (match := _UNTITLED_PROJECT_RE.match(name)) is not None
+    }
+    n = 1
+    while n in used:
+        n += 1
+    return f"Untitled project {n}"
+
+
 def create_project(
     db: Session,
     *,
     owner: User,
-    name: str,
+    name: str | None,
     description: str | None,
     is_personal: bool = False,
 ) -> Project:
     """Create a project and its owner membership row in one commit.
+
+    ``name=None`` assigns the next free "Untitled project N" and marks
+    ``name_is_default`` so a later turn-stream step can rename it; any name
+    given (including by ``ensure_personal_project`` and
+    ``project_registry.register_project_dir``) leaves the flag clear.
 
     Takes no ``path``, a registered project needs its workflow_url/sha set
     atomically with the row, so ``project_registry.register_project_dir``
@@ -337,10 +371,13 @@ def create_project(
     container the moment the row exists, before any workflow clone, so the
     assistant's session artifacts work with no clone.
     """
+    name_is_default = name is None
+    resolved_name = name if name is not None else _next_untitled_project_name(db, owner)
     project = Project(
-        name=name,
+        name=resolved_name,
         description=description,
         is_personal=is_personal,
+        name_is_default=name_is_default,
     )
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
@@ -395,6 +432,7 @@ def update_project(
         if project.is_personal:
             raise PersonalProjectError
         project.name = body.name
+        project.name_is_default = False
 
     sent = body.model_fields_set
     if "description" in sent:
@@ -421,6 +459,50 @@ def update_project(
     return project
 
 
+_MAX_PROJECT_NAME_LENGTH = 255
+
+
+def _clean_generated_project_name(name: str) -> str:
+    """Collapse whitespace and truncate to the column's max length."""
+    cleaned = " ".join(name.split())
+    return cleaned[:_MAX_PROJECT_NAME_LENGTH].rstrip()
+
+
+def apply_generated_project_name(
+    db: Session, project_id: uuid.UUID, name: str
+) -> str | None:
+    """Write an auto-generated project name, guarded on ``name_is_default``
+    inside the UPDATE itself so a user rename (or the registered-directory
+    name it started with) landing at any point before the write wins.
+
+    Returns ``None`` without writing when the project is gone, the flag is
+    already clear, or the cleaned name is empty (the flag stays set in that
+    last case, so a later attempt may still land). Never audited: project
+    renames aren't audited today (see ``update_project``), and this keeps it
+    that way.
+    """
+    project = db.get(Project, project_id)
+    if project is None or not project.name_is_default:
+        return None
+    new_name = _clean_generated_project_name(name)
+    if not new_name:
+        return None
+    # Setting updated_at to its own column value suppresses `onupdate`, and
+    # the flag in the WHERE makes rename-wins hold atomically.
+    result = cast(
+        "CursorResult[Any]",
+        db.execute(
+            update(Project)
+            .where(Project.id == project_id, Project.name_is_default.is_(True))
+            .values(name=new_name, name_is_default=False, updated_at=Project.updated_at)
+        ),
+    )
+    db.commit()
+    if result.rowcount == 0:
+        return None
+    return new_name
+
+
 def project_response(
     project: Project, access: Access, *, instance_visible_enabled: bool
 ) -> ProjectResponse:
@@ -443,6 +525,7 @@ def project_response(
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
         is_personal=project.is_personal,
+        name_is_default=project.name_is_default,
         effective_role=role,
         via_admin=access.via_admin,
         created_at=project.created_at,

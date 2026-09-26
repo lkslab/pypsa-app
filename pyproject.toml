@@ -271,6 +271,7 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.subagents -> agent.contract",
     "pypsa_app.backend.services.agent.handover -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
+    "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
     # The method and network-assert checks resolve cards through the same
     # knowledge loaders as retrieval, like citations.

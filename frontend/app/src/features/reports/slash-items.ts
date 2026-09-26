@@ -1,5 +1,5 @@
 /**
- * The nine blocks the slash menu can insert (and the one action it can run).
+ * The ten blocks the slash menu can insert (and the one action it can run).
  * Each item transforms the current block in place (empty, by the menu's own
  * `shouldShow` gate), except `row` and `chart`, which have no native command
  * and are built from an explicit replace, `figure`, which defers its replace
@@ -16,6 +16,7 @@ import {
   List,
   MessageSquare,
   Minus,
+  SquareCode,
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
@@ -26,6 +27,7 @@ import { keys } from "@/lib/api/queries/keys"
 import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { CALLOUT_NAME } from "./doc/callout"
+import { CELL_LANGUAGE } from "./doc/code-block"
 import { FIGURE_NAME } from "./doc/figure-node"
 import { PLOT_NAME } from "./doc/plot-node"
 import { ROW_NAME } from "./doc/row-node"
@@ -120,6 +122,14 @@ export const SLASH_ITEMS: SlashItem[] = [
       // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
       // freshly inserted chart would produce.
       editor.commands.setNodeSelection(from)
+    },
+  },
+  {
+    id: "codeCell",
+    label: "Code cell",
+    icon: SquareCode,
+    run: (editor) => {
+      editor.chain().focus().setCodeBlock({ language: CELL_LANGUAGE }).run()
     },
   },
   {

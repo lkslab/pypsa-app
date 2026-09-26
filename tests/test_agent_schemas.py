@@ -7,8 +7,10 @@ from agent.schemas import (
     ArmedMonitor,
     ExecConfig,
     KnowledgeConfig,
+    ModelConfig,
     MonitorContext,
     ProjectDirInfo,
+    SubagentBlock,
     TurnRequest,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -116,6 +118,59 @@ def test_turn_request_requires_user_id() -> None:
         TurnRequest.model_validate(raw)
 
 
+def test_turn_request_rejects_an_unknown_top_level_field() -> None:
+    raw = _base_turn_request()
+    raw["bogus_field"] = "nope"
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(raw)
+
+
+def test_turn_request_nested_blocks_reject_extras() -> None:
+    raw = _base_turn_request()
+    raw["model"] = {**raw["model"], "bogus_field": "nope"}
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(raw)
+
+
+def test_turn_request_project_block_rejects_extras() -> None:
+    raw = _base_turn_request()
+    raw["project"] = {
+        "project_id": "p1",
+        "workdir": "/data/projects/p1",
+        "bogus_field": "nope",
+    }
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(raw)
+
+
+def test_turn_request_subagent_block_rejects_extras() -> None:
+    raw = _base_turn_request()
+    raw["subagent"] = {"name": "researcher", "input": {}, "bogus_field": "nope"}
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(raw)
+
+
+def test_model_config_rejects_extras() -> None:
+    with pytest.raises(ValidationError):
+        ModelConfig.model_validate(
+            {"model": "claude", "base_url": "http://llm", "bogus_field": "nope"}
+        )
+
+
+def test_project_dir_info_rejects_extras() -> None:
+    with pytest.raises(ValidationError):
+        ProjectDirInfo.model_validate(
+            {"project_id": "p1", "workdir": "/data/p1", "bogus_field": "nope"}
+        )
+
+
+def test_subagent_block_rejects_extras() -> None:
+    with pytest.raises(ValidationError):
+        SubagentBlock.model_validate(
+            {"name": "researcher", "input": {}, "bogus_field": "nope"}
+        )
+
+
 def test_turn_request_parses_without_exec_and_project() -> None:
     parsed = TurnRequest.model_validate(_base_turn_request())
     assert parsed.exec is None
@@ -125,9 +180,9 @@ def test_turn_request_parses_without_exec_and_project() -> None:
 
 def test_turn_request_parses_with_knowledge() -> None:
     raw = _base_turn_request()
-    raw["knowledge"] = {"root": "/data/knowledge", "token": "tok"}
+    raw["knowledge"] = {"root": "/data/knowledge"}
     parsed = TurnRequest.model_validate(raw)
-    assert parsed.knowledge == KnowledgeConfig(root="/data/knowledge", token="tok")
+    assert parsed.knowledge == KnowledgeConfig(root="/data/knowledge")
 
 
 def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:

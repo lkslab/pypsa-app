@@ -138,6 +138,35 @@ async def test_tick_runs_phases_in_order(
     assert calls == ["reconcile", "evaluate", "claim"]
 
 
+async def test_tick_without_runs_still_evaluates_monitors(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def _reconcile() -> list[PendingCallback]:
+        calls.append("reconcile")
+        return []
+
+    async def _evaluate() -> None:
+        calls.append("evaluate")
+
+    def _claim() -> list[Delivery]:
+        calls.append("claim")
+        return []
+
+    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "claim_deliveries", _claim)
+    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(
+            interval=0, health=tick.TickHealth(), turns=TurnRegistry(), reconcile=False
+        )
+
+    assert calls == ["evaluate", "claim"]
+
+
 async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -360,9 +389,9 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         message="watching",
     )
 
-    turn_calls: list[dict[str, object]] = []
+    turn_calls: list[object] = []
     turns = TurnRegistry()
-    monkeypatch.setattr(turns, "start", lambda **kwargs: turn_calls.append(kwargs))
+    monkeypatch.setattr(turns, "start", lambda spec: turn_calls.append(spec))
 
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
@@ -378,7 +407,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         )
 
     assert len(turn_calls) == 1
-    assert turn_calls[0]["session_id"] == session.id
+    assert turn_calls[0].session_id == session.id
     with new_session() as fresh:
         fresh_monitor = fresh.get(AgentMonitor, monitor.id)
         assert fresh_monitor.state == MonitorState.FIRED

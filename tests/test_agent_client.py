@@ -9,6 +9,7 @@ import respx
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
+from agent.contract import TurnRequest
 from agent.title import title_agent
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
@@ -18,6 +19,19 @@ from pypsa_app.backend.services.agent.client import (
 )
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
+
+
+def _turn_request(**overrides: object) -> TurnRequest:
+    payload = {
+        "session_id": "s",
+        "message_id": "m",
+        "user_id": "u1",
+        "prompt": "hi",
+        "model": {"model": "claude", "base_url": "http://llm"},
+        "app": {"base_url": "http://app", "turn_token": "t"},
+        **overrides,
+    }
+    return TurnRequest.model_validate(payload)
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +50,7 @@ async def test_stream_turn_parses_events() -> None:
             200, text=SSE_BODY, headers={"content-type": "text/event-stream"}
         )
     )
-    events = [e async for e in stream_turn({"session_id": "s"})]
+    events = [e async for e in stream_turn(_turn_request())]
     assert [(e.event, e.data) for e in events] == [
         ("text-delta", {"delta": "Hi"}),
         ("done", {}),
@@ -51,7 +65,7 @@ async def test_stream_turn_flushes_trailing_event_without_blank_line() -> None:
             200, text=body, headers={"content-type": "text/event-stream"}
         )
     )
-    events = [e async for e in stream_turn({"session_id": "s"})]
+    events = [e async for e in stream_turn(_turn_request())]
     assert [(e.event, e.data) for e in events] == [
         ("text-delta", {"delta": "Hi"}),
         ("done", {}),
@@ -59,10 +73,25 @@ async def test_stream_turn_flushes_trailing_event_without_blank_line() -> None:
 
 
 @respx.mock
+async def test_stream_turn_posts_the_request_model_dump() -> None:
+    """Server mode posts exactly `request.model_dump(mode="json")`, not some
+    hand-rolled dict, so a field the model adds is never silently dropped."""
+    route = respx.post("http://agent:8000/turns").mock(
+        return_value=httpx.Response(
+            200, text=SSE_BODY, headers={"content-type": "text/event-stream"}
+        )
+    )
+    request = _turn_request()
+    _ = [e async for e in stream_turn(request)]
+    assert route.called
+    assert json.loads(route.calls[0].request.content) == request.model_dump(mode="json")
+
+
+@respx.mock
 async def test_unreachable_maps_to_503() -> None:
     respx.post("http://agent:8000/turns").mock(side_effect=httpx.ConnectError("boom"))
     with pytest.raises(AgentServiceError) as err:
-        _ = [e async for e in stream_turn({})]
+        _ = [e async for e in stream_turn(_turn_request())]
     assert err.value.status_code == 503
 
 
@@ -72,7 +101,7 @@ async def test_upstream_error_maps_to_502() -> None:
         return_value=httpx.Response(500, text="boom")
     )
     with pytest.raises(AgentServiceError) as err:
-        _ = [e async for e in stream_turn({})]
+        _ = [e async for e in stream_turn(_turn_request())]
     assert err.value.status_code == 502
 
 

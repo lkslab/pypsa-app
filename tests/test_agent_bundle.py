@@ -1400,8 +1400,8 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     assert study["network_path"] == "results/networks/prepared.nc"
     assert "assert-pass" in [f["code"] for f in study["findings"]]
 
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[object] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
 
     delivery = _fired_run_delivery(db, session, run)
     asyncio.run(start_resume_turn(delivery, app.state.turns))

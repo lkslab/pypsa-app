@@ -47,6 +47,36 @@ describe("prose round trip", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
+  it("a code cell fence", () => {
+    const md = "```{python}\nx = 1\n```"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a code cell fence with trailing info-string text", () => {
+    const md = "```{python} echo=false\nx = 1\n```"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a tilde code cell fence", () => {
+    const md = "~~~{python}\nx = 1\n~~~"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a tilde fence", () => {
+    const md = "~~~python\nx = 1\n~~~"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a four-backtick fence", () => {
+    const md = "````python\nx = 1\n````"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a tilde fence keeps a run of blank lines in its body", () => {
+    const md = "~~~python\nx = 1\n\n\n\ny = 2\n~~~"
+    expect(roundtrip(md)).toBe(md)
+  })
+
   it("an image", () => {
     const md = "![alt text](https://example.com/img.png)"
     expect(roundtrip(md)).toBe(md)

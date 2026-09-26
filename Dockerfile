@@ -126,7 +126,7 @@ CMD ["sleep", "infinity"]
 # plugin lives here. Built straight off the Debian release `python:3.14-slim`
 # itself is built on (see the `backend`/`sandbox` stages), not off that image,
 # so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS runner
+FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runner
 
 ARG PIXI_VERSION=0.69.0
 

@@ -4,6 +4,7 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import type {
   ChangeCardPart,
   CustomFigurePart,
@@ -13,6 +14,7 @@ import type {
   ReportRefPart,
   ToolCallPart,
 } from "./client"
+import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 
@@ -41,6 +43,7 @@ function friendlyError(message: string): string {
 }
 
 export function useAgentTurn(sessionId: string | null, messageId: string | null) {
+  const qc = useQueryClient()
   const [parts, setParts] = useState<MessagePart[]>([])
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
   const [usage, setUsage] = useState<AgentUsage | null>(null)
@@ -75,6 +78,12 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
 
     // Counts the browser's own reconnect attempts instead of recreating the source.
     let reconnects = 0
+    // Set on `done`. The server holds the stream open to run titling, so the
+    // turn's end and the stream's end are separate events.
+    let turnDone = false
+    // Set once an error or cancel ended the turn. No `title` follows those,
+    // so the terminal `done` can close at once.
+    let failed = false
 
     // Parses one event's JSON. On failure it errors out and returns null so
     // the caller can bail.
@@ -225,6 +234,12 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       // browser retries on its own, so just count it, unless the source is
       // already closed or the reconnect cap is hit, then error at once.
       if (!e.data) {
+        // After `done`, the server closing the stream is the normal end of a
+        // turn without a `title` event, so end quietly instead of reconnecting.
+        if (turnDone) {
+          source.close()
+          return
+        }
         if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
           source.close()
           setError("Connection to the assistant was lost.")
@@ -234,6 +249,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       }
       const data = parse<{ kind?: string; message: string }>(e, "error")
       if (!data) return
+      failed = true
       if (data.kind === "cancelled") {
         setStatus("cancelled")
         return
@@ -244,6 +260,27 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     source.addEventListener("done", () => {
       publish()
       setStatus((s) => (s === "streaming" ? "done" : s))
+      // Keep the source open: a first exchange follows `done` with a `title`
+      // event once titling lands, and the server closes the stream after it.
+      // A failed or cancelled turn gets no `title`, so it closes at once.
+      if (failed) {
+        source.close()
+        return
+      }
+      turnDone = true
+    })
+    source.addEventListener("title", (e) => {
+      const data = parse<{ session_title: string | null; project_name: string | null; project_id: string }>(
+        e,
+        "title",
+      )
+      if (!data) return
+      applyGeneratedTitles(qc, {
+        sessionId,
+        sessionTitle: data.session_title,
+        projectName: data.project_name,
+        projectId: data.project_id,
+      })
       source.close()
     })
 
@@ -251,7 +288,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       clearInterval(flushTimer)
       source.close()
     }
-  }, [sessionId, messageId])
+  }, [qc, sessionId, messageId])
 
   return { parts, status, usage, error }
 }

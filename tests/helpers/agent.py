@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.test import TestModel
@@ -12,6 +14,7 @@ from pydantic_ai.usage import RunUsage
 from agent import tools
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
+from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.services.projects.workdir import create_session_dir
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -62,3 +65,26 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     db.add(turn)
     db.commit()
     return mint_turn_token(user.id, turn.id), session
+
+
+def make_turn_spec(**overrides: Any) -> TurnSpec:
+    """A `TurnSpec` with sane defaults, one keyword away from any test's edge
+    case (a set model, a subagent block, project fields, ...)."""
+    defaults: dict[str, Any] = {
+        "session_id": uuid.uuid4(),
+        "message_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "prompt": "hi",
+        "history": [],
+        "project_id": uuid.uuid4(),
+        "workflow_url": None,
+        "workdir": Path("/data/x"),
+        "model": None,
+        "instructions": None,
+        "active_skill": None,
+        "study_type": None,
+        "monitors": {"armed": [], "notes": []},
+        "subagent": None,
+    }
+    defaults.update(overrides)
+    return TurnSpec(**defaults)

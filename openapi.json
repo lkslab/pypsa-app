@@ -6212,6 +6212,7 @@
     "type": "object"
    },
    "ProjectCreate": {
+    "description": "``name`` absent (or ``None``) assigns the next free \"Untitled project N\".",
     "properties": {
      "description": {
       "anyOf": [
@@ -6225,15 +6226,19 @@
       "title": "Description"
      },
      "name": {
-      "maxLength": 255,
-      "minLength": 1,
-      "title": "Name",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
      }
     },
-    "required": [
-     "name"
-    ],
     "title": "ProjectCreate",
     "type": "object"
    },
@@ -6480,6 +6485,11 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "name_is_default": {
+      "default": false,
+      "title": "Name Is Default",
+      "type": "boolean"
      },
      "path": {
       "anyOf": [
@@ -13323,7 +13333,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in `open_turn`,\noff the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -15208,7 +15218,7 @@
     ]
    },
    "post": {
-    "description": "Create a project owned by the caller.",
+    "description": "Create a project owned by the caller.\n\nAn absent or null ``name`` assigns the next free \"Untitled project N\".",
     "operationId": "create_project_endpoint_api_v1_projects__post",
     "requestBody": {
      "content": {

@@ -6,6 +6,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import httpx
@@ -89,6 +90,9 @@ from tests.helpers.flows import local_git_origin
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, authenticate_as
 from tests.test_figure_bundles import VALID_FIGURE_JSON
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 pytestmark = pytest.mark.prefect
 
@@ -1398,8 +1402,9 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
 def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> None:
     started: dict = {}
 
-    def fake_start_turn(**kwargs) -> None:
-        started.update(kwargs)
+    def fake_start_turn(spec) -> None:
+        started["prompt"] = spec.prompt
+        started["history"] = spec.history
 
     monkeypatch.setattr(app.state.turns, "start", fake_start_turn)
     session_id = _create_session(agent_client)
@@ -1418,7 +1423,7 @@ def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> No
 
 @pytest.fixture
 def stub_turn(app: FastAPI, monkeypatch) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
 
 
 def _default_session(agent_client) -> str:
@@ -1510,8 +1515,8 @@ def test_custom_session_name_survives_first_message(agent_client, stub_turn) -> 
 def test_post_message_passes_session_instructions_to_start_turn(
     agent_client, app: FastAPI, monkeypatch
 ) -> None:
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[object] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={"name": "chat", "instructions": "Answer in French."},
@@ -1520,14 +1525,14 @@ def test_post_message_passes_session_instructions_to_start_turn(
 
     _post(agent_client, session_id, "hello")
 
-    assert calls[0]["instructions"] == "Answer in French."
+    assert calls[0].instructions == "Answer in French."
 
 
 def test_post_message_passes_session_study_type_to_start_turn(
     agent_client, app: FastAPI, monkeypatch
 ) -> None:
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[TurnSpec] = []
+    monkeypatch.setattr(app.state.turns, "start", calls.append)
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={"name": "chat", "study_type": "clean-procurement"},
@@ -1536,7 +1541,7 @@ def test_post_message_passes_session_study_type_to_start_turn(
 
     _post(agent_client, session_id, "hello")
 
-    assert calls[0]["study_type"] == "clean-procurement"
+    assert calls[0].study_type == "clean-procurement"
 
 
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
@@ -1555,7 +1560,7 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
 def test_second_message_while_streaming_conflicts(
     agent_client, app: FastAPI, monkeypatch
 ) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
     session_id = _create_session(agent_client)
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
@@ -1569,7 +1574,7 @@ def test_second_message_while_streaming_conflicts(
 def test_events_for_finished_turn_replays_done(
     agent_client, app: FastAPI, monkeypatch
 ) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
     session_id = _create_session(agent_client)
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}

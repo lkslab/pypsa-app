@@ -130,7 +130,8 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   // that emits no such node, so a narrower viewport here would time out silently
   // instead of failing loudly.
   const sidebar = page.locator('[data-slot="sidebar-inner"]')
-  await expect(sidebar.getByRole("button", { name: projectName })).toBeVisible()
+  // The switcher trigger is labelled "Switch project" and carries the name as text.
+  await expect(sidebar.getByRole("button", { name: "Switch project" })).toContainText(projectName)
   await expect(sidebar.getByRole("button", { name: "Networks", exact: true })).toBeVisible()
 
   const outlineEntry = sidebar.getByRole("button", { name: networkName })

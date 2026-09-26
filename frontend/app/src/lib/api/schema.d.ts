@@ -1327,8 +1327,8 @@ export interface paths {
          * Post Message
          * @description Async on purpose. turns.start needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
-         *     behind the refusals and the new message pair happens in `open_turn`,
-         *     off the loop.
+         *     behind the refusals and the new message pair happens in
+         *     `open_interactive_turn`, off the loop.
          *
          *     Starting a turn demands EDITOR on the session's project, not just
          *     ownership. A caller demoted to viewer since the session was created still
@@ -1995,6 +1995,8 @@ export interface paths {
         /**
          * Create Project Endpoint
          * @description Create a project owned by the caller.
+         *
+         *     An absent or null ``name`` assigns the next free "Untitled project N".
          */
         post: operations["create_project_endpoint_api_v1_projects__post"];
         delete?: never;
@@ -5115,12 +5117,15 @@ export interface components {
             /** Sessions */
             sessions: components["schemas"]["ProjectSessionRef"][];
         };
-        /** ProjectCreate */
+        /**
+         * ProjectCreate
+         * @description ``name`` absent (or ``None``) assigns the next free "Untitled project N".
+         */
         ProjectCreate: {
             /** Description */
             description?: string | null;
             /** Name */
-            name: string;
+            name?: string | null;
         };
         /**
          * ProjectListMeta
@@ -5255,6 +5260,11 @@ export interface components {
             is_personal: boolean;
             /** Name */
             name: string;
+            /**
+             * Name Is Default
+             * @default false
+             */
+            name_is_default: boolean;
             /** Path */
             path?: string | null;
             /**

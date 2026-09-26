@@ -35,6 +35,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     report_file_path,
@@ -126,6 +127,7 @@ def test_create_read_update_delete_a_project(app: FastAPI, db: Session) -> None:
     assert body["instance_visible"] is False
     assert body["effective_role"] == "owner"
     assert body["via_admin"] is False
+    assert body["name_is_default"] is False
     project_id = body["id"]
 
     fetched = client.get(f"/projects/{project_id}")
@@ -208,6 +210,128 @@ def test_patch_rejects_an_empty_name(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
     assert client.patch(f"/projects/{project.id}", json={"name": ""}).status_code == 422
+
+
+def test_create_with_no_name_assigns_the_first_untitled_project(
+    app: FastAPI, db: Session
+) -> None:
+    admin_user(db)
+    client = TestClient(app)
+
+    created = client.post("/projects/", json={})
+
+    assert created.status_code == 201
+    body = created.json()
+    assert body["name"] == "Untitled project 1"
+    assert body["name_is_default"] is True
+
+
+def test_a_second_create_with_no_name_assigns_the_next_untitled_project(
+    app: FastAPI, db: Session
+) -> None:
+    admin_user(db)
+    client = TestClient(app)
+
+    client.post("/projects/", json={})
+    second = client.post("/projects/", json={})
+
+    assert second.status_code == 201
+    assert second.json()["name"] == "Untitled project 2"
+
+
+def test_create_with_no_name_reuses_a_freed_untitled_number(
+    app: FastAPI, db: Session
+) -> None:
+    """The lowest free N, not max+1, so deleting "Untitled project 1" makes a
+    later create take that number again rather than skip to 3."""
+    admin_user(db)
+    client = TestClient(app)
+
+    first = client.post("/projects/", json={}).json()
+    client.post("/projects/", json={})
+    client.delete(f"/projects/{first['id']}")
+
+    third = client.post("/projects/", json={})
+
+    assert third.status_code == 201
+    assert third.json()["name"] == "Untitled project 1"
+
+
+def test_patch_with_a_name_clears_the_default_flag(app: FastAPI, db: Session) -> None:
+    client = TestClient(app)
+    admin_user(db)
+    created = client.post("/projects/", json={}).json()
+    assert created["name_is_default"] is True
+
+    patched = client.patch(f"/projects/{created['id']}", json={"name": "renamed"})
+
+    assert patched.status_code == 200
+    assert patched.json()["name_is_default"] is False
+
+
+def test_apply_generated_project_name_refuses_once_the_flag_is_clear(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db), name="already named")
+
+    result = apply_generated_project_name(db, project.id, "A generated name")
+
+    assert result is None
+    db.refresh(project)
+    assert project.name == "already named"
+
+
+def test_apply_generated_project_name_writes_and_clears_the_flag(
+    app: FastAPI, db: Session
+) -> None:
+    admin_user(db)
+    client = TestClient(app)
+    created = client.post("/projects/", json={}).json()
+    project = db.get(Project, uuid.UUID(created["id"]))
+
+    result = apply_generated_project_name(db, project.id, "  A   generated   name  ")
+
+    assert result == "A generated name"
+    db.refresh(project)
+    assert project.name == "A generated name"
+    assert project.name_is_default is False
+
+
+def test_apply_generated_project_name_leaves_updated_at_unmoved(
+    app: FastAPI, db: Session
+) -> None:
+    client = TestClient(app)
+    admin_user(db)
+    created = client.post("/projects/", json={}).json()
+    project = db.get(Project, uuid.UUID(created["id"]))
+    prior_updated_at = project.updated_at
+
+    result = apply_generated_project_name(db, project.id, "A generated name")
+
+    assert result == "A generated name"
+    db.refresh(project)
+    assert project.updated_at == prior_updated_at
+
+
+def test_apply_generated_project_name_loses_to_a_rename_in_flight(
+    app: FastAPI, db: Session
+) -> None:
+    """The flag is re-read at write time, so a rename that lands while a
+    naming call is still in flight wins over the generated name."""
+    client = TestClient(app)
+    admin_user(db)
+    created = client.post("/projects/", json={}).json()
+    project = db.get(Project, uuid.UUID(created["id"]))
+    client.patch(f"/projects/{created['id']}", json={"name": "renamed by user"})
+    # The patch above committed through the route's own session; expire this
+    # session's cached copy so the guard's `db.get` re-reads the fresh row.
+    db.expire_all()
+
+    result = apply_generated_project_name(db, project.id, "A generated name")
+
+    assert result is None
+    db.refresh(project)
+    assert project.name == "renamed by user"
 
 
 def test_patch_clears_the_description_with_an_explicit_null(
