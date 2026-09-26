@@ -16,6 +16,7 @@ else reaches the launcher only through the `ComputeBackend` seam.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -56,6 +57,8 @@ if TYPE_CHECKING:
     )
 
 __all__ = ["LocalComputeBackend", "launcher_config_from_settings"]
+
+logger = logging.getLogger(__name__)
 
 
 def launcher_config_from_settings(settings: Settings) -> LauncherConfig:
@@ -101,18 +104,30 @@ def _map_errors() -> Iterator[None]:
     unmapped `RuntimeError`. `LauncherBusyError` -> 503 is transient since
     every run VM slot is already held, so the flow's own retry policy
     applies. The `run-vm-slots` Prefect limit makes it near-unreachable in
-    practice. `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`), `VmHostError`
-    (the worker's host fails the microvm preflight, no `/dev/kvm` say) and
-    `VmImageError` (the configured guest image will not load or boot) are
-    all config refusals, not something a retry fixes, so they map to 500
-    like `LaunchError` rather than a transient 503.
+    practice. `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`) and
+    `VmHostError` (the worker's host fails the microvm preflight, no
+    `/dev/kvm` say) are config refusals, not something a retry fixes, so they
+    map to 500 like `LaunchError`. `VmImageError` (the configured guest image
+    will not load or boot) maps to 503 instead: when `RUN_VM_IMAGE` names a
+    registry reference the per-run boot probe pulls it, and a network flake
+    there is transient, so the flow's own retry policy applies the same as
+    `LauncherBusyError`. `VmHostError` and `VmImageError` carry the launcher's
+    own diagnostic message, which can name a filesystem path, so both are
+    logged at WARNING with the original exception before raising a fixed,
+    client-facing detail in its place.
     """
     try:
         yield
     except LauncherJobNotFoundError as exc:
         raise JobNotFoundError(404, str(exc)) from exc
-    except (LaunchError, LocalRunsDisabledError, VmHostError, VmImageError) as exc:
+    except (LaunchError, LocalRunsDisabledError) as exc:
         raise ComputeError(500, str(exc)) from exc
+    except VmHostError as exc:
+        logger.warning("Run VM host preflight failed", exc_info=True)
+        raise ComputeError(500, "the worker host cannot run microVMs") from exc
+    except VmImageError as exc:
+        logger.warning("Run VM guest image failed to load", exc_info=True)
+        raise ComputeError(503, "the run VM guest image failed to load") from exc
     except WorkdirBusyError as exc:
         raise ComputeError(409, str(exc)) from exc
     except LauncherBusyError as exc:

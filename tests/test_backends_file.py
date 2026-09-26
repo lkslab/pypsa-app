@@ -27,7 +27,7 @@ def test_missing_file_returns_empty_list(tmp_path: Path) -> None:
     assert load_backends_file(tmp_path / "does-not-exist.yaml") == []
 
 
-def test_a_launcher_entry_now_fails_as_an_unknown_type(tmp_path: Path) -> None:
+def test_a_launcher_entry_fails_as_an_unknown_type(tmp_path: Path) -> None:
     path = write(
         tmp_path,
         """
@@ -38,7 +38,7 @@ def test_a_launcher_entry_now_fails_as_an_unknown_type(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="cluster-a"):
+    with pytest.raises(BackendsFileError, match="unknown type"):
         load_backends_file(path)
 
 

@@ -103,6 +103,7 @@ def test_sync_backends_reactivates_a_row_configured_again(
     rows = sync_backends(db, [slurm_spec("cluster")])
 
     assert rows[0].is_active is True
+    assert rows[0].type == BackendType.SLURM_SSH
 
 
 def test_sync_backends_commits(app: FastAPI, db: Session) -> None:

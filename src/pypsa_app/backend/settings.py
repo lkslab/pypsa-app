@@ -2,7 +2,7 @@
 
 import logging
 import urllib.parse
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal, Self
 
 from platformdirs import user_data_dir
@@ -860,6 +860,20 @@ class Settings(BaseSettings):
                 raise ValueError(msg)
             if self.run_pixi_cache_dir is None:
                 msg = "RUN_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
+                raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def validate_run_cache_dirs_are_absolute(self) -> Self:
+        # Mirrors LauncherConfig's own `_require_absolute_paths`
+        # (snakedispatch/config.py: pixi_cache_dir, download_cache_dir), so a
+        # relative RUN_PIXI_CACHE_DIR/RUN_DOWNLOAD_CACHE_DIR fails at boot
+        # instead of as a raw pydantic ValidationError on the worker's first
+        # flow run.
+        for field in ("run_pixi_cache_dir", "run_download_cache_dir"):
+            value = getattr(self, field)
+            if value is not None and not PurePosixPath(value).is_absolute():
+                msg = f"{field.upper()} must be an absolute path"
                 raise ValueError(msg)
         return self
 

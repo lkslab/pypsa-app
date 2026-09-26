@@ -180,11 +180,19 @@ async def _check_agent(settings: Settings) -> Check:
 
 def _check_runs(settings: Settings) -> Check:
     """The resolved run runtime, not a probe. It is this process's own config,
-    not a remote spawner to ask, and always reports healthy since a lying
-    config fails the real sandboxed run tests instead. `checks["runs"]` is the
+    not a remote spawner to ask, so `disabled` and `microvm` always report
+    healthy since a lying config fails the real sandboxed run tests instead.
+    A server-mode `unsafe-process` mirrors the agent check's `unsandboxed`
+    convention (an honestly reported unsafe runtime, not a failure); local
+    mode always resolves to `unsafe-process` too but stays plain healthy,
+    since single-user local mode has no other runtime to choose. `detail`
+    stays the resolved runtime verbatim either way, `checks["runs"]` is the
     integration suite's own signal for which shape the stack came up in.
     """
-    return _healthy(settings.resolved_run_runtime)
+    runtime = settings.resolved_run_runtime
+    if not settings.is_local and runtime == "unsafe-process":
+        return _unsandboxed(runtime)
+    return _healthy(runtime)
 
 
 async def check_health(

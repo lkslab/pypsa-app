@@ -1,4 +1,4 @@
-"""Pydantic request/response schemas for the launcher's stateless API.
+"""Pydantic models for a job's request and status shapes.
 
 Every response is built fresh from the control directory on disk
 (`backend.py`). There is no persisted job record anywhere in this process,

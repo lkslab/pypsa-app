@@ -185,23 +185,28 @@ def test_local_runs_disabled_error_surfaces_as_a_non_transient_compute_error() -
     assert exc.value.status_code not in TRANSIENT_STATUSES
 
 
-def test_vm_host_error_on_lazy_start_surfaces_as_a_non_transient_compute_error() -> (
-    None
-):
+def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_500() -> None:
+    """The host's own preflight failure (no `/dev/kvm`, say) is a config
+    refusal, not something a retry fixes, and its message names the failing
+    check rather than anything client-facing."""
     backend = _backend(_HostBrokenTransport())
 
     with pytest.raises(ComputeError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.status_code not in TRANSIENT_STATUSES
+    assert exc.value.status_code == 500
+    assert exc.value.detail == "the worker host cannot run microVMs"
 
 
-def test_vm_image_error_on_lazy_start_surfaces_as_a_non_transient_compute_error() -> (
-    None
-):
+def test_vm_image_error_on_lazy_start_surfaces_as_a_transient_503() -> None:
+    """Unlike `VmHostError`, a guest image reference can be a registry pull
+    that fails transiently, so this maps to 503 rather than a permanent 500."""
     backend = _backend(_ImageBrokenTransport())
 
     with pytest.raises(ComputeError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
-    assert exc.value.status_code not in TRANSIENT_STATUSES
+    assert exc.value.status_code in TRANSIENT_STATUSES
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "the run VM guest image failed to load"

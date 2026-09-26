@@ -365,16 +365,34 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
 # --- runs -------------------------------------------------------------------
 
 
-def test_server_health_runs_check_reports_the_configured_runtime() -> None:
-    """The check is this process's own config, not a remote spawner to ask,
-    so it reports whatever RUN_RUNTIME resolves to without probing anything."""
-    body = (
-        TestClient(build_authenticated(run_runtime="unsafe-process"))
-        .get("/health")
-        .json()
+def test_server_health_runs_check_is_unsandboxed_for_unsafe_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Server-mode `unsafe-process` mirrors the agent check's `unsandboxed`
+    convention: an honestly reported unsafe runtime, not a failure, so it
+    must not degrade the aggregate status either (every other dependency
+    mocked healthy here, mirroring `test_server_health_fresh_worker_is_healthy`)."""
+    fresh = datetime.now(UTC) - timedelta(seconds=5)
+    monkeypatch.setattr(
+        health_module, "get_client", _fake_get_client([_deployment(fresh)])
+    )
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
     )
 
-    assert body["checks"]["runs"] == {"status": "healthy", "detail": "unsafe-process"}
+    with respx.mock:
+        respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
+        response = TestClient(
+            _with_backend(tmp_path, run_runtime="unsafe-process")
+        ).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["runs"] == {
+        "status": "unsandboxed",
+        "detail": "unsafe-process",
+    }
+    assert body["status"] == "healthy"
     assert "snakedispatch" not in body["checks"]
 
 
@@ -384,7 +402,7 @@ def test_server_health_runs_check_defaults_to_disabled() -> None:
     assert body["checks"]["runs"] == {"status": "healthy", "detail": "disabled"}
 
 
-def test_check_runs_is_always_healthy_and_never_degrades_overall() -> None:
+def test_check_runs_disabled_is_healthy_and_never_degrades_overall() -> None:
     """A `disabled` run runtime is a deliberate deployment choice, not a
     failure, so it must never turn the aggregate status degraded on its own."""
     settings = settings_module.Settings(

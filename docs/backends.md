@@ -31,6 +31,11 @@ time boot syncs, the same deactivation a removed file entry gets. A file entry i
 allowed to name itself `local` (`RESERVED_LOCAL_NAME`), and a duplicate name within the file
 itself fails to load.
 
+`unsafe-process` runs workflow code directly inside the `prefect-worker` container, with that
+container's own environment (including `DATABASE_URL`) and network position, so it is for
+dev/test/CI with trusted workflows only. `microvm` is the production runtime: the workflow
+runs in an ephemeral guest with no access to the worker's environment or network.
+
 ## The `slurm-ssh` entry
 
 A Slurm cluster reached over SSH by its login node, driven with the system `ssh`/`rsync`

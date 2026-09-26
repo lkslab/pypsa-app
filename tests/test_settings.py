@@ -137,6 +137,44 @@ def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -
     assert s.run_pixi_cache_dir is None
 
 
+def test_relative_run_pixi_cache_dir_raises() -> None:
+    with pytest.raises(ValueError, match="RUN_PIXI_CACHE_DIR must be an absolute path"):
+        Settings(
+            **_auth_kwargs(
+                run_runtime="microvm",
+                run_vm_image="ghcr.io/example/runner:latest",
+                run_pixi_cache_dir="relative/pixi-cache",
+            )
+        )
+
+
+def test_relative_run_download_cache_dir_raises() -> None:
+    with pytest.raises(
+        ValueError, match="RUN_DOWNLOAD_CACHE_DIR must be an absolute path"
+    ):
+        Settings(
+            **_auth_kwargs(
+                run_runtime="microvm",
+                run_vm_image="ghcr.io/example/runner:latest",
+                run_pixi_cache_dir="/data/pixi-cache",
+                run_download_cache_dir="relative/download-cache",
+            )
+        )
+
+
+def test_absolute_run_cache_dirs_are_accepted() -> None:
+    s = Settings(
+        **_auth_kwargs(
+            run_runtime="microvm",
+            run_vm_image="ghcr.io/example/runner:latest",
+            run_pixi_cache_dir="/data/pixi-cache",
+            run_download_cache_dir="/data/download-cache",
+        )
+    )
+    assert s.run_pixi_cache_dir == "/data/pixi-cache"
+    assert s.run_download_cache_dir == "/data/download-cache"
+
+
 # --- OIDC ---------------------------------------------------------------
 
 
