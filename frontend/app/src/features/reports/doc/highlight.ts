@@ -146,16 +146,29 @@ export const CodeHighlight = Extension.create({
         },
         view: (editorView: EditorView) => {
           let destroyed = false
-          const drain = () => {
-            for (const lang of pending) {
+          const request = (langs: Iterable<string>) => {
+            for (const lang of langs) {
               void loadLanguage(lang).then(() => {
                 if (destroyed) return
                 editorView.dispatch(editorView.state.tr.setMeta(key, { refresh: true }))
               })
             }
-            pending.clear()
           }
-          drain()
+          const drain = () => {
+            const langs = [...pending]
+            pending.clear()
+            request(langs)
+          }
+          // A reconfigure re-creates this view over the old state, so a load the
+          // destroyed view dropped is requested again for every language in the doc.
+          const inDoc = new Set<string>()
+          editorView.state.doc.descendants((node) => {
+            const lang = node.type.name === CODE_BLOCK ? highlightLanguage(node.attrs.language as string | null) : null
+            if (lang) inDoc.add(lang)
+            return !node.isTextblock
+          })
+          pending.clear()
+          request(inDoc)
           return {
             update: drain,
             destroy: () => {

@@ -1,5 +1,6 @@
 /** Code block highlighting on the rendered DOM, grammars load for real so assertions wait. */
 import { render, waitFor } from "@testing-library/react"
+import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -63,6 +64,15 @@ describe("CodeHighlight", () => {
     await waitFor(() => expect(container.querySelectorAll(STYLED).length).toBeGreaterThan(0))
     expect(container.querySelector('pre:first-of-type span[style*="--shiki"]')).toBeNull()
     expect(error).not.toHaveBeenCalled()
+    editor.destroy()
+  })
+
+  it("highlights after a reconfigure re-creates the plugin view before the grammar loads", async () => {
+    const { container, editor } = mount("```rust\nfn main() {}\n```")
+
+    editor.registerPlugin(new Plugin({ key: new PluginKey("reconfigure") }))
+
+    await waitFor(() => expect(container.querySelector(STYLED)).not.toBeNull())
     editor.destroy()
   })
 
