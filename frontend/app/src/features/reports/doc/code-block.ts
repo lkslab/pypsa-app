@@ -23,10 +23,10 @@ function isCell(node: PMNode): boolean {
 /** Whether `pos` (a node view's own `getPos()`) sits at a direct child of
  *  `doc` -- the same "top-level only" rule `collectCellCodes` and the
  *  ordinal walk in `CodeCellNodeView` apply, kept here too so a `{python}`
- *  fence nested in a blockquote or list never gets cell chrome: the
- *  backend's `extract_cells` scans raw markdown lines and can't see inside
- *  either, so a nested fence isn't a cell to it and must not look like one
- *  here. */
+ *  fence nested in a blockquote or list never gets cell chrome: this editor
+ *  serializes a nested fence indented, and the backend's `extract_cells`
+ *  only accepts a `{python}` fence opener flush at column 0, so a nested
+ *  fence isn't a cell to it and must not look like one here. */
 function isTopLevel(view: EditorView, pos: number): boolean {
   return view.state.doc.resolve(pos).depth === 0
 }

@@ -6,6 +6,7 @@ which is the boot refusal (the process exits non-zero instead of serving
 turns it cannot execute against a working runtime).
 """
 
+import asyncio
 import contextlib
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -95,6 +96,69 @@ async def _cells_ndjson(
         yield json.dumps(event) + "\n"
 
 
+# How often `_prime` re-polls `request.is_disconnected()` while racing it
+# against the priming advance below -- a point-in-time check, not a wait, so
+# it has to be polled rather than awaited once.
+_DISCONNECT_POLL_INTERVAL = 0.5
+
+
+async def _watch_disconnect(request: Request) -> None:
+    """Resolve once `request` reports its client gone.
+
+    Sleeps before its first check, not just between later ones: a request
+    body still being drained (any real POST body, as every call here is)
+    makes an immediate `is_disconnected()` racy under Starlette's own
+    `TestClient` -- the check and the harness's synchronous request/response
+    bridge can deadlock each other when nothing has yielded to the loop yet.
+    A real disconnect is still caught within one poll interval, not on the
+    very first event-loop tick.
+    """
+    while True:
+        await asyncio.sleep(_DISCONNECT_POLL_INTERVAL)
+        if await request.is_disconnected():
+            return
+
+
+async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
+    """Advance `lines` once for its first NDJSON line, racing that advance
+    against a client disconnect. `None` when the stream ended with nothing to
+    report -- a clean end or a disconnect, alike, since either way there is no
+    line to replay.
+
+    `run_cells` is an async generator: nothing in it runs until this first
+    advance, which is where a start-up `ExecutorError` (a busy or failed
+    sandbox) actually raises -- propagated here via `Task.result()`, same as
+    a bare `await anext(lines)` would. Priming before the `StreamingResponse`
+    exists is what lets that map to a 503 instead of a broken stream after
+    headers are already committed.
+
+    But priming is itself an await this handler can be suspended on for as
+    long as the first cell takes to finish, and uvicorn does not cancel a
+    handler that isn't yet sending -- so a disconnect during that window
+    would otherwise go unnoticed until the driver's own exec timeout, the
+    whole time holding the agent-side workdir lock. Racing the two here
+    means a disconnect instead cancels the priming advance and closes
+    `lines` right away.
+    """
+    prime = asyncio.ensure_future(anext(lines))
+    watch = asyncio.ensure_future(_watch_disconnect(request))
+    try:
+        done, _pending = await asyncio.wait(
+            {prime, watch}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if prime in done:
+            return prime.result()
+        prime.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await prime
+        await lines.aclose()
+        return None
+    finally:
+        watch.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watch
+
+
 @app.post("/cells/run", response_model=None)
 async def post_cells_run(
     body: CellRunRequest, request: Request
@@ -111,12 +175,7 @@ async def post_cells_run(
     executor = runtime.executor_for(body.user_id)
     lines = _cells_ndjson(executor, body)
     try:
-        # `run_cells` is an async generator: nothing in it runs until this
-        # first advance, which is where a start-up ExecutorError (a busy or
-        # failed sandbox) actually raises. Priming it here, before building
-        # the StreamingResponse, is what lets that map to a 503 instead of
-        # a broken stream after headers are already committed.
-        first_line = await anext(lines)
+        first_line = await _prime(lines, request)
     except StopAsyncIteration:
         first_line = None
     except ExecutorError as e:

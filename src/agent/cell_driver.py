@@ -20,10 +20,12 @@ Python-level `sys.stdout`/`sys.stderr` objects, so a cell's `print()` is
 unaffected by the dup2 - it's still captured as that cell's `stream` output.
 """
 
+import atexit
 import base64
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import traceback
@@ -45,6 +47,11 @@ from IPython.core.displayhook import DisplayHook
 from IPython.core.interactiveshell import InteractiveShell
 from IPython.utils.capture import capture_output
 from traitlets.config import Config
+
+# Removed here, rather than left for the OS's own tmp reaper: this driver is
+# a fresh process per run under `unsafe-process`, so a long-lived agent
+# container would otherwise leak one IPYTHONDIR per run indefinitely.
+atexit.register(shutil.rmtree, os.environ["IPYTHONDIR"], ignore_errors=True)
 
 
 class _QuietDisplayHook(DisplayHook):

@@ -114,6 +114,22 @@ def test_extract_cells_multiple_cells_in_order() -> None:
     assert cells[1]["code"] == EXPR_CELL
 
 
+def test_extract_cells_list_nested_fence_is_not_a_cell() -> None:
+    # The editor's own serialization of a `{python}` fence nested in a list
+    # item, at `@tiptap/markdown`'s default 2-space `indentSize` -- must not
+    # extract as a cell, matching the editor's top-level-only rule.
+    doc = f"- item\n  ```{{python}}\n  {PRINT_CELL}\n  ```"
+    assert report_runs.extract_cells(doc) == []
+
+
+def test_extract_cells_indented_top_level_fence_is_not_a_cell() -> None:
+    # A hand-written fence indented 1-3 spaces, never round-tripped through
+    # the editor's serializer -- the accepted edge the opener's column-0-only
+    # rule leaves uncovered until the doc is saved from the editor once.
+    doc = f" ```{{python}}\n{PRINT_CELL}\n```"
+    assert report_runs.extract_cells(doc) == []
+
+
 # ---------------------------------------------------------------------------
 # _carry_over
 # ---------------------------------------------------------------------------

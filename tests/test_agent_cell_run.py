@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
@@ -261,13 +262,26 @@ async def test_history_disabled_creates_no_sqlite_file(
     workdir.mkdir()
     monkeypatch.setenv("HOME", str(home))
 
+    report_ipython_dir_code = "import os\nprint(os.environ['IPYTHONDIR'])"
     events = await _collect(
-        LocalExecutor(), cells=[_cell(0, PRINT_CODE)], project=_project(workdir)
+        LocalExecutor(),
+        cells=[_cell(0, PRINT_CODE), _cell(1, report_ipython_dir_code)],
+        project=_project(workdir),
     )
 
     assert events[-1]["outcome"] == "done"
     assert list(home.rglob("*.sqlite")) == []
     assert not (home / ".ipython").exists()
+
+    # The driver's own `atexit` cleanup must have already removed its
+    # mkdtemp'd IPYTHONDIR by the time the subprocess (and so this run) has
+    # finished -- otherwise a long-lived agent container leaks one such
+    # directory per run.
+    cell1 = next(e for e in events if e.get("event") == "cell" and e["index"] == 1)
+    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
+    ipython_dir = stream["text"].strip()
+    assert ipython_dir
+    assert not await asyncio.to_thread(Path(ipython_dir).exists)
 
 
 async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> None:
@@ -487,3 +501,48 @@ def test_cells_run_maps_executor_error_to_503(
 
     assert response.status_code == 503
     assert response.json()["detail"] == "no sandbox slot available, try again shortly"
+
+
+# ---------------------------------------------------------------------------
+# `_prime`: the priming advance raced against a client disconnect. The real
+# disconnect race needs an ASGI connection actually dropped mid-request,
+# which the synchronous `TestClient` has no seam for; `test_cells_run_streams_
+# ndjson` above already pins the non-disconnect path end to end through the
+# route, so this exercises `_prime` itself directly for both branches of the
+# race.
+# ---------------------------------------------------------------------------
+
+
+class _FakeRequest:
+    def __init__(self, *, disconnected: bool) -> None:
+        self._disconnected = disconnected
+
+    async def is_disconnected(self) -> bool:
+        return self._disconnected
+
+
+async def test_prime_returns_first_line_when_client_still_connected() -> None:
+    async def lines() -> AsyncGenerator[str]:
+        yield "line-0"
+
+    result = await agent_main._prime(lines(), _FakeRequest(disconnected=False))  # type: ignore[arg-type]
+
+    assert result == "line-0"
+
+
+async def test_prime_cancels_and_closes_the_generator_on_disconnect() -> None:
+    closed = False
+    never = asyncio.Event()
+
+    async def lines() -> AsyncGenerator[str]:
+        nonlocal closed
+        try:
+            await never.wait()
+            yield "unreachable"  # pragma: no cover, never advances past the wait
+        finally:
+            closed = True
+
+    result = await agent_main._prime(lines(), _FakeRequest(disconnected=True))  # type: ignore[arg-type]
+
+    assert result is None
+    assert closed is True

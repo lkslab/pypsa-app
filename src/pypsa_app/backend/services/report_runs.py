@@ -103,12 +103,26 @@ class ReportGoneError(DomainError):
 
 
 # ── fence extraction ─────────────────────────────────────────────────────────
-# Byte-identical to `referee.report._blank_fences`'s opener/closer grammar: a
-# backtick fence's info string cannot itself contain a backtick (the trailing
-# lookahead), a tilde fence has no such restriction. A closer is any run of the
-# opener's own character, at least as long as the opener; one never closed
-# runs to the end of the document.
-_FENCE_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+# The opener accepts column 0 only -- no leading spaces -- unlike
+# `referee.report._blank_fences`'s 0-3-space-tolerant grammar. A run always
+# flushes the editor's own markdown serialization first, so both sides read
+# the same normalized bytes; the editor (`@tiptap/markdown`) only ever
+# serializes a `{python}` fence at column 0 when it's a top-level (direct
+# child of `doc`) code block, and at 2+ spaces when it's nested in a list
+# (the default `indentSize`). Column-0-only openers therefore make this
+# file's cell set identical to the editor's own top-level-only rule
+# (`collectCellCodes`, the node-view factory's depth guard) for anything the
+# editor itself wrote. The one edge this doesn't cover: a fence hand-written
+# with 1-3 leading spaces at the top level, never round-tripped through the
+# editor, still renders as a cell in the doc but isn't runnable until saved
+# from the editor once -- accepted rather than worth tracking indent context
+# for. The closer stays tolerant of 0-3 leading spaces (editor-serialized
+# closers are at column 0 anyway): a backtick fence's info string cannot
+# itself contain a backtick (the trailing lookahead), a tilde fence has no
+# such restriction, and a closer is any run of the opener's own character, at
+# least as long as the opener; one never closed runs to the end of the
+# document.
+_FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
 _PYTHON_CELL_RE = re.compile(r"^\{python\}")
 
 
@@ -124,8 +138,10 @@ def extract_cells(markdown: str) -> list[dict[str, Any]]:
 
     A fence whose info string does not start with `{python}` (a plain
     `python` fence, a bash fence, an info-string tail after it, ...) is not a
-    cell -- its body is skipped, not extracted. `code` is the fenced body's
-    lines joined with `\\n`, with no trailing newline appended.
+    cell -- its body is skipped, not extracted. Nor is a fence whose opener
+    isn't flush at column 0 (see `_FENCE_RE`'s comment) -- a list-nested
+    fence, for instance. `code` is the fenced body's lines joined with
+    `\\n`, with no trailing newline appended.
     """
     cells: list[dict[str, Any]] = []
     fence: str | None = None
@@ -325,16 +341,24 @@ async def _consume(
     from the database. Cancelling this task (`registry.cancel`) closes
     `stream_cell_run`'s stream at whatever await it is suspended on, which
     tears down the child process or microVM through the transport's own path.
+
+    The per-cell write below is the bulk one (a full `json.dump` of every
+    cell's outputs, per event) and runs off-loop through `asyncio.to_thread`;
+    the `finally` block's own write only stamps the settled state, so it
+    stays synchronous rather than risk a thread hop mid-cancellation.
     """
 
     def _write() -> None:
         write_report_outputs(project, report_id, sidecar)
 
+    async def _write_async() -> None:
+        await asyncio.to_thread(write_report_outputs, project, report_id, sidecar)
+
     try:
         async with asyncio.timeout(outer_timeout):
             async for event in stream_cell_run(payload):
                 if _apply_event(sidecar, event):
-                    _write()
+                    await _write_async()
         # The stream closed without an `end` event (a clean but silent end):
         # leaving "running" forever would 500 every later `GET /outputs`.
         if sidecar["run"]["state"] == "running":
