@@ -81,6 +81,19 @@ def test_register_adopts_the_directory_as_a_project(
     assert body["workflow_url"] == "git@github.com:me/study.git"
 
 
+def test_register_keeps_the_directory_name_with_the_default_flag_false(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    repo = make_repo(tmp_path / "my-study")
+    client = TestClient(app)
+
+    res = client.post("/projects/register", json={"path": str(repo)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["name"] == "my-study"
+    assert res.json()["name_is_default"] is False
+
+
 def test_register_stamps_the_identity_file_and_the_git_exclude(
     app: FastAPI, tmp_path: Path
 ) -> None:
