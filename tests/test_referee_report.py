@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from pypsa_app.backend.referee.report import (
+    JARGON_MARKS,
     SECTIONS,
     _figure_todo,
     check_report,
@@ -643,3 +644,75 @@ def test_no_refs_and_no_resolver_records_no_entity_ref_finding() -> None:
 
     codes = [f.code for f in verdict.findings if f.code.startswith("entity-ref-")]
     assert codes == []
+
+
+# --- fenced blocks ---------------------------------------------------------------
+
+
+def _with_fence(fence: str) -> str:
+    """The zero-fail pre-bundle report with ``fence`` after the problem bullets."""
+    anchor = _filled_bullets(3, "problem")
+    return _pre_bundle_report().replace(anchor, anchor + "\n\n" + fence, 1)
+
+
+def _fail_codes(text: str) -> list[str]:
+    verdict = check_report(text, "pre-bundle")
+    return [f.code for f in verdict.findings if f.level == "fail"]
+
+
+def test_comment_opener_inside_a_fence_does_not_swallow_the_next_section() -> None:
+    assert _fail_codes(_with_fence("```{python}\nhtml = '<!--'\n```")) == []
+
+
+def test_registry_mark_inside_a_fence_is_not_jargon() -> None:
+    fence = f"```{{python}}\nrows = load('{JARGON_MARKS[0]}')\n```"
+
+    assert _fail_codes(_with_fence(fence)) == []
+
+
+def test_heading_inside_a_fence_is_not_a_stray_h2() -> None:
+    assert _fail_codes(_with_fence("```\n## Sensitivity Analysis\n```")) == []
+
+
+def test_todo_line_inside_a_fence_is_not_an_open_slot() -> None:
+    fence = "```\n*TODO (problem-statement): write the problem*\n```"
+
+    assert _fail_codes(_with_fence(fence)) == []
+
+
+def test_directive_inside_a_fence_does_not_satisfy_a_due_figure() -> None:
+    text = _fill_first_three_figures(_fill_all_text_slots())
+    text = _fill_todo(text, "demand", f"```\n{_plot_directive('4-demand')}\n```")
+
+    assert "figures-validation" in _fail_codes(text)
+
+
+def test_tilde_fence_blanks_like_a_backtick_fence() -> None:
+    fence = "~~~{python} echo=false\n## Sensitivity Analysis\n~~~"
+
+    assert _fail_codes(_with_fence(fence)) == []
+
+
+def test_fence_closes_on_a_longer_run_of_its_character() -> None:
+    fence = "```\nx = 1\n````\n## Sensitivity Analysis"
+
+    assert "stray-h2" in _fail_codes(_with_fence(fence))
+
+
+def test_fence_does_not_close_on_a_shorter_run() -> None:
+    fence = "```\n``\n## Sensitivity Analysis\n```"
+
+    assert _fail_codes(_with_fence(fence)) == []
+
+
+def test_repair_restores_a_heading_and_keeps_the_fence_bytes() -> None:
+    fence = "```{python}\n## Policy Context\n```"
+    anchor = _filled_bullets(3, "problem")
+    text = _pre_bundle_report().replace("## Policy Context\n", "", 1)
+    text = text.replace(anchor, anchor + "\n\n" + fence, 1)
+
+    repaired, verdict = repair_report(text)
+
+    assert "restored ## Policy Context" in verdict.findings[0].msg
+    assert fence in repaired
+    assert "headings" not in _fail_codes(repaired)

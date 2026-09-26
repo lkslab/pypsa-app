@@ -54,7 +54,7 @@ _SCAFFOLD_NOTE = (
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-_FENCE_RE = re.compile(r"^\s*```")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _BULLET_RE = re.compile(r"^- \S")
 _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
 _TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")
@@ -298,16 +298,33 @@ def report_scaffold() -> str:
 
 
 # ── parsing ──────────────────────────────────────────────────────────────────
+def _blank_fences(lines: list[str]) -> list[str]:
+    """Blank every fenced block, delimiters included, keeping the line count.
+
+    A fence closes on a run of its opener's character at least as long as
+    the opener. One never closed runs to the end, as in CommonMark.
+    """
+    out: list[str] = []
+    fence: str | None = None
+    for line in lines:
+        if fence is None:
+            m = _FENCE_RE.match(line)
+            if m:
+                fence = m.group(1)
+                out.append("")
+                continue
+            out.append(line)
+            continue
+        out.append("")
+        if re.fullmatch(rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}\s*", line):
+            fence = None
+    return out
+
+
 def _headings_of(lines: list[str]) -> list[tuple[int, int, str]]:
-    """(index, level, text) for every real heading, not fenced, not commented."""
+    """(index, level, text) for every real heading, not commented."""
     out: list[tuple[int, int, str]] = []
-    fenced = False
     for i, line in enumerate(_strip_comments(lines)):
-        if _FENCE_RE.match(line):
-            fenced = not fenced
-            continue
-        if fenced:
-            continue
         m = _HEADING_RE.match(line)
         if m:
             out.append((i, len(m.group(1)), m.group(2).strip()))
@@ -372,16 +389,9 @@ def _section_bullets(
     """
     bullets: list[int] = []
     bad: list[str] = []
-    fenced = False
     for line in _strip_comments(lines[span[0] + 1 : span[1]]):
-        if _FENCE_RE.match(line):
-            fenced = not fenced
-            continue
         skip = (
-            fenced
-            or _HEADING_RE.match(line)
-            or _TODO_RE.match(line)
-            or _DIRECTIVE_RE.match(line)
+            _HEADING_RE.match(line) or _TODO_RE.match(line) or _DIRECTIVE_RE.match(line)
         )
         if not skip and line.strip():
             if _BULLET_RE.match(line):
@@ -864,9 +874,11 @@ def check_report(
     entity_resolver=None turns entity-ref-unresolvable into a SKIP the same
     way. An empty string is checked like any other text, there is no
     report-missing case, the report row always has a body, even if it is "".
+    Fenced blocks are blanked before any check, code is never report prose.
     """
     verdict = Verdict(checker="report")
-    lines = text.split("\n")
+    lines = _blank_fences(text.split("\n"))
+    text = "\n".join(lines)
     heads = _headings_of(lines)
     spans, order = _sections_of(lines, heads)
     contract = [sec.heading for sec in SECTIONS]
@@ -890,7 +902,8 @@ def check_report(
 # ── repair ───────────────────────────────────────────────────────────────────
 def _ensure_heading(lines: list[str], sec: SectionSpec, contract: list[str]) -> bool:
     """Insert this section's heading in contract order if it is missing."""
-    spans, _order = _sections_of(lines, _headings_of(lines))
+    blanked = _blank_fences(lines)
+    spans, _order = _sections_of(blanked, _headings_of(blanked))
     if sec.heading in spans:
         return False
     later = next(
