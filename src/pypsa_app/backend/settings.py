@@ -467,7 +467,7 @@ class Settings(BaseSettings):
     )
 
     @property
-    def resolved_run_runtime(self) -> str:
+    def resolved_run_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:
         """`run_runtime`, pinned to 'unsafe-process' in local mode."""
         if self.is_local:
             return "unsafe-process"

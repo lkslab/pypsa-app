@@ -140,6 +140,7 @@ def app(app_factory) -> FastAPI:
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
         knowledge_root=KNOWLEDGE_ROOT,
+        run_runtime="unsafe-process",
     )
 
 

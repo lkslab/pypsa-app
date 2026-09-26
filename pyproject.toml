@@ -240,10 +240,6 @@ forbidden_modules = [
 # the ComputeBackend protocol.
 ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> snakedispatch.backend",
-    # The actual import is `from snakedispatch.transports.process import
-    # ProcessTransport`, so the edge import-linter resolves is the submodule,
-    # not the transports package itself.
-    "pypsa_app.backend.services.runs.compute.local -> snakedispatch.transports.process",
     "pypsa_app.backend.services.runs.compute.local -> snakedispatch.transport",
     "pypsa_app.backend.services.runs.compute.local -> snakedispatch.config",
 ]
