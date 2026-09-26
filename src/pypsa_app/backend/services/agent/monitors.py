@@ -287,27 +287,6 @@ def active_monitors(
     return by_session
 
 
-def live_message_ids(
-    db: Session, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID]:
-    """Each of ``session_ids`` currently streaming assistant message id, for
-    the session response's ``live_message_id``.
-
-    The partial unique index on ``agent_messages`` guarantees at most one
-    streaming row per session, so the mapping is unambiguous; a session with
-    no streaming row is simply absent from the result.
-    """
-    if not session_ids:
-        return {}
-    rows = db.execute(
-        select(AgentMessage.session_id, AgentMessage.id).where(
-            AgentMessage.session_id.in_(session_ids),
-            AgentMessage.status == "streaming",
-        )
-    ).all()
-    return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
-
-
 def armed_subject_ids(
     db: Session, *, user: User, subject_ids: Sequence[uuid.UUID]
 ) -> set[uuid.UUID]:
@@ -625,21 +604,36 @@ async def evaluate_monitors() -> None:
     )
 
 
-def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
-    """Atomically stamp one monitor's ``delivered_at``, true only if this call
-    won the race.
+def _claim_delivered(
+    db: Session,
+    monitor_id: uuid.UUID,
+    now: datetime,
+    *,
+    delivered_message_id: uuid.UUID | None = None,
+) -> bool:
+    """Atomically stamp one monitor's ``delivered_at`` (and, when the caller
+    has one in hand, ``delivered_message_id``), true only if this call won
+    the race.
 
     A conditional ``UPDATE ... WHERE delivered_at IS NULL``, not a
     select-then-write, since ``claim_deliveries`` (the reconcile tick) and
     ``monitor_context`` (a turn opening) can both reach the same settled row
     at once, and only whichever's UPDATE lands first may actually claim it.
     The other sees ``rowcount == 0`` and leaves the row alone, so a monitor
-    is never delivered twice.
+    is never delivered twice. ``claim_deliveries`` stamps only ``delivered_at``
+    here (its own ``delivered_message_id`` follows once ``resume.py`` knows
+    which event row carried the note); ``monitor_context`` already has that
+    id -- the turn's own freshly flushed prompt row -- and stamps both in the
+    same write, so an inline-claimed row leaves the pending list for good
+    instead of waiting on a resume turn that will never come.
     """
+    values: dict[str, Any] = {"delivered_at": now}
+    if delivered_message_id is not None:
+        values["delivered_message_id"] = delivered_message_id
     result = db.execute(
         update(AgentMonitor)
         .where(AgentMonitor.id == monitor_id, AgentMonitor.delivered_at.is_(None))
-        .values(delivered_at=now)
+        .values(**values)
     )
     return cast("CursorResult[Any]", result).rowcount > 0
 
@@ -889,7 +883,12 @@ def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     return _task_outcome_text(monitor)
 
 
-def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
+def monitor_context(
+    db: Session,
+    session: AgentSession,
+    *,
+    delivered_message_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
     """The turn-opening ``MonitorContext`` shape for ``session``, every still
     armed row plus one note per row that settled since the last turn and no
     event message has yet carried.
@@ -897,11 +896,15 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     Each settled, undelivered row is atomically claimed through
     ``_claim_delivered`` first (the same guard ``claim_deliveries`` uses), so
     a row the reconcile tick claims in the same window is skipped here
-    rather than turned into a duplicate note. A cleared row's note reuses
-    ``outcome_text``'s CLEARED wording, which already names what happened
-    (cancelled, deleted, revoked) instead of one generic phrase. Does not
-    commit -- the caller's own commit (opening the turn this context feeds)
-    covers these claims too.
+    rather than turned into a duplicate note. ``delivered_message_id``, when
+    given, is stamped on every row this call claims -- ``open_spec`` passes
+    its freshly flushed prompt row's id, so an inline claim settles the row
+    for good instead of leaving ``delivered_message_id`` null forever (only
+    ``claim_deliveries``'s tick-phase claim, which has no message id yet,
+    ever leaves it unset). A cleared row's note reuses ``outcome_text``'s
+    CLEARED wording, which already names what happened (cancelled, deleted,
+    revoked) instead of one generic phrase. Does not commit -- the caller's
+    own commit (opening the turn this context feeds) covers these claims too.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)
@@ -938,7 +941,9 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     notes = [
         outcome_text(db, monitor)
         for monitor in undelivered
-        if _claim_delivered(db, monitor.id, now)
+        if _claim_delivered(
+            db, monitor.id, now, delivered_message_id=delivered_message_id
+        )
     ]
 
     return {"armed": armed, "notes": notes}
@@ -957,7 +962,6 @@ __all__ = [
     "claim_deliveries",
     "clear_subject_monitors",
     "evaluate_monitors",
-    "live_message_ids",
     "monitor_context",
     "outcome_text",
     "reset_delivered",

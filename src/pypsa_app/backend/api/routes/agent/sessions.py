@@ -49,13 +49,14 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
-from pypsa_app.backend.services.agent.monitors import active_monitors, live_message_ids
+from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     activate_skill as activate_skill_service,
 )
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
+    live_message_ids,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.turn_open import (

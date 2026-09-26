@@ -859,6 +859,56 @@ def test_session_monitors_shows_a_fired_monitor_as_pending_until_delivered(
     assert _session_row(agent_client, session_id)["monitors"] == []
 
 
+def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
+    agent_client, app: FastAPI, db: Session, monkeypatch
+) -> None:
+    """A monitor fired before the user's next message must not wait on a
+    resume turn that will never come: opening that turn claims it inline
+    through `monitor_context`, stamping `delivered_message_id` with the new
+    turn's own prompt row, so the outcome reaches the model right away and
+    the monitor drops out of the session's `monitors` list for good instead
+    of showing "pending" forever."""
+    started: dict = {}
+    monkeypatch.setattr(
+        app.state.turns, "start", lambda spec: started.update(monitors=spec.monitors)
+    )
+
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(app, db, session_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+    assert _session_row(agent_client, session_id)["monitors"] != []
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "what happened?"},
+    )
+    assert r.status_code == 200
+
+    # The note delivery happened: the opened turn's own spec carried it.
+    assert len(started["monitors"]["notes"]) == 1
+    assert str(run.id) in started["monitors"]["notes"][0]
+
+    assert (
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()["monitors"]
+        == []
+    )
+    with new_session() as fresh:
+        refreshed = fresh.get(AgentMonitor, monitor.id)
+        assert refreshed is not None
+        assert refreshed.delivered_message_id is not None
+
+
 def test_session_monitors_drops_a_cleared_monitor(agent_client, db: Session) -> None:
     session_id = _create_session(agent_client)
     session = db.get(AgentSession, uuid.UUID(session_id))

@@ -40,6 +40,7 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -1104,17 +1105,15 @@ def test_live_message_ids_maps_only_sessions_with_a_streaming_row(
     live_message = add_message(db, streaming_session, status="streaming")
     add_message(db, complete_session, status="complete")
 
-    result = monitors_module.live_message_ids(
+    result = session_module.live_message_ids(
         db, [streaming_session.id, idle_session.id, complete_session.id]
     )
 
     assert result == {streaming_session.id: live_message.id}
 
 
-def test_live_message_ids_empty_input_returns_empty_dict_without_querying(
-    db: Session,
-) -> None:
-    assert monitors_module.live_message_ids(db, []) == {}
+def test_live_message_ids_empty_input_returns_empty_dict(db: Session) -> None:
+    assert session_module.live_message_ids(db, []) == {}
 
 
 # --- reset_delivered ---------------------------------------------------------
