@@ -107,12 +107,14 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         monitored=monitored,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
+        pull=run.pull,
         callback_url=run.callback_url,
         networks=[RunNetworkSummary.model_validate(n) for n in run.networks],
         error=run.error,
         failed_job=(
             RunJobFailure.model_validate(failed_job) if failed_job is not None else None
         ),
+        skipped_paths=run.skipped_paths,
     )
 
 

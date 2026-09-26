@@ -1845,6 +1845,20 @@
       "title": "Configfile",
       "type": "string"
      },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pull"
+     },
      "snakemake_args": {
       "anyOf": [
        {
@@ -6433,6 +6447,21 @@
       "title": "Project Id",
       "type": "string"
      },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "rsync filter patterns, workdir-relative, selecting what a backend that pulls outputs back to the hub brings back. None pulls everything the backend allows.",
+      "title": "Pull"
+     },
      "snakemake_args": {
       "anyOf": [
        {
@@ -7133,6 +7162,34 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pull"
+     },
+     "skipped_paths": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skipped Paths"
      },
      "snakemake_args": {
       "anyOf": [

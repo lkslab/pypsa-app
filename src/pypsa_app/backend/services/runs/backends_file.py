@@ -4,11 +4,20 @@ Pure parsing only, nothing here talks to the database.
 """
 
 import logging
+import os
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from pypsa_app.backend.errors import DomainError
 
@@ -17,6 +26,25 @@ logger = logging.getLogger(__name__)
 # Reserved for the in-process local sentinel backend. A file entry can never
 # claim it.
 RESERVED_LOCAL_NAME = "local"
+
+_ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _expand_env_refs(value: str) -> str:
+    """Expand every `${NAME}` in `value` from `os.environ`.
+
+    Raises `ValueError` naming the first unset variable it hits.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        try:
+            return os.environ[name]
+        except KeyError:
+            msg = f"references unset environment variable {name}"
+            raise ValueError(msg) from None
+
+    return _ENV_REF_RE.sub(_replace, value)
 
 
 class BackendsFileError(DomainError):
@@ -46,7 +74,10 @@ class LauncherBackendSpec(BaseModel):
 class SlurmSshBackendSpec(BaseModel):
     """A Slurm cluster reached over SSH.
 
-    Declared but not yet interpreted, including env-reference expansion (#120).
+    `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_path`,
+    `partition`, `account` and every element of `snakemake_args` and
+    `pull_exclude` may reference `${NAME}` environment variables, expanded
+    from `os.environ` once the file is parsed.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -63,6 +94,22 @@ class SlurmSshBackendSpec(BaseModel):
     partition: str | None = None
     account: str | None = None
     pull_exclude: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _expand_env_references(self) -> Self:
+        self.host = _expand_env_refs(self.host)
+        self.user = _expand_env_refs(self.user)
+        self.key_path = _expand_env_refs(self.key_path)
+        self.known_hosts = _expand_env_refs(self.known_hosts)
+        self.remote_root = _expand_env_refs(self.remote_root)
+        self.pixi_path = _expand_env_refs(self.pixi_path)
+        if self.partition is not None:
+            self.partition = _expand_env_refs(self.partition)
+        if self.account is not None:
+            self.account = _expand_env_refs(self.account)
+        self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
+        self.pull_exclude = [_expand_env_refs(arg) for arg in self.pull_exclude]
+        return self
 
 
 class LocalBackendSpec(BaseModel):

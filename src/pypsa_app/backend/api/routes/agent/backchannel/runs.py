@@ -73,6 +73,7 @@ async def create_agent_run(
         workflow=workflow,
         configfile=body.configfile,
         snakemake_args=snakemake_args,
+        pull=body.pull,
         agent_session_id=session.id,
     )
     run = await dispatch_run(

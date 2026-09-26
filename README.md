@@ -41,6 +41,49 @@ The stack ships a stateless Snakedispatch launcher (process transport, `compose/
 so the runs feature is enabled by default (`compose/backends.yaml`, mounted into the `api`
 container and named by `BACKENDS_FILE` in `compose/compose.yaml`).
 
+### Compute backends
+
+`BACKENDS_FILE` points at a YAML file with a top-level `backends` list; each entry's `type`
+picks one of two kinds:
+
+- `launcher`: a remote Snakedispatch launcher reached over HTTP. Fields: `name`, `type`,
+  `url` (must start with `http://` or `https://`).
+- `slurm-ssh`: a Slurm cluster's login node reached over the system `ssh`/`rsync` binaries
+  (both must be on the image, which is why the `backend` Dockerfile stage installs
+  `openssh-client` and `rsync`). Fields:
+  - `name`, `type`: as above.
+  - `host`, `user`: the ssh target.
+  - `key_path`: private key file used to authenticate.
+  - `known_hosts`: a `known_hosts` file the connection is verified against
+    (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection
+    rather than prompting or trusting it.
+  - `remote_root`: directory on the login node under which each project workdir is mirrored,
+    one subdirectory per workdir basename.
+  - `pixi_path`: the `pixi` binary on the login node, a bare name resolved via the login
+    shell's `PATH` or a full path. Defaults to `pixi`.
+  - `snakemake_args`: extra Snakemake CLI args prepended ahead of the run's own.
+  - `partition`, `account`: optional Slurm partition/account, passed through as
+    `--default-resources slurm_partition=... slurm_account=...` when set.
+  - `pull_exclude`: rsync filter patterns excluded from a run's pull-back, on top of the
+    fixed excludes below.
+
+  `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_path`, `partition`,
+  `account` and every element of `snakemake_args`/`pull_exclude` may reference `${NAME}`
+  environment variables (e.g. `user: ${HPC_USER}`), expanded from the process environment
+  once the file is parsed; a reference to an unset variable fails the load.
+
+  Every push (workdir to mirror) and pull (mirror back to workdir) excludes the same fixed,
+  root-anchored set of paths, never mirrored either direction: `/.pixi/`, `/.pypsa-app/`,
+  `/.snakemake/conda/`, `/.snakemake/conda-archive/`, `/.snakemake/locks/`,
+  `/.snakemake/shadow/`, `/.snakemake/auxiliary/`, `/.snakemake/iocache/`,
+  `/.snakemake/source_cache/`, `/.snakemake/singularity/`, `/.snakemake/storage/`,
+  `/.snakemake/log/`. A pull additionally honors the backend's own `pull_exclude` patterns,
+  and, when the run requests specific paths, an `--include=*/` plus one `--include=<pattern>`
+  per requested path ahead of a trailing `--exclude=*` -- so a requested `pull` list is itself
+  a set of rsync filter patterns, not literal paths.
+
+See `compose/backends.yaml` for a commented `slurm-ssh` example with every field.
+
 By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
 `compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute
 unsandboxed too (`local_runtime: unsafe-process` in `compose/snakedispatch.config.yaml`). On a

@@ -55,8 +55,12 @@ services:
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     command: ["python", "-m", "pypsa_app.worker"]
+    # The backends file mount survives the override, same as api's above and
+    # snakedispatch's config mount below, or the worker would run the flow
+    # with no backends declared.
     volumes: !override
     - preview_data:/data
+    - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
   snakedispatch:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}

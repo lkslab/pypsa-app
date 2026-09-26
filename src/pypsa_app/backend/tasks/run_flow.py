@@ -158,6 +158,10 @@ class RunSpec:
     # Whether the run joins the between-workflow cache. A bundle submission
     # runs in pypsa-eur's `run.scenarios` form, which refuses `--cache`.
     cache: bool
+    # rsync filter patterns handed to `collect`, workdir-relative. None pulls
+    # everything the backend allows. Only meaningful to a backend that pulls
+    # outputs back to the hub, a no-op elsewhere.
+    pull: list[str] | None
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -188,6 +192,7 @@ def _spec_from(run: Run) -> RunSpec:
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
         cache=bundle_run_key(run.configfile or "") is None,
+        pull=run.pull,
     )
 
 
@@ -458,25 +463,44 @@ def _coarse_outcome(
 @task(cache_policy=NO_CACHE)
 def finalize(
     spec: RunSpec,
-    backend: ComputeBackend,  # noqa: ARG001 kept for signature symmetry with the other tasks
+    backend: ComputeBackend,
     status: RunStatus,
     exit_code: int | None,
     reason: str | None,
 ) -> None:
-    """Force the terminal snapshot, and pin the project's ground truth.
+    """Force the terminal snapshot, pull the run's outputs back, and pin the
+    project's ground truth.
 
     The catch-all terminal-and-callback site for every path that does not
     reach one on its own: `launch`/`monitor` already fire the callback
     themselves on the fresh transition `apply_launcher_status` reports for a
     job that ran to completion, so by the time this runs for that path the
-    row is already terminal and this is a guarded no-op. For every other
-    path — a forced CRASHED, a preparation failure, a submit-time exception,
-    Prefect's own cancellation — nothing has written the row yet, and this
-    is what does, guarded on it not already being terminal, which is the
-    same guard that keeps a route-cancelled or reconcile-forced row from
-    being clobbered back to whatever this flow computed on its own, and the
-    callback from ever firing twice for one row.
+    row is already terminal and the status/exit_code/reason write below is a
+    guarded no-op. For every other path (a forced CRASHED, a preparation
+    failure, a submit-time exception, Prefect's own cancellation), nothing
+    has written the row yet, and this is what does, guarded on it not
+    already being terminal, which is the same guard that keeps a
+    route-cancelled or reconcile-forced row from being clobbered back to
+    whatever this flow computed on its own, and the callback from ever
+    firing twice for one row.
+
+    `backend.collect` runs on every path regardless, before the row is even
+    loaded. A backend whose runs already execute at the hub answers with an
+    empty result and no call, so this costs nothing there, and a backend
+    that pulls remote outputs back must do so whether the row already
+    settled or not. Its `skipped_paths` and a pull failure's reason are
+    written unconditionally (the `fresh_terminal` guard above covers status
+    only), a failure's detail appended to any existing reason with `"; "`
+    rather than replacing it.
     """
+    try:
+        collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
+        pull_failure: str | None = None
+    except ComputeError as exc:
+        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+        collect_result = None
+        pull_failure = exc.detail
+
     pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -488,6 +512,15 @@ def finalize(
             run.exit_code = exit_code
             run.status_reason = reason
             run.completed_at = utcnow()
+        if collect_result is not None:
+            run.skipped_paths = collect_result.skipped_paths
+        if pull_failure is not None:
+            pull_reason = f"pull failed: {pull_failure}"
+            run.status_reason = (
+                f"{run.status_reason}; {pull_reason}"
+                if run.status_reason
+                else pull_reason
+            )
         # A registered project's HEAD tracks the user's own commits, so the
         # registration pin never moves with a run.
         project = db.get(Project, spec.project_id)

@@ -2162,10 +2162,11 @@ def test_agent_run_without_backends_is_503(
 def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
     agent_client: TestClient, db: Session
 ) -> None:
-    """An active slurm-ssh row still lists and selects (``BackendRegistry.load``
-    skips registering it, #120), so the back channel must refuse it here
-    too, before any run row lands, rather than letting it fail later inside
-    the flow."""
+    """An active slurm-ssh row added straight to the DB, bypassing the
+    lifespan's ``BackendRegistry.load``, still lists and selects: the
+    registry never saw it, the same gap a declared row would fall into if
+    added after startup. The back channel must refuse it here too, before
+    any run row lands, rather than letting it fail later inside the flow."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)

@@ -33,7 +33,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.runs.compute import (
+    CollectResult,
+    ComputeError,
+    JobNotFoundError,
+)
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import (
     REASON_BACKEND_UNREACHABLE,
@@ -512,6 +516,98 @@ def test_fresh_terminal_fires_the_callback_exactly_once(
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
 
 
+# --- collect / pull -----------------------------------------------------
+
+
+def test_finalize_calls_collect_once_with_the_runs_pull_patterns(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row, pull=["results/**", "logs/**"])
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.collected == [
+        (str(run.id), str(project_dir(project)), ["results/**", "logs/**"])
+    ]
+
+
+def test_collect_results_skipped_paths_land_on_the_row(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        collect_result=CollectResult(skipped_paths=["results/kept.nc"]),
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.skipped_paths == ["results/kept.nc"]
+
+
+def test_collect_compute_error_lands_in_status_reason_leaving_status_untouched(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row already settled before `launch` (a route cancel) must keep its
+    settled status even though `finalize`'s catch-all still runs `collect`
+    on it. Only `status_reason` picks up the pull failure, joined onto the
+    existing reason.
+    """
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    run.status = RunStatus.CANCELLED
+    run.status_reason = "already settled"
+    db.commit()
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="queued")],
+        collect_result=ComputeError(502, "backend unreachable"),
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "already settled; pull failed: backend unreachable"
+
+
+def test_completed_run_pull_failure_status_reason_is_pull_failed_alone(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        collect_result=ComputeError(502, "backend unreachable"),
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.status_reason == "pull failed: backend unreachable"
+
+
 class _CancellingFake(FakeComputeBackend):
     """Delivers a real SIGTERM to this process on the Nth `status` call.
 
@@ -673,6 +769,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         snakemake_args=None,
         extra_files=None,
         cache=True,
+        pull=None,
     )
 
     text, offset = run_flow._drain(backend, spec, "console", 0)
