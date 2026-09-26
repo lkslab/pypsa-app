@@ -49,6 +49,26 @@ export function useReport(reportId: string | undefined) {
 }
 
 /**
+ * The run sidecar for one report: the last-known outputs per cell and, while
+ * a run is in flight, its own progress. Polls every 5s while `run.state` is
+ * `"running"`, so a page left open sees a run to completion without a manual
+ * refresh; any other state (or no run at all) stops polling.
+ */
+export function useReportOutputs(reportId: string | undefined) {
+  return useQuery({
+    queryKey: keys.reportOutputs(reportId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/reports/{report_id}/outputs", {
+          params: { path: { report_id: reportId! } },
+        }),
+      ),
+    enabled: !!reportId,
+    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? 5000 : false),
+  })
+}
+
+/**
  * Save a report, distinguishing the one failure the editor has to handle: a
  * write based on a version someone else replaced comes back 409 with the current
  * report attached, which the draft adopts instead of retrying blind.

@@ -24,6 +24,7 @@ import { useProject } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
+import { CellRunProvider } from "./cell-run"
 import { ReportProjectContext } from "./report-context"
 import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
@@ -133,106 +134,108 @@ export default function ReportEditor({
 
   return (
     <ReportProjectContext.Provider value={report.project_id}>
-      <div className="relative flex h-full flex-col print:h-auto">
-        <IdentityBar
-          className="print:hidden"
-          actions={
-            <>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<IconButton label="More actions" />}>
-                  <MoreHorizontal className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    disabled={!editable || referencedNetworks.length === 0}
-                    onClick={() =>
-                      showDialog({
-                        kind: "swapNetwork",
-                        projectId: report.project_id,
-                        plotNetworks: referencedNetworks,
-                        // The dialog can outlive the editor it targets (a save's
-                        // conflict adoption, the tab closing while it's open), so
-                        // this guards against dispatching a transaction into a
-                        // destroyed ProseMirror view.
-                        swap: (from, to) => (editor.isDestroyed ? 0 : swapPlotNetwork(editor, from, to)),
-                      })
-                    }
-                  >
-                    <ArrowRightLeft className="size-4" />
-                    Swap network...
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={!editable}
-                    onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete report
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+      <CellRunProvider reportId={report.id} editor={editor}>
+        <div className="relative flex h-full flex-col print:h-auto">
+          <IdentityBar
+            className="print:hidden"
+            actions={
+              <>
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<IconButton label="More actions" />}>
+                    <MoreHorizontal className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      disabled={!editable || referencedNetworks.length === 0}
+                      onClick={() =>
+                        showDialog({
+                          kind: "swapNetwork",
+                          projectId: report.project_id,
+                          plotNetworks: referencedNetworks,
+                          // The dialog can outlive the editor it targets (a save's
+                          // conflict adoption, the tab closing while it's open), so
+                          // this guards against dispatching a transaction into a
+                          // destroyed ProseMirror view.
+                          swap: (from, to) => (editor.isDestroyed ? 0 : swapPlotNetwork(editor, from, to)),
+                        })
+                      }
+                    >
+                      <ArrowRightLeft className="size-4" />
+                      Swap network...
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={!editable}
+                      onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete report
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
 
-              {/* An autosaving editor needs a positive saved beat, or the user
-                  hunts for a save button, and a failure has to look like one.
-                  Saving comes first, so a retry in flight reads as progress rather
-                  than as the failure it is trying to clear. */}
-              {saveState === "saving" ? (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Loader2 className="size-3 animate-spin" />
-                  Saving…
-                </span>
-              ) : saveState === "error" ? (
-                <span className="flex items-center gap-1 text-xs text-destructive">
-                  <CloudOff className="size-3" />
-                  <span title={saveError ?? undefined}>Not saved</span>
-                  <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
-                    Retry
-                  </Button>
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Check className="size-3" />
-                  Saved
-                </span>
-              )}
-            </>
-          }
-        >
-          <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
-        </IdentityBar>
+                {/* An autosaving editor needs a positive saved beat, or the user
+                    hunts for a save button, and a failure has to look like one.
+                    Saving comes first, so a retry in flight reads as progress rather
+                    than as the failure it is trying to clear. */}
+                {saveState === "saving" ? (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="size-3 animate-spin" />
+                    Saving…
+                  </span>
+                ) : saveState === "error" ? (
+                  <span className="flex items-center gap-1 text-xs text-destructive">
+                    <CloudOff className="size-3" />
+                    <span title={saveError ?? undefined}>Not saved</span>
+                    <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
+                      Retry
+                    </Button>
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Check className="size-3" />
+                    Saved
+                  </span>
+                )}
+              </>
+            }
+          >
+            <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
+          </IdentityBar>
 
-        <div className="@container min-h-0 flex-1 overflow-y-auto">
-          <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
-            <textarea
-              ref={titleRef}
-              rows={1}
-              className="report-title w-full resize-none overflow-hidden border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
-              value={titleDraft}
-              placeholder="Untitled report"
-              readOnly={!editable}
-              aria-label="Report title"
-              onChange={(e) => onTitleChange(e.target.value)}
-              onKeyDown={(e) => {
-                // A title is one logical line that wraps visually, not a
-                // multi-line field, Enter moves focus into the body instead
-                // of inserting a newline. Not while composing, the Enter
-                // that commits an IME candidate (e.g. Japanese, Chinese
-                // input) must not also yank focus out of the field.
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  editor.chain().focus("start").run()
-                }
-              }}
-            />
-            <div className="mt-1 mb-8 text-xs text-muted-foreground">
-              {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
+          <div className="@container min-h-0 flex-1 overflow-y-auto">
+            <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
+              <textarea
+                ref={titleRef}
+                rows={1}
+                className="report-title w-full resize-none overflow-hidden border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
+                value={titleDraft}
+                placeholder="Untitled report"
+                readOnly={!editable}
+                aria-label="Report title"
+                onChange={(e) => onTitleChange(e.target.value)}
+                onKeyDown={(e) => {
+                  // A title is one logical line that wraps visually, not a
+                  // multi-line field, Enter moves focus into the body instead
+                  // of inserting a newline. Not while composing, the Enter
+                  // that commits an IME candidate (e.g. Japanese, Chinese
+                  // input) must not also yank focus out of the field.
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    editor.chain().focus("start").run()
+                  }
+                }}
+              />
+              <div className="mt-1 mb-8 text-xs text-muted-foreground">
+                {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
+              </div>
+              <EditorContent editor={editor} />
+              {editable && <ReportDragHandle editor={editor} />}
             </div>
-            <EditorContent editor={editor} />
-            {editable && <ReportDragHandle editor={editor} />}
           </div>
+          <Toc editor={editor} />
         </div>
-        <Toc editor={editor} />
-      </div>
+      </CellRunProvider>
     </ReportProjectContext.Provider>
   )
 }

@@ -1,9 +1,8 @@
 /** A `{python}` code block drawn as a code cell, with a tag, a state dot, a margin ordinal and an output slot. */
 import { NodeViewContent, NodeViewWrapper, useEditorState, type ReactNodeViewProps } from "@tiptap/react"
 import { cn } from "@/lib/utils"
+import { useCellRun, type CellState } from "./cell-bindings"
 import { isCellLanguage } from "./doc/code-block"
-
-export type CellState = "none" | "queued" | "running" | "done" | "stale" | "error"
 
 const DOT_CLASSES: Record<CellState, string> = {
   none: "bg-muted-foreground/40",
@@ -14,13 +13,84 @@ const DOT_CLASSES: Record<CellState, string> = {
   error: "bg-destructive",
 }
 
-/** Nothing runs cells yet. */
-function cellState(): CellState {
-  return "none"
+/** The output block's left hairline: a plain border by default, dashed and
+ *  dimmed for a stale carry-over, destructive for a failed cell, info-colored
+ *  and dimmed while a later run passes over it (the old output stays put). */
+const HAIRLINE_CLASSES: Record<CellState, string> = {
+  none: "border-border",
+  queued: "border-border",
+  running: "border-info opacity-60",
+  done: "border-border",
+  stale: "border-border border-dashed opacity-60",
+  error: "border-destructive",
+}
+
+/** UTF-16 string to base64, for a mime value the driver ships as plain text
+ *  (svg) rather than already-base64-encoded bytes (png). */
+function textToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ""
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte)
+  })
+  return btoa(binary)
+}
+
+/** One `execute_result`/`display_data` mime bundle, first mime present wins. */
+function renderMimeBundle(data: unknown, key: number) {
+  if (typeof data !== "object" || data === null) return null
+  const bundle = data as Record<string, unknown>
+
+  const png = bundle["image/png"]
+  if (typeof png === "string") {
+    return <img key={key} alt="" className="max-w-full" src={`data:image/png;base64,${png}`} />
+  }
+  const svg = bundle["image/svg+xml"]
+  if (typeof svg === "string") {
+    return <img key={key} alt="" className="max-w-full" src={`data:image/svg+xml;base64,${textToBase64(svg)}`} />
+  }
+  const html = bundle["text/html"]
+  if (typeof html === "string") {
+    return <iframe key={key} sandbox="" srcDoc={html} title="Cell output" className="w-full border-0" />
+  }
+  const plain = bundle["text/plain"]
+  if (typeof plain === "string") {
+    return (
+      <pre key={key} className="text-xs whitespace-pre-wrap">
+        {plain}
+      </pre>
+    )
+  }
+  return null
+}
+
+/** One Jupyter output object, dispatched on `output_type`. */
+function renderOutput(output: Record<string, unknown>, key: number) {
+  switch (output.output_type) {
+    case "stream":
+      return (
+        <pre key={key} className="text-xs whitespace-pre-wrap">
+          {String(output.text ?? "")}
+        </pre>
+      )
+    case "error": {
+      const traceback = Array.isArray(output.traceback) ? (output.traceback as unknown[]).join("") : ""
+      return (
+        <pre key={key} className="text-xs whitespace-pre-wrap text-destructive">
+          {traceback}
+        </pre>
+      )
+    }
+    case "execute_result":
+    case "display_data":
+      return renderMimeBundle(output.data, key)
+    default:
+      return null
+  }
 }
 
 export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
-  const state = cellState()
+  const { bindings } = useCellRun()
   const ordinal = useEditorState({
     editor,
     selector: ({ editor: current }) => {
@@ -35,6 +105,10 @@ export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
       return count
     },
   })
+
+  const binding = ordinal !== null ? bindings[ordinal - 1] : undefined
+  const state: CellState = binding?.state ?? "none"
+  const outputs = binding?.outputs ?? []
 
   return (
     <NodeViewWrapper data-type="codeCell" data-cell-state={state} className="relative">
@@ -55,7 +129,13 @@ export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
           {state === "stale" && "stale"}
         </span>
       </pre>
-      <div data-slot="cell-output" contentEditable={false} />
+      <div data-slot="cell-output" contentEditable={false}>
+        {outputs.length > 0 && (
+          <div className={cn("mt-2 space-y-2 border-l-2 pl-3", HAIRLINE_CLASSES[state])}>
+            {outputs.map((output, i) => renderOutput(output, i))}
+          </div>
+        )}
+      </div>
     </NodeViewWrapper>
   )
 }
