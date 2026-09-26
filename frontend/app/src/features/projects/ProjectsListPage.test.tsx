@@ -236,36 +236,19 @@ describe("ProjectsListPage new project launcher", () => {
       (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`,
     )
 
-  it("names the project with the lowest free \"Untitled project N\"", async () => {
-    setup({
-      projects: [
-        { ...project, id: "p1", name: "Untitled project 1" },
-        { ...project, id: "p3", name: "Untitled project 3" },
-      ],
-    })
-    await screen.findByText("Untitled project 1")
-
-    http.reply({ ...project, id: NEW_ID, name: "Untitled project 2" })
-
-    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
-
-    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    expect(post?.body).toEqual({ name: "Untitled project 2" })
-  })
-
-  it("names the first project \"Untitled project 1\" from an empty list", async () => {
+  it("creates the project without a name, the backend assigning the placeholder", async () => {
     setup({ projects: [] })
     // The header action and the empty state's own call to action share a name.
     const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
 
-    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1", name_is_default: true })
 
     await userEvent.click(launcher)
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    expect(post?.body).toEqual({ name: "Untitled project 1" })
+    expect(post?.body).toEqual({})
+    expect(useDialogStore.getState().open).toBeNull()
   })
 
   it("creates only the project and never clones a workflow", async () => {

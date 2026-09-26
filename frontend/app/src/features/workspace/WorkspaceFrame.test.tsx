@@ -162,6 +162,7 @@ describe("WorkspaceFrame", () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       networks: [{ id: "n1", name: "Base case" }],
+      sessions: [{ id: "s1", name: "First chat" }],
     })
     renderFrame()
 

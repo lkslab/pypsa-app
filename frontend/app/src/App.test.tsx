@@ -317,6 +317,33 @@ describe("AppRoutes bare project route", () => {
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
+  it("lands New project on the bare project route, chat filling, no dialog", async () => {
+    const NEW_ID = "44444444-4444-4444-4444-444444444444"
+    setup("/projects", (h) => {
+      h.route(`/api/v1/projects/${NEW_ID}`, {
+        ...POPULATED_PROJECT,
+        id: NEW_ID,
+        name: "Untitled project 1",
+        name_is_default: true,
+      })
+      h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
+    })
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
+    http.reply({ ...POPULATED_PROJECT, id: NEW_ID, name: "Untitled project 1", name_is_default: true })
+
+    await userEvent.click(launcher)
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
+    expect(
+      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument()
+    const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    expect(post?.body).toEqual({})
+    expect(useDialogStore.getState().open).toBeNull()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
   it("renders no overview content on the withdrawn overview route, the chat filling instead", async () => {
     setup("/projects/p1/overview", (h) => {
       h.route("/api/v1/projects/p1", POPULATED_PROJECT)

@@ -175,7 +175,7 @@ describe("ProjectSwitcher off a project route", () => {
 describe("ProjectSwitcher new project", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
-  it("creates an Untitled project and navigates to it", async () => {
+  it("creates a nameless project, navigates to it and opens no dialog", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: [] })
     renderSwitcher()
 
@@ -188,7 +188,7 @@ describe("ProjectSwitcher new project", () => {
       is_personal: false,
       via_admin: false,
       path_missing: false,
-      name_is_default: false,
+      name_is_default: true,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     })
@@ -196,12 +196,8 @@ describe("ProjectSwitcher new project", () => {
 
     await screen.findByText(`/projects/${NEW_ID}`)
     const post = fetchStub.requests.find((r) => r.method === "POST" && r.path === PROJECTS)
-    expect(post?.body).toEqual({ name: "Untitled project 1" })
-    expect(useDialogStore.getState().open).toEqual({
-      kind: "edit-project",
-      projectId: NEW_ID,
-      tab: "general",
-    })
+    expect(post?.body).toEqual({})
+    expect(useDialogStore.getState().open).toBeNull()
   })
 })
 
