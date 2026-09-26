@@ -51,6 +51,8 @@ from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.failures import failed_jobs_block
+from pypsa_app.backend.services.runs.record import exception_line, failed_jobs_of
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
 
 if TYPE_CHECKING:
@@ -68,7 +70,7 @@ RUN_FIRE_STATUSES = frozenset(
 # mirrors reconcile's own batching for the same reason.
 _FLOW_RUN_QUERY_BATCH = 200
 
-_LOG_TAIL_LINES = 100
+_LOG_TAIL_LINES = 30
 _LOG_TAIL_MAX_BYTES = 4000
 _LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
 _LOGS_UNAVAILABLE = "logs unavailable"
@@ -734,8 +736,12 @@ def _log_tail(run: Run) -> str:
 
 
 def _run_fired_text(db: Session, run: Run) -> str:
-    """The status line, imported networks, an optional bundle verdict, and a
-    failure log tail for one fired run monitor."""
+    """The status line, imported networks, an optional bundle verdict, and
+    for a failed run its failed jobs, closing on a pointer to the status tool.
+
+    The console tail only shows when no failed job carries an exception,
+    since the cause is otherwise known and the tail's warnings distract.
+    """
     networks = run.networks
     listed = (
         ", ".join(f"{network_ref(n.id)} ({n.name})" for n in networks)
@@ -749,7 +755,16 @@ def _run_fired_text(db: Session, run: Run) -> str:
     if run.kind == "bundle":
         lines += ["", settle_bundle_run(db, run)]
     if run.status in _FAILURE_STATUSES:
-        lines += ["", "Recent logs:", _log_tail(run)]
+        failed = failed_jobs_of(run)
+        block = failed_jobs_block(run.project, failed)
+        if block is not None:
+            lines += ["", block]
+        if not any(exception_line(job.traceback) for job in failed):
+            lines += ["", "Recent logs:", _log_tail(run)]
+        lines += [
+            "",
+            f"Call get_run_status({run.id}) for every failed job's full traceback.",
+        ]
     return "\n".join(lines)
 
 
