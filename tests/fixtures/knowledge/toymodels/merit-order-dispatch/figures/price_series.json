@@ -1,0 +1,1 @@
+{"version": 1, "option": {"dataset": [{"id": "price"}], "xAxis": {"type": "category"}, "yAxis": {"type": "value", "name": "EUR/MWh"}, "series": [{"type": "line", "name": "price", "datasetId": "price", "encode": {"x": "hour", "y": "price"}}]}, "datasets": {"price": {"columns": ["hour", "price"], "rows": [[0, 55.0], [1, 55.0], [2, 110.0]]}}, "height": 360}

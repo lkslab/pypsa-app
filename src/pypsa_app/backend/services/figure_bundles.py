@@ -66,8 +66,8 @@ class FigureMeta(BaseModel):
     source: str | None = None
     networks: list[UUID] | Literal["custom"]
     session_id: UUID | None = None
-    # The report anchor a chart was drawn under (fig-result, net-cost, ...),
-    # how the report writer picks a session's charts up; None for a bundle
+    # The chart's name label, the anchor an analyst drew it under
+    # (fig-result, net-cost, ...); None for a bundle
     # a script authored outside the analysts' flow.
     anchor: str | None = None
     # The draw kind (the analyst's vocabulary: cost_compare, capacity_bars,
@@ -114,7 +114,7 @@ class FigureNotFoundError(DomainError):
 
 
 def figure_directive(figure_id: str) -> str:
-    """The report/chat directive text a bundle is referenced by."""
+    """The directive text a bundle is referenced by, in chat and in Findings."""
     return f'::figure{{id="{figure_id}"}}'
 
 
@@ -192,8 +192,8 @@ def require_regenerable(project: "Project", figure_id: str) -> FigureBundle:
 
 
 def list_session_bundles(project: "Project", session_id: UUID) -> list[FigureListItem]:
-    """The bundles one session created, oldest first: what its report writer
-    picks charts from."""
+    """The bundles one session created, oldest first: what its Findings can
+    hold."""
     mine = [b for b in list_bundles(project) if b.meta.session_id == session_id]
     mine.sort(key=lambda item: item.meta.created_at)
     return mine

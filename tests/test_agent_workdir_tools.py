@@ -1116,8 +1116,8 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     # with a project even when exec is off.
     assert "create_workspace" in names
     assert "list_networks" in names
-    # A project session's report is report.md, never an app report document.
-    assert "save_report" not in names
+    # Findings needs only a project, never the exec config.
+    assert "add_finding" in names
 
 
 async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
@@ -1127,7 +1127,8 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
 
     assert names & EXEC_TOOLS == set()
     assert "create_workspace" not in names
-    assert {"list_networks", "save_report"} <= names
+    assert {"list_networks", "activate_skill"} <= names
+    assert "add_finding" not in names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:

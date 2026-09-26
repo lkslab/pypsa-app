@@ -1,6 +1,7 @@
 """The figure templates: one layout per standard chart, over the analyst's numbers."""
 
 import json
+from typing import Any
 
 import pytest
 
@@ -394,6 +395,55 @@ def test_sankey_owns_the_columns_and_justifies_them_with_spacers() -> None:
     linked = {link["source"] for link in series["links"]}
     linked |= {link["target"] for link in series["links"]}
     assert not any(name.startswith(SPACER) for name in linked)
+
+
+def test_sankey_seats_a_source_beside_its_nearest_target() -> None:
+    figure = ft.draw(
+        "sankey",
+        {
+            "links": [
+                {"source": "biogas", "target": "biogas to gas", "value": 2},
+                {"source": "biogas to gas", "target": "gas", "value": 2},
+                {"source": "gas supply", "target": "gas", "value": 10},
+                {"source": "gas", "target": "CCGT", "value": 12},
+                {"source": "CCGT", "target": "electricity", "value": 6},
+            ]
+        },
+    )
+
+    depth = {
+        item["name"]: item["depth"]
+        for item in figure["option"]["series"][0]["data"]
+        if not item["name"].startswith(SPACER)
+    }
+    # The fossil supply sits beside the upgrader, not two columns left of
+    # the gas bus with its ribbon jumping the column between.
+    assert depth == {
+        "biogas": 0,
+        "biogas to gas": 1,
+        "gas supply": 1,
+        "gas": 2,
+        "CCGT": 3,
+        "electricity": 4,
+    }
+
+
+def test_sankey_refusal_carries_the_sankey_guidance_once() -> None:
+    with pytest.raises(ft.FigureTemplateError) as info:
+        ft.draw_with_notes(
+            "sankey",
+            {
+                "links": [
+                    {"source": "a", "target": "b", "value": 1},
+                    {"source": "b", "target": "a", "value": 1},
+                ]
+            },
+        )
+
+    detail = str(info.value.detail)
+    assert "the flows form a cycle" in detail
+    assert detail.count("Sankey guidance") == 1
+    assert detail.rstrip().endswith("the network does not hold.")
 
 
 def test_sankey_puts_a_leak_sink_right_after_its_sources() -> None:
@@ -1047,3 +1097,413 @@ def test_unknown_kind_and_bad_payload_are_refused_with_the_reason() -> None:
 
 def test_every_kind_is_dispatched() -> None:
     assert set(ft.KINDS) == set(ft._MODELS) == set(ft._DRAWERS)
+
+
+def _six_by_use(unit: str = "MW") -> dict[str, object]:
+    snapshots = ["2013-01-14T00:00", "2013-01-14T01:00", "2013-01-14T02:00"]
+    series = [
+        {
+            "name": use,
+            "variant": variant,
+            "data": [base * scale for base in (10, 20, 15)],
+        }
+        for use, scale in (("Heat", 9000.0), ("Industry", 3000.0), ("Power", 1200.0))
+        for variant in ("today", "500")
+    ]
+    return {"snapshots": snapshots, "series": series, "unit": unit}
+
+
+def test_time_series_refuse_a_seventh_line_and_append_the_guidance_once() -> None:
+    payload = _six_by_use()
+    payload["series"] = [*payload["series"], {"name": "Transport", "data": [1, 2, 3]}]  # type: ignore[misc]
+    with pytest.raises(ft.FigureTemplateError) as excinfo:
+        ft.draw("time_series", payload)
+
+    detail = excinfo.value.detail
+    assert detail.startswith("7 lines is over the 6 one chart carries")
+    assert "energy_balance" in detail
+    assert detail.count("Line chart guidance") == 1
+    assert detail.count("Colour guidance") == 1
+    assert detail.index("Line chart guidance") < detail.index("Colour guidance")
+    assert detail.rstrip().endswith("or none.")
+    # A refusal of a kind without guidance carries none.
+    with pytest.raises(ft.FigureTemplateError) as bare:
+        ft.draw("emission_pathways", {"pathways": []})
+    assert "guidance" not in bare.value.detail
+
+
+def test_time_series_colour_the_quantity_and_dash_the_variant() -> None:
+    drawn = ft.draw_with_notes("time_series", _six_by_use())
+
+    _valid(drawn.figure)
+    option = drawn.figure["option"]
+    lines = option["series"]
+    assert [s["name"] for s in lines] == [
+        "Heat — today",
+        "Heat — 500",
+        "Industry — today",
+        "Industry — 500",
+        "Power — today",
+        "Power — 500",
+    ]
+    assert option["legend"]["data"] == [s["name"] for s in lines]
+    heat_today, heat_500, industry_today = lines[0], lines[1], lines[2]
+    assert heat_today["lineStyle"] == {"color": ft.SCENARIO_PALETTE[0], "width": 3}
+    assert heat_500["lineStyle"] == {
+        "color": ft.SCENARIO_PALETTE[0],
+        "width": 3,
+        "type": "dashed",
+    }
+    assert industry_today["lineStyle"]["color"] == ft.SCENARIO_PALETTE[1]
+    assert drawn.figure["datasets"]["series"]["columns"][1:3] == [
+        "Heat — today",
+        "Heat — 500",
+    ]
+    # Four variants are one more than the line styles tell apart.
+    four = _six_by_use()
+    four["series"] = [  # type: ignore[misc]
+        {"name": "Heat", "variant": v, "data": [1, 2, 3]} for v in "abcd"
+    ]
+    with pytest.raises(ft.FigureTemplateError, match="4 variants is over the 3"):
+        ft.draw("time_series", four)
+    # The same name twice under one variant is still a duplicate.
+    twice = _six_by_use()
+    twice["series"] = [  # type: ignore[misc]
+        {"name": "Heat", "variant": "a", "data": [1, 2, 3]},
+        {"name": "Heat", "variant": "a", "data": [1, 2, 3]},
+    ]
+    with pytest.raises(ft.FigureTemplateError, match="must be unique"):
+        ft.draw("time_series", twice)
+
+
+def test_time_series_climb_the_power_ladder_and_leave_prices_alone() -> None:
+    drawn = ft.draw_with_notes("time_series", _six_by_use())
+
+    assert drawn.figure["option"]["yAxis"]["name"] == "GW"
+    rows = drawn.figure["datasets"]["series"]["rows"]
+    assert rows[0][1:3] == [90.0, 90.0]  # 90,000 MW -> 90 GW
+    assert rows[0][5] == 12.0
+    assert "values scaled from MW to GW" in drawn.notes
+
+    energy = ft.draw_with_notes(
+        "time_series",
+        {
+            "snapshots": ["a", "b"],
+            "series": [{"name": "DE", "data": [2.5e6, 1.0e6]}],
+            "unit": "MWh",
+        },
+    )
+    assert energy.figure["option"]["yAxis"]["name"] == "TWh"
+    assert energy.figure["datasets"]["series"]["rows"][0][1] == 2.5
+
+    price = ft.draw_with_notes(
+        "time_series",
+        {
+            "snapshots": ["a", "b"],
+            "series": [{"name": "DE", "data": [1500.0, 2200.0]}],
+            "unit": "EUR/MWh",
+        },
+    )
+    assert price.figure["option"]["yAxis"]["name"] == "EUR/MWh"
+    assert price.figure["datasets"]["series"]["rows"][0][1] == 1500.0
+    assert not any("scaled" in note for note in price.notes)
+
+    small = ft.draw_with_notes(
+        "time_series",
+        {"snapshots": ["a", "b"], "series": [{"name": "DE", "data": [400, 900]}]},
+    )
+    assert small.figure["option"]["yAxis"]["name"] == "EUR/MWh"
+
+
+def test_time_series_note_flat_series_and_few_points_and_draw_keeps_the_figure() -> (
+    None
+):
+    payload = {
+        "snapshots": [f"2013-{m:02d}-01" for m in range(1, 13)],
+        "series": [
+            {"name": "gas DRI", "data": [12719.0] * 12},
+            {"name": "CCGT", "data": [float(v) for v in range(12)]},
+        ],
+        "unit": "MW",
+    }
+    drawn = ft.draw_with_notes("time_series", payload)
+
+    assert drawn.notes == [
+        "values scaled from MW to GW",
+        "flat over the whole period, a number for the text rather than a line: gas DRI",
+        (
+            "12 points only; a time series usually reads better at daily or finer "
+            "resolution"
+        ),
+    ]
+    assert ft.draw("time_series", payload) == drawn.figure
+    # A kind whose builder returns a bare figure comes back with no notes.
+    bars = ft.draw_with_notes(
+        "grouped_bars",
+        {"categories": ["a"], "series": [{"name": "s", "data": [1]}], "unit": "GW"},
+    )
+    assert bars.notes == []
+    assert set(ft.GUIDANCE) == {
+        "sankey",
+        "time_series",
+        "grouped_bars",
+        "stacked_bars",
+        "cost_breakdown",
+        "duration_curves",
+        "energy_balance",
+    }
+    assert ft.GUIDANCE["time_series"].startswith(ft.TIME_SERIES_GUIDANCE)
+    assert ft.GUIDANCE["grouped_bars"].startswith(ft.BARS_GUIDANCE)
+    coloured = {k: g for k, g in ft.GUIDANCE.items() if k != "sankey"}
+    assert all(g.rstrip().endswith("or none.") for g in coloured.values())
+    assert ft.GUIDANCE["sankey"] == ft.SANKEY_GUIDANCE
+
+
+# --- bars over time, colours chosen for meaning --------------------------------
+
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+MONTHS += ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _period_groups(networks: tuple[str, ...] = ("today", "500")) -> dict[str, Any]:
+    categories = [f"{m} · {n}" for n in networks for m in MONTHS]
+    return {
+        "categories": categories,
+        "series": [
+            {"name": use, "data": [float(i + k) for i in range(len(categories))]}
+            for k, use in enumerate(["Power", "Heat", "Industry", "Other"])
+        ],
+        "unit": "MW",
+    }
+
+
+def test_categories_that_read_as_periods_are_told_from_things() -> None:
+    periods = ["Nov · today", "2013-01-14T00:00", "2030", "12:00", "Q3", "week 12"]
+    things = ["H2", "CCGT", "gas for industry", "onwind", "battery storage"]
+
+    assert all(ft._looks_like_period(p) for p in periods)
+    assert not any(ft._looks_like_period(t) for t in things)
+    assert ft._period_categories([*MONTHS, "other"])
+    assert not ft._period_categories(["2030", "onwind", "solar"])
+
+
+def test_grouped_bars_refuse_periods_as_groups_and_crowds_with_the_guidance() -> None:
+    with pytest.raises(ft.FigureTemplateError) as periods:
+        ft.draw("grouped_bars", _period_groups())
+    detail = periods.value.detail
+    assert detail.startswith("24 categories read as periods (Jan · today, Feb · today")
+    assert "stacked_bars over the periods in order" in detail
+    assert detail.count("Bar chart guidance") == 1
+    assert detail.count("Colour guidance") == 1
+
+    crowd = {
+        "categories": [f"c{i}" for i in range(13)],
+        "series": [
+            {"name": "a", "data": [1.0] * 13},
+            {"name": "b", "data": [2.0] * 13},
+        ],
+        "unit": "GW",
+    }
+    with pytest.raises(ft.FigureTemplateError, match="13 groups of 2 bars"):
+        ft.draw("grouped_bars", crowd)
+
+    many = {
+        "categories": ["onwind", "solar"],
+        "series": [{"name": f"s{i}", "data": [1.0, 2.0]} for i in range(7)],
+        "unit": "GW",
+    }
+    with pytest.raises(ft.FigureTemplateError, match="7 series is over the 6"):
+        ft.draw("grouped_bars", many)
+
+    # A handful of planning horizons as groups still reads; so does one
+    # series over any number of carriers.
+    horizons = {
+        "categories": ["2030", "2035", "2040", "2045", "2050"],
+        "series": [
+            {"name": "onwind", "data": [1.0, 2, 3, 4, 5]},
+            {"name": "solar", "data": [2.0, 3, 4, 5, 6]},
+        ],
+        "unit": "GW",
+    }
+    _valid(ft.draw("grouped_bars", horizons))
+    single = {
+        "categories": [f"carrier {i}" for i in range(30)],
+        "series": [{"name": "base", "data": [float(i) for i in range(30)]}],
+        "unit": "GW",
+    }
+    _valid(ft.draw("grouped_bars", single))
+
+
+def test_stacked_bars_over_periods_keep_the_order_and_stay_vertical() -> None:
+    payload = {
+        "categories": MONTHS,
+        "series": [
+            {"name": "Power", "data": [12.0 - i for i in range(12)]},
+            {"name": "Heat", "data": [float(i) for i in range(12)]},
+        ],
+        "unit": "GW",
+    }
+    figure = ft.draw("stacked_bars", payload)
+
+    _valid(figure)
+    option = figure["option"]
+    assert option["xAxis"]["type"] == "category"
+    assert option["xAxis"]["data"] == MONTHS
+    assert option["series"][0]["data"][:3] == [12.0, 11.0, 10.0]
+    assert "itemStyle" not in option["series"][0]  # the client colours it
+
+    too_many = {
+        "categories": [f"2013-{m:02d}-{d:02d}" for m in (1, 2) for d in range(1, 14)],
+        "series": [{"name": "Power", "data": [1.0] * 26}],
+        "unit": "GW",
+    }
+    with pytest.raises(ft.FigureTemplateError, match="26 periods is more than bars"):
+        ft.draw("stacked_bars", too_many)
+
+
+def test_chosen_colours_paint_every_kind_that_takes_a_series() -> None:
+    heat, industry, power = "#c0392b", "#4b5563", "#1d4ed8"
+    lines = _six_by_use()
+    for entry in lines["series"]:  # type: ignore[attr-defined]
+        entry["colour"] = {"Heat": heat, "Industry": industry, "Power": power}[
+            entry["name"]
+        ]
+    drawn = ft.draw_with_notes("time_series", lines)
+    styles = [s["lineStyle"] for s in drawn.figure["option"]["series"]]
+    assert [s["color"] for s in styles] == [
+        heat,
+        heat,
+        industry,
+        industry,
+        power,
+        power,
+    ]
+    assert styles[1]["type"] == "dashed"
+
+    bars = ft.draw(
+        "grouped_bars",
+        {
+            "categories": ["onwind", "solar"],
+            "series": [
+                {"name": "Heat", "data": [1.0, 2.0], "colour": heat},
+                {"name": "Power", "data": [2.0, 3.0], "colour": power},
+            ],
+            "unit": "GW",
+        },
+    )
+    assert [s["itemStyle"]["color"] for s in bars["option"]["series"]] == [heat, power]
+
+    stacked = ft.draw(
+        "stacked_bars",
+        {
+            "categories": ["DE", "FR"],
+            "series": [
+                {"name": "Heat", "data": [1.0, 2.0], "colour": heat},
+                {"name": "Power", "data": [2.0, 3.0], "colour": power},
+            ],
+            "unit": "GW",
+        },
+    )
+    assert [s["itemStyle"]["color"] for s in stacked["option"]["series"]] == [
+        heat,
+        power,
+    ]
+
+    cost = ft.draw(
+        "cost_breakdown",
+        {
+            "scenarios": ["base"],
+            "components": [
+                {"name": "Heat", "data": [1.0], "colour": heat},
+                {"name": "Power", "data": [2.0], "colour": power},
+            ],
+        },
+    )
+    assert [s["itemStyle"]["color"] for s in cost["option"]["series"]] == [heat, power]
+
+    curves = ft.draw(
+        "duration_curves",
+        {
+            "series": [
+                {"name": "Heat", "data": [1.0, 2.0, 3.0], "colour": heat},
+                {"name": "Power", "data": [3.0, 1.0, 2.0], "colour": power},
+            ]
+        },
+    )
+    assert [s["lineStyle"]["color"] for s in curves["option"]["series"]] == [
+        heat,
+        power,
+    ]
+
+    balance = ft.draw(
+        "energy_balance",
+        {
+            "snapshots": ["a", "b"],
+            "supply": {"gas": [1.0, 2.0]},
+            "withdrawal": {"Heat": [1.0, 1.0], "Power": [0.0, 1.0]},
+            "colours": {"Heat": heat, "Power": power},
+        },
+    )
+    areas = balance["option"]["series"]
+    assert "itemStyle" not in areas[0]  # gas: the client's carrier colour
+    assert areas[1]["areaStyle"]["color"] == heat
+    assert areas[2]["lineStyle"] == {"width": 0.5, "color": power}
+
+
+def test_colours_are_refused_half_given_too_alike_too_pale_or_by_category() -> None:
+    def lines(*colours: str | None) -> dict[str, object]:
+        return {
+            "snapshots": ["a", "b"],
+            "series": [
+                {"name": f"s{i}", "data": [1.0, 2.0], "colour": c}
+                for i, c in enumerate(colours)
+            ],
+            "unit": "GW",
+        }
+
+    with pytest.raises(ft.FigureTemplateError, match="colour every series or none"):
+        ft.draw("time_series", lines("#c0392b", None))
+    with pytest.raises(ft.FigureTemplateError, match="too pale"):
+        ft.draw("time_series", lines("#f5f5dc", "#1d4ed8"))
+    with pytest.raises(ft.FigureTemplateError, match="too dark"):
+        ft.draw("time_series", lines("#111827", "#1d4ed8"))
+    with pytest.raises(ft.FigureTemplateError, match="too alike"):
+        ft.draw("time_series", lines("#1d4ed8", "#1d4fd9"))
+    with pytest.raises(ft.FigureTemplateError, match="should match pattern"):
+        ft.draw("time_series", lines("blue", "#1d4ed8"))
+    same_name = _six_by_use()
+    same_name["series"][0]["colour"] = "#c0392b"  # type: ignore[index]
+    with pytest.raises(ft.FigureTemplateError, match="carries two colours"):
+        ft.draw("time_series", same_name)
+
+    with pytest.raises(ft.FigureTemplateError, match="drop the series colours"):
+        ft.draw(
+            "grouped_bars",
+            {
+                "categories": ["onwind"],
+                "series": [
+                    {"name": "a", "data": [1.0], "colour": "#c0392b"},
+                    {"name": "b", "data": [1.0], "colour": "#1d4ed8"},
+                ],
+                "unit": "GW",
+                "colour_by": "category",
+            },
+        )
+    with pytest.raises(ft.FigureTemplateError, match="neither a supply nor"):
+        ft.draw(
+            "energy_balance",
+            {
+                "snapshots": ["a", "b"],
+                "supply": {"gas": [1.0, 2.0]},
+                "colours": {"oil": "#c0392b"},
+            },
+        )
+    with pytest.raises(ft.FigureTemplateError, match="must be a #rrggbb colour"):
+        ft.draw(
+            "energy_balance",
+            {
+                "snapshots": ["a", "b"],
+                "supply": {"gas": [1.0, 2.0]},
+                "colours": {"gas": "orange"},
+            },
+        )

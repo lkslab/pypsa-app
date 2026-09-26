@@ -8,14 +8,28 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
 
-from agent.contract import is_known_skill, is_known_study_type
+from agent.contract import (
+    PLAYGROUND_SKILL,
+    is_known_skill,
+    is_known_study_type,
+    is_transition,
+)
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
-from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, AgentSession
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    utcnow,
+)
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
+)
+from pypsa_app.backend.services.agent.playground import (
+    PlaygroundSummary,
+    handover_note,
 )
 from pypsa_app.backend.services.agent.turns import derive_title
 
@@ -50,6 +64,13 @@ class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
+
+
+class SkillTransitionError(DomainError):
+    """Refused: the skill transition table has no such move from the session's
+    current skill (the study, for one, is left only by the app's handover)."""
+
+    status_code = 409
 
 
 class UnknownStudyTypeError(DomainError):
@@ -155,18 +176,48 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
-def activate_skill(db: Session, session: AgentSession, skill: str) -> None:
-    """Turn on a skill for the rest of the session, one-way and sticky.
+def transition_skill(
+    db: Session,
+    session: AgentSession,
+    target: str | None,
+    *,
+    summary: PlaygroundSummary | None = None,
+) -> None:
+    """Move the session to `target` (None for the main mode) for the turns
+    that follow, if the skill transition table allows it.
 
-    Shared by the deterministic session route (the composer's `/study`
-    control) and the model-proposed back channel, so both refuse an unknown
-    skill through the same `UnknownSkillError` identity. Re-activating the
-    same skill is an idempotent no-op; this never clears one.
+    Shared by the deterministic session route (the composer's slash
+    commands) and the model-proposed back channel, so both refuse an unknown
+    skill (`UnknownSkillError`, 422) and an illegal move
+    (`SkillTransitionError`, 409) through the same identities. Staying put
+    is an idempotent no-op. Leaving the playground appends one event
+    message with the handover note (`services/agent/playground.py`) so the
+    next turn's agent reads what was covered as history. The study is never
+    left here: only the handover service ends it.
     """
-    if not is_known_skill(skill):
-        msg = f"Unknown skill: {skill!r}"
+    if target is not None and not is_known_skill(target):
+        msg = f"Unknown skill: {target!r}"
         raise UnknownSkillError(msg)
-    session.active_skill = skill
+    current = session.active_skill
+    if not is_transition(current, target):
+        msg = (
+            f"Cannot move this session from {current or 'the main mode'} "
+            f"to {target or 'the main mode'}"
+        )
+        raise SkillTransitionError(msg)
+    if target == current:
+        return
+    if current == PLAYGROUND_SKILL:
+        note = handover_note(session, target, summary)
+        db.add(
+            AgentMessage(
+                session_id=session.id,
+                role="event",
+                parts={"version": 1, "parts": [{"type": "text", "text": note}]},
+            )
+        )
+    session.active_skill = target
+    session.updated_at = utcnow()
     db.commit()
 
 

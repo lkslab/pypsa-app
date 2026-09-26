@@ -5,6 +5,7 @@ import httpx
 from agent.deps import TurnDeps
 from agent.study_types import (
     IMPORT_NETWORK,
+    PLAYGROUND,
     STUDY_TYPES,
     is_known_study_type,
     study_type_instructions,
@@ -21,16 +22,17 @@ TILE_ORDER = [
     "marginal-price-prediction",
     "asset-cost-benefit",
     IMPORT_NETWORK,
+    PLAYGROUND,
 ]
 
 
-def test_registry_holds_the_eight_tiles_in_order() -> None:
+def test_registry_holds_the_nine_tiles_in_order() -> None:
     assert list(STUDY_TYPES) == TILE_ORDER
 
 
-def test_topic_tiles_name_their_own_card_and_the_import_tile_none() -> None:
+def test_topic_tiles_name_their_own_card_and_the_intent_tiles_none() -> None:
     for study_type in STUDY_TYPES.values():
-        if study_type.id == IMPORT_NETWORK:
+        if study_type.id in (IMPORT_NETWORK, PLAYGROUND):
             assert study_type.topic is None
         else:
             assert study_type.topic == study_type.id
@@ -58,6 +60,15 @@ def test_import_text_points_at_the_import_button_then_the_plots() -> None:
     assert "Import network" in text
     assert "network plots" in text
     assert "topic_id" not in text
+
+
+def test_playground_text_names_the_tile_and_no_topic_or_import_button() -> None:
+    text = study_type_text(PLAYGROUND)
+
+    assert "'PyPSA playground' tile" in text
+    assert "Playground closed" in text
+    assert "topic_id" not in text
+    assert "Import network" not in text
 
 
 def test_study_type_text_of_none_or_unknown_is_empty() -> None:

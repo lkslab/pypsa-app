@@ -1,4 +1,5 @@
-"""Model-proposed skill activation, only after the user confirms in chat."""
+"""Model-proposed skill moves: opening the playground on a concept question,
+and, after the user confirms, entering the study or leaving the playground."""
 
 from typing import Annotated
 
@@ -12,26 +13,34 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 )
 from pypsa_app.backend.schemas.agent import (
     AgentSkillActivatedResponse,
-    SkillActivate,
+    AgentSkillSet,
 )
-from pypsa_app.backend.services.agent.session import (
-    activate_skill as activate_skill_service,
-)
+from pypsa_app.backend.services.agent.playground import PlaygroundSummary
+from pypsa_app.backend.services.agent.session import transition_skill
 
 router = APIRouter()
 
 
-@router.post("/activate-skill")
-def activate_skill(
-    body: SkillActivate,
+@router.post("/skill")
+def set_skill(
+    body: AgentSkillSet,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentSkillActivatedResponse:
-    """Turn on a skill for the rest of the session, one-way and sticky.
+    """Move the session to a skill (null for the main mode), validated
+    against the transition table like the session route.
 
-    The model calls this only after the user has confirmed they want the
-    guided flow, so a VIEWER's turn token is enough here, same as every
-    other read the assistant does on the caller's behalf.
+    The model opens the playground on its own reading of a concept question
+    and makes every other move only after the user has confirmed, so a
+    VIEWER's turn token is enough here, same as every other read the
+    assistant does on the caller's behalf. The summary fields become the
+    handover note when the playground closes.
     """
-    activate_skill_service(db, context.turn.session, body.skill)
-    return AgentSkillActivatedResponse(active_skill=body.skill)
+    session = context.turn.session
+    summary = PlaygroundSummary(
+        concepts=tuple(body.concepts),
+        toy_models=tuple(body.toy_models),
+        suggested_topic=body.suggested_topic,
+    )
+    transition_skill(db, session, body.skill, summary=summary)
+    return AgentSkillActivatedResponse(active_skill=session.active_skill)

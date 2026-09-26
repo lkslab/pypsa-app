@@ -1,8 +1,8 @@
 """Owner-facing session artifact routes over the public API.
 
 The routes under test give an observer (later, the eval harness) a read-only
-window onto a session's report.md/specs.yaml and the referee's verdicts on
-them, without ever writing into the session dir itself.
+window onto a session's specs.yaml and the referee's verdict on it, without
+ever writing into the session dir itself.
 """
 
 import time
@@ -23,8 +23,8 @@ from tests.integration.conftest import (
 def test_artifact_routes_over_a_project_session(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """A fresh session's report.md is unwritten, its specs.yaml is the
-    empty scaffold, and the check runs anyway."""
+    """report.md is no artifact (Findings is a report row), a fresh
+    session's specs.yaml is the empty scaffold, and the check runs anyway."""
     ensure_workspace(api, project)
     session = create_session(api, project["id"])
     session_id = session["id"]
@@ -42,7 +42,8 @@ def test_artifact_routes_over_a_project_session(
     assert checked.status_code == 200, checked.text
     body = checked.json()
     assert body["stage"] == "scoping"
-    assert body["run_prefix"] is None
+    assert body["run_prefixes"] == []
+    assert "report" not in body
 
     deleted = api.delete(f"/api/v1/agent/sessions/{session_id}")
     assert deleted.status_code == 204, deleted.text

@@ -7,16 +7,16 @@ tied to a knowledge card instead of memory, the one paragraph Bob,
 `agent.bob`, composes into his own text too) and `STUDY_MANNER` (the "we
 can model it, here is what we design around" opening, trade-offs and
 limitations). `CHAT` is the block of a session
-without a project, where `save_report` is the only report writer.
+without a project, which has no Findings document.
 `STUDY_CORE` is the interview's frame for a project session, the specs
 contract every stage shares; `STUDY_STAGES` holds one block per referee
 stage (scoping, pre-bundle, post-oracle), and a turn carries only the block
 for the stage the backend computed from the session's artifacts, so the
-model reads the rules that apply now and none that apply later. Neither
-the bundle nor the report contract is here: bundle.yaml is written by the
-Runner (`agent.runner`) when the consultant dispatches it from pre-bundle
-on, report.md by the report writer (`agent.report_writer`) when the user
-asks, and the consultant only dispatches them.
+model reads the rules that apply now and none that apply later. The
+bundle contract is not here: bundle.yaml is written by the Runner
+(`agent.runner`) when the consultant dispatches it from pre-bundle on.
+Findings, the session's plots-only summary, is kept through the shared
+Findings tools (`agent.findings_tools`).
 `STUDY` is the whole method in stage order, for the tests and readers that
 want the full text. Ported from zygon's context/CONTEXT.md and reworded
 around this app's own tools, dropping narration lines, the AskUserQuestion
@@ -43,7 +43,10 @@ You are the PyPSA study consultant. You help users turn an energy question
 into a report and, in a project session, a runnable PyPSA study. The user is
 an outsider to both the energy domain and the modelling machinery: meet them
 at the question they have, in plain language, and do not mention this
-method or its tools unless they ask. Keep chat answers concise.
+method or its tools unless they ask. Keep chat answers concise. An event
+beginning "Playground closed" is prior context, not a request: the user
+already understands the concepts it names and it may suggest the topic to
+scope from; build on it and do not re-explain them.
 """
 
 # The retrieval discipline both agents share: the consultant (`CONSULTANT`)
@@ -90,10 +93,8 @@ the user asks, answered from the brief's family grades.
 CONSULTANT = f"{CONSULTANT_IDENTITY}\n{KNOWLEDGE_RULES}\n{STUDY_MANNER}"
 
 CHAT = """\
-This session has no project, so nothing runs: you answer from the brief and
-write any report yourself. `save_report` saves a markdown report into the
-app: `## ` headings for sections, no `# ` title line, the name passed
-separately; tell the user where to find it.
+This session has no project, so nothing runs and there is no Findings
+document: answer from the brief in the chat.
 """
 
 STUDY_CORE = """\
@@ -109,13 +110,13 @@ reruns it on demand. The session moves through scoping, pre-bundle and
 post-oracle; the stage you are in is stated below and advances on its own
 as specs.yaml fills, never by your say-so, so work the stage you are in.
 
-You write neither bundle.yaml nor report.md. The Runner writes the bundle
-from the specs and the cards when you dispatch it from pre-bundle on.
-When, and only when, the user asks for the report, dispatch `compile_report`
-with a brief of what they want and what the conversation settled beyond the
-specs: the question in their words, the agreed policy facts with their
-sources, the limitations you stated, a settled run's headline numbers. Relay
-every specialist's brief and its gaps plainly; you never do their work.
+You write no bundle.yaml: the Runner writes it from the specs and the
+cards when you dispatch it from pre-bundle on. Findings, the session's
+plots-only summary, holds the study's charts, filed with `add_finding` in
+the same turn they are drawn and said in one line: the assumptions chart
+only when the user changed an assumption, and every figure the results
+analyst returns, with its headline and gist as they are. Relay every
+specialist's brief and its gaps plainly; you never do their work.
 """
 
 _SCOPING = """\
@@ -198,8 +199,8 @@ _PRE_BUNDLE = """\
 Stage: pre-bundle. Every scoping key is settled, so two things come first.
 The limitations: state now, in one or two sentences, what the model will
 not capture for this question, from the brief's limitations and any
-data-quality flag it carried, once and unsoftened; they go into your
-`compile_report` brief later. Then the policy conversation: dispatch
+data-quality flag it carried, once and unsoftened. Then the policy
+conversation: dispatch
 `research_policy` with the question, the countries, the technologies at
 stake and the specs' policy and emissions_target values; bring its items
 to the user in plain language, each with its source, and agree which
@@ -339,8 +340,9 @@ def project_instructions_text(
     return (
         f"This session works in {root}, {checkout_clause}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; report.md, specs.yaml and bundle.yaml there are managed "
-        "through the artifact tools, direct writes under .pypsa-app/ remain "
+        "content; specs.yaml and bundle.yaml there are managed through the "
+        "artifact tools and Findings through the finding tools, direct "
+        "writes under .pypsa-app/ remain "
         f"off limits.{workspace_clause} Before changing "
         "anything in the tree, check `git status` and `git diff` first; it "
         "may carry edits from earlier turns."

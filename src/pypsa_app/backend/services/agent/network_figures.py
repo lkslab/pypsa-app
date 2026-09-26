@@ -55,6 +55,24 @@ TEMPLATE_KIND: dict[str, str] = {
 SOLVED_ONLY: frozenset[str] = frozenset(
     {"energy_flows", "dispatch", "cost_treemap", "cost_bars"}
 )
+# The optional parameters each kind reads; one it does not read is refused,
+# never dropped, so a chart never contradicts the request it was drawn for.
+READS: dict[str, frozenset[str]] = {
+    "conversion_graph": frozenset(),
+    "capacity_bars": frozenset({"bus_carrier", "quantity"}),
+    "capacity_map": frozenset({"bus_carrier", "quantity"}),
+    "energy_flows": frozenset({"bus_carrier"}),
+    "dispatch": frozenset({"bus_carrier", "resample"}),
+    "cost_treemap": frozenset(),
+    "cost_bars": frozenset(),
+}
+# Who reads a refused parameter, so the refusal points at the kinds that do.
+_READ_BY: dict[str, str] = {
+    "bus_carrier": (
+        "the capacity kinds and the dispatch read it, energy_flows scopes to it"
+    ),
+    "resample": "the dispatch does",
+}
 # The figure template each comparison kind draws through.
 COMPARISON_TEMPLATE: dict[str, str] = {
     "capacity_compare": "grouped_bars",
@@ -62,6 +80,14 @@ COMPARISON_TEMPLATE: dict[str, str] = {
 }
 # How many characters of the id tell two networks of one name apart.
 _ID_TAG = 8
+
+
+def _refuse_unread(kind: str, reads: frozenset[str], **given: object) -> None:
+    """Refuse a parameter `kind` does not read rather than drop it."""
+    for parameter, value in given.items():
+        if value is not None and parameter not in reads:
+            msg = f"{kind} takes no {parameter}; {_READ_BY[parameter]}"
+            raise ChartDataError(msg)
 
 
 def _build(  # noqa: PLR0911 one branch per kind
@@ -73,6 +99,10 @@ def _build(  # noqa: PLR0911 one branch per kind
     quantity: Quantity,
     resample: str | None,
 ) -> ChartPayload:
+    if kind not in READS:
+        msg = f"unknown network figure kind {kind!r}; one of {', '.join(TEMPLATE_KIND)}"
+        raise ChartDataError(msg)
+    _refuse_unread(kind, READS[kind], bus_carrier=bus_carrier, resample=resample)
     if kind == "conversion_graph":
         return conversion_graph_data(record_path)
     if kind == "capacity_bars":
@@ -80,15 +110,12 @@ def _build(  # noqa: PLR0911 one branch per kind
     if kind == "capacity_map":
         return capacity_map_data(record_path, bus_carrier, quantity)
     if kind == "energy_flows":
-        return energy_flows_data(record_path)
+        return energy_flows_data(record_path, bus_carrier)
     if kind == "dispatch":
         return dispatch_data(record_path, bus_carrier, resample)
     if kind == "cost_treemap":
         return cost_treemap_data(record_path)
-    if kind == "cost_bars":
-        return cost_bars_data(record_path, label)
-    msg = f"unknown network figure kind {kind!r}; one of {', '.join(TEMPLATE_KIND)}"
-    raise ChartDataError(msg)
+    return cost_bars_data(record_path, label)
 
 
 def draw_network_figure(  # noqa: PLR0913
@@ -120,7 +147,7 @@ def draw_network_figure(  # noqa: PLR0913
         quantity=quantity,
         resample=resample,
     )
-    stored_id, meta = draw_and_store(
+    stored_id, meta, drawn_notes = draw_and_store(
         project,
         session_id=session_id,
         kind=TEMPLATE_KIND[kind],
@@ -142,7 +169,7 @@ def draw_network_figure(  # noqa: PLR0913
         "caption": caption,
         "kind": kind,
         "summary": payload.summary,
-        "notes": payload.notes,
+        "notes": [*payload.notes, *drawn_notes],
     }
 
 
@@ -192,6 +219,8 @@ def draw_network_comparison(  # noqa: PLR0913
             f"{', '.join(unsolved)} not solved, so the cost comparison cannot be drawn"
         )
         raise ChartDataError(msg)
+    if kind == "cost_compare":
+        _refuse_unread(kind, frozenset(), bus_carrier=bus_carrier)
     members: list[Member] = [
         (Path(n.record_path), label) for n, label in zip(networks, labels, strict=True)
     ]
@@ -200,7 +229,7 @@ def draw_network_comparison(  # noqa: PLR0913
         if kind == "cost_compare"
         else capacity_compare_data(members, bus_carrier, quantity)
     )
-    stored_id, meta = draw_and_store(
+    stored_id, meta, drawn_notes = draw_and_store(
         project,
         session_id=session_id,
         kind=COMPARISON_TEMPLATE[kind],
@@ -226,5 +255,5 @@ def draw_network_comparison(  # noqa: PLR0913
             for n, label, ok in zip(networks, labels, solved, strict=True)
         ],
         "summary": payload.summary,
-        "notes": payload.notes,
+        "notes": [*payload.notes, *drawn_notes],
     }

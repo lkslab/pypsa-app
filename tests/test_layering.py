@@ -158,7 +158,14 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     assert not offenders, offenders
 
 
-_MONITOR_WRITER_ALLOWED_FILE = "pypsa_app/backend/services/agent/monitors.py"
+_MONITOR_WRITER_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/services/agent/monitors.py",
+        # A restored scenario re-inserts its recorded (settled) monitor rows
+        # verbatim; it never arms one.
+        "pypsa_app/scenarios/restore.py",
+    }
+)
 
 
 def _monitor_write_calls(path: Path) -> set[str]:
@@ -193,7 +200,7 @@ def test_monitor_rows_are_written_only_by_monitors() -> None:
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
         for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
-        if str(path.relative_to(SRC_ROOT)) != _MONITOR_WRITER_ALLOWED_FILE
+        if str(path.relative_to(SRC_ROOT)) not in _MONITOR_WRITER_ALLOWED_FILES
         for hits in [_monitor_write_calls(path)]
         if hits
     }
@@ -208,6 +215,12 @@ _TURN_OPENER_ALLOWED_FILES = frozenset(
         # The browser's figure render-failure report lands as an event message
         # (no turn opened), so the next turn's history carries it.
         "pypsa_app/backend/services/agent/figures.py",
+        # Leaving the playground lands the handover note as an event message
+        # the same way (`transition_skill`), no turn opened.
+        "pypsa_app/backend/services/agent/session.py",
+        # A restored scenario re-inserts its recorded turns verbatim, with
+        # their model history; it opens none.
+        "pypsa_app/scenarios/restore.py",
     }
 )
 

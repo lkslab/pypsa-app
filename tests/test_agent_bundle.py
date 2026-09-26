@@ -41,7 +41,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     BundleRunKey,
@@ -223,28 +222,10 @@ def _bundle_text(**kwargs: object) -> str:
 # --- session artifact fixtures ------------------------------------------------
 
 
-def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
-    bullets = "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-    return f"{anchor}\n{bullets}\n"
-
-
-def _passing_report() -> str:
-    """A report.md with zero fails at the pre-bundle stage."""
-    text = report_scaffold(title="Battery sizing for GB 2035")
-    for anchor, n, prefix in (
-        ("<!-- z:problem-statement -->", 3, "problem"),
-        ("<!-- z:modelling-ansatz -->", 4, "ansatz"),
-        ("<!-- z:policy-context -->", 3, "policy"),
-    ):
-        text = text.replace(f"{anchor}\n", _filled_bullets(anchor, n, prefix))
-    return text
-
-
 def _write_passing_session(
     sdir: Path, bundle_text: str | None = None, specs_text: str = GOOD_SPECS
 ) -> None:
     sdir.mkdir(parents=True, exist_ok=True)
-    (sdir / "report.md").write_text(_passing_report())
     (sdir / "specs.yaml").write_text(specs_text)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
@@ -567,20 +548,6 @@ def test_gate_bundle_missing_extraction_script_fails(
 
     with pytest.raises(BundleError, match="script-missing"):
         gate_bundle(project, session.id)
-
-
-def test_gate_bundle_ignores_the_report(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    """report.md is the report writer's deliverable, never a bundle gate."""
-    _user, project, session = _system_session(db, tmp_path)
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
-    (sdir / "report.md").unlink()
-
-    gated = gate_bundle(project, session.id)
-
-    assert gated.bundle is not None
 
 
 def test_gate_bundle_failing_specs_gate_fails(

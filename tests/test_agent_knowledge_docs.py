@@ -13,6 +13,7 @@ import yaml
 
 from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
 from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
+from agent.playground import INSTRUCTIONS as PLAYGROUND_INSTRUCTIONS
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import AgentSession
@@ -95,6 +96,16 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
             "families",
             "data_quality/pypsa-eur/countries/DE.yaml",
         ),
+        (
+            "toymodels/merit-order-dispatch",
+            "results",
+            "toymodels/merit-order-dispatch/card.yaml",
+        ),
+        (
+            "toymodels/storage-arbitrage",
+            "knobs",
+            "toymodels/storage-arbitrage/card.yaml",
+        ),
     ],
 )
 def test_the_other_shelves_resolve_and_name_their_file(
@@ -122,12 +133,28 @@ def test_the_other_shelves_resolve_and_name_their_file(
         "topics/alpha/extra",
         "policy/DE",
         "policy/DE/not-a-table",
+        "toymodels/nope",
+        "toymodels/../topics/alpha",
+        "toymodels/merit-order-dispatch/card.yaml",
+        "toymodels/nope/model.py",
         "",
     ],
 )
 def test_paths_that_name_nothing_are_not_found(path: str) -> None:
     with pytest.raises(KnowledgeDocumentError):
         _doc(path)
+
+
+def test_the_toymodels_shelf_lists_the_index_and_serves_the_code() -> None:
+    index = _doc("toymodels")
+    rows = yaml.safe_load(index.content)
+    assert [row["id"] for row in rows] == ["merit-order-dispatch", "storage-arbitrage"]
+    assert index.source == "toymodels/index.yaml"
+
+    code = _doc("toymodels/merit-order-dispatch/model.py")
+    assert code.content.startswith('"""merit-order-dispatch fixture')
+    assert code.title.endswith("(code)")
+    assert code.source == "toymodels/merit-order-dispatch/model.py"
 
 
 def test_policy_coverage_replays_the_registry_verdicts() -> None:
@@ -176,6 +203,49 @@ def test_instructions_outside_the_study_are_bobs() -> None:
     assert doc.content.endswith("Answer in German.\n")
     assert CONSULTANT.strip("\n") not in doc.content
     assert CHAT.strip("\n") not in doc.content
+
+
+def test_instructions_in_the_playground_are_the_playground_agents() -> None:
+    """The playground branch: its text, then the toy index, then the tile
+    and the session's own text."""
+    doc = asyncio.run(
+        session_document(
+            None,
+            AgentSession(
+                active_skill="playground",
+                study_type="playground",
+                instructions="Answer in German.",
+            ),
+            "instructions",
+            PolicyFilters(),
+        )
+    )
+
+    assert doc.kind == "instructions"
+    assert doc.source == "src/agent/playground.py"
+    assert doc.content.startswith(PLAYGROUND_INSTRUCTIONS.strip("\n"))
+    index = doc.content.index("Toy models (toymodels directory: ")
+    assert "- merit-order-dispatch:" in doc.content
+    assert index < doc.content.index("'PyPSA playground' tile")
+    assert doc.content.endswith("Answer in German.\n")
+    assert BOB_INSTRUCTIONS.strip("\n") not in doc.content
+
+
+def test_tools_in_the_playground_are_the_toy_tools_and_the_floor() -> None:
+    names = {
+        t.name
+        for t in asyncio.run(
+            session_tools(None, AgentSession(active_skill="playground"))
+        )
+    }
+
+    assert names == {
+        "list_networks",
+        "activate_skill",
+        "list_toy_models",
+        "open_toy_model",
+        "read_toy_code",
+    }
 
 
 def test_tools_outside_the_study_are_bobs() -> None:
@@ -238,15 +308,19 @@ def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> N
     session = AgentSession(active_skill="study")
     names = [t.name for t in asyncio.run(session_tools(None, session))]
 
-    assert {"list_networks", "save_report", "scope_question", "research_policy"} <= set(
-        names
-    )
-    assert {"run_shell", "read_artifact", "plot", "submit_bundle"}.isdisjoint(names)
+    assert {"list_networks", "scope_question", "research_policy"} <= set(names)
+    assert {
+        "run_shell",
+        "read_artifact",
+        "plot",
+        "submit_bundle",
+        "add_finding",
+    }.isdisjoint(names)
 
 
 def test_tools_index_and_one_definition_render_as_documents() -> None:
     index = _doc("tools")
-    one = _doc("tools/save_report")
+    one = _doc("tools/scope_question")
 
     assert index.kind == "tools"
     assert index.source == "src/agent/tools.py"
@@ -254,7 +328,7 @@ def test_tools_index_and_one_definition_render_as_documents() -> None:
     assert {"name", "description"} == set(rows[0])
     assert "scope_question" in [row["name"] for row in rows]
     body = yaml.safe_load(one.content)
-    assert body["name"] == "save_report"
+    assert body["name"] == "scope_question"
     assert "properties" in body["parameters"]
 
 
@@ -276,7 +350,6 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "network_analyst",
-        "report_writer",
         "runner",
         "assumptions_planner",
     ]
@@ -349,7 +422,6 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "network_analyst",
-        "report_writer",
         "runner",
         "assumptions_planner",
     ]
@@ -400,8 +472,7 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     }
 
     assert "analyse_results" not in scoping
-    assert "save_report" not in scoping
-    assert {"read_artifact", "scope_question"} <= scoping
+    assert {"read_artifact", "scope_question", "add_finding"} <= scoping
     assert "submit_bundle" in pre_bundle
     assert "analyse_results" not in pre_bundle
     assert {"submit_bundle", "analyse_results"} <= post_oracle

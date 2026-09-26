@@ -52,10 +52,12 @@ from pypsa_app.backend.services.agent.subagents import (
     subagent_depth,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.figure_bundles import FigureMeta, create_bundle
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, add_project, add_user, admin_user
+from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 __all__ = ["registered_fixture"]
 
@@ -180,11 +182,11 @@ def test_posting_to_a_child_session_is_409(agent_client, db: Session) -> None:
     assert r.json()["detail"] == "This session belongs to a subagent and is read-only."
 
 
-def test_saving_a_report_on_a_subagent_session_is_409(
+def test_adding_a_finding_on_a_subagent_session_is_409(
     agent_client: TestClient, db: Session
 ) -> None:
-    """A subagent's own child session never creates a report of its own --
-    only the parent's study document exists."""
+    """A subagent's own child session never creates a Findings report of its
+    own -- only the parent session's exists."""
     user = admin_user(db)
     project = add_project(db, user)
     parent = _add_session(db, user, project)
@@ -194,10 +196,16 @@ def test_saving_a_report_on_a_subagent_session_is_409(
     )
     db.commit()
     token = _mint_turn_for_session(db, user, child)
+    figure_id = create_bundle(
+        project,
+        figure_json=VALID_FIGURE_JSON,
+        script="",
+        meta=FigureMeta(title="Chart", networks="custom", session_id=child.id),
+    )
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "R", "markdown": "## A\nx"},
+        f"{AGENT_PREFIX}/findings/blocks",
+        json={"figure_id": figure_id, "headline": "Wind dominates"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -225,7 +233,7 @@ def test_patch_and_activate_skill_on_a_child_session_still_work(
     assert r.json()["subagent_name"] == "fixture"
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{child.id}/activate-skill", json={"skill": "study"}
+        f"{AGENT_PREFIX}/sessions/{child.id}/skill", json={"skill": "study"}
     )
     assert r.status_code == 200, r.text
     assert r.json()["active_skill"] == "study"

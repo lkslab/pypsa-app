@@ -1,12 +1,15 @@
 """The study-type registry: the landing tiles a chat can be opened from.
 
-A tile names a knowledge topic (its id is the topic card's slug) or the one
-non-topic intent, bringing a network of the user's own. The frontend hardcodes
-the same eight for their icons; the backend validates a session's
+A tile names a knowledge topic (its id is the topic card's slug) or one of
+the two non-topic intents, bringing a network of the user's own and the
+PyPSA playground. The frontend hardcodes the same nine for their icons;
+the backend validates a session's
 `study_type` here at creation through `agent.contract`; and both agents
 render `study_type_text` into the prompt so the tile the user picked reaches
 the model as context. It is context only: it neither activates the study
-skill nor settles a specs key.
+skill nor settles a specs key; the playground tile is the one exception,
+the app opens the session with the playground skill already active
+(`agent.skills`).
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without
@@ -31,6 +34,7 @@ class StudyType:
 
 
 IMPORT_NETWORK = "import-network"
+PLAYGROUND = "playground"
 
 STUDY_TYPES: dict[str, StudyType] = {
     t.id: t
@@ -104,6 +108,16 @@ STUDY_TYPES: dict[str, StudyType] = {
             topic=None,
             brief="bringing a PyPSA network of their own into the project",
         ),
+        StudyType(
+            id=PLAYGROUND,
+            title="PyPSA playground",
+            topic=None,
+            brief=(
+                "understanding how something in an energy system model works, "
+                "or trying a small what-if on a toy model, before or instead "
+                "of a full study"
+            ),
+        ),
     )
 }
 
@@ -126,6 +140,11 @@ def study_type_text(name: str | None) -> str:
         f"The user opened this chat from the '{study_type.title}' tile: "
         f"they are after {study_type.brief}."
     )
+    if study_type.id == PLAYGROUND:
+        return (
+            f"{head} The session opened in the playground; a later event "
+            "beginning 'Playground closed' says what they covered there.\n"
+        )
     if study_type.topic is None:
         return (
             f"{head} Point them to the Import network button (the Networks "

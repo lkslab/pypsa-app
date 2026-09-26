@@ -58,7 +58,9 @@ def test_optimised_capacities_come_back(
     pd.testing.assert_series_equal(
         rebuilt.generators.p_nom_opt, solved_network.generators.p_nom_opt
     )
-    pd.testing.assert_series_equal(rebuilt.links.p_nom_opt, solved_network.links.p_nom_opt)
+    pd.testing.assert_series_equal(
+        rebuilt.links.p_nom_opt, solved_network.links.p_nom_opt
+    )
 
 
 def test_static_string_outputs_come_back(

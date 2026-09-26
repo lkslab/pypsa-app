@@ -242,13 +242,14 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
                         "figure_id": seen["attach"]["figure_id"],
                         "directive": seen["attach"]["directive"],
                         "caption": "Onshore wind, reference against tight cap.",
+                        "headline": "The tight cap builds more wind",
+                        "gist": "Onshore wind grows by 3.5 GW in the tight cap.",
                         "numbers": {
                             "onwind_gw": {"reference": 91.2, "tight-cap": 94.7}
                         },
                     }
                 ],
                 "headline_numbers": {"onwind_delta_gw": 3.5},
-                "draft_bullets": ["Onshore wind grows by 3.5 GW in the tight cap."],
                 "gaps": ["fig-capacity-map, fig-energy-flows, fig-dispatch-weeks"],
                 "plain_summary": "The tight cap builds more wind.",
             },
@@ -593,7 +594,6 @@ async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
                     }
                 ],
                 "headline_numbers": {"onwind_gw": 91.2},
-                "draft_bullets": ["Onshore wind reaches 91 GW."],
                 "gaps": ["fig-energy-flows: refused twice"],
                 "plain_summary": "Wind carries the study.",
             },

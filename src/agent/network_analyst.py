@@ -7,7 +7,8 @@ through the app, has the app draw the standard figures from the records
 (`draw_network_figure` for one network, `draw_comparison` across the set:
 the app computes the numbers and lays the chart out, the analyst names the
 kind, orders the set and captions it) and returns a brief with the figures,
-the headline numbers each draw's summary carried, and draft bullets. With
+each with a headline and a gist, and the headline numbers each draw's
+summary carried. With
 several networks the first is the reference: capacity and cost are compared
 across the set, the rest of the basic set is the reference's own. No
 sandbox, no run and no `.nc` file: networks the user brought chart the same
@@ -15,7 +16,7 @@ way as ones a study run promoted.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 tool call forwarded to the outer stream tagged "network_analyst". Each drawn
-chart lands as a project figure bundle (what a report embeds by its
+chart lands as a project figure bundle (what Findings embeds by its
 `::figure` directive) and goes out as a live `custom-figure` chip.
 """
 
@@ -52,10 +53,9 @@ anchor, a short chart heading and a one-line caption naming the network
 and the quantity; the app computes the numbers, lays the chart out and
 returns a summary, the only source of the numbers you report, plus the
 chart's `::figure` directive. A refused call says what to fix; a re-draw
-with the returned figure_id replaces the chart in place. The report
-writer picks charts up by anchor, so keep net-capacity-map,
-net-energy-flows, net-dispatch and net-cost exactly. The basic set, in
-this order:
+with the returned figure_id replaces the chart in place. Keep the anchor
+names net-capacity-map, net-energy-flows, net-dispatch and net-cost
+exactly: they label the charts in the app. The basic set, in this order:
 1. net-structure, kind conversion_graph: what converts into what, the
    model's structure. Every network.
 2. net-capacity, kind capacity_bars: capacity by carrier on the
@@ -64,7 +64,11 @@ this order:
    carrier's colour: the brownfield bar full, the model investment bar
    shaded; call them so, never installed and optimal).
 3. net-energy-flows, kind energy_flows: the year's energy balance as
-   flows between carriers. Solved networks only.
+   flows between carriers, the whole network. With bus_carrier it draws
+   that carrier's part alone: what feeds it, what draws from it and one
+   hop beyond on each side (gas: biogas upgrading and Sabatier in; CCGT,
+   boilers and industry out, into electricity and heat). Solved networks
+   only.
 4. net-dispatch, kind dispatch: supply and withdrawal per carrier over
    time on the electricity buses. Solved networks only; the app resamples
    a long year itself.
@@ -72,9 +76,14 @@ A solved network gets all four; an unsolved one the first two, and you
 say so in gaps only if a chart was refused, not for the two that do not
 apply. The map is not in the set: the network's own tab shows capacity
 on a map live; a request naming a map gets anchor net-capacity-map, kind
-capacity_map, the same quantity on a map, one pie per location. Pass
-bus_carrier only when the prompt or the request names a bus carrier other
-than electricity (heat, H2). For a solved network a request about cost
+capacity_map, the same quantity on a map, one pie per location. Each
+kind reads its own parameters: the capacity kinds and the dispatch read
+bus_carrier as the bus carrier to chart (electricity when unset, so pass
+it only when the prompt or the request names another: heat, H2),
+energy_flows as the carrier to scope to, the conversion graph and the
+cost kinds read none; a kind refuses a parameter it does not read rather
+than drop it, so a chart never contradicts its caption. For a solved
+network a request about cost
 gets anchor net-extra: kind cost_bars, the annual system cost as one
 stack with a block per carrier (the app keeps every carrier of size apart
 and folds only slivers into "other"), or kind cost_treemap when the
@@ -94,6 +103,10 @@ headline_numbers lead with those deltas, named by network. A Request over
 several networks is one comparison chart at net-extra: a draw_comparison
 kind when one fits, else network_statistics over the set and draw_figure
 grouped_bars with a series per network.
+A Request about one carrier's flows, sources or uses (where the gas
+goes, what feeds hydrogen) is energy_flows with that bus_carrier at
+net-extra, one chart per network when networks are compared: a sankey
+never compares, and is never built by hand from statistics.
 
 When the prompt carries a Request instead, draw that one chart at anchor
 net-extra: a draw_network_figure kind when one fits, else compute the
@@ -102,29 +115,71 @@ with bus_carrier, resample a per-snapshot statistic to "D" or "3h") and
 draw them with draw_figure(kind, data, name, title, caption), whose kinds are
 grouped_bars ({"categories": [carrier ids], "series": [{"name", "data"}],
 "unit"}), stacked_bars (the same shape, one series per carrier),
-time_series ({"snapshots": [ISO timestamps], "series": [{"name", "data"}],
-"unit"}), duration_curves ({"series": [{"name", "data": unsorted values}],
-"unit"}) and cost_breakdown ({"scenarios": [names], "components":
-[{"name", "data"}], "unit"}). At most a few hundred numbers in one draw.
-A chart drawn from your own numbers keeps every carrier as its own
-series; fold only carriers below about one percent of the total into
-"other", never the bulk, and the app refuses a breakdown whose "other"
-outweighs the named carriers.
+time_series ({"snapshots": [ISO timestamps], "series": [{"name", "data",
+"variant"?}], "unit"}), duration_curves ({"series": [{"name", "data":
+unsorted values}], "unit"}), energy_balance ({"snapshots": [ISO
+timestamps], "supply": {carrier: [MW or GW]}, "withdrawal": {carrier: [MW
+or GW]}, "unit", "colours"?: {name: "#rrggbb"}}, stacked areas above and
+below a shared time axis, both sides positive, one network) and
+cost_breakdown ({"scenarios": [names], "components": [{"name", "data"}],
+"unit"}). Every series may carry "colour": "#rrggbb". At most a few
+hundred numbers in one draw.
+
+Every statistics answer carries a profile (rows, the top rows by share,
+flat rows, and for a bus_carrier query the use each carrier serves:
+Power, Heat, Industry, Transport, or the fuel's own Transport/storage and
+Supply) and notes; read them before deciding what to draw. A line chart
+carries at most six lines, so a question about a fuel's use that names no
+particular use is answered by bundling: call network_statistics again with
+groups "use_sector" (or your own {"group": [carriers]} mapping when the
+request names the uses) and drop for the rows that are not a use
+(pipelines, stores, supply), then say in a bullet what was left out. Two
+or three networks go into one line chart only when the comparison is the
+question: then each series carries its network as "variant" (the line
+style tells them apart, the colour stays with the quantity), never as a
+name prefix. When the comparison is not the point, or one network's
+composition is the story, draw energy_balance for that network instead.
+A quantity over months, days or hours is never a bar chart: bars compare
+categories (carriers, regions, scenarios) and a category axis is sorted by
+size, so a sequence of periods goes on a time axis; the one bar over
+periods is stacked_bars in period order, when the composition of each
+period is the question and a line chart cannot show it. The app scales MW
+to GW and MWh to GWh or TWh itself; prices stay in EUR/MWh. A flat series
+is a headline number, not a line.
+
+Colour carries meaning. A series that is a model carrier keeps the
+carrier's own colour, the one the profile's colours lists, so it matches
+the network's other charts; a series you named yourself (a use, a sector,
+a region) gets a "colour" you choose for what it is, in the field's
+conventions (heat and buildings warm reds and oranges, power blues,
+industry slate greys, transport greens, hydrogen turquoise, gas
+orange-brown), every series coloured or none. A comparison of networks is
+never told apart by colour: that is the line style.
+
+Every draw returns notes (what the template did to the data) and, for a
+kind with one, guidance; when a note names a problem, redraw once with the
+returned figure_id. A bar or cost chart drawn from your own numbers keeps
+every carrier as its own series; fold only carriers below about one
+percent of the total into "other", never the bulk, and the app refuses a
+breakdown whose "other" outweighs the named carriers.
 A chart refused twice or whose numbers cannot be computed goes into gaps,
 never faked.
 
 headline_numbers holds the figures the summaries carried, keyed plainly
-with their units. draft_bullets are three to six plain-language bullets,
-each one number or comparison, under twenty words. plain_summary is two
-to four sentences for a lay reader: what the network is, how big, what it
+with their units. Each figure carries a headline (the finding in plain
+words, under ten: what the chart shows that matters) and a gist (one
+clause, under twenty words, with the number behind it); the main agent
+files them in Findings as they are. plain_summary is two to four
+sentences for a lay reader: what the network is, how big, what it
 holds, and for a solved one what supplies it; for a set, how they differ.
 """
 
 NETWORK_INSTRUCTIONS = _NETWORK_METHOD
 
 # get_network, six draws with a retry each, two comparisons with a retry
-# each, a statistics call and a free-form draw to spare, and the output.
-NETWORK_REQUEST_LIMIT = 22
+# each, two statistics calls (the profile, then the grouped answer), a
+# free-form draw with one redraw on its notes, and the output.
+NETWORK_REQUEST_LIMIT = 24
 
 
 class NetworkFigure(BaseModel):
@@ -132,9 +187,13 @@ class NetworkFigure(BaseModel):
 
     anchor: str
     figure_id: str
-    # The `::figure{id="..."}` line a report embeds.
+    # The `::figure{id="..."}` line that embeds the chart.
     directive: str = ""
     caption: str
+    # What Findings shows above the chart: the finding in plain words, and
+    # the clause with the number behind it.
+    headline: str = ""
+    gist: str = ""
     numbers: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -148,7 +207,6 @@ class NetworkBrief(BaseModel):
     solved: bool
     figures: list[NetworkFigure] = Field(default_factory=list)
     headline_numbers: dict[str, Any] = Field(default_factory=dict)
-    draft_bullets: list[str] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     plain_summary: str
 
@@ -238,8 +296,9 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
     `kind` is conversion_graph, capacity_bars, capacity_map, energy_flows,
     dispatch, cost_treemap or cost_bars; `name` the anchor, `title` the
     chart's heading; `quantity` "installed" or "optimal" for the capacity
-    kinds; `bus_carrier` a bus carrier other than electricity; `resample` a
-    pandas rule for the dispatch's time axis. Pass the `figure_id` of a
+    kinds; `bus_carrier` the bus carrier a capacity chart or the dispatch
+    reads, or the one energy_flows scopes to; `resample` a pandas rule for
+    the dispatch's time axis. Pass the `figure_id` of a
     prior draw to replace it in place; `network_id` one of the set other
     than the reference. Returns the figure's id, its `::figure` directive
     and the summary the chart was drawn from.
@@ -287,9 +346,10 @@ async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
     "installed" or "optimal", the latter only with every network solved) or
     cost_compare (a cost stack per network, solved networks only); `name` the
     anchor, `title` the chart's heading; `bus_carrier` a bus carrier other
-    than electricity. Pass the `figure_id` of a prior draw to replace it in
-    place. Returns the figure's id, its `::figure` directive and a summary
-    with each network's total and its delta against the reference.
+    than electricity, capacity_compare only. Pass the `figure_id` of a prior
+    draw to replace it in place. Returns the figure's id, its `::figure`
+    directive and a summary with each network's total and its delta against
+    the reference.
     """
     deps = ctx.deps
     if not deps.networks:
@@ -327,7 +387,7 @@ async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
 _STATISTICS_NETWORKS = 4
 
 
-@network_agent.tool
+@network_agent.tool(retries=1)
 async def network_statistics(
     ctx: RunContext[NetworkDeps],
     specs: list[dict[str, Any]],
@@ -335,16 +395,24 @@ async def network_statistics(
 ) -> dict[str, Any]:
     """Compute pypsa statistics over the networks for a chart the app has no kind for.
 
-    `specs` are `{"key", "statistic", "parameters", "resample"}` entries:
-    statistic one of installed_capacity, optimal_capacity, expanded_capacity,
-    capex, opex, system_cost, supply, withdrawal, energy_balance, curtailment,
-    capacity_factor, market_value, prices, revenue, transmission (the
-    n.statistics method), parameters its keyword arguments (groupby="carrier",
-    bus_carrier="AC", aggregate_time=False for a per-snapshot series,
-    nice_names=False), resample a pandas rule ("D", "3h") for a per-snapshot
-    statistic. `network_ids` narrows the set; absent, the whole set up to
-    four networks, else the reference alone. Answers per key with the frame
-    as {"index", "columns", "data"} (rows by index, values in MW, MWh or EUR)
+    `specs` are `{"key", "statistic", "parameters", "resample", "drop",
+    "groups"}` entries: statistic one of installed_capacity,
+    optimal_capacity, expanded_capacity, capex, opex, system_cost, supply,
+    withdrawal, energy_balance, curtailment, capacity_factor, market_value,
+    prices, revenue, transmission (the n.statistics method), parameters its
+    keyword arguments (groupby="carrier", bus_carrier="AC",
+    aggregate_time=False for a per-snapshot series, nice_names=False),
+    resample a pandas rule ("D", "3h") for a per-snapshot statistic. `drop`
+    lists carriers whose rows to leave out; `groups` sums the rows by
+    carrier into named groups, {"Power": ["CCGT", "OCGT"], ...}, or as
+    "use_sector" into the sector each carrier serves on the queried
+    bus_carrier (the fuel's own transport, storage and supply dropped).
+    `network_ids` narrows the set; absent, the whole set up to four
+    networks, else the reference alone. Answers per key with {"ok": the
+    frame as {"index", "columns", "data", "carriers"} (rows by index, values
+    in MW, MWh or EUR), "profile": {"rows", "columns", "top_rows" by share,
+    "flat_rows", "max_abs", "use_sector": {carrier: use}, "colours":
+    {carrier: the model's "#rrggbb"}}, "notes": what drop and groups did}
     or an error saying what to change; an answer past 4000 columns or 400
     rows is refused.
     """
@@ -371,11 +439,16 @@ async def draw_figure(
 ) -> dict[str, Any]:
     """Have the app draw a chart from your own numbers and store it under its anchor.
 
-    `kind` is grouped_bars, stacked_bars, time_series, duration_curves or
-    cost_breakdown; `data` the kind's payload as the instructions describe;
-    `name` the anchor, `title` the chart's heading. A refused call says what
-    to fix; pass the `figure_id` of a prior draw to replace it in place.
-    Returns the figure's id and its `::figure` directive.
+    `kind` is grouped_bars, stacked_bars, time_series, duration_curves,
+    energy_balance or cost_breakdown; `data` the kind's payload as the
+    instructions describe (a time_series entry may carry "variant", the
+    network or scenario it belongs to, drawn as its line style; any series
+    may carry "colour", a "#rrggbb" chosen for its meaning, and an
+    energy_balance "colours" by area name); `name` the anchor, `title` the
+    chart's heading. A refused call says what to fix;
+    pass the `figure_id` of a prior draw to replace it in place. Returns the
+    figure's id, its `::figure` directive, `notes` on what the template did
+    to the data and the kind's `guidance`.
     """
     deps = ctx.deps
     result = await draw_figure_impl(

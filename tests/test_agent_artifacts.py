@@ -1,4 +1,4 @@
-"""Artifact back-channel: report.md, specs.yaml, bundle.yaml over turn tokens."""
+"""Artifact back-channel: specs.yaml and bundle.yaml over turn tokens."""
 
 import uuid
 from pathlib import Path
@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
-    AgentSession,
     Project,
     ProjectMember,
     ProjectRole,
@@ -20,31 +19,14 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.referee.report import report_scaffold
-from pypsa_app.backend.services.figure_bundles import (
-    FigureMeta,
-    create_bundle,
-    figure_directive,
-)
 from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
     project_dir,
-    read_report_file,
     session_dir,
     submission_file_relpath,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
-from tests.test_figure_bundles import VALID_FIGURE_JSON
-
-
-def _report_text(db: Session, project: Project, session: AgentSession) -> str:
-    """The session's report row's current markdown, refreshed from the db."""
-    db.refresh(session)
-    assert session.report_id is not None
-    return read_report_file(project, session.report_id)
-
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -137,24 +119,6 @@ def _edit(
     )
 
 
-def test_get_report_returns_scaffold_and_creates_no_report_row(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    r = _get(agent_client, token, "report.md")
-
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["name"] == "report.md"
-    assert body["content"] == report_scaffold()
-    db.refresh(session)
-    assert session.report_id is None
-
-
 def test_get_specs_scaffolds_and_creates_session_dir(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -193,24 +157,6 @@ def test_get_unknown_artifact_name_is_422(
     r = _get(agent_client, token, "not-an-artifact.txt")
 
     assert r.status_code == 422
-
-
-def test_put_corrupted_report_returns_failing_verdict_but_persists(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    r = _put(agent_client, token, "report.md", "not a valid report at all")
-
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["name"] == "report.md"
-    findings = body["verdict"]["findings"]
-    assert any(f["level"] == "fail" for f in findings)
-    assert _report_text(db, project, session) == "not a valid report at all"
 
 
 def test_put_valid_specs_returns_zero_fails(
@@ -254,9 +200,9 @@ def test_edit_ambiguous_old_string_is_422(
     materialize(project)
     token, _session = mint_turn(db, user, project)
     content = "line one\nline one\n"
-    _put(agent_client, token, "report.md", content)
+    _put(agent_client, token, "specs.yaml", content)
 
-    r = _edit(agent_client, token, "report.md", "line one", "line two")
+    r = _edit(agent_client, token, "specs.yaml", "line one", "line two")
 
     assert r.status_code == 422
     assert "not unique" in r.json()["detail"]
@@ -269,9 +215,9 @@ def test_edit_not_found_old_string_is_422(
     project = _add_project(db, user)
     materialize(project)
     token, _session = mint_turn(db, user, project)
-    _put(agent_client, token, "report.md", "hello\n")
+    _put(agent_client, token, "specs.yaml", "hello\n")
 
-    r = _edit(agent_client, token, "report.md", "does-not-exist", "x")
+    r = _edit(agent_client, token, "specs.yaml", "does-not-exist", "x")
 
     assert r.status_code == 422
     assert "not found" in r.json()["detail"]
@@ -284,50 +230,33 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
     project = _add_project(db, user)
     materialize(project)
     token, session = mint_turn(db, user, project)
-    _put(agent_client, token, "report.md", "hello world\n")
+    _put(agent_client, token, "specs.yaml", "hello world\n")
 
-    r = _edit(agent_client, token, "report.md", "hello", "goodbye")
+    r = _edit(agent_client, token, "specs.yaml", "hello", "goodbye")
 
     assert r.status_code == 200, r.text
-    assert _report_text(db, project, session) == "goodbye world\n"
+    assert (
+        session_dir(project, session.id) / "specs.yaml"
+    ).read_text() == "goodbye world\n"
 
 
-def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_project(
+def test_specs_is_readable_and_writable_on_an_unmaterialized_provisioned_project(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No clone has ever been materialized, but the session (created at
-    session-create) is all report.md/specs.yaml need. Reading report.md
-    creates no report row, writing it does."""
+    """No clone has ever been materialized, but the session dir (created at
+    session-create) is all specs.yaml needs."""
     user = add_user(db)
     project = _add_project(db, user)
     token, session = mint_turn(db, user, project)
 
-    r = _get(agent_client, token, "report.md")
+    r = _get(agent_client, token, "specs.yaml")
 
     assert r.status_code == 200, r.text
-    db.refresh(session)
-    assert session.report_id is None
 
-    r = _put(agent_client, token, "report.md", "hello\n")
+    r = _put(agent_client, token, "specs.yaml", "hello\n")
 
     assert r.status_code == 200, r.text
-    assert _report_text(db, project, session) == "hello\n"
-
-
-def test_put_report_with_bad_ref_carries_refs_unresolvable(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-    content = "<!-- refs: regulation.csv DE-does-not-exist -->\n"
-
-    r = _put(agent_client, token, "report.md", content)
-
-    assert r.status_code == 200, r.text
-    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
-    assert "refs-unresolvable" in codes
+    assert (session_dir(project, session.id) / "specs.yaml").read_text() == "hello\n"
 
 
 def _check(agent_client: TestClient, token: str, stage: str | None = None):
@@ -339,7 +268,7 @@ def _check(agent_client: TestClient, token: str, stage: str | None = None):
     )
 
 
-def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
+def test_check_at_scoping_scaffolds_specs_and_passes(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -354,10 +283,8 @@ def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
     assert body["stage"] == "scoping"
     assert body["run_prefixes"] == []
     assert body["passed"] is True
-    assert not any(f["level"] == "fail" for f in body["report"]["findings"])
+    assert "report" not in body
     assert not any(f["level"] == "fail" for f in body["specs"]["findings"])
-    db.refresh(session)
-    assert session.report_id is None
     assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
@@ -374,17 +301,13 @@ def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["passed"] is False
-    report_fail_codes = {
-        f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
-    }
     specs_fail_codes = {
         f["code"] for f in body["specs"]["findings"] if f["level"] == "fail"
     }
-    assert report_fail_codes
     assert "key-missing" in specs_fail_codes
 
 
-def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
+def test_check_post_oracle_lists_the_settled_runs(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -403,56 +326,10 @@ def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
     db.add(run)
     db.commit()
 
-    create_session_dir(project, session.id)
-    figure_id = create_bundle(
-        project,
-        figure_json=VALID_FIGURE_JSON,
-        script="",
-        meta=FigureMeta(
-            title="Result",
-            networks="custom",
-            session_id=session.id,
-            anchor="fig-result",
-        ),
-    )
-    # A full scaffold keeps every other figure's anchor in place, so only
-    # "result" (its directive pasted below) names a real bundle. The other
-    # three required figures stay unanchored and fail on their own. The
-    # report text lands on the session's report row, the chart in the
-    # project's figure bundles.
-    report_text = report_scaffold(title="Study").replace(
-        "<!-- z:fig-result -->\n",
-        f"<!-- z:fig-result -->\n{figure_directive(figure_id)}\n",
-    )
-    _put(agent_client, token, "report.md", report_text)
-
     r = _check(agent_client, token, "post-oracle")
 
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["run_prefixes"] == [str(run.id)]
-    report_fail_codes = {
-        f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
-    }
-    # The directive names a bundle of the project, so "result" itself
-    # passes. Results still fails overall because its other three required
-    # figures are missing.
-    assert "figure-result" not in report_fail_codes
-    assert "figure-capacity-map" in report_fail_codes
-    assert body["passed"] is False
-
-    # A directive naming no bundle of the project fails its slot.
-    _put(
-        agent_client,
-        token,
-        "report.md",
-        report_text.replace(figure_id, "f" * 32),
-    )
-    r = _check(agent_client, token, "post-oracle")
-    unknown_fail_codes = {
-        f["code"] for f in r.json()["report"]["findings"] if f["level"] == "fail"
-    }
-    assert "figure-result" in unknown_fail_codes
+    assert r.json()["run_prefixes"] == [str(run.id)]
 
 
 def test_check_post_oracle_without_bundle_run_has_no_run_prefixes(
@@ -491,29 +368,6 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     stranger = add_user(db)
     forged_token = mint_turn_token(stranger.id, turn.id)
 
-    r = _get(agent_client, forged_token, "report.md")
+    r = _get(agent_client, forged_token, "specs.yaml")
 
     assert r.status_code == 401
-
-
-def test_put_report_is_judged_at_pre_bundle_once_the_specs_is_settled(
-    agent_client: TestClient, db: Session
-) -> None:
-    """A settled specs moves the session on: the scaffold now fails its slots."""
-    from pypsa_app.backend.referee.report import report_scaffold
-    from tests.test_referee_specs import GOOD_SPECS
-
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-
-    before = _put(agent_client, token, "report.md", report_scaffold())
-    _put(agent_client, token, "specs.yaml", GOOD_SPECS)
-    after = _put(agent_client, token, "report.md", report_scaffold())
-
-    assert not any(f["level"] == "fail" for f in before.json()["verdict"]["findings"])
-    codes = {
-        f["code"] for f in after.json()["verdict"]["findings"] if f["level"] == "fail"
-    }
-    assert "prose-missing" in codes or any(c.startswith("prose-") for c in codes)

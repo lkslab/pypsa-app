@@ -3,9 +3,10 @@
 The knowledge base is the zygon-knowledge tree, shipped inside the `pypsa_app`
 package as the `knowledge` submodule, so the gitlink is its version pin.
 `topics/`, `carriers/<book>/`, `methods/` and `data_quality/<model>/` hold the
-YAML cards this module reads, next to the `policy/` and
-`basemaps/` trees other modules read. This module turns a slug into one parsed
-card.
+YAML cards this module reads, `toymodels/` the playground's toy models (an
+index, then per model a card, the code, the solved numbers and figure.json
+charts), next to the `policy/` and `basemaps/` trees other modules read. This
+module turns a slug into one parsed card.
 
 Everything is a pure function of a root directory, so the retrieval tools
 built on top can be tested against a handful of fixture files. Cards are
@@ -286,3 +287,83 @@ def _read(path: Path) -> dict[str, Any] | None:
         msg = f"The knowledge card '{path.name}' is malformed and cannot be read"
         raise KnowledgeError(msg) from exc
     return doc if isinstance(doc, dict) else None
+
+
+# --- toy models -------------------------------------------------------------
+
+_NO_TOYMODELS = (
+    "The toy models are missing from this installation. "
+    "Tell the user the playground cannot open its models here."
+)
+
+
+def toymodels_dir(root: Path) -> Path:
+    """The directory the toy models live in, or the missing-installation error."""
+    toymodels = root / "toymodels"
+    if not (toymodels / "index.yaml").is_file():
+        raise KnowledgeError(_NO_TOYMODELS)
+    return toymodels
+
+
+def toymodel_index(root: Path) -> list[dict[str, Any]]:
+    """The rows of `toymodels/index.yaml`, in the order the index lists them.
+
+    Each row carries the model's id, title, summary, concepts, the questions
+    it answers, its figures (id and what each shows), the ids of its headline
+    numbers, its runtime and the models it builds on.
+    """
+    doc = _read(toymodels_dir(root) / "index.yaml")
+    rows = doc.get("models") if doc else None
+    if not isinstance(rows, list):
+        msg = "The toy model index is malformed and cannot be read"
+        raise KnowledgeError(msg)
+    return [row for row in rows if isinstance(row, dict) and row.get("id")]
+
+
+def locate_toymodel(root: Path, slug: str) -> tuple[dict[str, Any], Path]:
+    """One toy model's card plus the file it came from; a miss names the index."""
+    base = toymodels_dir(root)
+    hit = _first(base, base / slug / "card.yaml")
+    if hit is None:
+        msg = f"No toy model '{slug}'; call list_toy_models"
+        raise KnowledgeError(msg)
+    return hit
+
+
+def load_toymodel(root: Path, slug: str) -> dict[str, Any]:
+    """One toy model's card."""
+    return locate_toymodel(root, slug)[0]
+
+
+def toymodel_results(root: Path, slug: str) -> dict[str, Any]:
+    """The toy model's generated `results.yaml`: `numbers` and run `meta`.
+
+    Empty when the model has not been run (no results file), never an error:
+    the card still explains the model.
+    """
+    base = toymodels_dir(root)
+    hit = _first(base, base / slug / "results.yaml")
+    return hit[0] if hit is not None else {}
+
+
+def toymodel_code(root: Path, slug: str) -> str:
+    """The toy model's `model.py`, verbatim."""
+    base = toymodels_dir(root)
+    path = base / slug / "model.py"
+    if not _within(base, path) or not path.is_file():
+        msg = f"No toy model '{slug}'; call list_toy_models"
+        raise KnowledgeError(msg)
+    return path.read_text(encoding="utf-8")
+
+
+def toymodel_figure(root: Path, slug: str, figure_id: str) -> bytes:
+    """The committed `figures/<figure_id>.json` of a toy model, as bytes."""
+    base = toymodels_dir(root)
+    path = base / slug / "figures" / f"{figure_id}.json"
+    if not _within(base, path) or not path.is_file():
+        msg = (
+            f"Toy model '{slug}' has no figure '{figure_id}'; "
+            "open_toy_model lists its figures"
+        )
+        raise KnowledgeError(msg)
+    return path.read_bytes()

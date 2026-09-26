@@ -16,8 +16,10 @@ import pytest
 from pypsa_app.backend.services.agent.figure_templates import draw
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
+    _drop_small,
     _flow_edges,
     _sankey_links,
+    _scope_flows,
     capacity_bars_data,
     capacity_compare_data,
     capacity_map_data,
@@ -30,6 +32,7 @@ from pypsa_app.backend.services.agent.network_charts import (
     sector_of,
 )
 from pypsa_app.backend.services.record import has_results, write_network_record
+from pypsa_app.backend.services.statistics.geo import UnknownBusCarrierError
 from tests.helpers.networks import solved
 
 if TYPE_CHECKING:
@@ -552,3 +555,186 @@ def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
     }
     assert payload.notes[0] == "mass carriers left out, not energy: co2 (t_co2)"
     draw("sankey", payload.data)
+
+
+def _gas_network() -> pypsa.Network:
+    """Gas in the middle of a sector-coupled corner: a fossil well and a
+    biogas upgrader supply it, a CCGT, a boiler and an SMR draw from it, and
+    a Sabatier paid to run turns the SMR's hydrogen back into gas, so H2 is
+    on both sides of the gas bus."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add(
+        "Carrier",
+        ["gas", "biogas", "AC", "rural heat", "H2", "biogas to gas", "CCGT"],
+    )
+    n.add("Carrier", ["gas boiler", "SMR", "Sabatier", "electricity", "H2 demand"])
+    # Bus and member names apart from carrier names: the record suffixes a clash.
+    n.add("Bus", "EU gas", carrier="gas")
+    n.add("Bus", "EU biogas", carrier="biogas")
+    n.add("Bus", "a", carrier="AC")
+    n.add("Bus", "h", carrier="rural heat")
+    n.add("Bus", "EU H2", carrier="H2")
+    n.add("Generator", "gas well", bus="EU gas", carrier="gas", p_nom=1e5)
+    n.generators.loc["gas well", "marginal_cost"] = 10.0
+    n.add("Generator", "digester", bus="EU biogas", carrier="biogas", p_nom=1e3)
+    n.generators.loc["digester", "marginal_cost"] = 5.0
+    n.add(
+        "Link",
+        "upgrader",
+        bus0="EU biogas",
+        bus1="EU gas",
+        carrier="biogas to gas",
+        p_nom=1e3,
+        efficiency=1.0,
+    )
+    n.add("Link", "ccgt", bus0="EU gas", bus1="a", carrier="CCGT", p_nom=1e5)
+    n.links.loc["ccgt", "efficiency"] = 0.5
+    n.add("Link", "boiler", bus0="EU gas", bus1="h", carrier="gas boiler", p_nom=1e4)
+    n.links.loc["boiler", "efficiency"] = 0.9
+    n.add("Link", "smr", bus0="EU gas", bus1="EU H2", carrier="SMR", p_nom=1e4)
+    n.links.loc["smr", "efficiency"] = 0.7
+    n.add(
+        "Link",
+        "sabatier",
+        bus0="EU H2",
+        bus1="EU gas",
+        carrier="Sabatier",
+        p_nom=2e3,
+        efficiency=0.8,
+        marginal_cost=-50.0,
+    )
+    n.add("Load", "demand", bus="a", carrier="electricity", p_set=2e4)
+    n.add("Load", "heat demand", bus="h", carrier="rural heat", p_set=1e3)
+    n.add("Load", "hydrogen demand", bus="EU H2", carrier="H2 demand", p_set=500.0)
+    return n
+
+
+def test_energy_flows_scoped_to_a_carrier_keep_its_neighbourhood_only(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "gas"
+    write_network_record(solved(_gas_network()), path)
+
+    payload = energy_flows_data(path, "gas")
+
+    edges = {
+        (link["source"], link["target"]): link["value"]
+        for link in payload.data["links"]
+    }
+    # Sources and uses with one hop beyond each; the H2 bus, fed by the SMR
+    # and feeding the Sabatier, is drawn twice instead of closing a loop.
+    # The electricity, heat and hydrogen loads are outside the picture.
+    assert set(edges) == {
+        ("gas supply", "gas"),
+        ("biogas", "biogas to gas"),
+        ("biogas to gas", "gas"),
+        ("from H2", "Sabatier"),
+        ("Sabatier", "gas"),
+        ("gas", "CCGT"),
+        ("CCGT", "electricity"),
+        ("gas", "gas boiler"),
+        ("gas boiler", "rural heat"),
+        ("gas", "SMR"),
+        ("SMR", "to H2"),
+    }
+    assert edges["gas", "CCGT"] == pytest.approx(0.08)
+    assert edges["CCGT", "electricity"] == pytest.approx(0.04)
+    assert edges["biogas to gas", "gas"] == pytest.approx(0.002)
+    assert edges["from H2", "Sabatier"] == pytest.approx(0.004)
+    # Links carry three decimals of a TWh.
+    assert edges["Sabatier", "gas"] == pytest.approx(0.0032, abs=5e-4)
+    assert edges["SMR", "to H2"] == pytest.approx(0.005)
+    assert payload.summary["bus_carrier"] == "gas"
+    # What the CCGT, the boiler and the SMR draw over two hours.
+    assert payload.summary["supply_twh"] == pytest.approx(0.0894, abs=1e-3)
+    assert set(payload.summary["sources"]) == {
+        "gas supply",
+        "biogas to gas",
+        "Sabatier",
+    }
+    assert set(payload.summary["uses"]) == {"CCGT", "gas boiler", "SMR"}
+    assert payload.summary["sources_from"] == {
+        "biogas to gas": {"biogas": pytest.approx(0.002)},
+        "Sabatier": {"from H2": pytest.approx(0.004)},
+    }
+    assert payload.summary["uses_into"] == {
+        "CCGT": {"electricity": pytest.approx(0.04)},
+        "gas boiler": {"rural heat": pytest.approx(0.002)},
+        "SMR": {"to H2": pytest.approx(0.005)},
+    }
+    assert payload.notes[:2] == [
+        "scoped to gas: 3 sources, 3 uses, one hop beyond each",
+        "H2 is on both sides, drawn as 'from H2' and 'to H2'",
+    ]
+    draw("sankey", payload.data)
+
+    # The electricity carriers fold into one focus.
+    power = energy_flows_data(path, "AC")
+    assert power.summary["bus_carrier"] == "electricity"
+    assert set(power.summary["sources"]) == {"CCGT"}
+    assert set(power.summary["uses"]) == {"electricity load"}
+    assert power.summary["sources_from"] == {"CCGT": {"gas": pytest.approx(0.08)}}
+
+    with pytest.raises(UnknownBusCarrierError, match="'heat' has no buses"):
+        energy_flows_data(path, "heat")
+
+
+def test_scope_flows_keep_one_hop_around_the_focus_and_draw_a_shared_bus_twice() -> (
+    None
+):
+    flows = {
+        ("gas supply", "gas"): 10.0,
+        ("biogas", "biogas to gas"): 2.0,
+        ("biogas to gas", "gas"): 2.0,
+        ("biogas", "biogas CHP"): 1.0,  # the biogas bus's other use: out
+        ("gas store discharging", "gas"): 1.0,
+        ("gas", "gas store charging"): 1.2,
+        ("gas", "gas for industry"): 3.0,  # a namesake link: the chain ends
+        ("gas", "CCGT"): 6.0,
+        ("electricity", "CCGT"): 0.1,  # a user's other input: out
+        ("CCGT", "electricity"): 3.0,
+        ("gas", "SMR"): 2.0,
+        ("SMR", "H2"): 1.4,
+        ("H2", "Sabatier"): 0.5,
+        ("Sabatier", "gas"): 0.4,
+        ("electricity", "electricity load"): 3.0,  # beyond the hop: out
+        ("onwind", "electricity"): 8.0,
+    }
+
+    scoped, twice = _scope_flows(flows, "gas")
+
+    assert twice == ["H2"]
+    assert scoped == {
+        ("gas supply", "gas"): 10.0,
+        ("biogas", "biogas to gas"): 2.0,
+        ("biogas to gas", "gas"): 2.0,
+        ("gas store discharging", "gas"): 1.0,
+        ("gas", "gas store charging"): 1.2,
+        ("gas", "gas for industry"): 3.0,
+        ("gas", "CCGT"): 6.0,
+        ("CCGT", "electricity"): 3.0,
+        ("gas", "SMR"): 2.0,
+        ("SMR", "to H2"): 1.4,
+        ("from H2", "Sabatier"): 0.5,
+        ("Sabatier", "gas"): 0.4,
+    }
+    with pytest.raises(ChartDataError, match="nothing supplies or draws coal"):
+        _scope_flows(flows, "coal")
+
+
+def test_drop_small_measures_every_edge_against_the_floor_when_given() -> None:
+    flows = {("a", "bus"): 10.0, ("bus", "b"): 0.06, ("b", "far"): 0.06}
+    supply = {"bus": 10.0, "far": 1000.0}
+
+    # By its own bus: b -> far is a sliver of far's supply, bus -> b is not.
+    kept, dropped, twh = _drop_small(flows, supply)
+    assert set(kept) == {("a", "bus"), ("bus", "b")}
+    assert (dropped, twh) == (1, 0.06)
+    # By one floor, the focus bus's share: the far hop stays in the picture.
+    kept, dropped, _ = _drop_small(flows, supply, floor=0.05)
+    assert set(kept) == set(flows)
+    assert dropped == 0
+    kept, dropped, _ = _drop_small(flows, supply, floor=0.1)
+    assert set(kept) == {("a", "bus")}
+    assert dropped == 2

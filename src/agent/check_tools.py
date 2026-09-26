@@ -1,12 +1,9 @@
 """The check_specs tool, a read-only self-check over specs.yaml.
 
-Thin wrapper over the artifacts/check back-channel, which judges both
-report.md and specs.yaml; `check_artifacts_impl` returns both verdicts
-with one flat fix list, `check_specs` hands the consultant the specs'
-share alone, since report.md is the report writer's and its findings are
-not the consultant's to fix. Visibility is gated on the session having a
-project with the study skill active, the same gate as the artifact and
-bundle tools.
+Thin wrapper over the artifacts/check back-channel, which judges
+specs.yaml; `check_artifacts_impl` returns the verdict with a flat fix
+list. Visibility is gated on the session having a project with the study
+skill active, the same gate as the artifact and bundle tools.
 """
 
 from typing import Any
@@ -44,7 +41,7 @@ def fail_lines(verdict: dict[str, Any]) -> list[str]:
 
 
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
-    """Run the report and specs checks at stage through the back-channel."""
+    """Run the specs check at stage through the back-channel."""
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/artifacts/check",
@@ -56,7 +53,7 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     if not response.is_success:
         return {"error": back_channel_error(response)}
     body: dict[str, Any] = response.json()
-    body["fix"] = fail_lines(body["report"]) + fail_lines(body["specs"])
+    body["fix"] = fail_lines(body["specs"])
     return body
 
 

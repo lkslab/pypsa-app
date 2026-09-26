@@ -4,7 +4,7 @@
 the harness can run before dispatch (structure, the overlay staged against
 the pinned commit, config-static with the cited method cards' entries
 folded in, the frame against the specs, extraction-static, the
-pre-bundle specs gate; report.md is the report writer's, never a gate),
+pre-bundle specs gate; Findings is never a gate),
 folds it the way upstream pypsa-eur runs several scenarios, stitches the
 overlay onto the checkout (`services/agent/overlay.py`: the cited methods'
 payload trees and the bundle's code, rule and data changes, the previous
@@ -227,8 +227,8 @@ def _gate(
     """Every static check a bundle must pass before it can be submitted, as
     a verdict: the parsed bundle (None when it does not parse), the merged
     findings, the specs text and the staged overlay. Nothing is written
-    or dispatched here. report.md is not gated: the interview settles a
-    study in specs.yaml alone, the report is written on request.
+    or dispatched here. Findings is not gated: the interview settles a
+    study in specs.yaml alone.
     """
     sdir = session_dir(project, session_id)
     text = read_session_artifact(project, session_id, "bundle.yaml")

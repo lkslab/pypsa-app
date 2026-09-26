@@ -5,10 +5,9 @@ itself. It hands the settled submission's run id to the analyst, which
 reads where each scenario's network landed, computes the numbers with pypsa
 in the checkout, has the app draw each results chart (or writes one as a
 `figure.json`, the chart contract the figure guide describes) and stores it
-as a project figure bundle under its report anchor, then returns the
-figures, the headline numbers and draft Results bullets. The consultant
-relays the numbers; the report writer picks the charts up by the anchor
-names they were drawn under and embeds their `::figure` directives.
+as a project figure bundle under its anchor name, then returns the
+figures, each with a headline and a gist, and the headline numbers. The
+consultant relays the numbers and files the charts in Findings.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 tool call forwarded to the outer stream tagged "results_analyst". Each drawn
@@ -36,8 +35,8 @@ from agent.workdir import (
 
 _RESULTS_METHOD = """\
 You chart the results of one settled scenario set and return a typed
-brief. You never talk to the user and never write the report; the
-consultant relays your numbers and the report writer embeds your charts.
+brief. You never talk to the user; the consultant relays your numbers
+and files your charts in Findings.
 
 Call get_scenarios first: the set is one run carrying every scenario, and
 it lists each scenario with its verdict and its solved network (a path
@@ -72,7 +71,7 @@ draw_figure(kind, data, name, title, caption): the layout, colours and
 display names are the app's, you hand over the data. name is the anchor
 exactly, title a short chart heading, caption one line naming the
 scenario(s) and the quantity. Each draw returns the figure's id and its
-`::figure` directive, the line the report writer embeds. A refused call
+`::figure` directive. A refused call
 names what to fix; a re-draw with the returned figure_id replaces the
 chart in place. The four, in this order:
 1. fig-result, kind grouped_bars: with more than one scenario, the
@@ -180,9 +179,11 @@ reported in gaps, not faked.
 
 headline_numbers holds the figures your scripts printed, keyed plainly;
 with several scenarios, lead with the deltas against the reference
-scenario, named. draft_bullets are three to six plain-language bullets,
-each one number or comparison, under twenty words, for the Results
-section. plain_summary is two to four sentences for a lay reader.
+scenario, named. Each figure carries a headline (the finding in plain
+words, under ten: what the chart shows that matters) and a gist (one
+clause, under twenty words, with the number behind it); the consultant
+files them in Findings as they are. plain_summary is two to four
+sentences for a lay reader.
 """
 
 RESULTS_INSTRUCTIONS = _RESULTS_METHOD + "\n" + FIGURE_GUIDE
@@ -202,9 +203,13 @@ class ResultFigure(BaseModel):
     # fig-extra for a chart the user asked for after the series.
     anchor: str
     figure_id: str
-    # The `::figure{id="..."}` line the report writer embeds.
+    # The `::figure{id="..."}` line that embeds the chart.
     directive: str = ""
     caption: str
+    # What Findings shows above the chart: the finding in plain words, and
+    # the clause with the number behind it.
+    headline: str = ""
+    gist: str = ""
     numbers: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -216,7 +221,6 @@ class ResultsBrief(BaseModel):
     scenarios: list[str] = Field(default_factory=list)
     figures: list[ResultFigure] = Field(default_factory=list)
     headline_numbers: dict[str, Any] = Field(default_factory=dict)
-    draft_bullets: list[str] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     plain_summary: str
 
@@ -325,7 +329,7 @@ async def draw_figure(  # noqa: PLR0913, PLR0917 the model passes keywords
     chart's heading. A refused call says what to fix. Pass the `figure_id`
     of a prior draw to replace it in place, and `regions_file` (a GeoJSON
     under .pypsa-app/charts/) for a capacity map's regions. Returns the
-    figure's id and the `::figure` directive the report embeds.
+    figure's id and its `::figure` directive.
     """
     deps = ctx.deps
     result = await draw_figure_impl(
@@ -358,8 +362,8 @@ async def attach_figure(
     fig-dispatch-weeks, or fig-extra), `title` the chart's heading. A
     rejected chart lists every finding with its JSON path and the fix;
     rewrite the file and attach again, passing the `figure_id` of a prior
-    attach to replace it in place. Returns the figure's id and the
-    `::figure` directive the report embeds.
+    attach to replace it in place. Returns the figure's id and its
+    `::figure` directive.
     """
     deps = ctx.deps
     result = await attach_chart_impl(deps.turn, path, name, title, caption, figure_id)

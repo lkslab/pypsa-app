@@ -77,7 +77,7 @@ def test_landing_state_carries_the_specs_once_scaffolded(
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
     create_session_dir(project, session.id)
-    ensure_specs(db, session)
+    ensure_specs(session)
 
     state = landing_state(db, project, session.id)
 

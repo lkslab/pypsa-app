@@ -57,7 +57,7 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     db.add(session)
     db.flush()
     create_session_dir(project, session.id)
-    ensure_specs(db, session)
+    ensure_specs(session)
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()

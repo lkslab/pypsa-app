@@ -3,8 +3,8 @@
 The analysts' draw tools hand over numbers and a kind; the template lays the
 chart out, the validator checks it, and it lands as a bundle under
 `.pypsa-app/figures/<id>/` with an empty `generate.py` (nothing to rerun,
-`meta.regenerable` False) and the report anchor it was drawn under in its
-meta, so chat and the report reference it by one `::figure{id="..."}`
+`meta.regenerable` False) and the anchor name it was drawn under in its
+meta, so chat and Findings reference it by one `::figure{id="..."}`
 directive. A capacity map's regions are the GeoJSON the analyst wrote under
 the session's chart dir, loaded here so the numbers in the tool call stay
 small.
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.agent.figure_templates import (
     FigureTemplateError,
-    draw,
+    draw_with_notes,
 )
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
@@ -111,8 +111,9 @@ def draw_and_store(  # noqa: PLR0913
     regions_file: str | None,
     networks: list[uuid.UUID] | None = None,
     kind_label: str | None = None,
-) -> tuple[str, FigureMeta]:
-    """The template's figure, validated, stored as a bundle: its id and meta.
+) -> tuple[str, FigureMeta, list[str]]:
+    """The template's figure, validated, stored as a bundle: its id, meta and
+    the template's notes on what it did to the data (a unit scaled, say).
 
     `kind` picks the template; `kind_label` is what the meta records when the
     caller's own vocabulary differs (a network figure's `cost_compare` drawn
@@ -121,11 +122,11 @@ def draw_and_store(  # noqa: PLR0913
     payload = dict(data)
     if regions_file:
         payload["regions"] = _load_regions(project, regions_file)
-    figure = draw(kind, payload)
-    return store_drawn_figure(
+    drawn = draw_with_notes(kind, payload)
+    stored_id, meta = store_drawn_figure(
         project,
         session_id=session_id,
-        figure_json=json.dumps(figure).encode(),
+        figure_json=json.dumps(drawn.figure).encode(),
         title=title,
         caption=caption,
         anchor=anchor,
@@ -133,3 +134,4 @@ def draw_and_store(  # noqa: PLR0913
         networks=networks,
         figure_id=figure_id,
     )
+    return stored_id, meta, drawn.notes

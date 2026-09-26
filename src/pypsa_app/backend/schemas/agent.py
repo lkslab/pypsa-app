@@ -4,8 +4,9 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agent.contract import skill_targets
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
@@ -252,14 +253,27 @@ class AgentSessionResponse(BaseModel):
     subagent_name: str | None = None
     parent_message_id: UUID | None = None
     parent_session_id: UUID | None = None
+    # The session's Findings report, created by the first finding added.
+    report_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM, every currently armed monitor on this
     # session. Kept separate from the ORM's own ``monitor_rows`` relationship
     # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
     monitors: list[MonitorResponse] = Field(default_factory=list)
+    # The skills this session may be moved to from its current one
+    # (`agent.skills.TRANSITIONS`), null meaning the main mode; what the
+    # composer's slash menu offers. Filled from ``active_skill`` on
+    # validation, so an ORM row and a hand-built response agree.
+    skill_options: list[str | None] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _fill_skill_options(self) -> "AgentSessionResponse":
+        if not self.skill_options:
+            self.skill_options = skill_targets(self.active_skill)
+        return self
 
 
 class AgentSessionCreate(BaseModel):
@@ -290,16 +304,29 @@ class AgentSessionUpdate(BaseModel):
     instructions: str | None = Field(default=None, max_length=64_000)
 
 
-class SkillActivate(BaseModel):
-    """Activate a skill, validated against the registry (`is_known_skill`),
-    never a hardcoded set, so a future skill slots in without a schema change.
+class SkillSet(BaseModel):
+    """Move the session to a skill, null for the skill-less main mode.
+
+    Validated against the registry (`is_known_skill`) and the transition
+    table (`is_transition`), never a hardcoded set, so a future skill slots
+    in without a schema change.
     """
 
-    skill: str = Field(min_length=1, max_length=64)
+    skill: str | None = Field(default=None, max_length=64)
+
+
+class AgentSkillSet(SkillSet):
+    """The model-proposed move, with the closing playground's own summary
+    for the handover note: what was covered, the toy models used, and the
+    topic card the study should scope from."""
+
+    concepts: list[str] = Field(default_factory=list, max_length=20)
+    toy_models: list[str] = Field(default_factory=list, max_length=20)
+    suggested_topic: str | None = Field(default=None, max_length=64)
 
 
 class AgentSkillActivatedResponse(BaseModel):
-    active_skill: str
+    active_skill: str | None
 
 
 class AgentSessionAdminResponse(BaseModel):
@@ -345,16 +372,6 @@ class AgentMessageCreate(BaseModel):
 
 class TurnStartedResponse(BaseModel):
     message_id: UUID
-
-
-class AgentReportCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    markdown: str = Field(max_length=200_000)
-
-
-class AgentReportCreatedResponse(BaseModel):
-    report_id: UUID
-    name: str
 
 
 class AgentRunCreate(BaseModel):
@@ -475,12 +492,20 @@ class AgentNetworkListed(BaseModel):
 
 
 class AgentStatisticSpec(BaseModel):
-    """One statistic of a batch, keyed by the caller; `resample` a pandas rule."""
+    """One statistic of a batch, keyed by the caller; `resample` a pandas rule.
+
+    `drop` leaves the listed carriers' rows out; `groups` sums the rows into
+    named groups by carrier, or, as `"use_sector"`, into the sector each
+    carrier serves on the `bus_carrier` the parameters name (its consumers,
+    with the fuel's own transport, storage and supply left out).
+    """
 
     key: str = Field(min_length=1, max_length=64)
     statistic: StatisticName
     parameters: dict[str, Any] = Field(default_factory=dict)
     resample: str | None = Field(default=None, max_length=8)
+    drop: list[str] | None = Field(default=None, max_length=200)
+    groups: dict[str, list[str]] | Literal["use_sector"] | None = None
 
 
 class AgentNetworkStatisticsRequest(BaseModel):
@@ -518,7 +543,8 @@ class AgentNetworkFigureRequest(BaseModel):
     caption: str = Field(default="", max_length=2000)
     # An existing figure bundle of this project to replace in place.
     figure_id: str | None = None
-    # The bus carrier a capacity chart or the dispatch reads; AC when unset.
+    # The bus carrier a capacity chart or the dispatch reads (AC when unset), or
+    # the one energy_flows scopes to; a kind refuses one it does not read.
     bus_carrier: str | None = Field(default=None, max_length=64)
     quantity: Literal["installed", "optimal"] = "installed"
     # A pandas rule for the dispatch's time axis; chosen by the app when unset.
@@ -617,7 +643,11 @@ class AgentDrawnFigureResponse(AgentFigureBundleResponse):
     caption: str = ""
     kind: str
     summary: dict[str, Any] = Field(default_factory=dict)
+    # What the template did to the data (a unit scaled, a flat series).
     notes: list[str] = Field(default_factory=list)
+    # The kind's own styling judgement, for the model to read while this
+    # kind is what it draws; empty for a kind without one.
+    guidance: str = ""
 
 
 class AgentNetworkFigureResponse(AgentDrawnFigureResponse):
@@ -769,11 +799,10 @@ class AgentWorkflowConfigsResponse(BaseModel):
 
 
 class AgentArtifactCheckResponse(BaseModel):
-    """The report and specs checks' verdicts at one stage of the harness."""
+    """The specs check's verdict at one stage of the harness."""
 
     stage: Stage
     run_prefixes: list[str]
-    report: Verdict
     specs: Verdict
     passed: bool
 

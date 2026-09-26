@@ -10,6 +10,7 @@ import pytest
 
 from agent.bob import agent_for, bob_agent
 from agent.deps import TurnDeps
+from agent.playground import playground_agent
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.tools import agent as consultant
 from tests.helpers.agent import tool_names
@@ -24,7 +25,6 @@ STUDY_TOOLS = {
     "submit_bundle",
 }
 
-# save_report is the chat session's report writer and hides once a project is set.
 ALWAYS_ON_TOOLS = {"list_networks", "create_workspace", "list_workflow_configs"}
 
 
@@ -45,8 +45,10 @@ async def http():
 
 
 def test_the_turn_agent_follows_the_active_skill() -> None:
-    """The consultant runs the study; every other turn is Bob's."""
+    """The consultant runs the study, the playground agent the playground;
+    every other turn is Bob's."""
     assert agent_for("study") is consultant
+    assert agent_for("playground") is playground_agent
     assert agent_for(None) is bob_agent
     assert agent_for("other") is bob_agent
 
@@ -59,14 +61,18 @@ BOB_PROJECT_TOOLS = {
     "workspace_status",
     "monitor",
     "query_network",
-    "list_plots",
-    "render_plot",
     "plot_network",
-    "compile_report",
+    "add_finding",
+    "replace_finding",
+    "remove_finding",
+    "list_findings",
 }
 NEVER_BOBS = STUDY_TOOLS | {
+    # The report page's plot registry: a chart Bob would draw himself, past
+    # the analyst and the figure templates.
+    "list_plots",
+    "render_plot",
     "diagnose_run",
-    "save_report",
     "promote_network",
     "attach_figure",
     "show_assumptions",
@@ -97,7 +103,7 @@ async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) 
 async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    """A project, no exec, any stage: the network analyst, the report writer
+    """A project, no exec, any stage: the network analyst, the Findings tools
     and the clone tools; nothing that reads the checkout or a run."""
     deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project

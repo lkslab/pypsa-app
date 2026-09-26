@@ -42,14 +42,14 @@ class AgentFigureBundleCreate(BaseModel):
     caption: str | None = Field(default=None, max_length=2000)
     source: str | None = Field(default=None, max_length=2000)
     networks: list[UUID] = Field(default_factory=list)
-    # The report anchor the chart belongs at, when it was drawn for one.
+    # The chart's name label (an analyst's anchor), when it was drawn under one.
     anchor: str | None = Field(default=None, max_length=255)
     kind: str | None = Field(default=None, max_length=64)
 
 
 class AgentFigureBundleResponse(BaseModel):
     """A bundle as the agent's tools get it back: the id, the project it
-    lives in, its title and the `::figure{...}` line a report embeds."""
+    lives in, its title and the `::figure{...}` line that embeds it."""
 
     figure_id: str
     project_id: UUID
@@ -58,7 +58,7 @@ class AgentFigureBundleResponse(BaseModel):
 
 
 class AgentFigureBundleListed(AgentFigureBundleResponse):
-    """One of a session's bundles, as the report writer lists them: the
+    """One of a session's bundles, as the session lists them: the
     anchor it was drawn under is how the writer matches it to a slot."""
 
     caption: str | None = None

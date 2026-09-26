@@ -67,11 +67,15 @@ def test_refused_variants_are_the_cycle_and_the_hourly_year() -> None:
     ]
 
     assert [(r[0], r[1]) for r in refused] == [
+        ("fig-result", "Periods as groups, refused"),
         ("fig-energy-flows", "A cycle"),
         ("fig-dispatch-weeks", "An hourly year"),
+        ("fig-time-series", "Seven lines, refused"),
     ]
-    assert "electricity -> battery -> electricity" in refused[0][2]
-    assert "8760 snapshots" in refused[1][2]
+    assert "24 categories read as periods (Jan · today" in refused[0][2]
+    assert "Bar chart guidance" in refused[0][2]
+    assert "electricity -> battery -> electricity" in refused[1][2]
+    assert "8760 snapshots" in refused[2][2]
 
 
 def _row(name: str) -> dict:
@@ -165,7 +169,7 @@ def test_energy_flows_curtailment_leaves_the_renewables_and_the_subsets_draw() -
         "Heat supply only",
         "Aviation fuel only",
         "A cycle",
-        "One dominant link",
+        "One carrier's part",
     ]
     large = row["variants"][1]["spec"]["option"]["series"][0]["links"]
     sources = {link["source"] for link in large if link["target"] == "curtailment"}
@@ -229,17 +233,42 @@ def test_time_series_cover_a_week_and_a_resampled_year_with_a_band() -> None:
     row = _gallery_row("fig-time-series")
 
     assert [v["label"] for v in row["variants"]] == [
+        "Three uses in two networks, by line style",
+        "Seven lines, refused",
         "One bus, one hourly week",
         "Three scenarios, one week",
-        "Five country buses, one week",
         "A year of daily means with the daily range",
         "A scarcity spike and negative hours",
     ]
-    week = row["variants"][0]["spec"]
+    by_use, crowd = row["variants"][0], row["variants"][1]
+    lines = by_use["spec"]["option"]["series"]
+    assert [s["name"] for s in lines] == [
+        "Heat — today",
+        "Heat — 500",
+        "Industry — today",
+        "Industry — 500",
+        "Power — today",
+        "Power — 500",
+    ]
+    assert lines[0]["lineStyle"]["color"] == lines[1]["lineStyle"]["color"]
+    assert [s["lineStyle"]["color"] for s in lines[::2]] == [
+        "#c0392b",
+        "#4b5563",
+        "#1d4ed8",
+    ]
+    assert lines[1]["lineStyle"]["type"] == "dashed"
+    assert "type" not in lines[0]["lineStyle"]
+    assert "icon" not in by_use["spec"]["option"]["legend"]  # the dash shows
+    assert by_use["spec"]["option"]["yAxis"]["name"] == "GW"
+    assert "markLine" not in lines[0]
+    assert crowd["spec"] is None
+    assert "7 lines is over the 6" in crowd["error"]
+    assert "Line chart guidance" in crowd["error"]
+    week = row["variants"][2]["spec"]
     assert len(week["datasets"]["series"]["rows"]) == 168
     assert week["datasets"]["series"]["rows"][0][0] == "2013-01-14T00:00"
     assert [z["type"] for z in week["option"]["dataZoom"]] == ["inside"]
-    year = row["variants"][3]["spec"]
+    year = row["variants"][4]["spec"]
     assert len(year["datasets"]["series"]["rows"]) == 365
     assert [s["name"] for s in year["option"]["series"]] == [
         "DE",
@@ -247,7 +276,7 @@ def test_time_series_cover_a_week_and_a_resampled_year_with_a_band() -> None:
         "\u200bDE range",
     ]
     assert "legend" not in year["option"]  # one series; the band stays unlisted
-    spike = row["variants"][4]["spec"]
+    spike = row["variants"][5]["spec"]
     assert spike["option"]["series"][0]["markLine"]["data"] == [{"yAxis": 0}]
     assert max(r[1] for r in spike["datasets"]["series"]["rows"]) > 300
 

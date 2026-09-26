@@ -13,11 +13,11 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     figure_bundles,
     figures,
     files,
+    findings,
     monitors,
     network_analysis,
     networks,
     plots,
-    reports,
     runs,
     skills,
     subagents,
@@ -25,7 +25,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 )
 
 router = APIRouter()
-router.include_router(reports.router)
+router.include_router(findings.router)
 router.include_router(figures.router)
 router.include_router(figure_bundles.router)
 router.include_router(networks.router)

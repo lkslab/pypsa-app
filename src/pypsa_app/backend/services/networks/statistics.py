@@ -30,6 +30,98 @@ class NoResultsError(DomainError):
     status_code = 422
 
 
+class StatisticGroupsError(DomainError):
+    """`groups` or `drop` asked of a statistic whose rows carry no carrier level."""
+
+    status_code = 422
+
+
+# Below this share of the frame's absolute total, the carriers `groups` left
+# unlisted are dropped rather than kept as one "other" row.
+GROUP_OTHER_FLOOR = 0.01
+_OTHER = "other"
+_CARRIER = "carrier"
+
+
+def _carrier_level(frame: pd.DataFrame | pd.Series, what: str) -> int:
+    names = list(frame.index.names)
+    if _CARRIER not in names:
+        msg = (
+            f"{what} needs rows grouped by carrier (groupby='carrier'); "
+            "this answer has no carrier level"
+        )
+        raise StatisticGroupsError(msg)
+    return names.index(_CARRIER)
+
+
+def _with_carrier_level(
+    frame: pd.DataFrame | pd.Series, level: int, values: pd.Index
+) -> pd.DataFrame | pd.Series:
+    """The frame with its carrier level replaced, the other levels kept."""
+    index = frame.index
+    if isinstance(index, pd.MultiIndex):
+        arrays = [index.get_level_values(i) for i in range(index.nlevels)]
+        arrays[level] = values
+        return frame.set_axis(pd.MultiIndex.from_arrays(arrays, names=index.names))
+    return frame.set_axis(pd.Index(values, name=_CARRIER))
+
+
+def _row_abs(frame: pd.DataFrame | pd.Series) -> pd.Series:
+    values = frame.abs()
+    return values.sum(axis=1) if isinstance(values, pd.DataFrame) else values
+
+
+def _drop_carriers(
+    frame: pd.DataFrame | pd.Series, drop: list[str]
+) -> tuple[pd.DataFrame | pd.Series, list[str]]:
+    """Rows whose carrier is listed in `drop` removed, and a note saying so."""
+    level = _carrier_level(frame, "drop")
+    carriers = frame.index.get_level_values(level).astype(str)
+    dropped = sorted(set(carriers) & set(drop))
+    if not dropped:
+        return frame, []
+    kept = frame.loc[~carriers.isin(dropped)]
+    return kept, [f"dropped: {', '.join(dropped)}"]
+
+
+def _apply_groups(
+    frame: pd.DataFrame | pd.Series, groups: dict[str, list[str]]
+) -> tuple[pd.DataFrame | pd.Series, list[str]]:
+    """Rows summed into the named groups by carrier, other levels kept.
+
+    Carriers no group lists are summed into "other", kept when they hold
+    at least `GROUP_OTHER_FLOOR` of the frame's absolute total and dropped
+    otherwise; either way the note names them.
+    """
+    level = _carrier_level(frame, "groups")
+    of_carrier = {c: g for g, cs in groups.items() for c in cs}
+    carriers = frame.index.get_level_values(level).astype(str)
+    grouped = pd.Index([of_carrier.get(c, _OTHER) for c in carriers])
+    ungrouped = sorted({c for c in carriers if c not in of_carrier})
+    regrouped = _with_carrier_level(frame, level, grouped)
+    levels = list(range(regrouped.index.nlevels)) if regrouped.index.nlevels > 1 else 0
+    summed = regrouped.groupby(level=levels, sort=False).sum(min_count=1)
+    notes: list[str] = []
+    if ungrouped:
+        row_abs = _row_abs(summed)
+        is_other = summed.index.get_level_values(level).astype(str) == _OTHER
+        total = float(row_abs.sum())
+        share = float(row_abs[is_other].sum()) / total if total else 0.0
+        listing = ", ".join(ungrouped)
+        if share < GROUP_OTHER_FLOOR:
+            summed = summed.loc[~is_other]
+            notes.append(
+                f"{len(ungrouped)} carriers no group lists dropped ({listing}): "
+                f"{share:.1%} of the total"
+            )
+        else:
+            notes.append(
+                f"other holds the {len(ungrouped)} carriers no group lists "
+                f"({listing}): {share:.1%} of the total"
+            )
+    return summed, notes
+
+
 # The statistics an unsolved network answers: they read the installed
 # capacities, inputs, and nothing off the solve. Everything else reads the
 # dispatch or the optimised capacities, which an unsolved network lacks, and
@@ -64,18 +156,33 @@ def get_statistics(
     statistic: str,
     parameters: dict[str, Any],
     resample: str | None = None,
+    *,
+    drop: list[str] | None = None,
+    groups: dict[str, list[str]] | None = None,
 ) -> SerializedDataFrame:
     """Get statistics from network records (handles single or multiple networks).
 
-    `resample` is a pandas offset rule ("3h", "D") applied over the time
-    axis of a per-snapshot statistic (`aggregate_time=False`), averaging
-    each bin, so a caller bounded in what it can carry gets a coarser
-    series instead of the full one. Refused on a statistic without a
-    time axis, and on a results-based statistic of an unsolved network.
+    `drop` removes the rows of the listed carriers and `groups` sums the
+    rest into named groups by carrier (`{"Power": ["CCGT", "OCGT"], ...}`),
+    every other index level kept; both need a carrier level. `resample` is a
+    pandas offset rule ("3h", "D") applied over the time axis of a
+    per-snapshot statistic (`aggregate_time=False`), averaging each bin, so a
+    caller bounded in what it can carry gets a coarser series instead of the
+    full one. Refused on a statistic without a time axis, and on a
+    results-based statistic of an unsolved network. The answer carries the
+    distinct `carriers` of its carrier level and `notes` on what `drop` and
+    `groups` did.
     """
     require_results(record_paths, statistic)
     service = load_network_service(record_paths, use_cache=True)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
+    notes: list[str] = []
+    if drop:
+        stats_data, dropped = _drop_carriers(stats_data, drop)
+        notes += dropped
+    if groups:
+        stats_data, grouped = _apply_groups(stats_data, groups)
+        notes += grouped
     if resample:
         if not isinstance(stats_data, pd.DataFrame) or not isinstance(
             stats_data.columns, pd.DatetimeIndex
@@ -93,7 +200,14 @@ def get_statistics(
         },
     )
 
-    return serialize_df(stats_data)
+    payload = serialize_df(stats_data)
+    if _CARRIER in stats_data.index.names:
+        level = list(stats_data.index.names).index(_CARRIER)
+        values = stats_data.index.get_level_values(level).astype(str)
+        payload["carriers"] = sorted(set(values))
+    if notes:
+        payload["notes"] = notes
+    return payload
 
 
 class BatchSpec(TypedDict):
@@ -103,6 +217,8 @@ class BatchSpec(TypedDict):
     statistic: str
     parameters: NotRequired[dict[str, Any]]
     resample: NotRequired[str | None]
+    drop: NotRequired[list[str] | None]
+    groups: NotRequired[dict[str, list[str]] | None]
 
 
 def get_statistics_batch(
@@ -127,6 +243,8 @@ def get_statistics_batch(
                     statistic=spec["statistic"],
                     parameters=spec.get("parameters") or {},
                     resample=spec.get("resample"),
+                    drop=spec.get("drop"),
+                    groups=spec.get("groups"),
                 )
             }
         except Exception as e:

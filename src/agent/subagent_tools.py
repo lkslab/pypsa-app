@@ -224,10 +224,10 @@ def _artifacts_toolset() -> FunctionToolset[Deps]:
 
     @toolset.tool
     async def read_artifact(ctx: RunContext[Deps], name: str) -> str:
-        """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
+        """Read a tracked artifact: specs.yaml or bundle.yaml.
 
-        report.md and tracker.yaml scaffold themselves on first read. bundle.yaml
-        does not exist until the first write_artifact call.
+        specs.yaml scaffolds itself on first read. bundle.yaml does not
+        exist until the first write_artifact call.
         """
         return await read_artifact_impl(ctx.deps.turn, name)
 

@@ -3,14 +3,17 @@
 A `FunctionToolset` registered on the consultant (`agent.tools`) and on Bob
 (`agent.bob`) alike, so the two agents see one definition of each tool.
 `list_networks` and `activate_skill` reach only the app's own back channel
-and show on every turn; `create_workspace`, `list_workflow_configs` and
+and show on every turn (`activate_skill` also opens the playground inside
+the turn that calls it, see `agent.playground`); `create_workspace`,
+`list_workflow_configs` and
 `workspace_status` only queue an app-owned Prefect clone or read a listing
 over it, so they need a project but no exec config; `read_file` reads the
 checkout and waits for both. Nothing here is held back by the study's
 stage: materializing the checkout and reading its files are needed from the
 first scoping turn on. The consultant keeps its own study-flavoured tools
-(`save_report`, `promote_network`, `attach_figure`, `show_assumptions`)
-beside this floor.
+(`promote_network`, `attach_figure`, `show_assumptions`) beside this
+floor; the Findings tools (`agent.findings_tools`) sit next to it on every
+agent with a project.
 """
 
 from typing import Any
@@ -21,6 +24,9 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
 from agent.knowledge import Model
+from agent.playground_text import PLAYGROUND
+from agent.skills import PLAYGROUND_SKILL
+from agent.toymodel_tools import toy_index_text
 from agent.workdir import (
     activate_skill_impl,
     create_workspace_impl,
@@ -73,14 +79,42 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
 
 
 @project_toolset.tool
-async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
-    """Turn on a guided skill (e.g. "study") for the rest of the session.
+async def activate_skill(
+    ctx: RunContext[TurnDeps],
+    skill: str | None,
+    concepts: list[str] | None = None,
+    toy_models: list[str] | None = None,
+    suggested_topic: str | None = None,
+) -> dict[str, Any]:
+    """Move the session to a skill: "study" (the guided study), "playground"
+    (concepts on toy models) or null (the main mode, the project's own
+    networks).
 
-    Call this ONLY after the user has confirmed they want the guided study,
-    never on your own initiative from a suggestion you made in prose. It
-    takes effect starting the next turn.
+    "study", and leaving the playground for null, ONLY after the user has
+    confirmed in so many words, never from a suggestion you made in prose;
+    both take effect from the next turn. "playground" is different: open it
+    at once when the message is about how something works, a mechanism, a
+    term or a small what-if with no reference to the project's networks or
+    a study, and answer from the method and toy index it returns, in this
+    same turn. When closing the playground pass `concepts` (what was
+    covered), `toy_models` (the ids used) and, for the study,
+    `suggested_topic` (a topic card slug) so the next agent builds on it.
     """
-    return await activate_skill_impl(ctx.deps, skill)
+    result = await activate_skill_impl(
+        ctx.deps,
+        skill,
+        concepts=concepts,
+        toy_models=toy_models,
+        suggested_topic=suggested_topic,
+    )
+    if skill == PLAYGROUND_SKILL and "error" not in result:
+        # Opening the playground is answered in this same turn: the toy
+        # tools read the flag through their prepare hooks, and the method
+        # rides back so the model answers the way the playground would.
+        ctx.deps.active_skill = PLAYGROUND_SKILL
+        result["method"] = PLAYGROUND
+        result["toy_index"] = toy_index_text(ctx.deps)
+    return result
 
 
 @project_toolset.tool(prepare=project_present)

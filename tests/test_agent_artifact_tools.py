@@ -69,8 +69,7 @@ async def test_artifact_tools_exposed_without_exec_config(deps: TurnDeps) -> Non
 
 
 async def test_the_consultant_writes_the_specs_only(deps: TurnDeps) -> None:
-    """bundle.yaml is the Runner's and report.md the report writer's: the
-    write tools' schema refuses both."""
+    """bundle.yaml is the Runner's: the write tools' schema refuses it."""
     model = TestModel(call_tools=[], custom_output_text="ok")
     await tools.agent.run("hi", deps=deps, model=model)
     by_name = {t.name: t for t in model.last_model_request_parameters.function_tools}
@@ -92,7 +91,7 @@ async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & ARTIFACT_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
+    assert {"list_networks", "activate_skill"} <= names
 
 
 # --- read --------------------------------------------------------------------
@@ -100,13 +99,13 @@ async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(
-            200, json={"name": "report.md", "content": "# scaffold"}
+            200, json={"name": "specs.yaml", "content": "# scaffold"}
         )
     )
 
-    content = await artifact_tools.read_artifact_impl(deps, "report.md")
+    content = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
     assert content == "# scaffold"
 
@@ -115,11 +114,11 @@ async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
 async def test_read_artifact_409_returns_detail_without_raising(
     deps: TurnDeps,
 ) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(409, json={"detail": "workspace not ready"})
     )
 
-    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
     assert result == "workspace not ready"
 
@@ -141,24 +140,24 @@ async def test_read_artifact_422_returns_detail_without_raising(
 
 @respx.mock
 async def test_read_artifact_500_raises_model_retry(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(500, json={"detail": "internal error"})
     )
 
     with pytest.raises(ModelRetry, match=re.escape("internal error")):
-        await artifact_tools.read_artifact_impl(deps, "report.md")
+        await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
 
 @respx.mock
 async def test_read_artifact_surfaces_transport_error_as_retry(
     deps: TurnDeps,
 ) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
     with pytest.raises(ModelRetry):
-        await artifact_tools.read_artifact_impl(deps, "report.md")
+        await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
 
 # --- write -------------------------------------------------------------------
@@ -206,22 +205,22 @@ async def test_write_artifact_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(500, json={"detail": "internal error"})
     )
 
-    result = await artifact_tools.write_artifact_impl(deps, "report.md", "# x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
     assert result == {"error": "internal error"}
 
 
 @respx.mock
 async def test_write_artifact_surfaces_transport_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
-    result = await artifact_tools.write_artifact_impl(deps, "report.md", "# x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
     assert "error" in result
 
@@ -231,22 +230,22 @@ async def test_write_artifact_surfaces_transport_error(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
-    route = respx.post(f"{ARTIFACTS_BACKCHANNEL}/report.md/edit").mock(
+    route = respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=httpx.Response(
             200,
             json={
-                "name": "report.md",
-                "verdict": {"checker": "report", "findings": []},
+                "name": "specs.yaml",
+                "verdict": {"checker": "specs", "findings": []},
             },
         )
     )
 
-    result = await artifact_tools.edit_artifact_impl(deps, "report.md", "a", "b")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"old_string": "a", "new_string": "b"}
-    assert result["verdict"]["checker"] == "report"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock
@@ -267,11 +266,11 @@ async def test_edit_artifact_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/report.md/edit").mock(
+    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=httpx.Response(500, json={"detail": "internal error"})
     )
 
-    result = await artifact_tools.edit_artifact_impl(deps, "report.md", "a", "b")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
     assert result == {"error": "internal error"}
 

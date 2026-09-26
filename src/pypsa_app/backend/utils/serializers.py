@@ -1,18 +1,25 @@
 """Serialization utilities for converting data structures to JSON"""
 
 import math
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 import pandas as pd
 
 
 class SerializedDataFrame(TypedDict):
-    """The "tight"-shaped payload serialize_df emits."""
+    """The "tight"-shaped payload serialize_df emits.
+
+    `carriers` and `notes` are what a statistics answer adds beside the
+    frame: the distinct values of its carrier level, and what was done to
+    the rows (carriers dropped or summed into groups) before serializing.
+    """
 
     index: list[list[str]]
     columns: list[list[str]]
     data: list[list[float | str | None]]
     columns_kind: Literal["datetime", "category"]
+    carriers: NotRequired[list[str]]
+    notes: NotRequired[list[str]]
 
 
 def is_nonfinite_float(value: Any) -> bool:

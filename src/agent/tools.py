@@ -3,9 +3,8 @@
 Most tools call the pypsa-app API or dispatch a nested agent. The project
 floor (networks, the workflow clone, `read_file`, `activate_skill`) lives in
 `agent.project_tools`, a toolset shared with Bob (`agent.bob`); what stays
-here is study-flavoured: `save_report` shows only without a project (a
-project's report is report.md), `show_assumptions` charts the workflow's
-cost config and needs an exec config and a project, and the two tools that
+here is study-flavoured: `show_assumptions` charts the workflow's cost
+config and needs an exec config and a project, and the two tools that
 hand a run's outputs to the app, `promote_network` and `attach_figure`,
 wait for post-oracle on top of that.
 """
@@ -20,9 +19,9 @@ from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.deps import TurnDeps, json_dict
-from agent.deps import headers as _headers
+from agent.deps import TurnDeps
 from agent.figure_tools import attach_figure_impl
+from agent.findings_tools import findings_toolset
 from agent.interview import (
     CONSULTANT,
     chat_instructions,
@@ -31,7 +30,6 @@ from agent.interview import (
 )
 from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset, workspace_enabled
-from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
@@ -78,22 +76,13 @@ agent: Agent[TurnDeps, str] = Agent(
             bundle_toolset,
             runner_toolset,
             check_toolset,
-            report_toolset,
+            findings_toolset,
             project_toolset,
             dispatch_toolset,
             plot_toolset,
         )
     ],
 )
-
-
-async def _chat_only(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide `save_report` in a project session, where report.md is the report,
-    and once a halt fired."""
-    deps = ctx.deps
-    return tool_def if deps.project is None and deps.halt is None else None
 
 
 async def _exec_enabled(
@@ -182,20 +171,6 @@ def monitor_notice(deps: TurnDeps) -> str:
 def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The consultant-side wiring for `monitor_notice`, see it for the wording."""
     return monitor_notice(ctx.deps)
-
-
-@agent.tool(prepare=_chat_only)
-async def save_report(
-    ctx: RunContext[TurnDeps], name: str, markdown: str
-) -> dict[str, Any]:
-    """Save a markdown report into the app. Returns the created report reference."""
-    response = await ctx.deps.http.post(
-        f"{ctx.deps.app_base_url}/api/v1/agent/reports",
-        headers=_headers(ctx.deps),
-        json={"name": name, "markdown": markdown},
-    )
-    response.raise_for_status()
-    return json_dict(response)
 
 
 @agent.tool(prepare=_exec_enabled)

@@ -1,0 +1,28 @@
+id: merit-order-dispatch
+title: Merit order and marginal pricing
+summary: One bus, five thermal generators, one day of hourly load.
+concepts: [dispatch, merit-order, marginal-price]
+answers:
+- "why is the price set by gas when nuclear is running"
+builds_on: []
+setup:
+  buses: one electricity bus
+  snapshots: 24 hourly snapshots
+  assumptions:
+  - {name: CCGT, value: "4000 MW at 55 EUR/MWh"}
+method: |
+  Plain `n.optimize()`; the price is the dual of the bus balance.
+knobs:
+- {name: fleet, in: "build(fleet=...)", effect: "change capacities or costs"}
+figures:
+- id: price_series
+  file: figures/price_series.json
+  title: Hourly price
+  shows: The bus marginal price over the day.
+numbers:
+- {id: avg_price_eur_mwh, label: Load-weighted average price, unit: EUR/MWh, formula: "sum price*load / sum load"}
+limitations:
+- No network, no ramping.
+sources:
+- {title: "PyPSA example: Electricity Market", url: "https://docs.pypsa.org/latest/examples/simple-electricity-market-examples/"}
+pypsa: "1.3.0"

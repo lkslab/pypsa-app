@@ -1,10 +1,10 @@
-"""A session's own report: one row, created lazily on first write.
+"""A session's own report, its Findings: one row, created lazily on first write.
 
-report.md used to be a session-dir file; it is now the session's `Report`
-row (`AgentSession.report_id`), so the study skill's report artifact and a
-saved report are the same document. A subagent's own child session never
-gets one of its own -- it is scratch space for the dispatching turn, not a
-project deliverable.
+The session's `Report` row (`AgentSession.report_id`) is the plots-only
+summary the active agent curates through `services.agent.findings`; it is
+named "Findings" and is an ordinary project report the user edits like any
+other. A subagent's own child session never gets one of its own -- it is
+scratch space for the dispatching turn, not a project deliverable.
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import AgentSession
 
+FINDINGS_NAME = "Findings"
+
 
 def session_report(db: Session, session: AgentSession) -> Report | None:
     """The session's own report row, or None before its first write."""
@@ -28,13 +30,11 @@ def session_report(db: Session, session: AgentSession) -> Report | None:
     return db.get(Report, session.report_id)
 
 
-def ensure_session_report(
-    db: Session, session: AgentSession, *, name: str | None = None
-) -> Report:
-    """The session's report row, creating it on first call.
+def ensure_session_report(db: Session, session: AgentSession) -> Report:
+    """The session's report row, creating it on first call, named "Findings".
 
-    Named ``name`` or, for the study path, the session's own name. Refuses on
-    a subagent's own child session: it never creates a report of its own.
+    Refuses on a subagent's own child session: it never creates a report of
+    its own.
     """
     existing = session_report(db, session)
     if existing is not None:
@@ -42,7 +42,7 @@ def ensure_session_report(
     if session.subagent_name is not None:
         msg = "This session belongs to a subagent and cannot create a report."
         raise SubagentSessionError(msg)
-    report = create_report(db, session.project, name or session.name, "")
+    report = create_report(db, session.project, FINDINGS_NAME, "")
     session.report_id = report.id
     db.commit()
     db.refresh(session)

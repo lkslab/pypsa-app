@@ -434,6 +434,16 @@ def _result_data(
 def _result_row(rng: random.Random) -> dict[str, Any]:
     six = ["onwind", "offwind-ac", "solar", "nuclear", "CCGT", "battery"]
     twelve = list(_CARRIERS[:12])
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    months += ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    periods = {
+        "categories": [f"{m} · {n}" for n in ("today", "500") for m in months],
+        "series": [
+            {"name": use, "data": [round(rng.uniform(5, 120), 1) for _ in range(24)]}
+            for use in ("Power", "Heat", "Industry", "Other")
+        ],
+        "unit": "MW",
+    }
     return _row(
         "fig-result",
         "The scenario comparison the results analyst leads with: bars per "
@@ -489,6 +499,13 @@ def _result_row(rng: random.Random) -> dict[str, Any]:
                     unit="TWh",
                     negative=True,
                 ),
+            ),
+            _drawn(
+                "Periods as groups, refused",
+                "Twenty-four month-and-network groups of four bars: time goes "
+                "on a time axis, and the refusal says which kinds carry it.",
+                "grouped_bars",
+                periods,
             ),
         ],
     )
@@ -927,15 +944,26 @@ def _energy_flows_row(rng: random.Random) -> dict[str, Any]:
     cyclic_links = [
         link for link in small_links if "battery" not in link[0] + link[1]
     ] + [("electricity", "battery", 40.0), ("battery", "electricity", 34.0)]
-    dominant_links: list[tuple[str, str, float]] = [
-        ("onwind", "electricity", 4800.0),
-        ("solar", "electricity", 3.0),
-        ("nuclear", "electricity", 2.0),
-        ("CCGT", "electricity", 1.5),
-        ("battery discharging", "electricity", 0.3),
-        ("electricity", "demand", 4790.0),
-        ("electricity", "losses", 15.0),
-        ("electricity", "battery charging", 0.4),
+    # What `energy_flows` draws for one bus carrier: its sources and uses
+    # with one hop beyond each, the bus on both outer sides drawn twice.
+    gas_links: list[tuple[str, str, float]] = [
+        ("gas supply", "gas", 4250.0),
+        ("biogas", "biogas to gas", 145.0),
+        ("biogas to gas", "gas", 130.6),
+        ("from H2", "Sabatier", 60.0),
+        ("Sabatier", "gas", 48.0),
+        ("gas store discharging", "gas", 210.0),
+        ("gas", "CCGT", 1650.0),
+        ("CCGT", "electricity", 940.0),
+        ("gas", "urban central gas CHP", 620.0),
+        ("urban central gas CHP", "electricity", 250.0),
+        ("urban central gas CHP", "urban central heat", 300.0),
+        ("gas", "rural gas boiler", 780.0),
+        ("rural gas boiler", "rural heat", 700.0),
+        ("gas", "gas for industry", 905.0),
+        ("gas", "SMR", 470.0),
+        ("SMR", "to H2", 350.0),
+        ("gas", "gas store charging", 213.6),
     ]
     return _row(
         "fig-energy-flows",
@@ -982,11 +1010,14 @@ def _energy_flows_row(rng: random.Random) -> dict[str, Any]:
                 {"links": _links(cyclic_links)},
             ),
             _drawn(
-                "One dominant link",
-                "Every other flow collapses to a hairline beside it and their "
-                "labels stack.",
+                "One carrier's part",
+                "The scoped energy_flows shape: what supplies gas on the left, "
+                "what draws from it on the right, one hop beyond each, the "
+                "fossil supply beside the upgrader it shares a target with. "
+                "H2 feeds Sabatier and takes SMR's output, so it is drawn twice "
+                "rather than closing a loop.",
                 "sankey",
-                {"links": _links(dominant_links)},
+                {"links": _links(gas_links)},
             ),
         ],
     )
@@ -1867,28 +1898,69 @@ def _time_series_row() -> dict[str, Any]:
             {"name": "co2_90", "data": _week_prices(rng, level=35, amplitude=45)},
         ],
     }
-    countries = {
-        "snapshots": week,
-        "series": [
-            {"name": "DE", "data": _week_prices(rng)},
-            {"name": "FR", "data": _week_prices(rng, level=50, amplitude=20)},
-            {"name": "PL", "data": _week_prices(rng, level=75, amplitude=15)},
-            {"name": "ES", "data": _week_prices(rng, level=45, amplitude=30)},
-            {"name": "NO", "data": _week_prices(rng, level=30, amplitude=6, noise=2)},
-        ],
-    }
     spike = _week_prices(rng)
     for hour in range(3 * 24 + 17, 3 * 24 + 21):  # Thursday evening
         spike[hour] = round(rng.uniform(300, 420), 2)
     for hour in range(6 * 24 + 11, 6 * 24 + 15):  # Sunday midday
         spike[hour] = round(rng.uniform(-35, -5), 2)
     scarcity = {"snapshots": week, "series": [{"name": "DE", "data": spike}]}
+    # Gas withdrawal by use in two networks: the network is the line style,
+    # the use the colour chosen for it (heat warm, industry slate, power
+    # blue), and the MW values climb to GW on the way in.
+    uses = (
+        ("Heat", 180, 90, "#c0392b"),
+        ("Industry", 60, 8, "#4b5563"),
+        ("Power", 25, 15, "#1d4ed8"),
+    )
+    by_use = {
+        "snapshots": week,
+        "unit": "MW",
+        "series": [
+            {
+                "name": use,
+                "variant": variant,
+                "colour": colour,
+                "data": [
+                    round(max(v, 0.0) * 1000 * scale, 1)
+                    for v in _week_prices(rng, level=level, amplitude=amplitude)
+                ],
+            }
+            for use, level, amplitude, colour in uses
+            for variant, scale in (("today", 1.0), ("500", 0.55))
+        ],
+    }
+    crowd = {
+        "snapshots": week,
+        "unit": "MW",
+        "series": [
+            {"name": name, "data": _week_prices(rng, level=20 + 5 * i)}
+            for i, name in enumerate(
+                ["CCGT", "OCGT", "gas boiler", "gas CHP", "SMR", "DRI", "pipeline"]
+            )
+        ],
+    }
     return _row(
         "fig-time-series",
         "Marginal prices over time, one line per bus or scenario: an hourly "
         "week as it comes, or a year resampled to daily means with the daily "
-        "range as a band.",
+        "range as a band. Six lines at most; a comparison of networks by "
+        "line style.",
         [
+            _drawn(
+                "Three uses in two networks, by line style",
+                "Gas withdrawal by use: colour is the use, chosen for its "
+                "meaning, the dashed line the second network, and the MW "
+                "values were scaled to GW.",
+                "time_series",
+                by_use,
+            ),
+            _drawn(
+                "Seven lines, refused",
+                "The seventh line is over the cap: the refusal names the six "
+                "and carries the line chart's guidance.",
+                "time_series",
+                crowd,
+            ),
             _drawn(
                 "One bus, one hourly week",
                 "The intended shape: morning and evening peaks, a midday dip, "
@@ -1902,13 +1974,6 @@ def _time_series_row() -> dict[str, Any]:
                 "all three at one hour.",
                 "time_series",
                 scenarios,
-            ),
-            _drawn(
-                "Five country buses, one week",
-                "Five buses of one network: a hydro country runs flat under "
-                "the others.",
-                "time_series",
-                countries,
             ),
             _drawn(
                 "A year of daily means with the daily range",

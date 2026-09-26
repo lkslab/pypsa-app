@@ -11,6 +11,7 @@ gating as the other exec tools.
 """
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -29,6 +30,12 @@ from agent.project_dir import safe_path as _safe_path
 _STDERR_TAIL_CHARS = 4000
 
 figure_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+
+def _knowledge_paths(deps: TurnDeps) -> list[Path]:
+    """The knowledge root a script may read: a playground script imports the
+    toy models from it. Empty without a knowledge config."""
+    return [Path(deps.knowledge.root)] if deps.knowledge is not None else []
 
 
 def _run_error(error: str | None, stderr: str) -> str:
@@ -75,7 +82,7 @@ async def attach_chart_impl(
 ) -> dict[str, Any]:
     """Post a project-dir `figure.json` as a scriptless project figure bundle.
 
-    `name` is the report anchor the chart belongs at, recorded on the
+    `name` is the anchor name the chart is labelled with, recorded on the
     bundle; `figure_id` names a bundle of this project to replace in place,
     the edit path for a revised chart. Returns the bundle reference, the
     `::figure` directive included.
@@ -84,7 +91,7 @@ async def attach_chart_impl(
     target = _safe_path(root, path)
     if target.suffix.lower() != ".json":
         msg = (
-            f"{path!r} is not a figure.json; a report chart is a figure.json, "
+            f"{path!r} is not a figure.json; a chart is a figure.json, "
             "a static image goes through attach_figure"
         )
         raise ModelRetry(msg)
@@ -138,7 +145,11 @@ async def create_figure_impl(
         msg = "This session has no project."
         raise ModelRetry(msg)
     result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
+        deps.executor,
+        script=script,
+        exec_config=exec_config,
+        project=deps.project,
+        readonly_paths=_knowledge_paths(deps),
     )
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))
@@ -192,7 +203,11 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
     script = detail["script"]
 
     result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
+        deps.executor,
+        script=script,
+        exec_config=exec_config,
+        project=deps.project,
+        readonly_paths=_knowledge_paths(deps),
     )
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))
@@ -236,14 +251,14 @@ async def create_figure(
     networks: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run a Python script that writes a figure.json chart, and store it as a
-    project figure bundle referenced from chat and reports alike.
+    project figure bundle referenced from chat and Findings alike.
 
     The script reads a network's record at its `record_path` (parquet, via
     pandas, pyarrow or duckdb) read-only, and must write the figure.json
     result to sys.argv[1]. A failing script or a chart the validator rejects
     gets one retry round with the findings; fix the script and call this
-    again. Returns the created figure's id and the `::figure{...}` directive
-    to paste into a chat message or a report.
+    again. Returns the created figure's id; file it in Findings with
+    `add_finding` when it carries a point.
     """
     return await create_figure_impl(
         ctx.deps, script, title, subtitle, caption, source, networks
@@ -256,8 +271,8 @@ async def regenerate_figure(
 ) -> dict[str, Any]:
     """Rerun a figure bundle's stored script in place, refreshing its chart.
 
-    Every chat message and report referencing this figure_id updates to the
-    new output. Use this instead of create_figure when the script itself is
-    unchanged and only the underlying data may have moved.
+    Every chat message and Findings block referencing this figure_id
+    updates to the new output. Use this instead of create_figure when the
+    script itself is unchanged and only the underlying data may have moved.
     """
     return await regenerate_figure_impl(ctx.deps, figure_id)

@@ -1,0 +1,17 @@
+id: storage-arbitrage
+title: Battery arbitrage on the daily spread
+summary: A battery on the merit-order fleet, one week.
+concepts: [storage, arbitrage]
+answers:
+- "what does a battery earn from the daily spread"
+builds_on: [merit-order-dispatch]
+setup:
+  buses: one electricity bus
+method: |
+  A StorageUnit with cyclic state of charge.
+knobs: []
+figures: []
+numbers: []
+limitations: []
+sources: []
+pypsa: "1.3.0"

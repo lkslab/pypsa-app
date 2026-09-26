@@ -75,12 +75,12 @@ async def analyse_results(
     that carried the set, computes the numbers with pypsa and attaches the
     four results charts (the result chart, which is the scenario comparison
     across the set when there is more than one scenario, the optimised
-    fleet, the energy flows, the dispatch), each under its report anchor.
-    Returns the figures with their ids and captions, headline_numbers,
-    draft_bullets, gaps, and a plain_summary. The charts show in the chat as
-    they attach; tell the user the headline numbers plainly, scenario
-    against scenario. The report writer picks the charts up when the user
-    asks for the report.
+    fleet, the energy flows, the dispatch), each under its anchor name.
+    Returns the figures, each with its id, caption, headline and gist ready
+    for `add_finding`, headline_numbers, gaps, and a plain_summary. The
+    charts show in the chat as they attach; tell the user the headline
+    numbers plainly, scenario against scenario, and file each figure in
+    Findings in the same turn.
 
     Args:
         run_id: The settled submission's run id, from the resume message.

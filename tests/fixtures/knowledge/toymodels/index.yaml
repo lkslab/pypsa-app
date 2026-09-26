@@ -1,0 +1,37 @@
+# A two-row toy index: one model with results and a figure, one bare card.
+pypsa: "1.3.0"
+solver: highs
+how_to_run: "python toymodels/_lib/run.py <slug>"
+layout:
+  card: toymodels/<slug>/card.yaml
+  code: toymodels/<slug>/model.py
+  results: toymodels/<slug>/results.yaml
+  figures: toymodels/<slug>/figures/<figure_id>.json
+concepts_vocabulary:
+- dispatch
+- merit-order
+- marginal-price
+- storage
+- arbitrage
+models:
+- id: merit-order-dispatch
+  title: Merit order and marginal pricing
+  summary: One bus, five thermal generators, one day of hourly load.
+  concepts: [dispatch, merit-order, marginal-price]
+  answers:
+  - "why is the price set by gas when nuclear is running"
+  figures:
+  - {id: price_series, shows: "the bus marginal price over the day"}
+  numbers: [avg_price_eur_mwh]
+  runtime_s: 1
+  builds_on: []
+- id: storage-arbitrage
+  title: Battery arbitrage on the daily spread
+  summary: A battery on the merit-order fleet, one week.
+  concepts: [storage, arbitrage]
+  answers:
+  - "what does a battery earn from the daily spread"
+  figures: []
+  numbers: []
+  runtime_s: 1
+  builds_on: [merit-order-dispatch]

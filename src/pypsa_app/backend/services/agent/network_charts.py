@@ -63,6 +63,8 @@ MAX_DISPATCH_SNAPSHOTS = 4000
 # A flow under this share of a bus carrier's supply folds into "other".
 MIN_FLOW_SHARE = 0.005
 TOP_N = 8
+# Past this many nodes a whole-network sankey is a wall; the note says so.
+_MANY_FLOW_NODES = 40
 
 _GW = 1e3
 _TWH = 1e6
@@ -723,14 +725,20 @@ def _flow_edges(balance: pd.Series) -> tuple[Flows, dict[str, float]]:
     return flows, supply
 
 
-def _drop_small(flows: Flows, supply: dict[str, float]) -> tuple[Flows, int, float]:
-    """`flows` without those under `MIN_FLOW_SHARE` of their bus's supply,
-    with how many were left out and the TWh they carried."""
+def _drop_small(
+    flows: Flows, supply: dict[str, float], *, floor: float | None = None
+) -> tuple[Flows, int, float]:
+    """`flows` without those under `MIN_FLOW_SHARE` of their bus's supply
+    (or under `floor` TWh, one threshold for every edge, when given), with
+    how many were left out and the TWh they carried."""
     kept: Flows = {}
     dropped, twh = 0, 0.0
     for (source, target), value in flows.items():
         bus = target if target in supply else source
-        if value < MIN_FLOW_SHARE * supply.get(bus, 0.0):
+        threshold = (
+            floor if floor is not None else MIN_FLOW_SHARE * supply.get(bus, 0.0)
+        )
+        if value < threshold:
             dropped += 1
             twh += value
             continue
@@ -738,20 +746,68 @@ def _drop_small(flows: Flows, supply: dict[str, float]) -> tuple[Flows, int, flo
     return kept, dropped, twh
 
 
+def _neighbourhood(flows: Flows, focus: str) -> Flows:
+    """`flows` cut down to the `focus` bus and its neighbourhood: what
+    supplies it and what draws from it, plus one hop beyond on each side,
+    what feeds a supplier and where a user's output goes. A supplier's other
+    outputs and a user's other inputs stay out."""
+    suppliers = {s for (s, t) in flows if t == focus}
+    users = {t for (s, t) in flows if s == focus}
+    if not suppliers and not users:
+        msg = f"nothing supplies or draws {focus}"
+        raise ChartDataError(msg)
+    return {
+        (source, target): value
+        for (source, target), value in flows.items()
+        if focus in (source, target) or target in suppliers or source in users
+    }
+
+
+def _split_shared_buses(flows: Flows, focus: str) -> tuple[Flows, list[str]]:
+    """A neighbourhood's bus on both outer sides (H2, fed by SMR and feeding
+    Sabatier) would close a loop through the focus, so it is drawn twice,
+    `from X` left and `to X` right; the buses drawn so are returned."""
+    suppliers = {s for (s, t) in flows if t == focus}
+    users = {t for (s, t) in flows if s == focus}
+    left = {s for (s, t) in flows if t in suppliers}
+    right = {t for (s, t) in flows if s in users}
+    twice = sorted(left & right)
+    if not twice:
+        return flows, []
+    split: Flows = {}
+    for (source, target), value in flows.items():
+        if source in twice and target in suppliers:
+            source = f"from {source}"  # noqa: PLW2901 the renamed node
+        elif target in twice and source in users:
+            target = f"to {target}"  # noqa: PLW2901 the renamed node
+        split[source, target] = value
+    return split, twice
+
+
+def _scope_flows(flows: Flows, focus: str) -> tuple[Flows, list[str]]:
+    """`_neighbourhood` with its shared buses split: the scoped chart's flows."""
+    return _split_shared_buses(_neighbourhood(flows, focus), focus)
+
+
+def _dropped_note(dropped: int, twh: float) -> str:
+    return (
+        f"{dropped} flows under {MIN_FLOW_SHARE:.1%} of their bus's supply "
+        f"left out ({_round(twh)} TWh)"
+    )
+
+
 def _sankey_links(
-    edges: Flows, supply: dict[str, float]
+    edges: Flows, supply: dict[str, float], *, floor: float | None = None
 ) -> tuple[Flows, list[dict[str, Any]], list[str]]:
     """`edges` as a sankey's links, biggest first: the small flows left out
-    and every loop broken at its weakest edge, each noted. A broken loop's
-    flow stays visible, ending in a leaf that names where it returns to (a
-    battery's discharge, `back to electricity`)."""
+    (under `floor` TWh when given, see `_drop_small`) and every loop broken
+    at its weakest edge, each noted. A broken loop's flow stays visible,
+    ending in a leaf that names where it returns to (a battery's discharge,
+    `back to electricity`)."""
     notes: list[str] = []
-    kept, dropped, dropped_twh = _drop_small(edges, supply)
+    kept, dropped, dropped_twh = _drop_small(edges, supply, floor=floor)
     if dropped:
-        notes.append(
-            f"{dropped} flows under {MIN_FLOW_SHARE:.1%} of their bus's supply "
-            f"left out ({_round(dropped_twh)} TWh)"
-        )
+        notes.append(_dropped_note(dropped, dropped_twh))
     while (cycle := _find_cycle(kept)) is not None:
         # Rounded to a MWh with the edge as tie-break: a member whose supply
         # into a bus equals its withdrawal is a tie the summation order must
@@ -768,16 +824,24 @@ def _sankey_links(
     return kept, links, notes
 
 
-def energy_flows_data(record_path: Path) -> ChartPayload:
+def energy_flows_data(
+    record_path: Path, bus_carrier: str | None = None
+) -> ChartPayload:
     """The year's energy balance as flows between carriers, in TWh.
 
-    Only energy buses take part: a bus in tonnes (co2, steel) is mass, so
-    the emissions a link vents and the steel a furnace makes are no flows
-    here, and the note says which carriers were left out. Nor is a flow
-    under `MIN_FLOW_SHARE` of its bus's supply drawn: left out, counted in
-    the note, never folded into a shared "other" node that would tie every
-    bus to every other.
+    The whole network by default; with `bus_carrier` that carrier's part
+    alone: what supplies it, what draws from it, and one hop beyond on each
+    side (`_scope_flows`), the electricity carriers folded into one. Only
+    energy buses take part: a bus in tonnes (co2, steel) is mass, so the
+    emissions a link vents and the steel a furnace makes are no flows here,
+    and the note says which carriers were left out. Nor is a flow under
+    `MIN_FLOW_SHARE` of its bus's supply drawn (of the focus bus's supply,
+    when scoped): left out, counted in the note, never folded into a shared
+    "other" node that would tie every bus to every other.
     """
+    focus: str | None = None
+    if bus_carrier is not None:
+        focus = _fold_electricity(_electricity_group(record_path, bus_carrier)[0])
     with record_sql(record_path) as sql:
         _require_results(sql)
         balance = _flow_balance(sql)
@@ -793,8 +857,16 @@ def energy_flows_data(record_path: Path) -> ChartPayload:
     if not edges:
         msg = "the network moves no energy"
         raise ChartDataError(msg)
+    if focus is not None:
+        return _scoped_flows_payload(edges, supply, focus, hours, notes)
     kept, links, link_notes = _sankey_links(edges, supply)
     notes.extend(link_notes)
+    nodes = {name for edge in kept for name in edge}
+    if len(nodes) > _MANY_FLOW_NODES:
+        notes.append(
+            f"{len(nodes)} nodes: a reader follows one carrier at a time; "
+            "bus_carrier draws one carrier's part"
+        )
     top_sources: dict[str, dict[str, float]] = {}
     for (source, target), value in kept.items():
         if target in supply:
@@ -810,6 +882,60 @@ def energy_flows_data(record_path: Path) -> ChartPayload:
     }
     return ChartPayload(
         data={"links": links, "unit": "TWh"}, summary=summary, notes=notes
+    )
+
+
+def _scoped_flows_payload(
+    edges: Flows,
+    supply: dict[str, float],
+    focus: str,
+    hours: float,
+    notes: list[str],
+) -> ChartPayload:
+    """`energy_flows_data` scoped to `focus`: its sources and uses with the
+    hop beyond each in the summary, the scope notes first."""
+    # Slivers go first, by the focus bus's supply, so a bus is split only
+    # when both its halves are drawn; nothing is left for the floor after.
+    floor = MIN_FLOW_SHARE * supply.get(focus, 0.0)
+    sized, dropped, dropped_twh = _drop_small(
+        _neighbourhood(edges, focus), supply, floor=floor
+    )
+    split, twice = _split_shared_buses(sized, focus)
+    kept, links, link_notes = _sankey_links(split, supply, floor=0.0)
+    if dropped:
+        link_notes.insert(0, _dropped_note(dropped, dropped_twh))
+    sources = {s: v for (s, t), v in kept.items() if t == focus}
+    uses = {t: v for (s, t), v in kept.items() if s == focus}
+    sources_from: dict[str, dict[str, float]] = {}
+    uses_into: dict[str, dict[str, float]] = {}
+    for (source, target), value in kept.items():
+        if target in sources:
+            sources_from.setdefault(target, {})[source] = _round(value)
+        elif source in uses:
+            uses_into.setdefault(source, {})[target] = _round(value)
+    scope_notes = [
+        (
+            f"scoped to {focus}: {len(sources)} sources, {len(uses)} uses, "
+            "one hop beyond each"
+        )
+    ]
+    scope_notes.extend(
+        f"{bus} is on both sides, drawn as 'from {bus}' and 'to {bus}'" for bus in twice
+    )
+    summary = {
+        "unit": "TWh",
+        "hours_per_snapshot": hours,
+        "bus_carrier": focus,
+        "supply_twh": _round(supply.get(focus, 0.0)),
+        "sources": {s: _round(v) for s, v in _top(sources).items()},
+        "uses": {u: _round(v) for u, v in _top(uses).items()},
+        "sources_from": sources_from,
+        "uses_into": uses_into,
+    }
+    return ChartPayload(
+        data={"links": links, "unit": "TWh"},
+        summary=summary,
+        notes=[*scope_notes, *notes, *link_notes],
     )
 
 

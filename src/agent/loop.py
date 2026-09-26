@@ -65,13 +65,17 @@ logger = logging.getLogger(__name__)
 # dict rides as the event's data, so the model still sees every field
 # regardless of whether the gate suppresses the chip.
 _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
-    "save_report": ("report-created", "report_id", None),
+    "add_finding": ("findings-updated", "report_id", None),
+    "replace_finding": ("findings-updated", "report_id", None),
+    "remove_finding": ("findings-updated", "report_id", None),
     "attach_figure": ("figure", "figure_id", None),
     "show_assumptions": ("figure", "figure_id", None),
     "submit_bundle": ("run-created", "runs", None),
     "render_plot": ("plot", "kind", None),
     "create_figure": ("custom-figure", "figure_id", None),
     "regenerate_figure": ("custom-figure", "figure_id", None),
+    "show_toy_figure": ("custom-figure", "figure_id", None),
+    "run_toy_script": ("custom-figure", "figure_id", None),
 }
 
 

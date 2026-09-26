@@ -46,7 +46,7 @@ def agent_network_statistics_route(
         db,
         context.project,
         body.network_ids,
-        [spec.model_dump() for spec in body.specs],  # type: ignore[misc]
+        [spec.model_dump() for spec in body.specs],
     )
     return AgentNetworkStatisticsResponse(results=results)
 

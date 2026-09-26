@@ -31,6 +31,7 @@ from agent.artifact_tools import read_artifact_impl, write_artifact_impl
 from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
+from agent.findings_tools import add_finding_impl
 from agent.policy_tools import prefetch_policy
 from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.workdir import get_run_status_impl
@@ -48,12 +49,15 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent.findings import FindingsBlock, render_block
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
-    figure_directive,
 )
-from pypsa_app.backend.services.projects.workdir import create_session_dir
+from pypsa_app.backend.services.projects.workdir import (
+    create_session_dir,
+    read_report_file,
+)
 from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -152,15 +156,10 @@ def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:
     raise AssertionError(msg)
 
 
-def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
-    bullets = "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-    return f"{anchor}\n{bullets}\n"
-
-
 def _figure(project: Project, session_id: uuid.UUID, anchor: str) -> str:
-    """Store one app-drawn chart as a scriptless project figure bundle and hand
-    back the `::figure` line the report embeds for it."""
-    figure_id = create_bundle(
+    """Store one app-drawn chart as a scriptless project figure bundle, the
+    way an analyst's draw lands, and hand back its id."""
+    return create_bundle(
         project,
         figure_json=VALID_FIGURE_JSON,
         script="",
@@ -168,7 +167,6 @@ def _figure(project: Project, session_id: uuid.UUID, anchor: str) -> str:
             title=anchor, networks="custom", session_id=session_id, anchor=anchor
         ),
     )
-    return figure_directive(figure_id)
 
 
 @pytest.mark.prefect
@@ -213,35 +211,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         )
         assert coal_row["source_url"]
 
-        # 2. report.md and specs.yaml, filled to pre-bundle content. No
-        # figure exists before the run: the report's prose sections only.
-        report_text = await read_artifact_impl(deps, "report.md")
-        report_text = report_text.replace(
-            "# <what the study is about>",
-            "# Coal phase-out cost impact for DE by 2040",
-        )
-        report_text = report_text.replace(
-            "<!-- z:problem-statement -->\n",
-            _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
-        )
-        report_text = report_text.replace(
-            "<!-- z:modelling-ansatz -->\n",
-            _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
-        )
-        policy_block = (
-            "<!-- z:policy-context -->\n"
-            f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
-            f"- Coal generation exits by 2038 under "
-            f"[{coal_row['source']}]({coal_row['source_url']})\n"
-            "- No subsidy programme is recorded for coal in this slice\n"
-            "- The exit date, not a carbon price, is the binding constraint\n"
-        )
-        report_text = report_text.replace("<!-- z:policy-context -->\n", policy_block)
-        write_result = await write_artifact_impl(deps, "report.md", report_text)
-        assert not any(
-            f["level"] == "fail" for f in write_result["verdict"]["findings"]
-        )
-
+        # 2. specs.yaml, filled to pre-bundle content. Findings stays empty
+        # until a chart exists: nothing is written before the run.
+        assert await read_artifact_impl(deps, "specs.yaml")
         specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
         assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
@@ -285,45 +257,36 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         ]
         assert status["verdict"] == "pass"
 
-        # negative branch: Results has no content yet, so post-oracle fails
-        # on the missing result figure. The specs' absent "runs" key is
-        # not required at any stage, so the specs check still passes.
-        pre_results = await check_artifacts_impl(deps, "post-oracle")
-        assert pre_results["passed"] is False
-        report_fails = [
-            f["code"] for f in pre_results["report"]["findings"] if f["level"] == "fail"
-        ]
-        assert "figure-result" in report_fails
-        specs_fails = [
-            f["code"] for f in pre_results["specs"]["findings"] if f["level"] == "fail"
-        ]
-        assert specs_fails == []
-
-        # 7. Results: lead bullets, the four results figures, and a closing
-        # policy-read paragraph.
-        report_text = report_text.replace(
-            "## Results\n",
-            "## Results\n"
-            "- The solved network still clears coal past the 2038 exit\n"
-            "- Capacity shifts toward cheaper firm alternatives once it exits\n",
-        )
-        for anchor in ("result", "capacity-map", "energy-flows", "dispatch-weeks"):
-            line = _figure(project, session.id, f"fig-{anchor}")
-            report_text = report_text.replace(
-                f"<!-- z:fig-{anchor} -->\n", f"<!-- z:fig-{anchor} -->\n{line}\n"
-            )
-        policy_read = (
-            "<!-- z:results-policy-read -->\n"
-            f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
-            "- The run still clears coal capacity past the agreed 2038 exit\n"
-            "- Directional only, this bundle iteration is not a compliance check\n"
-            f"- Cost, not carbon price, drives this solve "
-            f"[{coal_row['source']}]({coal_row['source_url']})\n"
-        )
-        report_text = report_text.replace(
-            "<!-- z:results-policy-read -->\n", policy_read
-        )
-        await write_artifact_impl(deps, "report.md", report_text)
-
+        # The specs' absent "runs" key is not required at any stage, so the
+        # post-oracle check passes on the specs alone; Findings is no gate.
         post_oracle = await check_artifacts_impl(deps, "post-oracle")
         assert post_oracle["passed"] is True, post_oracle["fix"]
+        assert "report" not in post_oracle
+
+        # 7. Findings: the results charts the analyst drew, filed one block
+        # each; the first creates the session's report row.
+        blocks = []
+        for anchor in ("result", "capacity-map", "energy-flows", "dispatch-weeks"):
+            figure_id = _figure(project, session.id, f"fig-{anchor}")
+            filed = await add_finding_impl(
+                deps,
+                figure_id,
+                f"{anchor} headline",
+                gist=f"{anchor} gist",
+            )
+            assert filed["action"] == "added"
+            assert filed["name"] == "Findings"
+            blocks.append(
+                FindingsBlock(
+                    figure_id=figure_id,
+                    headline=f"{anchor} headline",
+                    gist=f"{anchor} gist",
+                )
+            )
+        with new_session() as fresh:
+            stored = fresh.get(AgentSession, session.id)
+            assert stored is not None
+            assert stored.report_id is not None
+            assert stored.report.name == "Findings"
+            text = read_report_file(stored.project, stored.report_id)
+        assert text == "\n\n".join(render_block(b) for b in blocks) + "\n"

@@ -433,9 +433,9 @@ async def test_consultant_instructions_reach_every_request() -> None:
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
         assert "/study" in messages[-1].instructions
-    # The chat block, with save_report, reaches only the session without a project.
-    assert "save_report" in received[0][-1].instructions
-    assert "save_report" not in received[1][-1].instructions
+    # The chat block reaches only the session without a project.
+    assert "no Findings" in received[0][-1].instructions
+    assert "no Findings" not in received[1][-1].instructions
 
 
 @respx.mock
@@ -595,26 +595,32 @@ async def test_usage_carries_cache_token_counts() -> None:
 
 
 @respx.mock
-async def test_save_report_emits_report_created() -> None:
-    respx.post("http://app:8000/api/v1/agent/reports").mock(
-        return_value=httpx.Response(
-            201,
-            json={"report_id": "8a3a2e6e-0000-0000-0000-000000000000", "name": "R"},
-        )
+async def test_add_finding_emits_findings_updated() -> None:
+    body = {
+        "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
+        "project_id": "11111111-1111-1111-1111-111111111111",
+        "name": "Findings",
+        "figure_id": "a" * 32,
+        "action": "added",
+        "blocks": [],
+    }
+    respx.post("http://app:8000/api/v1/agent/findings/blocks").mock(
+        return_value=httpx.Response(201, json=body)
     )
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"name": "R", "markdown": "## A\nx"})
-            yield {0: DeltaToolCall(name="save_report", json_args=args)}
+            args = json.dumps({"figure_id": "a" * 32, "headline": "Wind leads"})
+            yield {0: DeltaToolCall(name="add_finding", json_args=args)}
         else:
-            yield "Saved."
+            yield "Filed."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
-    created = next(d for n, d in events if n == "report-created")
-    assert created["name"] == "R"
+    updated = next(d for n, d in events if n == "findings-updated")
+    assert updated["name"] == "Findings"
+    assert updated["report_id"] == body["report_id"]
 
 
 def _submitted(run_id: str, scenario: str) -> dict:

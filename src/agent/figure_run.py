@@ -10,6 +10,7 @@ a stored `generate.py` bundle.
 
 import stat
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -46,8 +47,13 @@ async def run_figure_script(
     script: str,
     exec_config: ExecConfig,
     project: ProjectDirInfo,
+    readonly_paths: Sequence[Path] = (),
 ) -> FigureRunResult:
     """Run `script` against the project's records and read back its output.
+
+    `readonly_paths` are mounted read-only beside the records (the knowledge
+    root, for a playground script that imports the toy models); the host
+    runtime reads them as-is.
 
     Both temp files (the script and the reserved output path) live directly
     in the workdir, dot-prefixed so they never surface through the app's
@@ -83,7 +89,7 @@ async def run_figure_script(
                 exec_config.timeout,
                 exec_config.output_cap,
                 job="tool",
-                readonly_paths=project.record_paths(),
+                readonly_paths=[*project.record_paths(), *readonly_paths],
             )
 
             if result.timed_out:

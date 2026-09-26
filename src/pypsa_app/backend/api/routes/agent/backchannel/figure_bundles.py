@@ -1,6 +1,6 @@
 """Project figure bundles over the back channel: a script's output uploaded
 as a bundle, a chart the app draws from the analyst's numbers, a session's
-own listing for the report writer, and the detail and replace routes. Served
+own listing, and the detail and replace routes. Served
 by the project route (`api/routes/projects.py`) and here alike.
 
 `generate.py` is stored verbatim and never executed in this process -- the
@@ -35,6 +35,7 @@ from pypsa_app.backend.schemas.figures import (
     FigureMetaResponse,
 )
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
+from pypsa_app.backend.services.agent.figure_templates import GUIDANCE
 from pypsa_app.backend.services.figure_bundles import (
     FIGURE_JSON_MAX_BYTES,
     SCRIPT_MAX_CHARS,
@@ -138,7 +139,7 @@ def draw_project_figure(
     for a standard chart; a refused payload is a 422 whose detail names what
     to fix. `figure_id` replaces a bundle of this project in place.
     """
-    figure_id, meta = draw_and_store(
+    figure_id, meta, notes = draw_and_store(
         context.project,
         session_id=context.turn.session_id,
         kind=body.kind,
@@ -157,6 +158,8 @@ def draw_project_figure(
         anchor=body.name,
         caption=body.caption,
         kind=body.kind,
+        notes=notes,
+        guidance=GUIDANCE.get(body.kind, ""),
     )
 
 
@@ -164,7 +167,7 @@ def draw_project_figure(
 def list_session_project_figures(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> list[AgentFigureBundleListed]:
-    """The bundles this session created, oldest first: what the report writer
+    """The bundles this session created, oldest first: what Findings
     embeds, each with the anchor it was drawn under and its directive line."""
     return [
         AgentFigureBundleListed(

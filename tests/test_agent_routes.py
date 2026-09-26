@@ -55,7 +55,11 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.figure_bundles import read_bundle
+from pypsa_app.backend.services.figure_bundles import (
+    FigureMeta,
+    create_bundle,
+    read_bundle,
+)
 from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
@@ -69,12 +73,13 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.utils.agent_token import mint_turn_token
+from pypsa_app.backend.utils.agent_token import mint_turn_token, verify_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, authenticate_as
+from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 pytestmark = pytest.mark.prefect
 
@@ -136,76 +141,59 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
 
 
 def test_backchannel_rejects_bad_token(agent_client: TestClient) -> None:
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "R", "markdown": "## A\nx"},
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/findings",
         headers={"Authorization": "Bearer garbage"},
     )
     assert r.status_code == 401
 
 
-def _create_report(agent_client: TestClient, token: str) -> dict:
+def _add_finding(
+    agent_client: TestClient, db: Session, token: str, project: Project
+) -> dict:
+    """Add one block to the session's Findings, creating its report row."""
+    turn = db.get(AgentMessage, verify_turn_token(token).turn_id)
+    assert turn is not None
+    figure_id = create_bundle(
+        project,
+        figure_json=VALID_FIGURE_JSON,
+        script="",
+        meta=FigureMeta(title="Chart", networks="custom", session_id=turn.session_id),
+    )
     r = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "Capacity study", "markdown": "## Findings\nWind dominates."},
+        f"{AGENT_PREFIX}/findings/blocks",
+        json={"figure_id": figure_id, "headline": "Wind dominates"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 201, r.text
     return r.json()
 
 
-def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
-    """A report written without an explicit project lands in the personal project."""
+def test_backchannel_finding_creates_the_sessions_findings_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The first finding creates the session's report row, named Findings,
+    in the session's project."""
     test_user = add_user(db)
     personal = ensure_personal_project(db, test_user)
-    body = _create_report(agent_client, _mint_turn(db, test_user, personal))
+    body = _add_finding(agent_client, db, _mint_turn(db, test_user, personal), personal)
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == personal.id
-    assert read_report_file(personal, report.id) == "## Findings\nWind dominates."
+    assert report.name == "Findings"
+    assert read_report_file(personal, report.id).startswith("### Wind dominates\n")
 
 
-def test_backchannel_report_joins_the_sessions_project(
+def test_backchannel_finding_joins_the_sessions_project(
     agent_client: TestClient, db: Session
 ) -> None:
-    """A report the agent writes belongs where the chat that asked for it does."""
+    """Findings belongs where the chat that produced it does."""
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    body = _create_report(agent_client, _mint_turn(db, test_user, project))
+    body = _add_finding(agent_client, db, _mint_turn(db, test_user, project), project)
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
-
-
-def test_backchannel_report_saved_twice_updates_the_same_report(
-    agent_client: TestClient, db: Session
-) -> None:
-    """One report per session: calling the back channel twice updates the
-    same row (and renames it) instead of creating a second one."""
-    test_user = add_user(db)
-    project = _add_project(db, test_user)
-    token = _mint_turn(db, test_user, project)
-
-    first = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "Draft", "markdown": "## A\nfirst"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert first.status_code == 201, first.text
-
-    second = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "Final", "markdown": "## A\nsecond"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert second.status_code == 201, second.text
-
-    assert second.json()["report_id"] == first.json()["report_id"]
-    assert second.json()["name"] == "Final"
-    report = db.get(Report, uuid.UUID(second.json()["report_id"]))
-    assert report is not None
-    assert report.name == "Final"
-    assert read_report_file(project, report.id) == "## A\nsecond"
 
 
 def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
@@ -215,7 +203,7 @@ def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> N
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-skill",
+        f"{AGENT_PREFIX}/skill",
         json={"skill": "study"},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -236,7 +224,7 @@ def test_backchannel_activate_unknown_skill_is_422(
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-skill",
+        f"{AGENT_PREFIX}/skill",
         json={"skill": "nope"},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -274,8 +262,8 @@ def test_backchannel_viewer_token_reads_but_cannot_write(
     token = _mint_turn(db, viewer, project)
 
     write = agent_client.post(
-        f"{AGENT_PREFIX}/reports",
-        json={"name": "R", "markdown": "## A\nx"},
+        f"{AGENT_PREFIX}/findings/blocks",
+        json={"figure_id": "a" * 32, "headline": "Wind dominates"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert write.status_code == 403
@@ -295,7 +283,7 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     add_member(db, project, editor, ProjectRole.EDITOR)
     token = _mint_turn(db, editor, project)
 
-    body = _create_report(agent_client, token)
+    body = _add_finding(agent_client, db, token, project)
 
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
@@ -418,7 +406,7 @@ def test_activate_skill(agent_client) -> None:
     session_id = _create_session(agent_client)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
         json={"skill": "study"},
     )
 
@@ -432,7 +420,7 @@ def test_activate_skill_on_other_users_session_is_404(
     session_id = _create_session(agent_client)
 
     r = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
         json={"skill": "study"},
     )
 
@@ -443,7 +431,7 @@ def test_activate_unknown_skill_is_422(agent_client) -> None:
     session_id = _create_session(agent_client)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
         json={"skill": "nope"},
     )
 
@@ -454,11 +442,11 @@ def test_reactivating_skill_is_idempotent(agent_client) -> None:
     session_id = _create_session(agent_client)
 
     agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
         json={"skill": "study"},
     )
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
         json={"skill": "study"},
     )
 
@@ -471,7 +459,7 @@ def test_create_session_creates_its_dir_eagerly(
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
     with no clone gate, and an empty specs.yaml scaffold, the context a
-    session outside the study carries; report.md stays unwritten."""
+    session outside the study carries; no Findings row yet."""
     r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
     assert r.status_code == 201, r.text
     session_id = uuid.UUID(r.json()["id"])
@@ -481,7 +469,7 @@ def test_create_session_creates_its_dir_eagerly(
     sdir = session_dir(project, session_id)
     assert sdir.is_dir()
     assert (sdir / "specs.yaml").is_file()
-    assert not (sdir / "report.md").exists()
+    assert r.json()["report_id"] is None
     specs = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
     )
@@ -511,7 +499,7 @@ def test_deleting_a_session_keeps_its_report(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
 
-    body = _create_report(agent_client, token)
+    body = _add_finding(agent_client, db, token, project)
     report_id = uuid.UUID(body["report_id"])
     session_id = session.id
 
@@ -2171,12 +2159,12 @@ def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
     db.add(session)
     db.commit()
     create_session_dir(project, session.id)
-    ensure_specs(db, session)
+    ensure_specs(session)
     _mark_workflow_cloned(project)
     return str(session.id), project
 
 
-def test_owner_artifact_missing_before_any_write_is_404(
+def test_owner_artifact_report_md_is_no_artifact(
     agent_client: TestClient, db: Session
 ) -> None:
     session_id, _project = _session_with_project(db, _caller(db))
@@ -2192,12 +2180,15 @@ def test_owner_artifact_reads_back_exact_written_content(
     session_id, _project = _session_with_project(db, _caller(db))
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
-    write_artifact(db, session, "report.md", "# My Study\n")
+    write_artifact(session, "specs.yaml", "schema_version: '1'\nkeys: {}\n")
 
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
 
     assert r.status_code == 200
-    assert r.json() == {"name": "report.md", "content": "# My Study\n"}
+    assert r.json() == {
+        "name": "specs.yaml",
+        "content": "schema_version: '1'\nkeys: {}\n",
+    }
 
 
 def test_owner_artifact_bundle_yaml_absent_is_404(
@@ -2226,13 +2217,13 @@ def test_a_strangers_artifact_read_is_404(
     session_id, _project = _session_with_project(db, _caller(db))
 
     r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md"
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
     )
 
     assert r.status_code == 404
 
 
-def test_owner_artifact_check_reports_two_verdicts_and_passed(
+def test_owner_artifact_check_reports_the_specs_verdict_and_passed(
     agent_client: TestClient, db: Session
 ) -> None:
     session_id, _project = _session_with_project(db, _caller(db))
@@ -2247,7 +2238,7 @@ def test_owner_artifact_check_reports_two_verdicts_and_passed(
     assert body["stage"] == "scoping"
     assert body["run_prefixes"] == []
     assert isinstance(body["passed"], bool)
-    assert set(body) >= {"report", "specs", "passed"}
+    assert set(body) == {"stage", "run_prefixes", "specs", "passed"}
 
 
 def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
@@ -2273,7 +2264,7 @@ def test_a_strangers_artifact_check_is_404(
     assert r.status_code == 404
 
 
-def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
+def test_peek_artifact_leaves_a_fresh_session_dir_without_a_bundle(
     db: Session,
 ) -> None:
     """The observer route never scaffolds and leaves no trace."""
@@ -2282,9 +2273,9 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
     assert session is not None
 
     with pytest.raises(ArtifactNotFoundError):
-        peek_artifact(db, session, "report.md")
+        peek_artifact(session, "bundle.yaml")
 
-    assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
+    assert not (session_dir(project, uuid.UUID(session_id)) / "bundle.yaml").is_file()
 
 
 # --- back-channel workspace ------------------------------------------------
@@ -2748,7 +2739,10 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
         "create_workspace",
         "workspace_status",
         "plot_network",
-        "compile_report",
+        "add_finding",
+        "replace_finding",
+        "remove_finding",
+        "list_findings",
     } <= names
     assert names.isdisjoint(
         {"read_artifact", "check_specs", "submit_bundle", "diagnose_run"}
@@ -2800,13 +2794,12 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "research_policy",
         "read_artifact",
         "check_specs",
-        "compile_report",
+        "add_finding",
     } <= names
     assert {
         "analyse_results",
         "submit_bundle",
         "run_shell",
-        "save_report",
     }.isdisjoint(names)
     assert all(isinstance(t["parameters"], dict) for t in r.json())
 
@@ -2848,7 +2841,6 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "diagnostician",
         "results_analyst",
         "network_analyst",
-        "report_writer",
         "runner",
         "assumptions_planner",
     ]
@@ -3061,6 +3053,37 @@ def test_agent_network_figure_needing_results_is_refused_unsolved(
 
     assert r.status_code == 422
     assert "not solved" in r.json()["detail"]
+
+
+def test_agent_network_figure_refuses_a_parameter_the_kind_does_not_read(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+    headers = {"Authorization": f"Bearer {token}"}
+    base = {"kind": "conversion_graph", "name": "net-structure", "title": "Graph"}
+
+    scoped = agent_client.post(
+        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        json={**base, "bus_carrier": "gas"},
+        headers=headers,
+    )
+    resampled = agent_client.post(
+        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        json={**base, "resample": "D"},
+        headers=headers,
+    )
+
+    assert scoped.status_code == 422
+    assert scoped.json()["detail"] == (
+        "conversion_graph takes no bus_carrier; the capacity kinds and the "
+        "dispatch read it, energy_flows scopes to it"
+    )
+    assert resampled.status_code == 422
+    assert resampled.json()["detail"] == (
+        "conversion_graph takes no resample; the dispatch does"
+    )
 
 
 def test_agent_network_figure_of_an_unknown_network_is_404(
@@ -3361,3 +3384,192 @@ def test_post_monitor_passed_timeout_sets_the_deadline(
         delta = monitor.deadline - monitors_module.utcnow()
         assert delta <= timedelta(seconds=60)
         assert delta > timedelta(seconds=55)
+
+
+def test_agent_network_statistics_carry_a_profile_and_sum_groups(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/statistics",
+        json={
+            "network_ids": [str(network.id)],
+            "specs": [
+                {
+                    "key": "cap",
+                    "statistic": "installed_capacity",
+                    "parameters": {"groupby": "carrier"},
+                },
+                {
+                    "key": "grouped",
+                    "statistic": "installed_capacity",
+                    "parameters": {"groupby": "carrier"},
+                    "groups": {"Renewables": ["wind"]},
+                },
+                {
+                    "key": "needs_bus",
+                    "statistic": "installed_capacity",
+                    "parameters": {"groupby": "carrier"},
+                    "groups": "use_sector",
+                },
+            ],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    results = r.json()["results"]
+    cap = results["cap"]
+    assert cap["ok"]["carriers"] == ["wind"]
+    assert cap["profile"]["rows"] == 1
+    assert cap["profile"]["top_rows"][0]["share_pct"] == 100.0
+    assert cap["notes"] == []
+    grouped = results["grouped"]
+    assert [row[-1] for row in grouped["ok"]["index"]] == ["Renewables"]
+    assert grouped["ok"]["data"] == cap["ok"]["data"]
+    assert "needs parameters.bus_carrier" in results["needs_bus"]["error"]
+
+
+# --- skill transitions and the playground tile ---------------------------------
+
+
+def test_session_created_from_the_playground_tile_opens_in_the_playground(
+    agent_client,
+) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "study_type": "playground"}
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["study_type"] == "playground"
+    assert r.json()["active_skill"] == "playground"
+    assert r.json()["skill_options"] == ["study", None]
+
+
+def test_a_fresh_session_offers_the_study_and_the_playground(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.json()["active_skill"] is None
+    assert r.json()["skill_options"] == ["study", "playground"]
+
+
+def test_the_study_cannot_be_left_by_request(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "study"}
+    )
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "playground"}
+    )
+    assert r.status_code == 409, r.text
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": None}
+    )
+    assert r.status_code == 409, r.text
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.json()["active_skill"] == "study"
+    assert r.json()["skill_options"] == []
+
+
+def test_leaving_the_playground_for_the_study_writes_one_handover_event(
+    agent_client: TestClient, db: Session
+) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "study_type": "playground"}
+    )
+    session_id = r.json()["id"]
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "study"}
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] == "study"
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    events = [m for m in session.messages if m.role == "event"]
+    assert len(events) == 1
+    text = events[0].parts["parts"][0]["text"]
+    assert text.startswith("Playground closed:")
+    assert "model their own case" in text
+
+
+def test_leaving_the_playground_for_the_main_mode_clears_the_skill(
+    agent_client: TestClient, db: Session
+) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "study_type": "playground"}
+    )
+    session_id = r.json()["id"]
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": None}
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] is None
+    assert r.json()["skill_options"] == ["study", "playground"]
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    events = [m for m in session.messages if m.role == "event"]
+    assert len(events) == 1
+    assert "handled by the main agent" in events[0].parts["parts"][0]["text"]
+
+
+def test_backchannel_closes_the_playground_with_the_models_summary(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+    session.active_skill = "playground"
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/skill",
+        json={
+            "skill": "study",
+            "concepts": ["merit-order", "marginal-price"],
+            "toy_models": ["merit-order-dispatch"],
+            "suggested_topic": "marginal-price-prediction",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"active_skill": "study"}
+    db.refresh(session)
+    assert session.active_skill == "study"
+    events = [m for m in session.messages if m.role == "event"]
+    assert len(events) == 1
+    text = events[0].parts["parts"][0]["text"]
+    assert "merit-order, marginal-price" in text
+    assert "(merit-order-dispatch)" in text
+    assert "topic_id='marginal-price-prediction'" in text
+
+
+def test_backchannel_refuses_leaving_the_study(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+    agent_client.post(
+        f"{AGENT_PREFIX}/skill",
+        json={"skill": "study"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/skill",
+        json={"skill": "playground"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text

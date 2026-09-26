@@ -42,12 +42,13 @@ async def plot_network(
     ids the analyst compares them, capacity by carrier across the set and
     the annual cost across the set when all are solved, then draws the first
     network's own charts; the first id is the reference the deltas are
-    against. Returns the figures with their ids and captions,
-    headline_numbers, draft_bullets, gaps and a plain_summary. The charts
-    show in the chat as they are drawn; tell the user the numbers plainly
-    with their units. Dispatch only on the user's own ask for charts (an
-    accepted offer counts); a question about what the project holds is
-    answered from the network list.
+    against. Returns the figures, each with its id, caption, headline and
+    gist ready for `add_finding`, headline_numbers, gaps and a
+    plain_summary. The charts show in the chat as they are drawn; tell the
+    user the numbers plainly with their units and file the significant
+    ones in Findings in the same turn. Dispatch only on the user's own ask
+    for charts (an accepted offer counts); a question about what the
+    project holds is answered from the network list.
 
     Args:
         network_ids: The networks' ids, from the project's network list, the

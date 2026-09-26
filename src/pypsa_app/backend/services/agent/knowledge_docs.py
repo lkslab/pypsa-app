@@ -34,6 +34,7 @@ from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_t
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import CarrierBook, Model
 from agent.nested_agents import SUBAGENTS, SubagentSpec
+from agent.playground import INSTRUCTIONS as PLAYGROUND_INSTRUCTIONS
 from agent.registry import (
     TABLES,
     RegistryError,
@@ -43,8 +44,9 @@ from agent.registry import (
     registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from agent.skills import STUDY_SKILL
+from agent.skills import PLAYGROUND_SKILL, STUDY_SKILL
 from agent.study_types import study_type_text
+from agent.toymodel_tools import toy_index_text
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
@@ -75,6 +77,8 @@ TOOLS_SOURCE = "src/agent/tools.py"
 INSTRUCTIONS_SOURCE = "src/agent/interview.py"
 # Where the main agent's instructions live, the text of a turn outside the study.
 BOB_SOURCE = "src/agent/bob.py"
+# Where the playground agent's instructions live.
+PLAYGROUND_SOURCE = "src/agent/playground.py"
 
 Kind = Literal["instructions", "knowledge", "policy", "tools"]
 
@@ -84,6 +88,9 @@ _BOOKS: frozenset[str] = frozenset(get_args(CarrierBook))
 # the rename replay their tool calls as that path.
 _CARRIER_SHELVES: frozenset[str] = frozenset({"carriers", "recipes"})
 _TABLES: frozenset[str] = frozenset(TABLES)
+# The playground's shelf: the index, a model's card (with its results) or
+# its code.
+TOYMODELS_SHELF = "toymodels"
 
 
 class KnowledgeDocument(BaseModel):
@@ -144,8 +151,10 @@ async def session_document(
     every other path is a shelf into the knowledge base: `topics`,
     `topics/<slug>`, `carriers`, `carriers/<slug>`, `carriers/<book>/<slug>` (and
     `recipes/<book>/<slug>`, the pre-rename path stored sessions replay),
-    `methods/<slug>` and
-    `data-quality/<model>/<CC>`.
+    `methods/<slug>`,
+    `data-quality/<model>/<CC>`, and the playground's `toymodels`,
+    `toymodels/<slug>` (the card with its results) and
+    `toymodels/<slug>/model.py` (the code, verbatim).
     """
     parts = [p for p in path.strip("/").split("/") if p]
     if parts == [INSTRUCTIONS_PATH]:
@@ -154,7 +163,7 @@ async def session_document(
             kind="instructions",
             title="Instructions",
             content=instructions_text(db, session, stage),
-            source=INSTRUCTIONS_SOURCE if study_active(session) else BOB_SOURCE,
+            source=_instructions_source(session),
         )
     if parts and parts[0] == TOOLS_PREFIX:
         return _tools_document(await session_tools(db, session, stage), parts[1:])
@@ -171,15 +180,30 @@ def study_active(session: AgentSession) -> bool:
     return session.active_skill == STUDY_SKILL
 
 
+def playground_active(session: AgentSession) -> bool:
+    """Whether the session's turns run the playground agent."""
+    return session.active_skill == PLAYGROUND_SKILL
+
+
+def _instructions_source(session: AgentSession) -> str:
+    if study_active(session):
+        return INSTRUCTIONS_SOURCE
+    if playground_active(session):
+        return PLAYGROUND_SOURCE
+    return BOB_SOURCE
+
+
 def instructions_text(
     db: Session | None, session: AgentSession, stage: Stage = "scoping"
 ) -> str:
     """The instruction text a turn of this session is prompted with.
 
-    Assembled the way the agents' instruction hooks do. Outside the study
-    (no active skill, or a study that ended) it is Bob's: his text, the
-    project sentence and the landing block (networks, specs, State); in the
-    study it is the consultant identity, then the chat block for a session
+    Assembled the way the agents' instruction hooks do. In the playground it
+    is the playground agent's text, the project sentence and the toy index;
+    outside the study otherwise (no active skill, or a study that ended) it
+    is Bob's: his text, the project sentence and the landing block (networks,
+    specs, State); in the study it is the consultant identity, then the chat
+    block for a session
     without a project or the project sentence and the interview method at
     the study's stage for one with a project. The tile the chat was opened
     from, when one was, and then the session's own instructions close both.
@@ -195,7 +219,12 @@ def instructions_text(
         if info is not None
         else None
     )
-    if not study_active(session):
+    if playground_active(session):
+        blocks = [PLAYGROUND_INSTRUCTIONS]
+        if project_block is not None:
+            blocks.append(project_block)
+        blocks.append(_toy_index(session))
+    elif not study_active(session):
         blocks = [BOB_INSTRUCTIONS]
         if info is not None and project_block is not None:
             blocks += [project_block, landing_text(info)]
@@ -242,6 +271,18 @@ async def session_subagents(
             )
             for spec in SUBAGENTS.values()
         ]
+
+
+def _toy_index(session: AgentSession) -> str:
+    """The toy index block the playground renders, off stand-in deps."""
+    deps = TurnDeps(
+        app_base_url="http://unused.invalid",
+        turn_token="",
+        http=httpx.AsyncClient(),
+        knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
+        active_skill=session.active_skill,
+    )
+    return toy_index_text(deps)
 
 
 def _project_info(
@@ -374,6 +415,20 @@ def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
     if not parts:
         raise KnowledgeDocumentError
     shelf, rest = parts[0], parts[1:]
+    if shelf == TOYMODELS_SHELF and len(rest) == 2 and rest[1] == "model.py":  # noqa: PLR2004 slug plus the code file
+        # The one document that is code, not a card: served verbatim.
+        try:
+            code = knowledge.toymodel_code(root, rest[0])
+            card, _ = knowledge.locate_toymodel(root, rest[0])
+        except knowledge.KnowledgeError as exc:
+            raise KnowledgeDocumentError(str(exc)) from exc
+        return KnowledgeDocument(
+            path="/".join(parts),
+            kind="knowledge",
+            title=f"{card.get('title') or rest[0]} (code)",
+            content=code,
+            source=f"toymodels/{rest[0]}/model.py",
+        )
     try:
         doc, title, source = _load_card(root, shelf, rest)
     except knowledge.KnowledgeError as exc:
@@ -387,7 +442,9 @@ def _knowledge_document(root: Path, parts: list[str]) -> KnowledgeDocument:
     )
 
 
-def _load_card(root: Path, shelf: str, rest: list[str]) -> tuple[Any, str, Path]:
+def _load_card(  # noqa: PLR0911 one return per shelf shape
+    root: Path, shelf: str, rest: list[str]
+) -> tuple[Any, str, Path]:
     """The parsed card, a title for it and the file it came from; a miss raises."""
     if shelf == "topics" and not rest:
         return knowledge.topic_index(root), "Topics", knowledge.topics_dir(root)
@@ -407,6 +464,18 @@ def _load_card(root: Path, shelf: str, rest: list[str]) -> tuple[Any, str, Path]
         return doc, str(doc.get("title") or rest[-1]), path
     if shelf == "methods" and len(rest) == 1:
         doc, path = knowledge.locate_method(root, rest[0])
+        return doc, str(doc.get("title") or rest[0]), path
+    if shelf == TOYMODELS_SHELF and not rest:
+        return (
+            knowledge.toymodel_index(root),
+            "Toy models",
+            knowledge.toymodels_dir(root) / "index.yaml",
+        )
+    if shelf == TOYMODELS_SHELF and len(rest) == 1:
+        doc, path = knowledge.locate_toymodel(root, rest[0])
+        results = knowledge.toymodel_results(root, rest[0])
+        if results:
+            doc = {**doc, "results": results}
         return doc, str(doc.get("title") or rest[0]), path
     if shelf == "data-quality" and len(rest) == 2 and rest[0] in _MODELS:  # noqa: PLR2004 model plus country
         model = cast("Model", rest[0])

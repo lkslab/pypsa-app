@@ -319,7 +319,7 @@ def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> 
 # Event name -> (part type, fields copied from the event data). These events
 # all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "report-created": ("report-ref", ("report_id", "name")),
+    "findings-updated": ("report-ref", ("report_id", "name")),
     "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
     "plot": ("plot", ("kind", "network_id", "params", "directive")),
@@ -407,15 +407,20 @@ class _PartsAccumulator:
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
-        part sharing its `figure_id` instead of appending a second chip for
-        the same edit or regenerate."""
+        part sharing its `figure_id` (one chip per edit or regenerate) and
+        a `report-ref` sharing its `report_id` (one Findings link per turn,
+        however many blocks the turn added) instead of appending a second
+        chip."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        if event.event in ("figure", "custom-figure"):
+        key = {
+            "figure": "figure_id",
+            "custom-figure": "figure_id",
+            "findings-updated": "report_id",
+        }.get(event.event)
+        if key is not None:
             for i, existing in enumerate(self.parts):
-                if existing["type"] == part_type and existing.get(
-                    "figure_id"
-                ) == part.get("figure_id"):
+                if existing["type"] == part_type and existing.get(key) == part.get(key):
                     self.parts[i] = part
                     return
         self.parts.append(part)

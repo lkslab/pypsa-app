@@ -165,13 +165,32 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": detail}
 
 
-async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
-    """Turn on a skill for the rest of the session through the app."""
+async def activate_skill_impl(
+    deps: TurnDeps,
+    skill: str | None,
+    *,
+    concepts: list[str] | None = None,
+    toy_models: list[str] | None = None,
+    suggested_topic: str | None = None,
+) -> dict[str, Any]:
+    """Move the session to `skill` (None for the main mode) through the app.
+
+    The app validates the move against the skill transition table; the
+    optional summary fields ride along so a playground that closes can leave
+    its handover note for the next agent.
+    """
+    body: dict[str, Any] = {"skill": skill}
+    if concepts:
+        body["concepts"] = concepts
+    if toy_models:
+        body["toy_models"] = toy_models
+    if suggested_topic:
+        body["suggested_topic"] = suggested_topic
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/activate-skill",
+            f"{deps.app_base_url}/api/v1/agent/skill",
             headers=_headers(deps),
-            json={"skill": skill},
+            json=body,
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not activate the skill: {e}"}

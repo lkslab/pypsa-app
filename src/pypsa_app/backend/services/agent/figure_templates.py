@@ -19,6 +19,7 @@ import importlib.resources
 import itertools
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -135,6 +136,33 @@ _PANEL_TITLE_STYLE: dict[str, Any] = {"fontSize": 12, "fontWeight": "normal"}
 # Past this many categories, or with a label this long, bars go horizontal.
 _HORIZONTAL_ABOVE = 6
 _LONG_LABEL = 18
+# Grouped bars with several series: the groups and the series a reader
+# compares; a handful of planning horizons may still be groups, a run of
+# months never is. Stacked bars over periods stop at two years of months.
+_MAX_GROUPS = 12
+_MAX_GROUP_SERIES = 6
+_MAX_PERIOD_GROUPS = _HORIZONTAL_ABOVE
+_MAX_PERIODS = 24
+# A category that reads as a period: a month, a date, a year, a clock time,
+# a quarter or a week. No half-year "H1"/"H2": that is hydrogen.
+_PERIOD_RE = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b"
+    r"|\d{4}-\d{2}"
+    r"|^\s*(19|20)\d{2}\s*$"
+    r"|\b\d{1,2}:\d{2}\b"
+    r"|\bq[1-4]\b"
+    r"|\b(week|w)\s?\d{1,2}\b",
+    re.IGNORECASE,
+)
+# A colour the model chooses reads on both themes inside this lightness
+# band (CIE L*), and two of them stay apart by at least this CIE76 distance.
+_COLOUR_L_MIN = 25.0
+_COLOUR_L_MAX = 82.0
+_COLOUR_MIN_DISTANCE = 12.0
+_HEX_COLOUR = r"^#[0-9a-fA-F]{6}$"
+# sRGB companding and the Lab cube-root cutoffs of the CIE conversion.
+_SRGB_LINEAR_BELOW = 0.04045
+_LAB_LINEAR_BELOW = 0.008856
 # A cost breakdown keeps scenario order, so it stays vertical longer than a
 # sorted chart: past this many scenarios, or with a long name, it flips.
 _COST_HORIZONTAL_ABOVE = 12
@@ -163,14 +191,37 @@ class FigureTemplateError(DomainError):
     status_code = 422
 
 
+@dataclass(frozen=True)
+class Drawn:
+    """A template's figure plus what the builder did to the data on the way.
+
+    `notes` are facts for the caller (a unit scaled, a flat series, few
+    points), never the guidance text: that comes from `GUIDANCE` by kind.
+    """
+
+    figure: dict[str, Any]
+    notes: list[str] = field(default_factory=list)
+
+
 # ── payloads ──────────────────────────────────────────────────────────────
 
 
 class NamedSeries(BaseModel):
-    """One series: its id (a scenario or a carrier) and a value per category."""
+    """One series: its id (a scenario or a carrier) and a value per category.
+
+    `variant` is the network or scenario a series belongs to where one chart
+    compares several: a line chart keeps the colour for the quantity (the
+    name) and tells variants apart by line style. `colour` is the colour
+    chosen for the quantity, checked by `_check_colours`.
+    """
 
     name: str = Field(min_length=1)
     data: list[float | None]
+    variant: str | None = None
+    # A colour chosen for the series' meaning (`#rrggbb`); absent, a carrier
+    # id is coloured by the client's registry and anything else takes the
+    # scenario palette. Every series of a chart carries one, or none does.
+    colour: str | None = Field(default=None, pattern=_HEX_COLOUR)
 
 
 class GroupedBarsData(BaseModel):
@@ -204,6 +255,9 @@ class EnergyBalanceData(BaseModel):
     supply: dict[str, list[float | None]] = Field(min_length=1)
     withdrawal: dict[str, list[float | None]] = Field(default_factory=dict)
     unit: str = "GW"
+    # Colours by supply or withdrawal name for the areas that are no carrier
+    # (a use, a sector); the rest stay with the client's registry.
+    colours: dict[str, str] | None = None
 
 
 class SankeyLink(BaseModel):
@@ -358,6 +412,88 @@ def _goes_horizontal(categories: list[str]) -> bool:
     )
 
 
+def _looks_like_period(label: str) -> bool:
+    """Whether one category reads as a period rather than a thing."""
+    return _PERIOD_RE.search(label) is not None
+
+
+def _period_categories(categories: list[str]) -> bool:
+    """Whether the categories are periods: more than half read as one."""
+    return sum(map(_looks_like_period, categories)) * 2 > len(categories)
+
+
+def _lab(colour: str) -> tuple[float, float, float]:
+    """CIE L*a*b* (D65) of a `#rrggbb` colour."""
+    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [
+        c / 12.92 if c <= _SRGB_LINEAR_BELOW else ((c + 0.055) / 1.055) ** 2.4
+        for c in channels
+    ]
+    r, g, b = linear
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t: float) -> float:
+        return t ** (1 / 3) if t > _LAB_LINEAR_BELOW else 7.787 * t + 16 / 116
+
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+def _delta_e(one: str, other: str) -> float:
+    """CIE76 distance between two `#rrggbb` colours."""
+    return math.dist(_lab(one), _lab(other))
+
+
+def _check_colours(
+    pairs: list[tuple[str, str | None]], *, partial_ok: bool = False
+) -> None:
+    """Refuse a set of chosen colours a reader cannot use: some series
+    coloured and some not (unless the rest are carriers the client colours,
+    `partial_ok`), a colour too pale or too dark for one of the themes, or
+    two colours too alike to tell apart."""
+    given = [(name, colour) for name, colour in pairs if colour]
+    if not given:
+        return
+    if not partial_ok and len(given) != len(pairs):
+        msg = f"colour every series or none: {len(given)} of {len(pairs)} carry one"
+        raise FigureTemplateError(msg)
+    for name, colour in given:
+        lightness = _lab(colour)[0]
+        if lightness > _COLOUR_L_MAX:
+            msg = f"{colour} for {name!r} is too pale to read on the light theme"
+            raise FigureTemplateError(msg)
+        if lightness < _COLOUR_L_MIN:
+            msg = f"{colour} for {name!r} is too dark to read on the dark theme"
+            raise FigureTemplateError(msg)
+    for (name, colour), (other_name, other) in itertools.combinations(given, 2):
+        if colour.lower() != other.lower() and _delta_e(colour, other) < (
+            _COLOUR_MIN_DISTANCE
+        ):
+            msg = (
+                f"{colour} for {name!r} and {other} for {other_name!r} are too "
+                "alike to tell apart"
+            )
+            raise FigureTemplateError(msg)
+
+
+def _series_colours(
+    series: list[NamedSeries], *, partial_ok: bool = False
+) -> dict[str, str]:
+    """The chosen colour by series name, checked; a name in several variants
+    must carry one colour. Empty when no series is coloured. `partial_ok`
+    for the kinds whose uncoloured series are carriers the client colours."""
+    by_name: dict[str, str | None] = {}
+    for entry in series:
+        if entry.name in by_name and by_name[entry.name] != entry.colour:
+            msg = f"series {entry.name!r} carries two colours; one per name"
+            raise FigureTemplateError(msg)
+        by_name.setdefault(entry.name, entry.colour)
+    _check_colours(list(by_name.items()), partial_ok=partial_ok)
+    return {name: colour for name, colour in by_name.items() if colour}
+
+
 def _bar_axes(
     categories: list[str], unit: str, *, horizontal: bool
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -454,6 +590,46 @@ def _shade_legend(names: list[str]) -> dict[str, Any]:
     }
 
 
+BARS_GUIDANCE = """\
+Bar chart guidance. Bars compare categories (carriers, regions, scenarios),
+never periods: months, days, hours or years belong on a time axis, as
+time_series (at most six lines) or energy_balance stacked areas. The one
+bar shape over periods is stacked_bars in period order, at most 24
+periods, and only when the composition of each period is the question and
+a line chart cannot show it. Grouped bars carry at most twelve groups and
+six series; more is summed into fewer categories or stacked. A category
+axis is sorted by size, so it never holds a sequence.
+"""
+
+
+def _check_grouped_shape(data: GroupedBarsData) -> None:
+    """Refuse the grouped charts a reader cannot compare: periods as groups,
+    too many groups with several series, too many series."""
+    count = len(data.categories)
+    if count > _MAX_PERIOD_GROUPS and _period_categories(data.categories):
+        sample = ", ".join(data.categories[:3])
+        msg = (
+            f"{count} categories read as periods ({sample}, ...); time goes on "
+            "a time axis: draw time_series (at most six lines) or energy_balance "
+            "stacked areas, or, when bars are what the question needs, "
+            "stacked_bars over the periods in order"
+        )
+        raise FigureTemplateError(msg)
+    if len(data.series) > 1 and count > _MAX_GROUPS:
+        msg = (
+            f"{count} groups of {len(data.series)} bars is more than a reader "
+            f"compares; at most {_MAX_GROUPS} groups with several series: sum "
+            "the categories, or stack them"
+        )
+        raise FigureTemplateError(msg)
+    if len(data.series) > _MAX_GROUP_SERIES:
+        msg = (
+            f"{len(data.series)} series is over the {_MAX_GROUP_SERIES} bars a "
+            "group carries; stack them, or keep one series per network"
+        )
+        raise FigureTemplateError(msg)
+
+
 def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
     """Bars per category, one series per scenario in scenario order.
 
@@ -461,9 +637,16 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
     series so the biggest sits on top. A single series, or `colour_by`
     "category", colours each bar by its category (the client resolves
     carrier colours per item), several series then telling apart by
-    shading; otherwise the series take the scenario palette in order.
+    shading; otherwise the series take their chosen colours, or the
+    scenario palette in order. Periods as groups are refused: time goes
+    on a time axis.
     """
     _check_lengths(data.series, len(data.categories), "categories")
+    _check_grouped_shape(data)
+    colours = _series_colours(data.series)
+    if colours and data.colour_by == "category":
+        msg = "colour_by 'category' paints bars by carrier; drop the series colours"
+        raise FigureTemplateError(msg)
     horizontal = _goes_horizontal(data.categories)
     order = list(range(len(data.categories)))
     if horizontal:
@@ -493,7 +676,9 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
         else:
             item["data"] = values
             item["itemStyle"] = {
-                "color": SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+                "color": colours.get(
+                    entry.name, SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+                )
             }
         series.append(item)
     x_axis, y_axis = _bar_axes(categories, data.unit, horizontal=horizontal)
@@ -523,16 +708,41 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
 
 
 def stacked_bars(data: StackedBarsData) -> dict[str, Any]:
-    """One stack per category (a region), one series per carrier, biggest first."""
+    """One stack per category (a region), one series per carrier, biggest first.
+
+    Categories that read as periods (months, hours) keep their order and
+    stay vertical, time running left to right, at most `_MAX_PERIODS` of
+    them. A series carries its chosen colour where given; otherwise the
+    client colours it as a carrier.
+    """
     _check_lengths(data.series, len(data.categories), "categories")
-    totals = [
-        sum(s.data[i] or 0.0 for s in data.series) for i in range(len(data.categories))
-    ]
-    order = sorted(range(len(data.categories)), key=lambda i: -totals[i])
+    if len(data.series) > MAX_SERIES:
+        msg = (
+            f"{len(data.series)} series exceed the {MAX_SERIES} a figure can "
+            "carry; fold the smallest into 'other'"
+        )
+        raise FigureTemplateError(msg)
+    colours = _series_colours(data.series, partial_ok=True)
+    periods = _period_categories(data.categories)
+    if periods and len(data.categories) > _MAX_PERIODS:
+        msg = (
+            f"{len(data.categories)} periods is more than bars carry (at most "
+            f"{_MAX_PERIODS}); draw time_series or energy_balance instead"
+        )
+        raise FigureTemplateError(msg)
+    if periods:
+        order = list(range(len(data.categories)))
+    else:
+        totals = [
+            sum(s.data[i] or 0.0 for s in data.series)
+            for i in range(len(data.categories))
+        ]
+        order = sorted(range(len(data.categories)), key=lambda i: -totals[i])
     categories = [data.categories[i] for i in order]
-    horizontal = _goes_horizontal(categories)
-    series = [
-        {
+    horizontal = not periods and _goes_horizontal(categories)
+    series: list[dict[str, Any]] = []
+    for entry in data.series:
+        item: dict[str, Any] = {
             "type": "bar",
             "name": entry.name,
             "stack": "total",
@@ -540,8 +750,9 @@ def stacked_bars(data: StackedBarsData) -> dict[str, Any]:
             "emphasis": {"focus": "series"},
             "data": [entry.data[i] for i in order],
         }
-        for entry in data.series
-    ]
+        if entry.name in colours:
+            item["itemStyle"] = {"color": colours[entry.name]}
+        series.append(item)
     x_axis, y_axis = _bar_axes(categories, data.unit, horizontal=horizontal)
     option: dict[str, Any] = {
         "grid": {**_GRID, "bottom": _AXIS_NAME_MARGIN}
@@ -593,7 +804,8 @@ def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
     Unlike `stacked_bars` nothing is sorted: the scenarios are the study's
     cases in the order given (a sweep reads left to right), the carriers
     stack in payload order. Series are named by carrier id and carry no
-    colour, so the client colours them from its registry. A revenue is a
+    colour unless one was chosen, so the client colours them from its
+    registry. A revenue is a
     negative value; ECharts stacks it below zero on its own. The tooltip
     triggers per item: an axis hover over forty carriers would list them all.
     """
@@ -605,11 +817,13 @@ def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
         )
         raise FigureTemplateError(msg)
     _check_other_share(data)
+    colours = _series_colours(data.components, partial_ok=True)
     horizontal = len(data.scenarios) > _COST_HORIZONTAL_ABOVE or any(
         len(s) > _LONG_LABEL for s in data.scenarios
     )
-    series = [
-        {
+    series: list[dict[str, Any]] = []
+    for entry in data.components:
+        item: dict[str, Any] = {
             "type": "bar",
             "name": entry.name,
             "stack": "cost",
@@ -617,8 +831,9 @@ def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
             "emphasis": {"focus": "series"},
             "data": list(entry.data),
         }
-        for entry in data.components
-    ]
+        if entry.name in colours:
+            item["itemStyle"] = {"color": colours[entry.name]}
+        series.append(item)
     x_axis, y_axis = _bar_axes(data.scenarios, data.unit, horizontal=horizontal)
     option: dict[str, Any] = {
         "grid": {**_GRID, "bottom": _AXIS_NAME_MARGIN}
@@ -640,13 +855,31 @@ def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
 # ── energy balance over time ──────────────────────────────────────────────
 
 
+def _balance_colours(data: EnergyBalanceData) -> dict[str, str]:
+    """The chosen colours of the balance's areas, checked; a name that is
+    neither a supply nor a withdrawal is refused."""
+    colours = data.colours or {}
+    names = [*data.supply, *data.withdrawal]
+    for name, colour in colours.items():
+        if name not in names:
+            msg = f"colours names {name!r}, which is neither a supply nor a withdrawal"
+            raise FigureTemplateError(msg)
+        if re.match(_HEX_COLOUR, colour) is None:
+            msg = f"colours[{name!r}] must be a #rrggbb colour, not {colour!r}"
+            raise FigureTemplateError(msg)
+    _check_colours([(name, colours.get(name)) for name in names], partial_ok=True)
+    return colours
+
+
 def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
     """Supply stacked above a shared time axis, withdrawal stacked below it.
 
     Two grids: the top holds the supply stack, the bottom the withdrawal
     stack on an inverted axis so it hangs from the shared axis, whose labels
     sit in the gap between them. One crosshair spans both, one slider zooms
-    both. The bottom grid is dropped when there is no withdrawal.
+    both. The bottom grid is dropped when there is no withdrawal. An area
+    named in `colours` takes that colour; the rest are carriers the client
+    colours.
     """
     count = len(data.snapshots)
     if count > _MAX_SNAPSHOTS:
@@ -659,6 +892,7 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
         if len(values) != count:
             msg = f"{name!r} has {len(values)} values for {count} snapshots"
             raise FigureTemplateError(msg)
+    colours = _balance_colours(data)
     supply = list(data.supply)
     withdrawal = list(data.withdrawal)
     columns = ["snapshot", *supply, *withdrawal]
@@ -672,7 +906,7 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
     ]
 
     def area(name: str, stack: str, grid: int) -> dict[str, Any]:
-        return {
+        item: dict[str, Any] = {
             "type": "line",
             "name": name,
             "stack": stack,
@@ -685,6 +919,11 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
             "datasetId": "balance",
             "encode": {"x": "snapshot", "y": name},
         }
+        if name in colours:
+            item["itemStyle"] = {"color": colours[name]}
+            item["lineStyle"]["color"] = colours[name]
+            item["areaStyle"]["color"] = colours[name]
+        return item
 
     two = bool(withdrawal)
     series = [area(c, "supply", 0) for c in supply] + [
@@ -806,8 +1045,9 @@ def _is_storage_half(name: str) -> bool:
 
 def _depths(nodes: list[str], links: list[SankeyLink]) -> dict[str, int]:
     """Each node's column: the longest path from a source, as ECharts lays it
-    out; every sink in the last column (its `justify`), except a leak sink
-    (curtailment, losses), which sits right after the deepest of its sources.
+    out, a source itself right before its nearest target; every sink in the
+    last column (its `justify`), except a leak sink (curtailment, losses),
+    which sits right after the deepest of its sources.
     """
     incoming: dict[str, list[str]] = {n: [] for n in nodes}
     outgoing: dict[str, list[str]] = {n: [] for n in nodes}
@@ -826,6 +1066,14 @@ def _depths(nodes: list[str], links: list[SankeyLink]) -> dict[str, int]:
                 if indegree[target] == 0:
                     nxt.append(target)
         frontier = nxt
+    # A node nothing feeds sits right before its nearest target, not in the
+    # first column with a ribbon jumping the columns between (a fossil gas
+    # supply beside the gas bus that biogas reaches through an upgrader); a
+    # leak it also feeds does not hold it back, since the leak follows it.
+    for node in nodes:
+        targets = [t for t in outgoing[node] if not _is_leak(t)] or outgoing[node]
+        if not incoming[node] and targets:
+            depth[node] = max(0, min(depth[t] for t in targets) - 1)
     last = max(depth.values(), default=0)
     for node in nodes:
         if outgoing[node]:
@@ -1781,23 +2029,33 @@ def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
 # in its own palette).
 
 
-def _line_style(index: int, count: int) -> dict[str, Any]:
-    colour = SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
-    line: dict[str, Any] = {"color": colour, "width": 2}
+def _line_style(
+    index: int,
+    count: int,
+    *,
+    width: float = 2,
+    dash: str = "solid",
+    colour: str | None = None,
+) -> dict[str, Any]:
+    colour = colour or SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+    line: dict[str, Any] = {"color": colour, "width": width}
     if count > len(SCENARIO_PALETTE):
         # The palette has to cycle: thinner and a little translucent, so the
         # crowd reads as a bundle and the hovered series stands out.
         line = {"color": colour, "width": 1.2, "opacity": 0.85}
+    if dash != "solid":
+        line["type"] = dash
     return {"itemStyle": {"color": colour}, "lineStyle": line}
 
 
-def _line(name: str, index: int, count: int, dataset: str, x: str) -> dict[str, Any]:
+def _line(name: str, dataset: str, x: str, style: dict[str, Any]) -> dict[str, Any]:
+    """A dataset-bound line in the given `_line_style`."""
     return {
         "type": "line",
         "name": name,
         "showSymbol": False,
         "emphasis": {"focus": "series"},
-        **_line_style(index, count),
+        **style,
         "datasetId": dataset,
         "encode": {"x": x, "y": name},
     }
@@ -2042,8 +2300,17 @@ def duration_curves(data: DurationCurvesData) -> dict[str, Any]:
             cells.setdefault(share, [None] * len(sampled))[column] = value
     rows: list[list[Any]] = [[share, *cells[share]] for share in sorted(cells)]
     count = len(sampled)
+    colours = _series_colours(data.series)
     series = [
-        {**_line(name, i, count, "curves", "share"), "connectNulls": True}
+        {
+            **_line(
+                name,
+                "curves",
+                "share",
+                _line_style(i, count, colour=colours.get(name)),
+            ),
+            "connectNulls": True,
+        }
         for i, (name, _) in enumerate(sampled)
     ]
     if _has_negative(data.series):
@@ -2090,10 +2357,9 @@ def _time_series_rows(
     return columns, rows
 
 
-def _band_series(name: str, index: int) -> list[dict[str, Any]]:
+def _band_series(name: str, colour: str) -> list[dict[str, Any]]:
     """The two silent stacked lines of one band: an invisible floor at the
     low value and a translucent area of the series' colour on top of it."""
-    colour = SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
     silent: dict[str, Any] = {
         "type": "line",
         "stack": f"band {name}",
@@ -2119,14 +2385,97 @@ def _band_series(name: str, index: int) -> list[dict[str, Any]]:
     ]
 
 
-def time_series(data: TimeSeriesData) -> dict[str, Any]:
-    """One line per bus or scenario over time, a shaded range where given.
+# The most lines one chart carries: a reader follows six, never thirty.
+_MAX_LINES = 6
+# Line styles telling variants (networks, scenarios) apart, in variant order.
+_LINE_TYPES: tuple[str, ...] = ("solid", "dashed", "dotted")
+_LINE_WIDTH = 3
+# Below this many points a "time series" is a handful of values.
+_FEW_POINTS = 30
+# Unit ladders the template climbs while the largest value is 1000 or more.
+_UNIT_LADDERS: tuple[tuple[str, ...], ...] = (
+    ("kW", "MW", "GW", "TW"),
+    ("kWh", "MWh", "GWh", "TWh"),
+)
+_SCALE_AT = 1000.0
 
-    A band (the daily minimum and maximum around a daily mean, say) is two
-    silent stacked lines: an invisible floor and a translucent area of the
-    series' colour on top of it. Zoom by wheel always; past a thousand
-    snapshots the slider appears as well.
+TIME_SERIES_GUIDANCE = """\
+Line chart guidance. At most six lines: a reader follows six, never thirty.
+When the question names no particular use, bundle the carriers into the few
+uses that matter (power, heat and buildings, industry, transport, and the
+fuel's own storage and transport) by summing them, and leave the
+transport-only rows (pipelines, stores) out of a consumption chart or name
+them as such. Compare networks in one chart only when the comparison is the
+question, and then as `variant` on each series (the line style: solid,
+dashed, dotted), never as a name prefix or a colour of its own; colour is
+the quantity. When the comparison is not the point, or one network's
+composition is the story, draw `energy_balance` stacked areas for that
+network instead. Power reads in GW past 1,000 MW and energy in GWh or TWh
+(the template scales both); prices stay in EUR/MWh or $/MWh. A series flat
+over the whole period is a number for the text, not a line.
+"""
+
+
+def _series_label(entry: NamedSeries, *, variants: bool) -> str:
+    """What the legend and the dataset column call a series."""
+    if variants and entry.variant:
+        return f"{entry.name} — {entry.variant}"
+    return entry.name
+
+
+def _scale_unit(data: TimeSeriesData) -> tuple[TimeSeriesData, str | None]:
+    """Climb a power or energy unit ladder while the largest value is 1000+.
+
+    Prices and units off the ladders are left alone. Bands scale with their
+    series. Returns the data as drawn and the note saying what changed.
     """
+    ladder = next((rungs for rungs in _UNIT_LADDERS if data.unit in rungs), None)
+    if ladder is None:
+        return data, None
+    values = [abs(v) for s in data.series for v in s.data if v is not None]
+    values += [
+        abs(v)
+        for band in data.bands.values()
+        for v in [*band.low, *band.high]
+        if v is not None
+    ]
+    largest = max(values, default=0.0)
+    rung = ladder.index(data.unit)
+    factor = 1.0
+    while largest / factor >= _SCALE_AT and rung + 1 < len(ladder):
+        factor *= _SCALE_AT
+        rung += 1
+    if factor == 1.0:
+        return data, None
+
+    def scaled(values: list[float | None]) -> list[float | None]:
+        return [None if v is None else round(v / factor, 3) for v in values]
+
+    series = [s.model_copy(update={"data": scaled(s.data)}) for s in data.series]
+    bands = {
+        name: Band(low=scaled(band.low), high=scaled(band.high))
+        for name, band in data.bands.items()
+    }
+    unit = ladder[rung]
+    return (
+        data.model_copy(update={"series": series, "bands": bands, "unit": unit}),
+        f"values scaled from {data.unit} to {unit}",
+    )
+
+
+def _flat_series(data: TimeSeriesData, labels: list[str]) -> list[str]:
+    """The labels of series holding one value over the whole period."""
+    return [
+        label
+        for label, entry in zip(labels, data.series, strict=True)
+        if len({v for v in entry.data if v is not None}) <= 1
+    ]
+
+
+def _time_series_labels(data: TimeSeriesData) -> tuple[list[str], list[str]]:
+    """The series' labels and the variants in order, refusing what one line
+    chart cannot carry: too many snapshots, lines or variants, a mismatched
+    length, a duplicate label, a band naming no series."""
     count = len(data.snapshots)
     if count > _MAX_SNAPSHOTS:
         msg = (
@@ -2134,25 +2483,91 @@ def time_series(data: TimeSeriesData) -> dict[str, Any]:
             "resample to daily means, or take a representative period, first"
         )
         raise FigureTemplateError(msg)
+    if len(data.series) > _MAX_LINES:
+        msg = (
+            f"{len(data.series)} lines is over the {_MAX_LINES} one chart carries; "
+            "sum the series into the few uses or carriers the question is about, "
+            "chart one network, or draw energy_balance stacked areas instead"
+        )
+        raise FigureTemplateError(msg)
     _check_lengths(data.series, count, "snapshots")
-    names = [entry.name for entry in data.series]
-    if len(set(names)) != len(names):
-        msg = "series names must be unique"
+    variants = [entry.variant for entry in data.series if entry.variant]
+    variant_order = list(dict.fromkeys(variants))
+    if len(variant_order) > len(_LINE_TYPES):
+        msg = (
+            f"{len(variant_order)} variants is over the {len(_LINE_TYPES)} line "
+            "styles tell apart; compare at most three networks in one line chart"
+        )
+        raise FigureTemplateError(msg)
+    has_variants = bool(variant_order)
+    labels = [_series_label(e, variants=has_variants) for e in data.series]
+    if len(set(labels)) != len(labels):
+        msg = "series names must be unique (per variant when variants are given)"
         raise FigureTemplateError(msg)
     for name, band in data.bands.items():
-        if name not in names:
+        if name not in labels:
             msg = f"band {name!r} names no series"
             raise FigureTemplateError(msg)
         if len(band.low) != count or len(band.high) != count:
             msg = f"band {name!r} does not match the {count} snapshots"
             raise FigureTemplateError(msg)
-    columns, rows = _time_series_rows(data, names)
-    n = len(names)
+    return labels, variant_order
+
+
+def _time_series_notes(
+    data: TimeSeriesData, labels: list[str], scale_note: str | None
+) -> list[str]:
+    """What the caller should know about the chart as drawn."""
+    notes: list[str] = []
+    if scale_note:
+        notes.append(scale_note)
+    if flat := _flat_series(data, labels):
+        notes.append(
+            "flat over the whole period, a number for the text rather than a "
+            f"line: {', '.join(flat)}"
+        )
+    if (count := len(data.snapshots)) < _FEW_POINTS:
+        notes.append(
+            f"{count} points only; a time series usually reads better at daily "
+            "or finer resolution"
+        )
+    return notes
+
+
+def time_series(data: TimeSeriesData) -> Drawn:
+    """One line per quantity over time, a shaded range where given.
+
+    At most six lines. Colour is the quantity (the series name), chosen per
+    series or taken from the palette; a series' `variant` (the network or
+    scenario in a comparison) is its line style, so the same quantity in two
+    networks shares a colour and differs in dash.
+    Power and energy climb their unit ladder (MW to GW) once values pass a
+    thousand. A band (the daily minimum and maximum around a daily mean, say)
+    is two silent stacked lines: an invisible floor and a translucent area of
+    the series' colour on top of it; its key is the series' label. Zoom by
+    wheel always; past a thousand snapshots the slider appears as well.
+    """
+    labels, variant_order = _time_series_labels(data)
+    data, scale_note = _scale_unit(data)
+    notes = _time_series_notes(data, labels, scale_note)
+    count = len(data.snapshots)
+    columns, rows = _time_series_rows(data, labels)
+    colour_order = list(dict.fromkeys(entry.name for entry in data.series))
+    chosen = _series_colours(data.series)
+    n = len(labels)
     series: list[dict[str, Any]] = []
-    for index, name in enumerate(names):
-        series.append(_line(name, index, n, "series", "snapshot"))
-        if name in data.bands:
-            series += _band_series(name, index)
+    for label, entry in zip(labels, data.series, strict=True):
+        index = colour_order.index(entry.name)
+        dash = "solid"
+        if entry.variant:
+            dash = _LINE_TYPES[variant_order.index(entry.variant)]
+        style = _line_style(
+            index, n, width=_LINE_WIDTH, dash=dash, colour=chosen.get(entry.name)
+        )
+        line = _line(label, "series", "snapshot", style)
+        series.append(line)
+        if label in data.bands:
+            series += _band_series(label, line["lineStyle"]["color"])
     if _has_negative(data.series):
         series[0]["markLine"] = _zero_line()
     slider = count > _SLIDER_ABOVE
@@ -2180,8 +2595,23 @@ def time_series(data: TimeSeriesData) -> dict[str, Any]:
             }
         )
     if n > 1:
-        option["legend"] = {**_LEGEND, "data": names}
-    return _finish(option, {"series": _dataset(columns, rows)}, height=360)
+        legend = {**_LEGEND, "data": labels}
+        if variant_order:
+            # The default line icon draws each series' own dash, which is
+            # what tells the variants apart; a square swatch would not. Wide
+            # enough for a dash pattern, the symbol dot hidden.
+            legend.pop("icon")
+            legend.update(
+                {
+                    "itemWidth": 28,
+                    "itemHeight": 10,
+                    "lineStyle": {"width": _LINE_WIDTH},
+                    "itemStyle": {"opacity": 0},
+                }
+            )
+        option["legend"] = legend
+    figure = _finish(option, {"series": _dataset(columns, rows)}, height=360)
+    return Drawn(figure, notes)
 
 
 # ── assumptions ───────────────────────────────────────────────────────────
@@ -3087,7 +3517,47 @@ def assumptions(  # noqa: PLR0913 the chart's inputs, keyword-only
     return _finish(option, datasets, height=_height(row_top - _ROW_GAP))
 
 
-# ── dispatch ──────────────────────────────────────────────────────────────
+# ── registry ──────────────────────────────────────────────────────────────
+
+COLOUR_GUIDANCE = """\
+Colour guidance. A series that is a model carrier carries the carrier's own
+colour, the one the statistics profile's `colours` lists, so it matches
+every other chart of the network. A series you named yourself (a use, a
+sector, a region, a scenario) gets a `colour` you choose for its meaning,
+following the field's conventions: heat and buildings warm (reds, oranges),
+electricity and power blues, industry slate and dark greys, transport
+greens, hydrogen turquoise, gas orange-brown, biomass olive, storage
+purple; one kind of thing is one colour family. A comparison of networks is
+never told apart by colour: that is the line style. Keep colours apart,
+avoid pale yellows and near-white, and where the palette would paint the
+rest (lines, grouped bars, duration curves) colour every series or none.
+"""
+
+# Per-kind judgement the model reads with every draw and refusal of that
+# kind, and nowhere else: a line chart's gotchas arrive when a line chart is
+# what is being drawn. Every kind that takes a chosen colour carries the
+# colour guidance after its own. Kinds without an entry ship none yet.
+SANKEY_GUIDANCE = (
+    "Sankey guidance: a sankey follows one quantity from where it comes from to "
+    "where it goes, left to right, so it has one bus in focus and shows what "
+    "supplies that bus, what draws from it and one hop beyond each; the whole "
+    "network at once is a wall a reader cannot follow. A store is two nodes, a "
+    "charging sink and a discharging source, and a bus that is both fed and "
+    "drawn from within the picture is two nodes too (from X, to X), since the "
+    "flows form no cycle. For a carrier of a project network the app's "
+    "energy_flows kind with bus_carrier draws exactly this; a hand-built "
+    "sankey is for flows the network does not hold."
+)
+
+GUIDANCE: dict[str, str] = {
+    "sankey": SANKEY_GUIDANCE,
+    "time_series": TIME_SERIES_GUIDANCE + "\n" + COLOUR_GUIDANCE,
+    "grouped_bars": BARS_GUIDANCE + "\n" + COLOUR_GUIDANCE,
+    "stacked_bars": BARS_GUIDANCE + "\n" + COLOUR_GUIDANCE,
+    "cost_breakdown": COLOUR_GUIDANCE,
+    "duration_curves": COLOUR_GUIDANCE,
+    "energy_balance": COLOUR_GUIDANCE,
+}
 
 _MODELS: dict[str, type[BaseModel]] = {
     "grouped_bars": GroupedBarsData,
@@ -3102,7 +3572,7 @@ _MODELS: dict[str, type[BaseModel]] = {
     "duration_curves": DurationCurvesData,
     "time_series": TimeSeriesData,
 }
-_DRAWERS: dict[str, Callable[[Any], dict[str, Any]]] = {
+_DRAWERS: dict[str, Callable[[Any], dict[str, Any] | Drawn]] = {
     "grouped_bars": grouped_bars,
     "stacked_bars": stacked_bars,
     "cost_breakdown": cost_breakdown,
@@ -3117,18 +3587,13 @@ _DRAWERS: dict[str, Callable[[Any], dict[str, Any]]] = {
 }
 
 
-def draw(kind: str, data: dict[str, Any]) -> dict[str, Any]:
-    """The figure of one template kind over a JSON payload.
-
-    A payload that does not fit the kind raises `FigureTemplateError` with
-    pydantic's field-level messages, the shape a retrying model can act on.
-    """
+def _validated(kind: str, data: dict[str, Any]) -> BaseModel:
     model = _MODELS.get(kind)
     if model is None:
         msg = f"unknown figure kind {kind!r}; one of {', '.join(KINDS)}"
         raise FigureTemplateError(msg)
     try:
-        payload = model.model_validate(data)
+        return model.model_validate(data)
     except ValidationError as exc:
         lines = [
             f"{'.'.join(str(p) for p in err['loc']) or 'data'}: {err['msg']}"
@@ -3136,4 +3601,28 @@ def draw(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         ]
         msg = f"{kind} data rejected:\n" + "\n".join(lines)
         raise FigureTemplateError(msg) from exc
-    return _DRAWERS[kind](payload)
+
+
+def draw_with_notes(kind: str, data: dict[str, Any]) -> Drawn:
+    """The figure of one template kind over a JSON payload, with its notes.
+
+    A payload that does not fit the kind raises `FigureTemplateError` with
+    pydantic's field-level messages, the shape a retrying model can act on.
+    A kind with `GUIDANCE` appends it to every refusal, once, so the model
+    reads the kind's judgement exactly when that kind is in play.
+    """
+    guidance = GUIDANCE.get(kind)
+    try:
+        payload = _validated(kind, data)
+        result = _DRAWERS[kind](payload)
+    except FigureTemplateError as exc:
+        if guidance and guidance not in exc.detail:
+            msg = f"{exc.detail}\n\n{guidance}"
+            raise FigureTemplateError(msg) from exc
+        raise
+    return result if isinstance(result, Drawn) else Drawn(result)
+
+
+def draw(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    """The figure alone; `draw_with_notes` for what the builder did to the data."""
+    return draw_with_notes(kind, data).figure

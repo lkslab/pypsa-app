@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from agent.contract import ToolSpec
+from agent.contract import PLAYGROUND_SKILL, PLAYGROUND_TILE, ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -39,7 +39,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionResponse,
     AgentSessionUpdate,
     FigureRenderFailure,
-    SkillActivate,
+    SkillSet,
     ToolCallDetail,
     TurnStartedResponse,
 )
@@ -67,12 +67,10 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
 )
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
-    activate_skill as activate_skill_service,
-)
-from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
     find_tool_call,
+    transition_skill,
     validate_study_type,
 )
 from pypsa_app.backend.services.agent.stage import session_stage
@@ -162,12 +160,14 @@ def create_session(
         project_id=project.id,
         instructions=body.instructions or None,
         study_type=validate_study_type(body.study_type),
+        # The playground tile is the one tile that is a mode, not context.
+        active_skill=PLAYGROUND_SKILL if body.study_type == PLAYGROUND_TILE else None,
     )
     db.add(session)
     db.commit()
     db.refresh(session)
     create_session_dir(project, session.id)
-    ensure_specs(db, session)
+    ensure_specs(session)
     return session
 
 
@@ -195,22 +195,21 @@ def update_session(
     return session
 
 
-@router.post(
-    "/sessions/{session_id}/activate-skill", response_model=AgentSessionResponse
-)
-def activate_skill(
+@router.post("/sessions/{session_id}/skill", response_model=AgentSessionResponse)
+def set_skill(
     session_id: uuid.UUID,
-    body: SkillActivate,
+    body: SkillSet,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    """Deterministic, app-called activation (e.g. the composer's `/study`
-    control), never routed through the model. One-way, this only sets a
-    known skill and never clears one, so re-activating the same skill is an
-    idempotent no-op.
+    """Deterministic, app-called skill move (the composer's `/study`,
+    `/playground` and `/analyse` controls), never routed through the model.
+    Validated against the transition table: an unknown skill is 422, a move
+    the table forbids 409, staying put an idempotent no-op. The response's
+    `skill_options` says what the session may move to next.
     """
     session = _own_session(db, user, session_id)
-    activate_skill_service(db, session, body.skill)
+    transition_skill(db, session, body.skill)
     db.refresh(session)
     return session
 
@@ -304,7 +303,7 @@ def check_session_artifacts(
     user: Annotated[User, Depends(get_active_user)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and specs checks at stage, owner only.
+    """Run the specs check at stage, owner only.
 
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
@@ -312,17 +311,14 @@ def check_session_artifacts(
     session = _own_session(db, user, session_id)
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
     try:
-        verdicts = check_artifacts(db, session, stage)
+        specs = check_artifacts(session, stage)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
-    report = verdicts["report.md"]
-    specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefixes=run_prefixes,
-        report=report,
         specs=specs,
-        passed=not report.failed and not specs.failed,
+        passed=not specs.failed,
     )
 
 
@@ -336,10 +332,10 @@ def get_session_artifact(
     """Peek a session artifact, owner only, never scaffolding it.
 
     Unlike the model's own back-channel read, an observer leaves no trace.
-    A fresh report.md/specs.yaml stay unwritten.
+    A fresh specs.yaml stays unwritten.
     """
     session = _own_session(db, user, session_id)
-    content = peek_artifact(db, session, name)
+    content = peek_artifact(session, name)
     return ArtifactContent(name=name, content=content)
 
 

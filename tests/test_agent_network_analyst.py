@@ -226,7 +226,6 @@ def _sweep(kinds: list[str], *, gaps: list[str] | None = None):
                 "headline_numbers": drawn[0].get("summary", {})
                 if isinstance(drawn[0], dict)
                 else {},
-                "draft_bullets": ["Wind leads with 12.5 GW."],
                 "gaps": gaps or [],
                 "plain_summary": "A small network.",
             },
@@ -481,6 +480,18 @@ def test_the_instructions_name_every_kind_and_anchor() -> None:
         assert anchor in NETWORK_INSTRUCTIONS
 
 
+def test_the_instructions_keep_time_off_bars_and_give_colour_meaning() -> None:
+    request = NETWORK_INSTRUCTIONS
+    assert "is never a bar chart" in request
+    assert "stacked_bars in period order" in request
+    assert "profile's colours" in request
+    assert "never told apart by colour" in request
+    # Each kind reads its own parameters; a carrier's flows are the scoped sankey.
+    assert "energy_flows as the carrier to scope to" in request
+    assert "refuses a parameter it does not read" in request
+    assert "one chart per network when networks are compared" in request
+
+
 # --- a set of networks --------------------------------------------------------
 
 
@@ -525,7 +536,6 @@ def _set_sweep(comparisons: list[str], kinds: list[str]):
                 "solved": info_part["all_solved"],
                 "figures": [],
                 "headline_numbers": compared["summary"],
-                "draft_bullets": ["Other holds 2.5 GW more wind than mine."],
                 "gaps": [],
                 "plain_summary": "Two networks.",
             },
@@ -692,6 +702,194 @@ def test_the_instructions_name_the_comparison_kinds_and_anchor() -> None:
         assert word in NETWORK_INSTRUCTIONS
 
 
-def test_the_instructions_tie_the_anchors_to_the_report_writer() -> None:
+def test_the_instructions_ask_for_a_headline_and_gist_per_figure() -> None:
     assert "::figure" in NETWORK_INSTRUCTIONS
-    assert "picks charts up by anchor" in NETWORK_INSTRUCTIONS
+    assert "headline" in NETWORK_INSTRUCTIONS
+    assert "gist" in NETWORK_INSTRUCTIONS
+    assert "report writer" not in NETWORK_INSTRUCTIONS
+
+
+def _mock_statistics() -> respx.Route:
+    """The statistics door: a 34-row profile on the plain query, the grouped
+    six rows once `groups` asks for the use sectors."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        spec = json.loads(request.content)["specs"][0]
+        if spec.get("groups") == "use_sector":
+            rows = [
+                ["Link", network, use]
+                for network in (NETWORK_ID, OTHER_ID)
+                for use in ("Heat", "Industry", "Power")
+            ]
+            notes = ["grouped by use of gas: Heat: rural gas boiler; ..."]
+        else:
+            rows = [["Link", NETWORK_ID, f"carrier {i}"] for i in range(34)]
+            notes = []
+        frame = {
+            "index": rows,
+            "columns": [["2024-01-31"], ["2024-02-29"]],
+            "data": [[1000.0 * (i + 1), 2000.0 * (i + 1)] for i in range(len(rows))],
+            "columns_kind": "datetime",
+            "carriers": sorted({row[2] for row in rows}),
+        }
+        profile = {
+            "rows": len(rows),
+            "columns": 2,
+            "top_rows": [{"label": " / ".join(rows[-1]), "share_pct": 40.0}],
+            "flat_rows": [],
+            "use_sector": {"CCGT": "Power", "rural gas boiler": "Heat"},
+        }
+        return httpx.Response(
+            200,
+            json={
+                "results": {
+                    spec["key"]: {"ok": frame, "profile": profile, "notes": notes}
+                }
+            },
+        )
+
+    return respx.post(f"{BASE}/networks/statistics").mock(side_effect=respond)
+
+
+def _mock_draw() -> respx.Route:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if len(body["data"]["series"]) > 6:
+            return httpx.Response(
+                422,
+                json={
+                    "detail": (
+                        "7 lines is over the 6 one chart carries; ...\n\n"
+                        "Line chart guidance. ..."
+                    )
+                },
+            )
+        return httpx.Response(
+            201,
+            json=_drawn(
+                body,
+                notes=["values scaled from MW to GW"],
+                guidance="Line chart guidance. At most six lines ...",
+            ),
+        )
+
+    return respx.post(f"{BASE}/project-figures/draw").mock(side_effect=respond)
+
+
+@respx.mock
+async def test_a_request_is_profiled_then_grouped_then_drawn_with_variants(
+    deps: TurnDeps,
+) -> None:
+    _mock_specs()
+    _mock_pair()
+    statistics = _mock_statistics()
+    draw = _mock_draw()
+    seen: dict[str, object] = {}
+    calls = {"n": 0}
+
+    colours = {"Heat": "#c0392b", "Industry": "#4b5563", "Power": "#1d4ed8"}
+
+    def series(uses: list[str]) -> list[dict]:
+        return [
+            {
+                "name": use,
+                "variant": variant,
+                "data": [1000.0, 2000.0],
+                **({"colour": colours[use]} if use in colours else {}),
+            }
+            for use in uses
+            for variant in ("mine", "other")
+        ]
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_network")
+        spec = {
+            "key": "gas",
+            "statistic": "withdrawal",
+            "parameters": {"groupby": "carrier", "bus_carrier": "gas"},
+            "resample": "ME",
+        }
+        if calls["n"] == 2:
+            return _call("network_statistics", specs=[spec])
+        if calls["n"] == 3:
+            answer = _last_part(messages, "network_statistics", ToolReturnPart).content
+            seen["profile_rows"] = answer["results"]["gas"]["profile"]["rows"]
+            return _call("network_statistics", specs=[{**spec, "groups": "use_sector"}])
+        if calls["n"] == 4:
+            # One line too many: the app refuses, the retry carries the guidance.
+            return _call(
+                "draw_figure",
+                kind="time_series",
+                data={
+                    "snapshots": ["a", "b"],
+                    "series": series(["Heat", "Industry", "Power", "Other"])[:7],
+                    "unit": "MW",
+                },
+                name="net-extra",
+                title="Gas use",
+                caption="Gas withdrawal by use.",
+            )
+        if calls["n"] == 5:
+            retry = _last_part(messages, "draw_figure", RetryPromptPart)
+            seen["retry"] = retry.content if retry is not None else None
+            return _call(
+                "draw_figure",
+                kind="time_series",
+                data={
+                    "snapshots": ["a", "b"],
+                    "series": series(["Heat", "Industry", "Power"]),
+                    "unit": "MW",
+                },
+                name="net-extra",
+                title="Gas use",
+                caption="Gas withdrawal by use.",
+            )
+        drawn = _last_part(messages, "draw_figure", ToolReturnPart).content
+        seen["notes"] = drawn["notes"]
+        seen["guidance"] = drawn["guidance"]
+        return _final(
+            info,
+            "NetworkBrief",
+            {
+                "network_ids": [NETWORK_ID, OTHER_ID],
+                "names": ["mine", "other"],
+                "solved": True,
+                "figures": [
+                    {
+                        "anchor": "net-extra",
+                        "figure_id": drawn["figure_id"],
+                        "directive": drawn["directive"],
+                        "caption": "Gas withdrawal by use.",
+                    }
+                ],
+                "plain_summary": "Gas goes mostly to heat in both networks.",
+            },
+        )
+
+    with network_agent.override(model=FunctionModel(model_fn)):
+        brief = await run_network_analyst(
+            deps,
+            network_ids=[NETWORK_ID, OTHER_ID],
+            request="a time series of gas consumption",
+            usage=RunUsage(),
+        )
+
+    assert isinstance(brief, NetworkBrief)
+    assert seen["profile_rows"] == 34
+    assert statistics.call_count == 2
+    grouped = json.loads(statistics.calls[1].request.content)["specs"][0]
+    assert grouped["groups"] == "use_sector"
+    assert draw.call_count == 2
+    assert str(seen["retry"]).startswith("7 lines is over the 6")
+    assert "Line chart guidance" in str(seen["retry"])
+    final = json.loads(draw.calls[1].request.content)["data"]["series"]
+    assert [(s["name"], s["variant"]) for s in final][:2] == [
+        ("Heat", "mine"),
+        ("Heat", "other"),
+    ]
+    assert seen["notes"] == ["values scaled from MW to GW"]
+    assert str(seen["guidance"]).startswith("Line chart guidance")
+    assert brief.figures[0].figure_id == FIGURE_ID
+    assert [e[0] for e in _drain(deps)] == ["custom-figure"]

@@ -131,7 +131,7 @@ def test_each_stage_block_names_its_stage(stage: Stage) -> None:
 
 @pytest.mark.parametrize("stage", STAGES)
 def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
-    """The consultant settles specs.yaml; the report writer owns report.md."""
+    """The consultant settles specs.yaml; Findings is kept through its tools."""
     text = STUDY_CORE + STUDY_STAGES[stage]
     for phrase in (
         "Problem Statement",
@@ -144,7 +144,8 @@ def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
     ):
         assert phrase not in text, (stage, phrase)
     assert "report.md" not in STUDY_STAGES[stage]
-    assert "`compile_report`" in STUDY_CORE
+    assert "compile_report" not in STUDY_CORE
+    assert "`add_finding`" in STUDY_CORE
 
 
 def test_the_consultant_carries_no_coverage_verdict() -> None:
@@ -155,12 +156,13 @@ def test_the_consultant_carries_no_coverage_verdict() -> None:
     assert "limitations" in CONSULTANT
 
 
-async def test_the_chat_block_mentions_only_tools_a_chat_session_sees() -> None:
-    """CHAT is the one place save_report shows, and only without a project."""
+async def test_the_chat_block_names_no_tool_and_no_findings() -> None:
+    """A session without a project has no Findings and nothing to file."""
     mentioned = _backticked_tool_mentions(CHAT)
-    assert "save_report" in mentioned
-    assert mentioned <= await _tool_names_of(_chat_request())
-    assert "save_report" not in await _registered_tool_names("scoping")
+    assert mentioned == set()
+    assert "Findings" in CHAT
+    assert "add_finding" not in await _tool_names_of(_chat_request())
+    assert "add_finding" in await _registered_tool_names("scoping")
 
 
 async def test_every_tool_mention_is_a_registered_tool_name() -> None:

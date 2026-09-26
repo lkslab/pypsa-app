@@ -4,7 +4,18 @@ import httpx
 
 from agent.deps import TurnDeps
 from agent.interview import CONSULTANT, STUDY
-from agent.skills import SKILLS, is_known_skill, skill_descriptions, study_active
+from agent.playground_text import PLAYGROUND
+from agent.skills import (
+    PLAYGROUND_SKILL,
+    SKILLS,
+    STUDY_SKILL,
+    is_known_skill,
+    is_transition,
+    playground_active,
+    skill_descriptions,
+    skill_targets,
+    study_active,
+)
 
 
 def _deps(active_skill: str | None = None) -> TurnDeps:
@@ -21,9 +32,39 @@ def test_study_registered_with_interview_study_text() -> None:
     assert SKILLS["study"].instructions == STUDY
 
 
+def test_playground_registered_with_its_method_text() -> None:
+    assert SKILLS[PLAYGROUND_SKILL].instructions == PLAYGROUND
+    assert "/playground" in SKILLS[PLAYGROUND_SKILL].description
+
+
 def test_is_known_skill() -> None:
     assert is_known_skill("study") is True
+    assert is_known_skill("playground") is True
     assert is_known_skill("nope") is False
+
+
+def test_skill_targets_follow_the_transition_table() -> None:
+    """No skill may enter either; the playground may enter the study or
+    return to none; the study is left only by the app's handover."""
+    assert skill_targets(None) == [STUDY_SKILL, PLAYGROUND_SKILL]
+    assert skill_targets(PLAYGROUND_SKILL) == [STUDY_SKILL, None]
+    assert skill_targets(STUDY_SKILL) == []
+    assert skill_targets("other") == []
+
+
+def test_is_transition_allows_staying_put_and_refuses_leaving_the_study() -> None:
+    assert is_transition(None, PLAYGROUND_SKILL) is True
+    assert is_transition(PLAYGROUND_SKILL, None) is True
+    assert is_transition(STUDY_SKILL, STUDY_SKILL) is True
+    assert is_transition(STUDY_SKILL, None) is False
+    assert is_transition(STUDY_SKILL, PLAYGROUND_SKILL) is False
+    assert is_transition(None, "nope") is False
+
+
+def test_playground_active_true_only_when_flag_set() -> None:
+    assert playground_active(_deps("playground")) is True
+    assert playground_active(_deps("study")) is False
+    assert playground_active(_deps(None)) is False
 
 
 def test_skill_descriptions_mentions_study_and_slash_command() -> None:

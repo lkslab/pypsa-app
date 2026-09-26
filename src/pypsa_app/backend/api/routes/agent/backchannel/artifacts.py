@@ -37,7 +37,7 @@ def check_agent_artifacts(
     context: Annotated[TurnContext, Depends(get_turn_context)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and specs checks at stage. Read-only, scaffolds on first read.
+    """Run the specs check at stage. Read-only, scaffolds on first read.
 
     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
     an artifact name. ``run_prefixes`` is only looked up for stage
@@ -46,26 +46,22 @@ def check_agent_artifacts(
     """
     session = context.turn.session
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
-    verdicts = check_artifacts(db, session, stage)
-    report = verdicts["report.md"]
-    specs = verdicts["specs.yaml"]
+    specs = check_artifacts(session, stage)
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefixes=run_prefixes,
-        report=report,
         specs=specs,
-        passed=not report.failed and not specs.failed,
+        passed=not specs.failed,
     )
 
 
 @router.get("/artifacts/{name}")
 def get_agent_artifact(
     name: str,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactContent:
     """Read a session artifact, scaffolding specs.yaml on first read."""
-    content = read_artifact(db, context.turn.session, name)
+    content = read_artifact(context.turn.session, name)
     return ArtifactContent(name=name, content=content)
 
 
@@ -82,7 +78,7 @@ def put_agent_artifact(
     """
     session = context.turn.session
     stage = study_stage(db, context.project, session.id)
-    verdict = write_artifact(db, session, name, body.content, stage)
+    verdict = write_artifact(session, name, body.content, stage)
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -98,7 +94,6 @@ def edit_agent_artifact(
     session_id = context.turn.session.id
     stage = study_stage(db, project, session_id)
     verdict = edit_artifact(
-        db,
         context.turn.session,
         name,
         body.old_string,

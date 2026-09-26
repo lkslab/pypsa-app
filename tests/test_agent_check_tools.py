@@ -21,10 +21,6 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 PASSING_BODY = {
     "stage": "scoping",
     "run_prefixes": [],
-    "report": {
-        "checker": "report",
-        "findings": [{"level": "pass", "code": "title", "msg": "ok"}],
-    },
     "specs": {
         "checker": "specs",
         "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
@@ -35,16 +31,6 @@ PASSING_BODY = {
 FAILING_BODY = {
     "stage": "pre-bundle",
     "run_prefixes": [],
-    "report": {
-        "checker": "report",
-        "findings": [
-            {
-                "level": "fail",
-                "code": "prose-missing",
-                "msg": "problem statement empty",
-            },
-        ],
-    },
     "specs": {
         "checker": "specs",
         "findings": [
@@ -99,7 +85,7 @@ async def test_check_specs_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await _tool_names(deps)
 
     assert "check_specs" not in names
-    assert {"list_networks", "save_report"} <= names
+    assert {"list_networks", "activate_skill"} <= names
 
 
 # --- check_artifacts_impl -----------------------------------------------------
@@ -139,7 +125,7 @@ async def test_check_specs_defaults_to_the_projects_stage(deps: TurnDeps) -> Non
 
 
 @respx.mock
-async def test_check_artifacts_result_carries_fix_lines_from_both_verdicts(
+async def test_check_artifacts_result_carries_fix_lines_from_the_specs_verdict(
     deps: TurnDeps,
 ) -> None:
     respx.get(CHECK_BACKCHANNEL).mock(
@@ -148,17 +134,14 @@ async def test_check_artifacts_result_carries_fix_lines_from_both_verdicts(
 
     result = await check_tools.check_artifacts_impl(deps, "pre-bundle")
 
-    assert result["fix"] == [
-        "[FAIL] prose-missing: problem statement empty",
-        "[FAIL] key-missing: 'question' is not settled",
-    ]
+    assert result["fix"] == ["[FAIL] key-missing: 'question' is not settled"]
 
 
 @respx.mock
 async def test_check_specs_hands_the_consultant_the_specs_verdict_alone(
     deps: TurnDeps,
 ) -> None:
-    """report.md findings are the report writer's, not the consultant's to fix."""
+    """The specs verdict and its own fix list, nothing else."""
     respx.get(CHECK_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json=FAILING_BODY)
     )

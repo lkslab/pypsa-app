@@ -90,7 +90,7 @@ async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert "submit_bundle" not in names
-    assert {"list_networks", "save_report"} <= names
+    assert {"list_networks", "activate_skill"} <= names
 
 
 # --- submit_bundle_impl -------------------------------------------------------
