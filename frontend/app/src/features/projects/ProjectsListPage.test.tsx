@@ -33,6 +33,7 @@ const project = {
   // A provisioned project has no path to show, the app owns its workdir.
   path: null as string | null,
   path_missing: false,
+  name_is_default: false,
 }
 
 const contents = {

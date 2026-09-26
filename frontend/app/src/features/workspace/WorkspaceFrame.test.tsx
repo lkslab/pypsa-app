@@ -64,6 +64,7 @@ beforeEach(() => {
     is_personal: false,
     via_admin: false,
     path_missing: false,
+    name_is_default: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   })

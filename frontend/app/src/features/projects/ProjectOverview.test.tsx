@@ -43,6 +43,7 @@ const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
   is_personal: false,
   via_admin: false,
   path_missing: false,
+  name_is_default: false,
   workflow_url: "https://github.com/PyPSA/pypsa-eur",
   workflow_sha: "0123456789abcdef",
   created_at: "2026-01-01T00:00:00Z",
