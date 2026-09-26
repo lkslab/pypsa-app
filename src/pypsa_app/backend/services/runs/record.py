@@ -232,6 +232,9 @@ def exception_line(text: str | None) -> str | None:
     if header is None:
         return first
     name = header.group(1)
+    # A wrapper header (`RuleException:`) over the cause's own header.
+    if first.endswith(":") and len(lines) > 1 and _ERROR_HEADER.fullmatch(lines[1]):
+        return exception_line("\n".join(lines[1:]))
     if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
         return f"{name}: {lines[1]}"
     return name

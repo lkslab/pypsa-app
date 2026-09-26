@@ -154,6 +154,15 @@ _RULE_EXCEPTION_LINE = (
     "CalledProcessError: Command 'false' returned non-zero exit status 1."
 )
 
+# A `shell:` rule's non-zero exit: a `RuleException:` wrapper over the
+# frameless `format_error` header of its CalledProcessError.
+_SHELL_EXIT = (
+    "RuleException:\n"
+    'CalledProcessError in file "/w/Snakefile", line 12:\n'
+    "Command 'false'\n"
+    "        echo done' returned non-zero exit status 1."
+)
+
 
 def _snakemake_error(message: str = _TRACEBACK) -> dict[str, object]:
     """The plugin's `error` event in Snakemake 9.27's real shape: class name
@@ -279,6 +288,7 @@ class TestExceptionLine:
         [
             (_TRACEBACK, _EXCEPTION_LINE),
             (_RULE_EXCEPTION, _RULE_EXCEPTION_LINE),
+            (_SHELL_EXIT, "CalledProcessError: Command 'false'"),
             ('WorkflowError in file "/w/Snakefile", line 3.', "WorkflowError"),
             ("Error: bad API call", "Error: bad API call"),
             ("Error: no such rule.", "Error: no such rule."),

@@ -46,6 +46,11 @@ if TYPE_CHECKING:
         ),
         'WorkflowError in file "/w/Snakefile", line 3.',
         'RuleException:\n  File "/w/Snakefile", line 12, in __rule_solve',
+        (
+            "RuleException:\n"
+            'CalledProcessError in file "/w/Snakefile", line 12:\n'
+            "Command 'false' returned non-zero exit status 1."
+        ),
         "Error: bad API call",
         "Error: no such rule.",
         "Cancelling snakemake on user request.",
@@ -801,6 +806,23 @@ class TestErrorPairing:
         _, first, second = _lines(path)
         assert first["traceback"] == _CACHE_TRACEBACK
         assert "traceback" not in second
+
+    def test_frameless_shell_exit_pairs_no_traceback(self, tmp_path):
+        shell_exit = (
+            "RuleException:\n"
+            'CalledProcessError in file "/w/Snakefile", line 31:\n'
+            "Command 'exit 1' returned non-zero exit status 1."
+        )
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error(msg=shell_exit))
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        job_error = _lines(path)[-1]
+        assert job_error["exception"] == (
+            "CalledProcessError: Command 'exit 1' returned non-zero exit status 1."
+        )
+        assert "traceback" not in job_error
 
     def test_blank_error_message_falls_back_to_the_class_name(self, tmp_path):
         path = tmp_path / "events.jsonl"

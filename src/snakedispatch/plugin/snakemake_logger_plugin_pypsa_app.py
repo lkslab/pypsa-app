@@ -152,14 +152,24 @@ def exception_line(text: str | None) -> str | None:
     if header is None:
         return first
     name = header.group(1)
+    # A wrapper header (`RuleException:`) over the cause's own header.
+    if first.endswith(":") and len(lines) > 1 and _ERROR_HEADER.fullmatch(lines[1]):
+        return exception_line("\n".join(lines[1:]))
     if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
         return f"{name}: {lines[1]}"
     return name
 
 
 def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
-    """The `exception` line and `traceback` a paired `job_error` gains."""
-    return {"exception": exception_line(message) or exception, "traceback": message}
+    """The `exception` line and `traceback` a paired `job_error` gains.
+
+    A shell rule's non-zero exit logs a frameless `format_error` block, which
+    is no traceback, so the job falls back to its log instead.
+    """
+    paired: dict[str, Any] = {"exception": exception_line(message) or exception}
+    if message.lstrip().startswith("Traceback") or _FRAME_LINE.search(message):
+        paired["traceback"] = message
+    return paired
 
 
 # The five benchmark metrics this plugin extracts from a job's TSV file,
