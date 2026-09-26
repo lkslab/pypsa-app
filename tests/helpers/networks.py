@@ -255,16 +255,12 @@ def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
         return row.id
 
 
-def upload(client: TestClient, path: Path, project_id: str | None = None) -> str:
-    """Upload ``path`` and return the queued task id.
-
-    Absent ``project_id`` lands in the caller's personal project.
-    """
-    data = {"project_id": project_id} if project_id is not None else {}
+def upload(client: TestClient, path: Path, project_id: str) -> str:
+    """Upload ``path`` into ``project_id`` and return the queued task id."""
     res = client.post(
         "/networks/",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-        data=data,
+        data={"project_id": project_id},
     )
     assert res.status_code == 202, res.text
     return res.json()["task_id"]
@@ -286,9 +282,10 @@ def await_task(client: TestClient, task_id: str) -> dict:
     )
 
 
-def imported_network(client: TestClient, path: Path) -> dict:
-    """Upload ``path``, wait for the import, and return the network resource."""
-    result = await_task(client, upload(client, path))
+def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
+    """Upload ``path`` into ``project_id``, wait for the import, and return the
+    network resource."""
+    result = await_task(client, upload(client, path, project_id))
     assert result["status"] == "success", result
     network_id = result["data"]["network_id"]
     res = client.get(f"/networks/{network_id}")

@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_owner_project
+from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
@@ -33,14 +33,13 @@ async def upload_network(
     request: Request,
     user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-    project_id: Annotated[UUID | None, Form()] = None,
+    project_id: Annotated[UUID, Form()],
 ) -> TaskQueuedResponse:
     """Accept a network file upload and enqueue import as a background task.
 
-    Lands in the caller's personal project unless ``project_id`` names another
-    one the caller can edit.
+    ``project_id`` must name a project the caller can edit.
     """
-    project = resolve_owner_project(
+    project = resolve_body_project(
         db, user, project_id, ProjectRole.EDITOR, request=request
     )
     name = PurePosixPath(file.filename or "").name
@@ -77,14 +76,13 @@ async def create_network_from_url(
     user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
     url: Annotated[ExternalHttpUrl, Body()],
-    project_id: Annotated[UUID | None, Body()] = None,
+    project_id: Annotated[UUID, Body()],
 ) -> TaskQueuedResponse:
     """Enqueue a task to download ``url`` and import it as a network.
 
-    Lands in the caller's personal project unless ``project_id`` names another
-    one the caller can edit.
+    ``project_id`` must name a project the caller can edit.
     """
-    project = resolve_owner_project(
+    project = resolve_body_project(
         db, user, project_id, ProjectRole.EDITOR, request=request
     )
     url_str = str(url)

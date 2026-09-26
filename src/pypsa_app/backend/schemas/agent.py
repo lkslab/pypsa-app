@@ -240,7 +240,7 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A null ``project_id`` lands the session in the caller's personal project.
+    """A session always names its project explicitly.
 
     A set ``report_id`` must name a report already in that project; it binds
     the new session to it so the assistant's saves land there.
@@ -248,7 +248,7 @@ class AgentSessionCreate(BaseModel):
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
-    project_id: UUID | None = None
+    project_id: UUID
     instructions: str | None = Field(default=None, max_length=64_000)
     report_id: UUID | None = None
 

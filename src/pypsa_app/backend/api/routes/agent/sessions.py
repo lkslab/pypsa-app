@@ -20,7 +20,7 @@ from pypsa_app.backend.api.deps import (
     get_db,
     get_turn_registry,
     resolve_access,
-    resolve_owner_project,
+    resolve_body_project,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
@@ -142,9 +142,8 @@ def create_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    """Create a session in ``body.project_id``, the caller's personal project
-    when omitted. Either way requires EDITOR there, a viewer of an explicit
-    project gets 403, a stranger's project id gets 404 -- both before
+    """Create a session in ``body.project_id``, which requires EDITOR there:
+    a viewer of it gets 403, a stranger's project id gets 404 -- both before
     ``body.report_id`` is looked at, so a viewer never learns whether a
     report id is valid.
 
@@ -152,7 +151,7 @@ def create_session(
     to the new session; a report from another project or an unknown id both
     get the same 404.
     """
-    project = resolve_owner_project(
+    project = resolve_body_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
     report_id = (
