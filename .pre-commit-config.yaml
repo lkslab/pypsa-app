@@ -75,7 +75,7 @@ repos:
     entry: uv run python scripts/generate_architecture_docs.py
     language: system
     pass_filenames: false
-    files: ^(src/(pypsa_app|agent|snakedispatch)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py)$
+    files: ^(src/(pypsa_app|agent|runbox)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py)$
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run python scripts/dump_openapi.py

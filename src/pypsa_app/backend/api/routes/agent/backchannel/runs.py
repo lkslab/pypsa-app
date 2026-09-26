@@ -50,7 +50,7 @@ async def create_agent_run(
     session = context.turn.session
     project = context.project
 
-    # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
+    # JobCreate has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     backend, workflow = resolve_run_target(
         db,
@@ -100,7 +100,7 @@ def get_agent_run(
     """Status of a run linked to this turn's session, read from the DB only.
 
     The run's own flow keeps the row fresh (with the reconcile loop as crash
-    net), so this never calls snakedispatch. A run not linked to this session
+    net), so this never calls the backend. A run not linked to this session
     is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)

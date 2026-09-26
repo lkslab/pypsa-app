@@ -39,15 +39,15 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
-from snakedispatch import control
-from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
-from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
-from snakedispatch.wrapper import build_wrapper_script
+from runbox import control
+from runbox.models import HealthResponse, JobStatusResponse, TailResponse
+from runbox.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runbox.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-    from snakedispatch.control import Stream
-    from snakedispatch.models import JobCreate, JobState
+    from runbox.control import Stream
+    from runbox.models import JobCreate, JobState
 
 __all__ = [
     "HEARTBEAT_INTERVAL",
@@ -176,7 +176,7 @@ class SlurmSshComputeBackend:
         """Best-effort teardown of a `create` that never reached a live heartbeat.
 
         Leaves nothing behind so a retried `create` starts clean, the same as
-        the launcher's own `create` cleaning up a spawn that never started.
+        runbox's own `create` cleaning up a spawn that never started.
         The remote removal is itself best-effort, a timeout or transport
         failure here must not replace whatever error triggered this cleanup
         (`create`'s own `except ComputeError: ... raise` re-raises the

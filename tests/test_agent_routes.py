@@ -75,7 +75,7 @@ from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
-from snakedispatch.models import JobStatusResponse
+from runbox.models import JobStatusResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -1674,7 +1674,7 @@ def _mock_client(
     The wrapper flow resolves its backend from ``compute_backend_for``, so
     that is what this patches rather than the registry. Defaults to a
     terminal status so the flow returns as soon as it submits instead of
-    entering its poll loop with an unconfigured ``status``. The launcher is
+    entering its poll loop with an unconfigured ``status``. The backend is
     keyed by whatever job id the caller picks, so the response just echoes
     it back.
     """
@@ -1731,7 +1731,7 @@ def test_agent_run_happy_path(
 
     assert run is not None
     assert run.status is RunStatus.COMPLETED
-    # The launcher is keyed by whatever job id the caller picks, so the
+    # The backend is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
     assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
@@ -1739,7 +1739,7 @@ def test_agent_run_happy_path(
     assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
     assert run.workflow == _WORKFLOW
 
-    # The spec carries the project's resolved workdir (the launcher executes
+    # The spec carries the project's resolved workdir (the backend executes
     # the checkout already there, so no workflow URL is sent).
     spec = client.create.call_args.args[1]
     assert spec.workdir_path == str(project_dir(project))

@@ -1,6 +1,6 @@
 """A separate process that starts one microVM run and then just sits there.
 
-`tests/snakedispatch/test_transport_microvm_kvm.py`'s launcher-SIGKILL test
+`tests/runbox/test_transport_microvm_kvm.py`'s runbox-SIGKILL test
 needs a *second* OS process holding a live `MicroVMTransport` to kill, since
 killing the test process itself would also end the test. Run as:
 
@@ -21,9 +21,9 @@ import asyncio
 import os
 import sys
 
-from snakedispatch.backend import build_backend
-from snakedispatch.config import LauncherConfig
-from snakedispatch.models import JobCreate
+from runbox.backend import build_backend
+from runbox.config import RunboxConfig
+from runbox.models import JobCreate
 
 
 def _parse_args() -> argparse.Namespace:
@@ -38,7 +38,7 @@ def _parse_args() -> argparse.Namespace:
 
 async def _main() -> None:
     args = _parse_args()
-    config = LauncherConfig(
+    config = RunboxConfig(
         local_runtime="microvm",
         image=args.image,
         pixi_path=f"{args.workdir}/pixi",

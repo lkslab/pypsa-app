@@ -20,7 +20,7 @@ VERSION = version("pypsa-app")
 
 # Poll the server this often, and give up waiting after this long, before
 # opening the browser. uvicorn only answers once lifespan startup (migrations,
-# Prefect, snakedispatch) is done, so a reply means the app is actually ready.
+# Prefect, the backend registry) is done, so a reply means the app is actually ready.
 BROWSER_POLL_SECONDS = 0.25
 BROWSER_READY_TIMEOUT = 30.0
 

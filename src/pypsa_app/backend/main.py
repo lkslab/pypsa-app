@@ -154,7 +154,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     Server mode registers the same sentinel ahead of the file's entries
     whenever a run runtime is configured (`run_runtime != "disabled"`, the
     worker then executing those runs directly on its own host, no separate
-    launcher needed), and the file's entries alone otherwise. A
+    service needed), and the file's entries alone otherwise. A
     `BackendsFileError` (a malformed backends file, or an explicitly
     configured one that does not exist) propagates and fails boot, the same
     treatment a bad setting gets elsewhere. A server deployment with an

@@ -4,7 +4,7 @@ A run lives in a project and follows the project's role, VIEWER reads, EDITOR
 cancels, deletes and creates. A caller with no role on the project gets 404
 rather than 403, so ids cannot be probed, and a role that exists but ranks too
 low gets 403. Runs are seeded in a terminal status so the detail route does
-not try to sync from a Snakedispatch backend that does not exist in a test.
+not try to sync from a backend that does not exist in a test.
 """
 
 import shutil
@@ -45,7 +45,7 @@ from pypsa_app.backend.services.runs import backend_registry as backend_registry
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobCreate, JobStatusResponse
+from runbox.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.users import (
@@ -439,7 +439,7 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
 ) -> None:
     """Status is the wrapper flow's/poller's job, and progress now comes off
     that same flow's own monitor tick (``tasks/run_flow.py``), not a live read
-    here. GET must never touch the Snakedispatch client for an HPC run."""
+    here. GET must never touch the backend for an HPC run."""
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
@@ -456,7 +456,7 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
     db.commit()
 
     def _boom(_bid: uuid.UUID) -> None:
-        msg = "get_run must not touch the Snakedispatch client for an HPC run"
+        msg = "get_run must not touch the backend for an HPC run"
         raise AssertionError(msg)
 
     monkeypatch.setattr(app.state.backend_registry, "get_backend", _boom)
@@ -920,7 +920,7 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
         assert row is None
 
 
-# --- HPC-backend creation: dispatches the snakedispatch wrapper flow -----
+# --- HPC-backend creation: dispatches the run flow -----------------------
 
 
 def add_hpc_backend(
@@ -940,7 +940,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The row's id is the wrapper flow's own run id, same shape as the local
-    path; only the flow itself later fills in ``git_sha``, the launcher's own
+    path; only the flow itself later fills in ``git_sha``, the backend's own
     "a job exists" signal, once it submits. Blocks the stub client inside
     ``create`` so the assertion on the freshly created row cannot race the
     flow's own background thread.
@@ -1009,7 +1009,7 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         time.sleep(0.05)
 
     assert row is not None
-    # The launcher is keyed by whatever job id the caller picks, so the
+    # The backend is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id.
     assert row.git_sha == "a" * 40
 

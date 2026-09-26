@@ -1,11 +1,9 @@
 """A scripted `ComputeBackend` double for the run flow's lifecycle tests.
 
-`FakeComputeBackend` replaces `tests.helpers.flows`' retired
-`mock_snakedispatch_client`: rather than a bare `Mock`, it walks a fixed
-sequence of launcher responses the same way the old `_StubClient` classes in
-`test_run_flows.py`/`test_run_routes.py` did, but as one shared, reusable
-double now that a single flow (`tasks/run_flow.py`) drives both local and HPC
-runs through the one `ComputeBackend` seam.
+Rather than a bare `Mock`, `FakeComputeBackend` walks a fixed sequence of
+backend responses, one shared, reusable double since a single flow
+(`tasks/run_flow.py`) drives both local and HPC runs through the one
+`ComputeBackend` seam.
 """
 
 from __future__ import annotations
@@ -16,13 +14,13 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
+from runbox.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     import pytest
 
-    from snakedispatch.control import Stream
-    from snakedispatch.models import JobCreate
+    from runbox.control import Stream
+    from runbox.models import JobCreate
 
 __all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
 
@@ -32,7 +30,7 @@ _DEFAULT_HEALTH = HealthResponse(status="ok", transport=True, runtime="unsafe-pr
 
 
 class FakeComputeBackend:
-    """Walks a scripted sequence of launcher job-status responses.
+    """Walks a scripted sequence of backend job-status responses.
 
     ``create`` and ``status`` share one position in ``statuses``: the first
     call (``create``, or a bare ``status`` in a test that skips it) reads

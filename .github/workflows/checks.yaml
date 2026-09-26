@@ -262,7 +262,7 @@ jobs:
     - name: Run sandbox runtime tests
       run: |
         uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
-        uv run --no-sync pytest tests/snakedispatch/test_transport_microvm.py tests/snakedispatch/test_vmimage.py -v
+        uv run --no-sync pytest tests/runbox/test_transport_microvm.py tests/runbox/test_vmimage.py -v
 
   integration:
     name: Integration

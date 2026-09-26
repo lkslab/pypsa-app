@@ -48,7 +48,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
 )
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse, TailResponse
+from runbox.models import JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -385,7 +385,7 @@ def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
         msg = "db write blew up"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_flow, "apply_launcher_status", _boom)
+    monkeypatch.setattr(run_flow, "apply_backend_status", _boom)
 
     with pytest.raises(RuntimeError, match="db write blew up"):
         _execute(run)
@@ -851,7 +851,7 @@ def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.services.runs.record import apply_events
-    from snakedispatch.events import parse_events
+    from runbox.events import parse_events
 
     project = _project(db)
     _make_clone_dir(project)

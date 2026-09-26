@@ -2,10 +2,10 @@
 
 Every run holds its project's `project_run_limit` (size 1) for the whole
 launch+monitor window (`tasks/run_flow.py`), since a project's workdir is one
-git checkout and the launcher refuses a second live run in it. A same-project
-run therefore waits QUEUED on the limit instead of failing the launcher's busy
+git checkout and runbox refuses a second live run in it. A same-project
+run therefore waits QUEUED on the limit instead of failing runbox's busy
 check. A `microvm` run also holds one slot of `RUN_VM_SLOTS_LIMIT`, capping
-how many run VMs exist on the launcher's host at once. Limits are upserted
+how many run VMs exist on runbox's host at once. Limits are upserted
 (never appended to) so a settings change takes effect on the next boot or run
 without hand-editing Prefect's own state, and held `strict=True` so a limit
 Prefect has no record of blocks the run rather than letting it through
@@ -116,7 +116,7 @@ def hold_run_slots(project_id: uuid.UUID, *, vm: bool) -> Iterator[None]:
     project never sits on a host VM slot. The lease is renewed in the
     background, so its duration only bounds how long a killed flow's slots
     stay taken. A renewal failure is logged, not raised, so a Prefect API blip
-    never kills a long run. The launcher's busy check still guards the workdir
+    never kills a long run. runbox's busy check still guards the workdir
     if the lease lapses.
     """
     names = [project_run_limit(project_id)]

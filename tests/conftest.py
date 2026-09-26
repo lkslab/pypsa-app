@@ -35,7 +35,7 @@ from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
-from snakedispatch.vmhost import kvm_available
+from runbox.vmhost import kvm_available
 
 # Repo root, used to resolve the default sandbox test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
@@ -541,7 +541,7 @@ def sandbox_image() -> str:
 
 @pytest.fixture(scope="session")
 def runner_image() -> str:
-    """Path or reference of the runner-stage image the launcher's `kvm`
+    """Path or reference of the runner-stage image runbox's `kvm`
     transport tests boot.
 
     `RUNNER_TEST_IMAGE` overrides it, otherwise the tarball

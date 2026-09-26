@@ -35,7 +35,7 @@ from pypsa_app.backend.services.projects.workflow import (
     WorkflowRequestError,
     clone_workflow,
 )
-from snakedispatch.models import JobStatusResponse
+from runbox.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,

@@ -2,9 +2,9 @@
 
 No KVM and no real microVM boot: every microsandbox symbol `agent.sandbox`
 calls is replaced with an in-process fake, and the shared host/image helpers
-(`snakedispatch.vmhost.check_vm_host`, `snakedispatch.vmimage.prepare_image`)
+(`runbox.vmhost.check_vm_host`, `runbox.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
-Their own behaviour is covered by tests/snakedispatch/test_vmhost.py and
+Their own behaviour is covered by tests/runbox/test_vmhost.py and
 test_vmimage.py. Still skipped entirely (via importorskip) when the `sandbox`
 extra isn't installed, since `agent.sandbox` imports microsandbox at module
 level.
@@ -23,11 +23,11 @@ import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
-from snakedispatch import vmguest
-from snakedispatch.control import APP_DIR
-from snakedispatch.vmguest import HostPermissions
-from snakedispatch.vmhost import VmHostError
-from snakedispatch.vmimage import PreparedImage, VmImageError
+from runbox import vmguest
+from runbox.control import APP_DIR
+from runbox.vmguest import HostPermissions
+from runbox.vmhost import VmHostError
+from runbox.vmimage import PreparedImage, VmImageError
 
 _DEFAULT_PREPARED = PreparedImage(
     ref="ghcr.io/example/sandbox:latest",
@@ -273,7 +273,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 ) -> None:
     """`start()` must carry `prepare_image`'s resolution through unchanged.
     The tarball-vs-registry decision itself is exercised in
-    tests/snakedispatch/test_vmimage.py, not here."""
+    tests/runbox/test_vmimage.py, not here."""
     prepared = PreparedImage(
         ref="pypsa-app-sandbox:loaded",
         pull_policy=PullPolicy.NEVER,

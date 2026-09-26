@@ -37,7 +37,7 @@ from pypsa_app.backend.services.networks.uploads import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
-from snakedispatch.control import APP_DIR
+from runbox.control import APP_DIR
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping

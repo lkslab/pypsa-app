@@ -26,7 +26,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import project_dir
-from snakedispatch.models import JobStatusResponse
+from runbox.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,

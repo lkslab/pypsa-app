@@ -327,7 +327,7 @@ def _probe_candidates(
     alike — means adoptable: an exited job still needs its final drain and
     finalize, which the adoption flow does. Dead means *proven* gone: a
     ``JobNotFoundError``, or a candidate with no workdir or backend row left
-    to probe through. Any other failure (a launcher still booting after the
+    to probe through. Any other failure (a backend still booting after the
     very restart that made the heartbeat stale) proves nothing about the
     process, so the row is left untouched — its heartbeat stays stale and the
     next pass probes again. ``compute_backend_for`` is reached as a module

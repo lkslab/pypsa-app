@@ -21,7 +21,7 @@ env:
   # The agent's per-tool-call microVM image (Dockerfile's `sandbox` stage),
   # published alongside the app image on the same tag rules.
   SANDBOX_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-sandbox
-  # The run VM guest image (Dockerfile's `runner` stage). The launcher's
+  # The run VM guest image (Dockerfile's `runner` stage). runbox's
   # microvm transport and the agent's dry-run job class both boot it.
   RUNNER_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-runner
 

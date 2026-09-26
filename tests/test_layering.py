@@ -23,7 +23,7 @@ from pathlib import Path
 SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
 PYPSA_APP_ROOT = SRC_ROOT / "pypsa_app"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
-SNAKEDISPATCH_ROOT = SRC_ROOT / "snakedispatch"
+RUNBOX_ROOT = SRC_ROOT / "runbox"
 
 
 def imports_of(path: Path) -> set[str]:
@@ -140,12 +140,12 @@ def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
 def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> None:
     """`projects_path`/`projects_root`/`workdir_root` never appear outside the
     two modules allowed to read them, across the whole backend, the agent
-    service, and snakedispatch.
+    service, and runbox.
     """
     packages = (
         SRC_ROOT / "pypsa_app",
         SRC_ROOT / "agent",
-        SRC_ROOT / "snakedispatch",
+        SRC_ROOT / "runbox",
     )
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
@@ -247,7 +247,7 @@ def test_plugin_module_is_standalone() -> None:
     may not have `pypsa_app` or even the app's Python version on it. It may
     import only the standard library and `snakemake_interface_logger_plugins`.
     """
-    plugin_path = SNAKEDISPATCH_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app.py"
+    plugin_path = RUNBOX_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app.py"
     allowed_top_level = set(sys.stdlib_module_names) | {
         "snakemake_interface_logger_plugins"
     }

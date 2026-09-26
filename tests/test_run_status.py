@@ -1,7 +1,7 @@
 """Unit tests for the status mapping tables in services/runs/status.py.
 
 Two external vocabularies collapse onto the app's six coarse RunStatus members:
-the launcher's job state (server-mode runs) and Prefect's StateType (the
+the backend's job state (server-mode runs) and Prefect's StateType (the
 poller, once local runs go through Prefect). The Prefect table is exhaustive
 over its source enum, so a new member either lands in the switch below or
 fails loudly here instead of silently defaulting somewhere downstream.
@@ -17,10 +17,10 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PROCESS_DIED,
     TERMINAL_STATUSES,
-    apply_launcher_status,
+    apply_backend_status,
     coarse_from_prefect_state,
 )
-from snakedispatch.models import JobStatusResponse
+from runbox.models import JobStatusResponse
 
 pytestmark = pytest.mark.prefect
 
@@ -75,18 +75,18 @@ def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
     assert RunStatus.RUNNING not in TERMINAL_STATUSES
 
 
-# --- apply_launcher_status ---------------------------------------------------
+# --- apply_backend_status ---------------------------------------------------
 
 
 def _run(status: RunStatus) -> Run:
-    """A bare, session-less Run row, apply_launcher_status only mutates attributes."""
+    """A bare, session-less Run row, apply_backend_status only mutates attributes."""
     return Run(id=uuid.uuid4(), workflow="w", status=status)
 
 
-def test_apply_launcher_status_queued() -> None:
+def test_apply_backend_status_queued() -> None:
     run = _run(RunStatus.QUEUED)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="queued")
     )
 
@@ -94,10 +94,10 @@ def test_apply_launcher_status_queued() -> None:
     assert fresh_terminal is False
 
 
-def test_apply_launcher_status_running_sets_started_at_once() -> None:
+def test_apply_backend_status_running_sets_started_at_once() -> None:
     run = _run(RunStatus.QUEUED)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running")
     )
 
@@ -106,15 +106,15 @@ def test_apply_launcher_status_running_sets_started_at_once() -> None:
     assert run.started_at is not None
     first_started_at = run.started_at
 
-    apply_launcher_status(run, JobStatusResponse(job_id="x", state="running"))
+    apply_backend_status(run, JobStatusResponse(job_id="x", state="running"))
 
     assert run.started_at == first_started_at
 
 
-def test_apply_launcher_status_exited_zero_is_completed() -> None:
+def test_apply_backend_status_exited_zero_is_completed() -> None:
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
 
@@ -124,10 +124,10 @@ def test_apply_launcher_status_exited_zero_is_completed() -> None:
     assert run.completed_at is not None
 
 
-def test_apply_launcher_status_exited_nonzero_is_failed() -> None:
+def test_apply_backend_status_exited_nonzero_is_failed() -> None:
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=3)
     )
 
@@ -138,10 +138,10 @@ def test_apply_launcher_status_exited_nonzero_is_failed() -> None:
     assert run.completed_at is not None
 
 
-def test_apply_launcher_status_exited_none_is_failed_process_died() -> None:
+def test_apply_backend_status_exited_none_is_failed_process_died() -> None:
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
     )
 
@@ -151,14 +151,14 @@ def test_apply_launcher_status_exited_none_is_failed_process_died() -> None:
     assert run.completed_at is not None
 
 
-def test_apply_launcher_status_exited_from_queued_backfills_started_at() -> None:
+def test_apply_backend_status_exited_from_queued_backfills_started_at() -> None:
     """A run that exits before ever being observed ``running`` (a fast failure,
     or an already-exited status at submit) still gets a ``started_at``, not
     just a ``completed_at``."""
     run = _run(RunStatus.QUEUED)
     assert run.started_at is None
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=1)
     )
 
@@ -167,11 +167,11 @@ def test_apply_launcher_status_exited_from_queued_backfills_started_at() -> None
     assert run.completed_at is not None
 
 
-def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() -> None:
+def test_apply_backend_status_a_terminal_row_never_regresses_to_non_terminal() -> None:
     """A stale report arriving after the row settled must not resurrect it."""
     run = _run(RunStatus.CRASHED)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running")
     )
 
@@ -179,13 +179,13 @@ def test_apply_launcher_status_a_terminal_row_never_regresses_to_non_terminal() 
     assert fresh_terminal is False
 
 
-def test_apply_launcher_status_cancelled_never_overwritten_by_exited() -> None:
+def test_apply_backend_status_cancelled_never_overwritten_by_exited() -> None:
     """A cancelled remote job SIGTERM-killed before it echoes its exit code
-    reports ``exited`` with no exit code on the launcher's next poll. That
+    reports ``exited`` with no exit code on the backend's next poll. That
     must not flip the row's settled CANCELLED outcome to FAILED."""
     run = _run(RunStatus.CANCELLED)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
     )
 
@@ -193,13 +193,13 @@ def test_apply_launcher_status_cancelled_never_overwritten_by_exited() -> None:
     assert fresh_terminal is False
 
 
-def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
+def test_apply_backend_status_running_never_regresses_to_queued() -> None:
     """The reconcile poller can already have advanced the row to RUNNING off
     the wrapper flow's own Prefect state while the remote job itself is still
-    queued. A launcher report of ``queued`` must not walk that back."""
+    queued. A backend report of ``queued`` must not walk that back."""
     run = _run(RunStatus.RUNNING)
 
-    fresh_terminal = apply_launcher_status(
+    fresh_terminal = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="queued")
     )
 
@@ -207,13 +207,13 @@ def test_apply_launcher_status_running_never_regresses_to_queued() -> None:
     assert fresh_terminal is False
 
 
-def test_apply_launcher_status_fresh_terminal_true_exactly_once() -> None:
+def test_apply_backend_status_fresh_terminal_true_exactly_once() -> None:
     run = _run(RunStatus.RUNNING)
 
-    first = apply_launcher_status(
+    first = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
-    second = apply_launcher_status(
+    second = apply_backend_status(
         run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
     )
 
@@ -221,10 +221,10 @@ def test_apply_launcher_status_fresh_terminal_true_exactly_once() -> None:
     assert second is False
 
 
-def test_apply_launcher_status_copies_git_sha_and_dirty() -> None:
+def test_apply_backend_status_copies_git_sha_and_dirty() -> None:
     run = _run(RunStatus.RUNNING)
 
-    apply_launcher_status(
+    apply_backend_status(
         run,
         JobStatusResponse(
             job_id="x",
@@ -238,30 +238,30 @@ def test_apply_launcher_status_copies_git_sha_and_dirty() -> None:
     assert run.git_dirty is True
 
 
-def test_apply_launcher_status_pins_project_workflow_sha_once_for_provisioned() -> None:
+def test_apply_backend_status_pins_project_workflow_sha_once_for_provisioned() -> None:
     project = Project(id=uuid.uuid4(), name="p", path=None)
     run = _run(RunStatus.RUNNING)
     run.project = project
 
-    apply_launcher_status(
+    apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
     )
 
     assert project.workflow_sha == "sha1"
 
-    apply_launcher_status(
+    apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running", git_sha="sha2")
     )
 
     assert project.workflow_sha == "sha1"
 
 
-def test_apply_launcher_status_never_pins_registered_project() -> None:
+def test_apply_backend_status_never_pins_registered_project() -> None:
     project = Project(id=uuid.uuid4(), name="p", path="/some/dir")
     run = _run(RunStatus.RUNNING)
     run.project = project
 
-    apply_launcher_status(
+    apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
     )
 

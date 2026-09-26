@@ -6166,7 +6166,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe backend's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -10069,7 +10069,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls snakedispatch. A run not linked to this session\nis a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls the backend. A run not linked to this session\nis a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {

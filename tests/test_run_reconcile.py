@@ -51,7 +51,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from snakedispatch.models import HealthResponse, JobStatusResponse
+from runbox.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -705,7 +705,7 @@ async def test_reconcile_stale_heartbeat_with_dead_probe_crashes_worker_lost(
 async def test_reconcile_transient_probe_error_leaves_the_row_for_the_next_pass(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A probe failing transiently (a launcher still booting after the very
+    """A probe failing transiently (a backend still booting after the very
     restart that made the heartbeat stale) proves nothing about the process:
     the row is neither crashed nor adopted, and the still-stale heartbeat
     makes the next pass probe again."""
@@ -1160,7 +1160,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
     """A configured RUN_RUNTIME (not a backends file) is enough to register
     the `local` sentinel in server mode too, mirroring local mode: the
     worker executes those runs directly on its own host, no separate
-    launcher container needed."""
+    run container needed."""
     app_factory(
         mode="server",
         ratelimit_enabled=False,
