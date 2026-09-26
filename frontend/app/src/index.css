@@ -304,6 +304,7 @@
   .report-doc [data-type="rowContainer"],
   .report-doc [data-type="plotDirective"],
   .report-doc [data-type="figureDirective"],
+  .report-doc [data-type="codeCell"],
   .report-doc [data-type="calloutNode"],
   .report-doc [data-type="unknownDirective"] {
     break-inside: avoid;
