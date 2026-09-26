@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession, Project, Run, User
+    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 SOLVED = "results/networks/solved.nc"
 PREPARED = "results/networks/prepared.nc"
@@ -154,14 +155,14 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     _user, _project, session, run = _study_session(
         db, tmp_path, nc_file, stage="solved", path=SOLVED
     )
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[TurnSpec] = []
+    monkeypatch.setattr(app.state.turns, "start", calls.append)
 
     delivery = _fired_run_delivery(db, session, run)
     asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     assert len(calls) == 1
-    assert calls[0]["active_skill"] is None
+    assert calls[0].active_skill is None
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
     assert "Bundle verdict: pass" in prompt_text
