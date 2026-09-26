@@ -20,12 +20,12 @@ export interface RunListParams {
 
 const NON_TERMINAL = new Set(["QUEUED", "RUNNING"])
 
-export function useRuns(params: RunListParams, enabled = true) {
+export function useRuns(params: RunListParams, enabled = true, { keepPrevious = true } = {}) {
   return useQuery<RunListResponse>({
     queryKey: keys.runsList(params),
     queryFn: async () => unwrap(await api.GET("/api/v1/runs/", { params: { query: params } })),
     enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
     // Several subscribers share the one list key (the run tool, the active-run
     // count, the list pages); without this each mount refires the request.
     staleTime: 5000,
@@ -37,7 +37,10 @@ export function useRuns(params: RunListParams, enabled = true) {
 // ponytail: 500 is the API's ceiling, paginate the explorer category if a project ever exceeds it
 const PROJECT_RUNS_LIMIT = 500
 
-/** One project's runs, newest first, on the list's polling cadence. */
+/**
+ * One project's runs, newest first, on the list's polling cadence. No
+ * placeholder, so a project switch never shows the previous project's runs.
+ */
 export function useProjectRuns(projectId: string | undefined, enabled = true) {
   return useRuns(
     {
@@ -47,6 +50,7 @@ export function useProjectRuns(projectId: string | undefined, enabled = true) {
       filter_q: buildFilterQ("", { project: projectId ? [projectId] : [] }),
     },
     enabled && !!projectId,
+    { keepPrevious: false },
   )
 }
 
