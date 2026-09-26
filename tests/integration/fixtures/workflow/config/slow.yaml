@@ -1,0 +1,4 @@
+# Slow config, for a cancel test. Selects the slow_step target, so the run
+# has always built results/output.txt before it sits sleeping.
+fail: false
+target: results/slow.txt

@@ -1,0 +1,17 @@
+# Fixture-only sshd: key auth for the slurm-ssh compute backend's smoke and
+# integration tests, nothing interactive.
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PubkeyAuthentication yes
+PermitRootLogin no
+StrictModes yes
+
+# Reaches non-interactive `ssh host cmd` sessions deterministically, since
+# those never source a login shell's rc files and PAM env is not guaranteed.
+SetEnv PIXI_CACHE_DIR=/var/cache/pixi
+
+Subsystem sftp /usr/lib/openssh/sftp-server

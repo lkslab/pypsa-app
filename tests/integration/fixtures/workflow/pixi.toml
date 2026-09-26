@@ -18,3 +18,4 @@ immutables = "*"
 # snakemake-minimal once a release carries it (snakemake/snakemake PR pending).
 [pypi-dependencies]
 snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "eccb55cf75147763762db7f9ce03b1e59e9cabc9" }
+snakemake-executor-plugin-slurm = ">=1,<2"

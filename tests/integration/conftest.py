@@ -271,6 +271,29 @@ def local_backend_id(api: httpx.Client) -> str:
     return str(local["id"])
 
 
+@pytest.fixture(scope="session")
+def slurm_backend_id(api: httpx.Client) -> str:
+    """The id of the `slurm` snakedispatch backend, present only behind `SLURM_STACK=1`.
+
+    A no-op skip when the stack under test was booted without it (a plain
+    `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says that
+    absence is itself a failure, mirroring `sandboxed_stack`'s shape and the
+    `Integration (KVM)` job's use of `PYPSA_APP_TEST_REQUIRE_SANDBOX`.
+    """
+    response = api.get("/api/v1/runs/backends")
+    assert response.status_code == 200, response.text
+    backends = response.json()
+    slurm = next((b for b in backends if b["name"] == "slurm"), None)
+    if slurm is None:
+        if os.environ.get("PYPSA_APP_TEST_REQUIRE_SLURM") == "1":
+            pytest.fail("stack has no slurm backend")
+        pytest.skip(
+            "stack has no slurm backend; "
+            "set PYPSA_APP_TEST_REQUIRE_SLURM=1 to require it"
+        )
+    return str(slurm["id"])
+
+
 def submit_run(
     api: httpx.Client,
     project: dict[str, Any],
