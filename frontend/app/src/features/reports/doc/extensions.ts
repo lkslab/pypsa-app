@@ -44,6 +44,7 @@ import { fetchAtItems } from "../at-items"
 import { SlashMenu } from "../SlashMenu"
 import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
+import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
 import { FigureDirective } from "./figure-node"
 import { HtmlComment } from "./html-comment"
@@ -56,8 +57,10 @@ export function reportExtensions(
 ): Extensions {
   return [
     StarterKit.configure({
+      codeBlock: false,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
+    ReportCodeBlock,
     TableKit,
     Image,
     CalloutNode,
