@@ -106,19 +106,20 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     return FirstExchange(user_text=user_text, assistant_text=assistant_text)
 
 
-def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> bool:
+def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str | None:
     """Write a model-generated title, guarded by a fresh read of the session's
     current name so a user rename during the model call wins.
 
-    Returns ``False`` without writing when the session is gone, the guard no
-    longer matches, or the derived title is empty.
+    Returns the applied (derived) title on a successful write, or ``None``
+    without writing when the session is gone, the guard no longer matches, or
+    the derived title is empty.
     """
     session = db.get(AgentSession, session_id)
     if session is None or _titling_guard_text(session) is None:
-        return False
+        return None
     new_title = derive_title(title)
     if not new_title:
-        return False
+        return None
     # Uses a Core update instead of `session.name = new_title`. Naming
     # updated_at's prior value explicitly in the SET clause suppresses the
     # column's own `onupdate`, so the write bumps nothing else on the row.
@@ -128,7 +129,7 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> boo
         .values(name=new_title, updated_at=session.updated_at)
     )
     db.commit()
-    return True
+    return new_title
 
 
 def activate_skill(db: Session, session: AgentSession, skill: str) -> None:

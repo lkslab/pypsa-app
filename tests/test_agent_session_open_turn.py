@@ -234,7 +234,7 @@ def test_apply_generated_title_writes_on_a_still_default_name(db: Session) -> No
 
     result = apply_generated_title(db, session.id, "A generated title")
 
-    assert result is True
+    assert result == "A generated title"
     db.refresh(session)
     assert session.name == "A generated title"
 
@@ -247,7 +247,7 @@ def test_apply_generated_title_leaves_updated_at_unchanged(db: Session) -> None:
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
 
-    assert result is True
+    assert result == "Peak load analysis"
     db.refresh(session)
     assert session.updated_at == prior_updated_at
 
@@ -260,7 +260,7 @@ def test_apply_generated_title_writes_on_the_app_derived_name(db: Session) -> No
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
 
-    assert result is True
+    assert result == "Peak load analysis"
     db.refresh(session)
     assert session.name == "Peak load analysis"
 
@@ -276,7 +276,7 @@ def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
 
-    assert result is False
+    assert result is None
     db.refresh(session)
     assert session.name == "My own title"
 
@@ -288,6 +288,6 @@ def test_apply_generated_title_returns_false_on_an_empty_title(db: Session) -> N
 
     result = apply_generated_title(db, session.id, "   ")
 
-    assert result is False
+    assert result is None
     db.refresh(session)
     assert session.name == "What is the peak load?"
