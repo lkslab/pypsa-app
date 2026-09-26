@@ -643,3 +643,138 @@ class TestCacheOutcome:
 
         (finished,) = _lines(path)
         assert finished["cache"] is None
+
+
+# Snakemake 9.27's `print_exception` shape: the ERROR record carries only the
+# class name in `exception` and the formatted traceback as its message, with
+# no jobid, rule or `traceback` attribute. It precedes the job's JOB_ERROR,
+# which carries no exception text of its own.
+_CACHE_TRACEBACK = (
+    "Traceback (most recent call last):\n"
+    '  File "/env/snakemake/caching/local.py", line 118, in fetch\n'
+    "    os.symlink(cachefile, outputfile)\n"
+    "FileExistsError: [Errno 17] File exists: 'resources/networks/base.nc'"
+)
+
+
+def _snakemake_error(thread: int = 1, msg: str = _CACHE_TRACEBACK) -> logging.LogRecord:
+    record = _record("error", msg=msg, exception="FileExistsError")
+    record.levelno = logging.ERROR
+    record.thread = thread
+    return record
+
+
+def _snakemake_job_error(
+    jobid: int, rule: str = "base_network", thread: int = 1
+) -> logging.LogRecord:
+    record = _record(
+        "job_error",
+        msg=f"Error in rule {rule}:",
+        jobid=jobid,
+        rule_name=rule,
+        log=[],
+    )
+    record.levelno = logging.ERROR
+    record.thread = thread
+    return record
+
+
+class TestErrorPairing:
+    def test_job_error_carries_the_preceding_error_of_its_thread(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error())
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        error, job_error = _lines(path)
+        assert error["event"] == "error"
+        assert error["exception"] == "FileExistsError"
+        assert error["message"] == _CACHE_TRACEBACK
+        assert job_error["event"] == "job_error"
+        assert job_error["exception"] == (
+            "FileExistsError: [Errno 17] File exists: 'resources/networks/base.nc'"
+        )
+        assert job_error["traceback"] == _CACHE_TRACEBACK
+
+    def test_error_event_keeps_its_fields(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error())
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        error, _ = _lines(path)
+        assert set(error) - {"ts", "event"} == {
+            "exception",
+            "message",
+            "rule",
+            "location",
+            "traceback",
+            "file",
+            "line",
+        }
+
+    def test_interleaved_threads_keep_their_own_exception(self, tmp_path):
+        other = "Traceback (most recent call last):\nValueError: bad input"
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error(thread=1))
+        handler.emit(_snakemake_error(thread=2, msg=other))
+        handler.emit(_snakemake_job_error(7, rule="solve", thread=2))
+        handler.emit(_snakemake_job_error(4, thread=1))
+        handler.close()
+        by_job = {
+            line["jobid"]: line for line in _lines(path) if line["event"] == "job_error"
+        }
+        assert by_job[7]["exception"] == "ValueError: bad input"
+        assert by_job[7]["traceback"] == other
+        assert by_job[4]["traceback"] == _CACHE_TRACEBACK
+
+    def test_unrelated_record_clears_the_buffer(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error())
+        progress = _record("progress", done=1, total=3)
+        progress.thread = 1
+        handler.emit(progress)
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        job_error = _lines(path)[-1]
+        assert "exception" not in job_error
+        assert "traceback" not in job_error
+
+    def test_job_error_without_a_preceding_error_carries_no_exception(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        (job_error,) = _lines(path)
+        assert "exception" not in job_error
+        assert "traceback" not in job_error
+
+    def test_error_without_a_following_job_error_writes_only_itself(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error())
+        handler.close()
+        (error,) = _lines(path)
+        assert error["event"] == "error"
+
+    def test_buffer_is_consumed_by_the_first_job_error(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error())
+        handler.emit(_snakemake_job_error(4))
+        handler.emit(_snakemake_job_error(5))
+        handler.close()
+        _, first, second = _lines(path)
+        assert first["traceback"] == _CACHE_TRACEBACK
+        assert "traceback" not in second
+
+    def test_blank_error_message_falls_back_to_the_class_name(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_snakemake_error(msg=""))
+        handler.emit(_snakemake_job_error(4))
+        handler.close()
+        job_error = _lines(path)[-1]
+        assert job_error["exception"] == "FileExistsError"

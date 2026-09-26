@@ -129,6 +129,20 @@ def _error(record: LogRecord) -> dict[str, Any]:
     }
 
 
+def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
+    """The `exception` and `traceback` fields a paired `job_error` gains.
+
+    The exception line is the traceback's last non-empty line, e.g.
+    `FileExistsError: [Errno 17] File exists: '...'`, or the bare class name
+    when the message is blank.
+    """
+    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    return {
+        "exception": lines[-1] if lines else exception,
+        "traceback": message,
+    }
+
+
 # The five benchmark metrics this plugin extracts from a job's TSV file,
 # named after the `benchmark` event's own JSON fields.
 _BENCHMARK_FIELDS = ("s", "max_rss", "cpu_time", "io_in", "io_out")
@@ -253,6 +267,13 @@ class LogHandler(LogHandlerBase):
     # The output-cache directory a hit or store must land under, or None
     # when the run has no cache configured.
     _cache_root: Path | None
+    # Originating thread id -> the last `error` record's (message, exception
+    # class). Snakemake's `print_exception` logs a job's traceback as an
+    # `error` record with no jobid right before that job's `job_error`, from
+    # the same thread. Plugin handlers run behind Snakemake's QueueListener,
+    # so `emit` always runs in the listener thread and the key is
+    # `record.thread`, which survives the queue, not a thread-local.
+    _pending_errors: dict[int | None, tuple[str, str | None]]
 
     def __post_init__(self) -> None:
         settings = self.settings
@@ -265,6 +286,7 @@ class LogHandler(LogHandlerBase):
         self._benchmarks = {}
         self._outputs = {}
         self._started = {}
+        self._pending_errors = {}
         cache_root = os.environ.get(OUTPUT_CACHE_ENV)
         self._cache_root = Path(cache_root).resolve() if cache_root else None
 
@@ -280,6 +302,14 @@ class LogHandler(LogHandlerBase):
         if builder is None:
             return
         payload = builder(record)
+        pending = self._pending_errors.pop(record.thread, None)
+        if event_name == "error":
+            self._pending_errors[record.thread] = (
+                payload["message"],
+                payload["exception"],
+            )
+        elif event_name == "job_error" and pending is not None:
+            payload.update(_paired_exception(*pending))
         if event_name == "job_finished":
             payload["cache"] = self._classify(payload.get("jobid"))
         self._write(record, event_name, payload)
