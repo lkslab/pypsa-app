@@ -16,7 +16,9 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.services.runs.record import (
     apply_events,
+    exception_line,
     failed_job_of,
+    failed_jobs_of,
     job_rows,
     rule_aggregates,
 )
@@ -131,54 +133,146 @@ class TestApplyEventsHappyPath:
         assert second[0].wall_seconds == 300.0
 
 
+_TRACEBACK = (
+    "Traceback (most recent call last):\n"
+    '  File "/env/snakemake/caching/local.py", line 118, in fetch\n'
+    "FileExistsError: [Errno 17] File exists: 'base.nc'"
+)
+_EXCEPTION_LINE = "FileExistsError: [Errno 17] File exists: 'base.nc'"
+
+
+def _snakemake_error(message: str = _TRACEBACK) -> dict[str, object]:
+    """The plugin's `error` event in Snakemake 9.27's real shape: class name
+    only in `exception`, the formatted traceback as `message`, no rule, no
+    `traceback` field."""
+    return {
+        "event": "error",
+        "exception": "FileExistsError",
+        "message": message,
+        "rule": None,
+        "traceback": None,
+    }
+
+
+def _paired_job_error(jobid: int, ts: str = "2025-01-01T10:05:00+00:00") -> dict:
+    """A `job_error` the plugin paired with the `error` preceding it."""
+    return {
+        "event": "job_error",
+        "jobid": jobid,
+        "message": "Error in rule solve:",
+        "exception": _EXCEPTION_LINE,
+        "traceback": _TRACEBACK,
+        "ts": ts,
+    }
+
+
 class TestApplyEventsErrorAttachment:
-    def test_job_error_then_error_with_a_rule_attaches_traceback_and_sets_run_error(
+    def test_paired_job_error_stores_exception_and_traceback(
         self, db: Session
     ) -> None:
         run = _run(db)
         events = [
             {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {
-                "event": "job_error",
-                "jobid": 1,
-                "message": "boom",
-                "ts": "2025-01-01T10:05:00+00:00",
-            },
-            {
-                "event": "error",
-                "exception": "RuleException",
-                "message": "solve failed",
-                "rule": "solve",
-                "traceback": "Traceback ...",
-            },
+            _snakemake_error(),
+            _paired_job_error(1),
         ]
         apply_events(db, run, events)
         db.commit()
 
         run = _reload(db, run)
-        assert run.error == "RuleException"
+        assert run.error == _EXCEPTION_LINE
         (job,) = run.jobs
         assert job.status == RunJobStatus.FAILED
-        assert job.error_message == "boom"
-        assert job.traceback == "Traceback ..."
+        assert job.error_message == f"{_EXCEPTION_LINE}\nError in rule solve:"
+        assert job.traceback == _TRACEBACK
 
-    def test_error_with_no_rule_and_two_failed_jobs_attaches_to_neither(
-        self, db: Session
-    ) -> None:
+    def test_unpaired_job_error_keeps_the_bare_message(self, db: Session) -> None:
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [{"event": "job_error", "jobid": 1, "message": "Error in rule solve:"}],
+        )
+        db.commit()
+
+        (job,) = _reload(db, run).jobs
+        assert job.error_message == "Error in rule solve:"
+        assert job.traceback is None
+
+    def test_error_event_attaches_nothing_to_failed_jobs(self, db: Session) -> None:
         run = _run(db)
         events = [
             {"event": "job_info", "jobid": 1, "rule": "solve"},
             {"event": "job_info", "jobid": 2, "rule": "prepare"},
             {"event": "job_error", "jobid": 1, "message": "boom-1"},
             {"event": "job_error", "jobid": 2, "message": "boom-2"},
-            {"event": "error", "exception": "SomeError", "message": "failed"},
+            {**_snakemake_error(), "rule": "solve", "traceback": "Traceback ..."},
         ]
         apply_events(db, run, events)
         db.commit()
 
         run = _reload(db, run)
-        assert run.error == "SomeError"
+        assert run.error == _EXCEPTION_LINE
         assert all(job.traceback is None for job in run.jobs)
+
+    def test_first_error_wins_across_events_and_drains(self, db: Session) -> None:
+        run = _run(db)
+        apply_events(db, run, [_snakemake_error()])
+        db.commit()
+        apply_events(db, run, [_snakemake_error("Traceback\nValueError: later")])
+        db.commit()
+
+        assert _reload(db, run).error == _EXCEPTION_LINE
+
+    def test_scheduler_level_error_without_jobs_sets_run_error(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
+            db, run, [{"event": "error", "exception": "WorkflowError", "message": ""}]
+        )
+        db.commit()
+
+        run = _reload(db, run)
+        assert run.error == "WorkflowError"
+        assert run.jobs == []
+
+
+class TestFailedJobsOf:
+    def test_orders_by_finish_then_job_id_and_matches_failed_job_of(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": jobid, "rule": "solve"}
+            for jobid in (1, 2, 3, 4)
+        ] + [
+            _paired_job_error(3, ts="2025-01-01T10:06:00+00:00"),
+            _paired_job_error(2, ts="2025-01-01T10:05:00+00:00"),
+            _paired_job_error(1, ts="2025-01-01T10:06:00+00:00"),
+            {"event": "job_finished", "jobid": 4, "ts": "2025-01-01T10:01:00+00:00"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        run = _reload(db, run)
+        failed = failed_jobs_of(run)
+        assert [job.snakemake_job_id for job in failed] == [2, 1, 3]
+        assert failed[0] is failed_job_of(run)
+
+
+class TestExceptionLine:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (_TRACEBACK, _EXCEPTION_LINE),
+            ("ValueError: bad\n\n  \n", "ValueError: bad"),
+            ("", None),
+            (None, None),
+        ],
+    )
+    def test_last_non_empty_line(self, text: str | None, expected: str | None) -> None:
+        assert exception_line(text) == expected
 
 
 class TestApplyEventsJobStartedRacesJobInfo:
