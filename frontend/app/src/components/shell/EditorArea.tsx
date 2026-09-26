@@ -1,12 +1,8 @@
-import { lazy, Suspense } from "react"
 import { matchPath, useLocation } from "react-router"
-import { PageSkeleton } from "@/components/skeletons"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
-import { focusedGroupIdOf, groupsOf, resolvePage, resolveTab, useTabStore } from "@/stores/tabs"
+import { focusedGroupIdOf, groupsOf, resolveTab, useTabStore } from "@/stores/tabs"
 import { EditorGroup, EmptyEditor } from "./EditorGroup"
 import { useTabDropMonitor } from "./use-tab-drop"
-
-const RunPage = lazy(() => import("@/features/runs/RunPage"))
 
 /**
  * The editor groups: one full-size, or two side by side. A location the store
@@ -19,19 +15,8 @@ export function EditorArea() {
   const groups = useTabStore(groupsOf)
   const focusedGroupId = useTabStore(focusedGroupIdOf)
   const { pathname, search } = useLocation()
-  const page = resolvePage(pathname)
-  // The project root is the empty workspace's own projection, and a resolved
-  // page is its own route, neither counts as a bad URL.
-  const notFound = !page && !matchPath("/projects/:projectId", pathname) && !resolveTab(pathname, search)
-
-  // A resolved page replaces the editor groups outright, no tab strip.
-  if (page) {
-    return (
-      <Suspense fallback={<PageSkeleton />}>
-        <RunPage key={page.page.runId} projectId={page.projectId} runId={page.page.runId} />
-      </Suspense>
-    )
-  }
+  // The project root is the empty workspace's own projection, not a bad URL.
+  const notFound = !matchPath("/projects/:projectId", pathname) && !resolveTab(pathname, search)
 
   // No groups at all means no project is active yet, so the column has nothing
   // to lay out and says what it would hold instead. An empty editor on a
