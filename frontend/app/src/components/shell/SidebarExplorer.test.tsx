@@ -6,7 +6,7 @@
  * Overview row), the sort orders, folding, filtering, the category actions,
  * the Runs badge, and focused-group active-row highlighting.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -649,5 +649,93 @@ describe("SidebarExplorer runs", () => {
   it("says the assistant starts runs when there are none", async () => {
     renderWithRuns([])
     expect(await screen.findByText("The assistant starts runs.")).toBeInTheDocument()
+  })
+})
+
+describe("SidebarExplorer row menus", () => {
+  beforeEach(() => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "owner"))
+  })
+
+  /** Open a row's actions menu by its hover button, once the role allows one. */
+  const openRowMenu = async (rowName: RegExp) => {
+    const row = await screen.findByRole("button", { name: rowName })
+    await userEvent.click(await within(row).findByRole("button", { name: "Row actions" }))
+  }
+
+  it("raises the network delete confirm from a network row's menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    await openRowMenu(/base case/i)
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteNetwork", id: "n1", label: "Base case" })
+  })
+
+  it("raises the report delete confirm from a report row's menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Findings")] })
+    renderExplorer()
+
+    await openRowMenu(/findings/i)
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteReport", id: "rep1", label: "Findings" })
+  })
+
+  it("offers Cancel and Delete on a live run, Cancel raising the cancel confirm", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml", "2026-01-01T00:00:00Z", "RUNNING")])
+
+    await openRowMenu(/a\.yaml/)
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((i) => i.textContent)).toEqual(["Cancel", "Delete"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Cancel" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "cancelRun", id: "r1", label: "a.yaml" })
+  })
+
+  it("offers only Delete on a finished run", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+
+    await openRowMenu(/a\.yaml/)
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((i) => i.textContent)).toEqual(["Delete"])
+    await userEvent.click(items[0])
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteRun", id: "r1", label: "a.yaml" })
+  })
+
+  it("opens the same menu on right-click", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    const row = await screen.findByRole("button", { name: /base case/i })
+    await within(row).findByRole("button", { name: "Row actions" })
+    await userEvent.pointer({ keys: "[MouseRight]", target: row })
+
+    expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument()
+  })
+
+  it("gives a viewer no row actions", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [network("n1", "Base case")],
+      reports: [report("rep1", "Findings")],
+    })
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+
+    await screen.findByText("a.yaml")
+    await screen.findByText("Base case")
+    expect(screen.queryByRole("button", { name: "Row actions" })).not.toBeInTheDocument()
+  })
+
+  it("opens the menu without opening the row's tab", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    await openRowMenu(/base case/i)
+    await screen.findByRole("menuitem", { name: "Delete" })
+
+    expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
   })
 })

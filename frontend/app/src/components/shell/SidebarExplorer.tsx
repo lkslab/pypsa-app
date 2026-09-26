@@ -7,7 +7,7 @@
  * Renders nothing off a project route or while the sidebar is collapsed.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowUpDown, ChevronDown, ChevronRight, FileText, Plus } from "lucide-react"
+import { ArrowUpDown, Ban, ChevronDown, ChevronRight, FileText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { IconButton } from "@/components/icon-button"
 import { EmptyList, Row } from "@/components/list-rows"
@@ -27,6 +27,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import {
   createProjectReport,
+  isTerminalRun,
   useActiveRunCount,
   usePendingImports,
   useProject,
@@ -43,6 +44,7 @@ import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescri
 import { showDialog } from "@/stores/dialogs"
 import { EXPLORER_SORT_LABEL, EXPLORER_SORTS, useWorkspaceLayout, type ExplorerSort } from "@/stores/workspace-layout"
 import { matchRanges, sortItems } from "./explorer-filter"
+import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
 import { Highlight } from "./Highlight"
 
 /**
@@ -133,6 +135,21 @@ function RunsBadge({ projectId }: { projectId: string }) {
     </span>
   )
 }
+
+const deleteItem = (onSelect: () => void): RowMenuItem => ({
+  label: "Delete",
+  icon: Trash2,
+  destructive: true,
+  onSelect,
+})
+
+/** A run row's actions: Cancel while it is live, then Delete. */
+const runMenu = (id: string, status: string, label: string): RowMenuItem[] => [
+  ...(isTerminalRun(status)
+    ? []
+    : [{ label: "Cancel", icon: Ban, onSelect: () => showDialog({ kind: "cancelRun", id, label }) }]),
+  deleteItem(() => showDialog({ kind: "deleteRun", id, label })),
+]
 
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
@@ -262,10 +279,15 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           const key = tabKey(desc)
           const label = n.name ?? n.id
           return (
-            <Row
+            <ExplorerRow
               key={key}
               active={key === activeKey}
               onClick={() => open(desc)}
+              menu={
+                editable
+                  ? [deleteItem(() => showDialog({ kind: "deleteNetwork", id: n.id, label }))]
+                  : undefined
+              }
               icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
               label={<Highlight text={label} query={trimmedQuery} />}
               title={label}
@@ -295,10 +317,15 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           const desc: TabDescriptor = { kind: "report", reportId: r.id }
           const key = tabKey(desc)
           return (
-            <Row
+            <ExplorerRow
               key={key}
               active={key === activeKey}
               onClick={() => open(desc)}
+              menu={
+                editable
+                  ? [deleteItem(() => showDialog({ kind: "deleteReport", id: r.id, label: r.name }))]
+                  : undefined
+              }
               icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
               label={<Highlight text={r.name} query={trimmedQuery} />}
               title={r.name}
@@ -323,11 +350,12 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               const desc: TabDescriptor = { kind: "run", runId: run.id }
               const key = tabKey(desc)
               return (
-                <Row
+                <ExplorerRow
                   key={key}
                   active={key === activeKey}
                   // The list is this project's own runs, so no membership check.
                   onClick={() => openTab(desc)}
+                  menu={editable ? runMenu(run.id, run.status, label) : undefined}
                   icon={<RunStatusDot status={run.status} />}
                   label={<Highlight text={label} query={trimmedQuery} />}
                   title={label}
