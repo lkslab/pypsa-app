@@ -10,7 +10,7 @@ import { useEffect } from "react"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 import { keys, useAgentMessages, useAgentSession } from "@/lib/api/queries"
-import type { ToolEffectContext } from "./tool-effects"
+import type { ToolEffectContext } from "@/lib/api/tool-effects"
 
 /** Phase 1's SubagentEnvelope shape, replayed on the subagent-ref and output parts. */
 export interface SubagentEnvelope {

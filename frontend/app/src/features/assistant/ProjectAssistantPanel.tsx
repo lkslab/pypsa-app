@@ -39,7 +39,13 @@ import { NewChatComposer } from "./NewChatComposer"
 import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
-import { projectFilterQ, useAgentSessions, useProject, useUpdateAgentSession } from "@/lib/api/queries"
+import {
+  projectFilterQ,
+  useAgentSession,
+  useAgentSessions,
+  useProject,
+  useUpdateAgentSession,
+} from "@/lib/api/queries"
 import { modelsPath } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
@@ -82,10 +88,16 @@ export default function ProjectAssistantPanel({
   const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
-  // The header badges the open session's armed monitors, a run monitor by its
-  // status when known, or a plain spinner covering it or an armed task since
-  // the joined run row can be gone.
-  const activeMonitors = active?.monitors ?? []
+  // The active session's own detail - the same query ChatPane polls below, so
+  // this costs no extra request - rather than the list item: only the detail
+  // poll picks up a monitor arming or settling mid-turn and a title the
+  // assistant assigns after the first message, and the list itself is no
+  // longer invalidated on either. The list stays the history popover's own
+  // source, and the picked session's id/name fall back to the list item while
+  // the detail hasn't loaded yet.
+  const { data: activeSession } = useAgentSession(active?.id)
+  const activeName = activeSession?.name ?? active?.name
+  const activeMonitors = activeSession?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
   const hasTaskMonitor = activeMonitors.some((m) => m.kind === "task")
@@ -183,19 +195,19 @@ export default function ProjectAssistantPanel({
           {active && renaming ? (
             <RenameInput
               key={active.id}
-              initial={active.name}
+              initial={activeName ?? active.name}
               label="Session name"
               onDone={(value) => {
                 setRenaming(false)
                 const name = value?.trim()
-                if (name && name !== active.name) renameSession.mutate({ name })
+                if (name && name !== (activeName ?? active.name)) renameSession.mutate({ name })
               }}
             />
           ) : (
             <ChatHistoryPopover
               sessions={sessions ?? []}
               activeId={active?.id}
-              title={active?.name ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
+              title={activeName ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
               canEdit={canStartSession}
               onSelect={(id) => setActiveSession(projectId, id)}
             />

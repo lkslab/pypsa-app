@@ -6,10 +6,10 @@
  */
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ToolEffectContext } from "@/features/assistant"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 import { useAgentTurn } from "./agent-stream"
+import type { ToolEffectContext } from "./tool-effects"
 
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
 class MockEventSource {
@@ -110,6 +110,45 @@ describe("useAgentTurn", () => {
         to_tree: "bbb",
       },
     ])
+  })
+
+  it("invalidates the project's workdir when a change-card event carries a project ctx", () => {
+    // A tool other than write_file/edit_file (run_shell, run_python, …) can
+    // still touch the tree, and only shows up as a change-card event.
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1", projectId: "p1" }))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("change-card", {
+        type: "change-card",
+        files: [{ path: "results/output.txt", status: "added", additions: 1, deletions: 0 }],
+        from_tree: "aaa",
+        to_tree: "bbb",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectWorkdirRoot("p1") })
+    invalidateSpy.mockRestore()
+  })
+
+  it("invalidates nothing for a change-card event without a project in ctx", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1" }))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("change-card", { type: "change-card", files: [], from_tree: "aaa", to_tree: "bbb" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    invalidateSpy.mockRestore()
   })
 
   it("folds a figure event into a figure part", () => {

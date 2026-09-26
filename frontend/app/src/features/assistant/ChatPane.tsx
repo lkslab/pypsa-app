@@ -8,7 +8,6 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import type { ToolEffectContext } from "./tool-effects"
 import { liveStatus, partsText, toTurnView } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
@@ -21,6 +20,7 @@ import {
   useSendAgentMessage,
   useUpdateAgentSession,
 } from "@/lib/api/queries"
+import type { ToolEffectContext } from "@/lib/api/tool-effects"
 import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 
@@ -58,7 +58,10 @@ export function ChatPane({
   const sessionModel = agentSession?.model ?? agentModels[0]
   const activeSkill = agentSession?.active_skill ?? null
   const boundReportId = agentSession?.report_id
-  const monitors = agentSession?.monitors ?? []
+  // Memoized so the drop-detection effect below only reruns on an actual new
+  // monitors array from the query, not the `?? []` fallback's fresh identity
+  // on every render while agentSession is still undefined.
+  const monitors = useMemo(() => agentSession?.monitors ?? [], [agentSession?.monitors])
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const toolEffectCtx: ToolEffectContext = useMemo(
     () => ({ sessionId, projectId, boundReportId }),
@@ -94,6 +97,29 @@ export function ChatPane({
     const candidate = agentSession?.live_message_id
     if (candidate && !finishedRef.current.has(candidate)) setLiveMessageId(candidate)
   }, [agentSession?.live_message_id, liveMessageId])
+
+  // Ids the previous poll's monitors carried, so a monitor that drops out
+  // between two polls can be told apart from one that is merely still there.
+  const prevMonitorIdsRef = useRef<Set<string> | null>(null)
+  // A resume turn's whole life (its streaming message row and its finish) can
+  // fit inside one poll gap: the monitor that was pending is simply gone next
+  // poll, with no live_message_id ever appearing for this client to attach to.
+  // Left alone, the reply would stay hidden until a reload or a window-focus
+  // refetch. Catch it here instead: once a monitor id this client had seen
+  // disappears without a live id showing up (from this poll or an already
+  // attached turn), refetch the messages list once - the same one-shot
+  // safety net the turn-end handover below uses, just triggered by absence
+  // instead of by watching a stream to completion.
+  useEffect(() => {
+    const ids = new Set(monitors.map((m) => m.id))
+    const prevIds = prevMonitorIdsRef.current
+    prevMonitorIdsRef.current = ids
+    if (!prevIds) return
+    const dropped = [...prevIds].some((id) => !ids.has(id))
+    if (dropped && !agentSession?.live_message_id && !liveMessageId) {
+      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    }
+  }, [monitors, agentSession?.live_message_id, liveMessageId, qc, sessionId])
 
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.

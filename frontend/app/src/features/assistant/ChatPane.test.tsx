@@ -6,7 +6,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { QueryClient } from "@tanstack/react-query"
 import { Confirmation } from "./ai-elements/confirmation"
+import { queryClient as singletonQueryClient } from "@/lib/api/query-client"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -50,6 +52,10 @@ afterEach(() => {
   // The monitor card persists its collapse toggle per session, so a test that
   // collapses it must not leave the key set for the next one.
   localStorage.clear()
+  // Only the mid-turn tool-effects handoff test renders against the app's
+  // real singleton (see `client` on SetupOptions) instead of a fresh one, so
+  // it must not leave that shared cache dirty for a later test in this file.
+  singletonQueryClient.clear()
 })
 
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
@@ -88,6 +94,12 @@ interface SetupOptions {
   initialMessage?: string
   onInitialSent?: () => void
   permissions?: string[]
+  // Defaults to a fresh, test-isolated client. Only the mid-turn tool-effects
+  // handoff test passes the app's real singleton: `useAgentTurn`'s
+  // tool-effects table invalidates that instance directly (imperative code
+  // outside the tree, so it never goes through this pane's own useQueryClient()),
+  // and a fresh client per test can't observe it.
+  client?: QueryClient
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -114,6 +126,7 @@ const setup = ({
   initialMessage,
   onInitialSent,
   permissions,
+  client: clientOverride,
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
@@ -130,7 +143,7 @@ const setup = ({
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   http.route(MESSAGES_PATH, messages, 200)
 
-  const client = testQueryClient()
+  const client = clientOverride ?? testQueryClient()
   const Wrapper = wrapper(client)
   const view = render(
     <Wrapper>
@@ -1115,6 +1128,87 @@ describe("ChatPane waiting on monitors", () => {
           ).toBe(true),
         { timeout: 4000 },
       )
+    },
+  )
+
+  it(
+    "arms live off a mid-turn snakemake dispatch, holds off polling while still streaming, then hands off to the resume turn once the turn ends",
+    async () => {
+      // The real handoff, as opposed to the regression test above which
+      // starts with the monitor already sitting in the session fixture: a
+      // run dispatched mid-turn arms live off the tool-effects table (no
+      // poll needed - the turn's own live_message_id already covers it),
+      // the monitor only becomes visible once the turn ends, and the
+      // now-idle session's own poll picks up its eventual settle from
+      // there. Renders against the app's real query client, since the
+      // tool-effects table invalidates that singleton directly rather than
+      // through this pane's own useQueryClient().
+      setup({
+        sessions: [session({ live_message_id: "m-live" })],
+        runs: [],
+        client: singletonQueryClient,
+      })
+      await waitFor(() =>
+        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=m-live"))).toBe(true),
+      )
+      const live = ScriptedEventSource.instances.find((s) => s.url.includes("message=m-live"))!
+
+      // The dispatch arms the monitor server-side; the turn is still live.
+      http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: "m-live" }), 200)
+      act(() => {
+        live.emit("tool-call", { id: "t1", name: "snakemake", args: {} })
+        live.emit("tool-result", { id: "t1", name: "snakemake", summary: "dispatched" })
+      })
+
+      // Still streaming, so the monitor card stays hidden even once the
+      // session has refetched with the armed monitor.
+      await waitFor(() => expect(http.requests.some((r) => r.path === SESSION_PATH)).toBe(true))
+      expect(screen.queryByText("cfg.yaml")).toBeNull()
+
+      // The turn ends; the server has since cleared its own live_message_id.
+      http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: null }), 200)
+      act(() => {
+        live.emit("done")
+      })
+
+      // Nothing is streaming any more, so the monitor card renders and the
+      // now-idle session starts polling again.
+      await screen.findByText("cfg.yaml")
+
+      http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)
+      await waitFor(
+        () =>
+          expect(
+            ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-2")),
+          ).toBe(true),
+        { timeout: 4000 },
+      )
+    },
+  )
+
+  it(
+    "refetches messages when a pending monitor drops with no live id ever attaching, so a fast resume reply still surfaces",
+    async () => {
+      // The regression this guards: a resume turn that both starts and
+      // finishes inside one poll gap never shows a live_message_id at all -
+      // the monitor is just gone on the next poll. Without a refetch here the
+      // reply would stay hidden until a reload or a window-focus refetch.
+      setup({
+        sessions: [session({ monitors: [runMonitor()] })],
+        runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+      })
+      await screen.findByText("cfg.yaml")
+
+      const before = messageGets()
+      http.route(SESSION_PATH, session({ monitors: [], live_message_id: null }), 200)
+      http.route(
+        MESSAGES_PATH,
+        [assistantMessage({ id: "resume-reply", parts: { version: 1, parts: [{ type: "text", text: "All set." }] } })],
+        200,
+      )
+
+      await waitFor(() => expect(messageGets()).toBeGreaterThan(before), { timeout: 4000 })
+      expect(await screen.findByText("All set.")).toBeInTheDocument()
     },
   )
 

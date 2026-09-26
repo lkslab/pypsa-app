@@ -4,10 +4,10 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
-import { toolEffectKeys, type ToolEffectContext } from "@/features/assistant"
 import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
+import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
 
 /** Invalidates every key in the list. Shared by the tool-effects table and
  * the custom-figure event, so both stale caches the same way. */
@@ -154,6 +154,11 @@ export function useAgentTurn(
         ...partsRef.current,
         { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
       ]
+      // A change card means the turn touched the tree through something other
+      // than write_file/edit_file (run_shell, run_python, …), so the workdir
+      // view is stale too.
+      const projectId = ctxRef.current?.projectId
+      if (projectId) invalidateAll([keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
     source.addEventListener("figure", (e) => {

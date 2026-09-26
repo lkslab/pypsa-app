@@ -3,12 +3,12 @@
  * given the turn's context (which session, project and bound report it ran
  * in). `useAgentTurn` applies it on every `tool-result` event instead of the
  * chat pane guessing per tool which cache entries a call might have touched.
- * Every key comes from the shared registry (`lib/api/queries/keys.ts`), never
+ * Every key comes from the shared registry (`./queries/keys.ts`), never
  * an inline array, and an unknown tool name invalidates nothing. Subagent
  * dispatch tools wait for the dispatcher registry (empty on main by design),
  * so they carry no row here yet.
  */
-import { keys } from "@/lib/api/queries/keys"
+import { keys } from "./queries/keys"
 
 export interface ToolEffectContext {
   sessionId: string

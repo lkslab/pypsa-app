@@ -16,7 +16,7 @@ const PENDING_BACKOFF_MS = 60_000
 /**
  * How often to re-read one session's own detail while nothing is streaming:
  * every 2s with an armed or freshly-pending monitor and no live turn, 10s once
- * every pending monitor has sat undelivered for over a minute, and no polling
+ * any pending monitor has sat undelivered for over a minute, and no polling
  * at all once a live turn is attached or the monitor list is empty - an idle
  * chat makes no requests of its own.
  */
