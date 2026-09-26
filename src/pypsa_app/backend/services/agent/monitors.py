@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -234,19 +234,34 @@ def to_response(
         name=monitor.name,
         state=monitor.state,
         started_at=monitor.created_at,
+        settled_at=monitor.settled_at,
         run_status=run_status,
         child_session_id=child_session_id,
     )
 
 
+# A monitor is "pending" once settled (fired or expired) but not yet carried
+# into a resume turn; a cleared monitor is settled but never pending, and an
+# armed one hasn't settled at all. ``active_monitors`` returns armed plus
+# pending rows, the session response's whole monitors list.
+_ARMED_OR_PENDING = or_(
+    AgentMonitor.state == MonitorState.ARMED,
+    and_(
+        AgentMonitor.state.in_((MonitorState.FIRED, MonitorState.EXPIRED)),
+        AgentMonitor.delivered_message_id.is_(None),
+    ),
+)
+
+
 def active_monitors(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[MonitorResponse]]:
-    """Every armed monitor for ``session_ids``, one query left-joined to
-    ``runs.status`` and to the subject message's ``session_id`` so a
-    run-kind monitor's row carries its subject's current status and a
-    subagent-kind one carries its child session's id, grouped by session and
-    ordered by arming time.
+    """Every armed or pending monitor for ``session_ids`` (see
+    ``_ARMED_OR_PENDING``), one query left-joined to ``runs.status`` and to
+    the subject message's ``session_id`` so a run-kind monitor's row carries
+    its subject's current status and a subagent-kind one carries its child
+    session's id, grouped by session and ordered by arming time. A cleared or
+    delivered row never appears.
     """
     if not session_ids:
         return {}
@@ -256,7 +271,7 @@ def active_monitors(
         .outerjoin(AgentMessage, AgentMessage.id == AgentMonitor.subject_id)
         .where(
             AgentMonitor.session_id.in_(session_ids),
-            AgentMonitor.state == MonitorState.ARMED,
+            _ARMED_OR_PENDING,
         )
         .order_by(AgentMonitor.created_at)
     ).all()
@@ -270,6 +285,27 @@ def active_monitors(
             )
         )
     return by_session
+
+
+def live_message_ids(
+    db: Session, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Each of ``session_ids`` currently streaming assistant message id, for
+    the session response's ``live_message_id``.
+
+    The partial unique index on ``agent_messages`` guarantees at most one
+    streaming row per session, so the mapping is unambiguous; a session with
+    no streaming row is simply absent from the result.
+    """
+    if not session_ids:
+        return {}
+    rows = db.execute(
+        select(AgentMessage.session_id, AgentMessage.id).where(
+            AgentMessage.session_id.in_(session_ids),
+            AgentMessage.status == "streaming",
+        )
+    ).all()
+    return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
 
 
 def armed_subject_ids(
@@ -609,8 +645,9 @@ def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
 
 
 def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
-    """Reset ``delivered_at`` back to NULL for exactly ``monitor_ids``, the
-    failure-path mirror of ``_claim_delivered``.
+    """Reset ``delivered_at`` and ``delivered_message_id`` back to NULL for
+    exactly ``monitor_ids``, the failure-path mirror of ``_claim_delivered``
+    (and of ``_prepare_delivery``'s own ``delivered_message_id`` write).
 
     Narrowed to this delivery's own ids, same as the claim it undoes, so a
     monitor another delivery has since claimed in the meantime is left
@@ -619,7 +656,7 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     db.execute(
         update(AgentMonitor)
         .where(AgentMonitor.id.in_(monitor_ids))
-        .values(delivered_at=None)
+        .values(delivered_at=None, delivered_message_id=None)
     )
 
 
@@ -920,6 +957,7 @@ __all__ = [
     "claim_deliveries",
     "clear_subject_monitors",
     "evaluate_monitors",
+    "live_message_ids",
     "monitor_context",
     "outcome_text",
     "reset_delivered",

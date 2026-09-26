@@ -1417,6 +1417,18 @@
       ],
       "title": "Instructions"
      },
+     "live_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Live Message Id"
+     },
      "model": {
       "anyOf": [
        {
@@ -3674,6 +3686,18 @@
         "type": "null"
        }
       ]
+     },
+     "settled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Settled At"
      },
      "started_at": {
       "format": "date-time",
