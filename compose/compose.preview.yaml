@@ -91,6 +91,10 @@ services:
   # From compose.test.yaml: the seeded run clones the fixture workflow from here.
   gitserver:
     container_name: !reset null
+  # From compose.test.yaml: the app reaches it as dex:5556 on the stack network.
+  dex:
+    container_name: !reset null
+    ports: !reset []
 
 networks:
   traefik:
