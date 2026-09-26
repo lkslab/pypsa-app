@@ -63,6 +63,8 @@ dependencies = [
     # OTLP/HTTP protobuf exporter are declared here.
     "opentelemetry-sdk>=1.44,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
+    # agent/cell_driver.py's execution shell for report cells.
+    "ipython>=9,<10",
 ]
 
 [project.optional-dependencies]
