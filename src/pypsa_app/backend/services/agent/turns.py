@@ -178,6 +178,12 @@ class _PartsAccumulator:
         self.cache_write_tokens: int | None = None
         self.model_messages: list[dict[str, Any]] | None = None
         self.status = "complete"
+        self.error: str | None = None
+
+    def fail(self, message: str) -> None:
+        """Settle as an error, keeping the line the chat shows for it."""
+        self.status = "error"
+        self.error = message
 
     def take(self, event: TurnEvent) -> None:
         if event.event == "text-delta":
@@ -199,7 +205,7 @@ class _PartsAccumulator:
         elif event.event == "history":
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
-            self.status = "error"
+            self.fail(event.data.get("message") or "The turn failed")
         elif event.event == "output":
             self.parts.append({"type": "output", "envelope": event.data})
 
@@ -299,13 +305,13 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
         )
     except TimeoutError:
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
-        acc.status = "error"
+        acc.fail("Turn timed out")
         await buffer.append(
             TurnEvent("error", {"kind": "timeout", "message": "Turn timed out"})
         )
     except AgentServiceError as e:
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
-        acc.status = "error"
+        acc.fail(e.detail)
         await buffer.append(
             TurnEvent("error", {"kind": "service", "message": e.detail})
         )
@@ -314,8 +320,8 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
         logger.exception(
             "Agent turn failed", extra={"message_id": str(spec.message_id)}
         )
-        acc.status = "error"
         message = f"{type(e).__name__}: {e}"[:500]
+        acc.fail(message)
         await buffer.append(
             TurnEvent("error", {"kind": "internal", "message": message})
         )
@@ -606,6 +612,8 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         if message is None:
             return
         message.parts = {"version": 1, "parts": acc.parts}
+        if acc.error is not None:
+            message.parts["error"] = acc.error
         message.status = acc.status
         message.completed_at = utcnow()
         message.input_tokens = acc.input_tokens

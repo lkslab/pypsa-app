@@ -1145,6 +1145,17 @@
    "AgentMessageParts": {
     "description": "Everything one message displays. Versioned, a stored blob outlives this code.",
     "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "parts": {
       "items": {
        "discriminator": {

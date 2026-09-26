@@ -46,7 +46,9 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, err
     parts: message.parts.parts ?? [],
     status: message.status,
     createdAt: message.created_at,
-    error,
+    // The live stream's line while this page saw the turn fail, else the
+    // one stored with the message, so a reload keeps the reason.
+    error: error ?? message.parts.error ?? undefined,
     usage:
       input_tokens != null && output_tokens != null
         ? {

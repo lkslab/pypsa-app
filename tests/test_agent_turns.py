@@ -1660,6 +1660,7 @@ async def test_empty_model_list_ends_turn_with_service_error(
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "error"
+    assert saved.parts["error"] == error.data["message"]
     assert msg.id not in registry._tasks
     assert msg.id not in registry._buffers
 
@@ -1703,6 +1704,20 @@ async def test_build_turn_request_failure_ends_turn_with_internal_error(
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "error"
+    assert saved.parts["error"] == "RuntimeError: request boom"
+
+
+def test_an_agent_error_event_is_kept_as_the_messages_error_line() -> None:
+    """The agent's own error event (a provider refusal) settles the stored
+    message as an error carrying that line, so a reload shows the reason."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("text-delta", {"delta": "partial"}))
+    acc.take(
+        TurnEvent("error", {"kind": "provider", "message": "The provider returned 400"})
+    )
+
+    assert acc.status == "error"
+    assert acc.error == "The provider returned 400"
 
 
 async def test_generic_failure_message_is_truncated_and_typed(

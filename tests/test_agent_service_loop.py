@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 import respx
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -14,7 +15,7 @@ from agent.bob import LANDING_HEADING, bob_agent
 from agent.diagnostician import diagnostician_agent
 from agent.executor import ExecResult
 from agent.interview import STUDY_CORE, STUDY_STAGES
-from agent.loop import turn_events, turn_sse
+from agent.loop import error_text, turn_events, turn_sse
 from agent.results_analyst import results_agent
 from agent.schemas import (
     AppConfig,
@@ -967,3 +968,35 @@ async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
         for r in results
     )
     assert events[-1][0] == "done"
+
+
+def test_error_text_digs_the_reason_out_of_a_proxied_refusal() -> None:
+    """The codex proxy wraps the upstream's JSON as a string under `detail`;
+    the line names the model, the status and the upstream's own reason."""
+    exc = ModelHTTPError(
+        400,
+        "gpt-5.4",
+        {
+            "message": "ChatGPT API error: 400",
+            "type": "upstream_error",
+            "detail": '{"detail":"The \'gpt-5.4\' model is not supported."}',
+        },
+    )
+
+    assert error_text(exc) == (
+        "The provider returned 400 for gpt-5.4: The 'gpt-5.4' model is not supported."
+    )
+
+
+def test_error_text_reads_an_openai_style_error_body() -> None:
+    exc = ModelHTTPError(
+        404, "gone-model", {"error": {"message": "No such model", "code": "x"}}
+    )
+
+    assert error_text(exc) == "The provider returned 404 for gone-model: No such model"
+
+
+def test_error_text_without_a_body_or_for_other_failures() -> None:
+    assert error_text(ModelHTTPError(502, "m")) == "The provider returned 502 for m"
+    assert error_text(ModelAPIError("m", "Connection error.")) == "m: Connection error."
+    assert error_text(ValueError("boom")) == "ValueError: boom"

@@ -16,7 +16,7 @@ import httpx
 from opentelemetry.trace import Span, StatusCode
 from pydantic import ValidationError
 from pydantic_ai import Agent, AgentRun
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -90,6 +90,39 @@ __all__ = ["TurnEvent", "turn_events", "turn_sse"]
 
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def error_text(exc: Exception) -> str:
+    """One readable line for a failed turn, never a serialized provider dump.
+
+    A provider's HTTP refusal names the model, the status and the reason the
+    provider gave, dug out of whatever nesting a proxy wraps it in (the codex
+    proxy carries the upstream's JSON as a string under `detail`).
+    """
+    if isinstance(exc, ModelHTTPError):
+        head = f"The provider returned {exc.status_code} for {exc.model_name}"
+        reason = _body_reason(exc.body)
+        return (f"{head}: {reason}" if reason else head)[:500]
+    if isinstance(exc, ModelAPIError):
+        return f"{exc.model_name}: {exc.message}"[:500]
+    return f"{type(exc).__name__}: {exc}"[:500]
+
+
+def _body_reason(body: object) -> str | None:
+    """The innermost human-readable reason in an error body, or None."""
+    if isinstance(body, str):
+        text = body.strip()
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return text or None
+        return _body_reason(parsed) or text or None
+    if isinstance(body, dict):
+        for key in ("error", "detail", "message"):
+            reason = _body_reason(body.get(key))
+            if reason:
+                return reason
+    return None
 
 
 async def turn_sse(
@@ -428,5 +461,5 @@ async def turn_events(
                 logger.exception("Turn failed")
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR)
-                yield ("error", {"kind": "provider", "message": str(e)[:500]})
+                yield ("error", {"kind": "provider", "message": error_text(e)})
             yield ("done", {})

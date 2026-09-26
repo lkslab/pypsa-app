@@ -29,16 +29,16 @@ export interface AgentUsage {
   cache_write_tokens: number
 }
 
-// Backend error events can carry raw provider internals (status_code, model_name,
-// serialized body dicts). Keep clean short messages, scrub the dumps.
-// ponytail: heuristic scrub; the real fix is the backend sending a clean message.
+// The backend condenses a provider failure into one readable line (the model,
+// the status and the provider's own reason), shown as it is. Rate limits get
+// a plainer line, and anything still shaped like a raw pydantic-ai dump is
+// scrubbed as a fallback.
 function friendlyError(message: string): string {
   const m = message?.trim()
   if (!m) return "Something went wrong."
   if (/cool(ing)?[\s_-]?down|rate.?limit|\b429\b/i.test(m))
     return "The assistant is temporarily rate-limited. Please try again later."
-  if (/status_code|model_name|\bbody\b|[{}]/.test(m))
-    return "The assistant ran into an error. Please try again."
+  if (/status_code: .*model_name: /.test(m)) return "The assistant ran into an error. Please try again."
   return m
 }
 

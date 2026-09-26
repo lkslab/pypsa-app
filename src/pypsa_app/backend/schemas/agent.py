@@ -203,6 +203,9 @@ class AgentMessageParts(BaseModel):
 
     version: Literal[1] = 1
     parts: list[MessagePart] = Field(default_factory=list)
+    # Why a turn ended in status "error", the one line the chat shows beside
+    # Retry after a reload as well as live. Null otherwise.
+    error: str | None = None
 
 
 # "event" is a system-injected turn (e.g. a resume payload), fed to the model as user.
