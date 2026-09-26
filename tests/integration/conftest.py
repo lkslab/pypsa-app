@@ -38,7 +38,7 @@ BOOTSTRAP_USER = {
 }
 
 # The fixture workflow the git server in `compose/compose.test.yaml` publishes,
-# addressed by its compose service name so the API and snakedispatch containers
+# addressed by its compose service name so the api and prefect-worker containers
 # can both clone it.
 FIXTURE_WORKFLOW_URL = "http://gitserver/workflow.git"
 
@@ -259,14 +259,18 @@ RUN_TIMEOUT = 600.0
 
 @pytest.fixture(scope="session")
 def local_backend_id(api: httpx.Client) -> str:
-    """The id of the `launcher` snakedispatch backend every run in the suite uses."""
+    """The id of the `local` backend every run in the suite uses.
+
+    The app registers this sentinel itself (settings.py's `RUN_*` fields),
+    ahead of whatever `compose/backends.yaml` declares, so it is present on
+    every stack shape this suite runs against.
+    """
     response = api.get("/api/v1/runs/backends")
     assert response.status_code == 200, response.text
     backends = response.json()
-    local = next((b for b in backends if b["name"] == "launcher"), None)
+    local = next((b for b in backends if b["name"] == "local"), None)
     assert local is not None, (
-        f"no backend named 'launcher' among {[b['name'] for b in backends]}; "
-        "check compose/backends.yaml"
+        f"no backend named 'local' among {[b['name'] for b in backends]}"
     )
     return str(local["id"])
 

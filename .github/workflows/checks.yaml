@@ -407,13 +407,9 @@ jobs:
 
     # PYPSA_APP_TEST_REQUIRE_SANDBOX=1 turns the sandbox-only tests' skip into
     # a failure, so this job cannot go green with them silently skipped.
-    # PYPSA_APP_TEST_LAUNCHER_CONTAINER opts into the docker-driven launcher
-    # restart test, whose container name matches compose's fixed naming here
-    # (never on a headless run, which randomizes it).
     - name: Run integration suite
       env:
         PYPSA_APP_TEST_REQUIRE_SANDBOX: "1"
-        PYPSA_APP_TEST_LAUNCHER_CONTAINER: pypsa-app-snakedispatch
       run: make test-integration
 
     # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the

@@ -1,9 +1,10 @@
 # KVM overlay: opt-in, picked up only on a host with /dev/kvm (see the Makefile's
-# KVM_GID probe). Gives the agent and snakedispatch containers the KVM device and
-# lets entrypoint.sh add appuser to the host's KVM group, and points the agent at
-# the sandbox image tarball `make sandbox-images` builds. Stack default stays
-# unsafe-process; this overlay turns both tool calls and workflow runs into
-# microVMs (it also flips snakedispatch's own runtime to microvm).
+# KVM_GID probe). Gives the agent and prefect-worker containers the KVM device
+# and lets entrypoint.sh add appuser to the host's KVM group, and points the
+# agent at the sandbox image tarball `make sandbox-images` builds. Stack default
+# stays unsafe-process; this overlay turns both tool calls and workflow runs
+# into microVMs (it also flips the worker's, and the api's, own RUN_RUNTIME
+# to microvm).
 #
 #   docker compose -f compose/compose.yaml -f compose/compose.sandbox.yaml \
 #     --env-file compose/.env.local up --build
@@ -19,16 +20,17 @@ services:
       AGENT_EXEC_RUNTIME: microvm
       AGENT_SANDBOX_IMAGE: /sandbox-images/sandbox.tar
       # The run VM guest image, for the agent's dry-run job class. Shares the
-      # host-side pixi/download caches snakedispatch's run VMs warm below, so
-      # a dry-run and a real run of the same workflow both hit a warm cache.
+      # host-side pixi/download caches the worker's run VMs warm below, so a
+      # dry-run and a real run of the same workflow both hit a warm cache.
       AGENT_RUNNER_IMAGE: /sandbox-images/runner.tar
       AGENT_PIXI_CACHE_DIR: /data/pixi-cache
       AGENT_DOWNLOAD_CACHE_DIR: /data/download-cache
       # Snakemake's between-workflow output cache, read-only in the dry-run VM
       # so a cacheable rule's output (symlinked into the cache by a real run)
-      # resolves. This is snakedispatch's cache_dir/output-cache under the
+      # resolves. This is the launcher's cache_dir/output-cache under the
       # shared /data/projects mount (compose.yaml), so both write and read the
-      # same tree (snakedispatch.config.yaml sets cache_dir).
+      # same tree (`snakemake_cache_dir()`, app-wide, feeds the launcher config
+      # built from settings).
       AGENT_OUTPUT_CACHE_DIR: /data/projects/.snakemake-cache/output-cache
     volumes:
     - ../data/sandbox-images:/sandbox-images:ro
@@ -39,33 +41,28 @@ services:
 
   # AGENT_EXEC_RUNTIME is one line feeding two containers (see compose.yaml):
   # the api mirrors the agent's runtime so its boot check sees a live agent
-  # already reporting microvm.
+  # already reporting microvm. RUN_RUNTIME mirrors the worker's own runtime
+  # below, since /health reports this process's own resolved_run_runtime, not
+  # a live probe of the worker.
   api:
     environment:
       AGENT_EXEC_RUNTIME: microvm
+      RUN_RUNTIME: microvm
     depends_on:
       agent:
         condition: service_healthy
-      snakedispatch:
-        condition: service_healthy
 
-  # snakedispatch's run VMs boot from the same runner tarball. The pixi and
-  # download caches are host-side bind mounts (see compose.yaml's own
-  # PIXI_CACHE_DIR), so they must be warm before the first run. A cold cache
-  # measured 48x slower (README/CLAUDE.md documents how to warm it). The
-  # healthcheck's start_period is widened because the run VM image is
-  # prepared and boot-probed in the lifespan's `backend.start()`, before the
-  # app serves at all -- not in the health probe itself.
-  snakedispatch:
+  # The worker's run VMs boot from the same runner tarball. The pixi and
+  # download caches are host-side bind mounts, already reachable through the
+  # worker's own ../data:/data mount (compose.yaml), so they must be warm
+  # before the first run. A cold cache measured 48x slower (README/CLAUDE.md
+  # documents how to warm it).
+  prefect-worker:
     devices:
     - /dev/kvm:/dev/kvm
     environment:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
-      SNAKEDISPATCH_LOCAL_RUNTIME: microvm
-      SNAKEDISPATCH_IMAGE: /sandbox-images/runner.tar
-      SNAKEDISPATCH_PIXI_CACHE_DIR: /data/pixi-cache
-      SNAKEDISPATCH_DOWNLOAD_CACHE_DIR: /data/download-cache
-    volumes:
-    - ../data/sandbox-images:/sandbox-images:ro
-    healthcheck:
-      start_period: 180s
+      RUN_RUNTIME: microvm
+      RUN_VM_IMAGE: /data/sandbox-images/runner.tar
+      RUN_PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
+      RUN_DOWNLOAD_CACHE_DIR: /data/snakedispatch/download-cache

@@ -22,6 +22,10 @@ services:
       # Previews keep the single seeded admin; compose.test.yaml turns registration on.
       AUTH_REGISTRATION_ENABLED: "false"
       TRUST_CLOUDFLARE_IP: "true"
+      # compose/.env.local's RUN_RUNTIME=unsafe-process never reaches a
+      # preview: the infra's own --env-file (preview.env) replaces it, so
+      # previews set this directly instead of relying on that default.
+      RUN_RUNTIME: unsafe-process
       # Deployments run the real workflow, not the test fixture: override the
       # fixture DEFAULT_WORKFLOW compose.test.yaml sets with the "pypsa-eur"
       # catalog id, so dev.pypsa.org and the pr-<n> previews resolve to the real
@@ -34,9 +38,9 @@ services:
     ports: !override []
     # Image already carries src; one shared data volume replaces the ../data and
     # ../data/projects binds (same volume across services = shared in place).
-    # The backends file mount survives the override (same as snakedispatch's
-    # config mount below), or preview stacks would boot with no backends and
-    # runs would silently switch off.
+    # The backends file mount survives the override (same as the worker's
+    # below), or preview stacks would boot with no backends and runs would
+    # silently switch off.
     volumes: !override
     - preview_data:/data
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
@@ -55,20 +59,13 @@ services:
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     command: ["python", "-m", "pypsa_app.worker"]
-    # The backends file mount survives the override, same as api's above and
-    # snakedispatch's config mount below, or the worker would run the flow
-    # with no backends declared.
+    environment:
+      RUN_RUNTIME: unsafe-process
+    # The backends file mount survives the override, same as api's above, or
+    # the worker would run the flow with no backends declared.
     volumes: !override
     - preview_data:/data
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
-  snakedispatch:
-    build: !reset null
-    image: ${PYPSA_APP_IMAGE:?}
-    container_name: !reset null
-    command: ["uvicorn", "snakedispatch.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    volumes: !override
-    - preview_data:/data
-    - ./snakedispatch.config.yaml:/app/config.yaml:ro
   agent:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
