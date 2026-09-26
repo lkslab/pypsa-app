@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.compute import TRANSIENT_STATUSES, ComputeError
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
     launcher_config_from_settings,
@@ -22,6 +22,8 @@ from snakedispatch.backend import LauncherBusyError, ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
 from snakedispatch.transport import CommandResult
+from snakedispatch.vmhost import VmHostError
+from snakedispatch.vmimage import VmImageError
 from tests.snakedispatch.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -76,8 +78,24 @@ class _AlwaysBusyTransport(FakeTransport):
         raise LauncherBusyError
 
 
-def _backend(transport: FakeTransport) -> LocalComputeBackend:
-    config = LauncherConfig(local_runtime="unsafe-process")
+class _HostBrokenTransport(FakeTransport):
+    """The host itself refuses the microvm runtime (no `/dev/kvm`, say)."""
+
+    async def start(self) -> None:
+        raise VmHostError("no /dev/kvm on this host")
+
+
+class _ImageBrokenTransport(FakeTransport):
+    """The configured guest image will not load or boot."""
+
+    async def start(self) -> None:
+        raise VmImageError("guest image failed to boot-probe")
+
+
+def _backend(
+    transport: FakeTransport, local_runtime: str = "unsafe-process"
+) -> LocalComputeBackend:
+    config = LauncherConfig(local_runtime=local_runtime)
     return LocalComputeBackend(ShellBackend(transport, config))
 
 
@@ -154,3 +172,34 @@ def test_launcher_busy_error_surfaces_as_a_503_compute_error() -> None:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.status_code == 503
+
+
+def test_local_runs_disabled_error_surfaces_as_a_non_transient_compute_error() -> None:
+    backend = _backend(FakeTransport(), local_runtime="disabled")
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+    assert exc.value.status_code not in TRANSIENT_STATUSES
+
+
+def test_vm_host_error_on_lazy_start_surfaces_as_a_non_transient_compute_error() -> (
+    None
+):
+    backend = _backend(_HostBrokenTransport())
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+    assert exc.value.status_code not in TRANSIENT_STATUSES
+
+
+def test_vm_image_error_on_lazy_start_surfaces_as_a_non_transient_compute_error() -> (
+    None
+):
+    backend = _backend(_ImageBrokenTransport())
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+    assert exc.value.status_code not in TRANSIENT_STATUSES

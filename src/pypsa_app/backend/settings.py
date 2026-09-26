@@ -848,6 +848,21 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def validate_microvm_run_runtime(self) -> Self:
+        # Mirrors LauncherConfig's own per-field microvm validators
+        # (snakedispatch/config.py), moving the failure to boot instead of
+        # to the worker's first flow run, the way the launcher service used
+        # to refuse to boot on this same config.
+        if self.run_runtime == "microvm":
+            if self.run_vm_image is None:
+                msg = "RUN_VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
+                raise ValueError(msg)
+            if self.run_pixi_cache_dir is None:
+                msg = "RUN_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
+                raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"

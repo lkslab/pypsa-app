@@ -88,13 +88,53 @@ def test_resolved_run_runtime_pins_local_mode_to_unsafe_process() -> None:
 
 
 def test_resolved_run_runtime_uses_run_runtime_in_server_mode() -> None:
-    s = Settings(**_auth_kwargs(run_runtime="microvm"))
+    s = Settings(
+        **_auth_kwargs(
+            run_runtime="microvm",
+            run_vm_image="ghcr.io/example/runner:latest",
+            run_pixi_cache_dir="/data/pixi-cache",
+        )
+    )
     assert s.resolved_run_runtime == "microvm"
 
 
 def test_resolved_run_runtime_server_mode_defaults_to_disabled() -> None:
     s = Settings(**_auth_kwargs())
     assert s.resolved_run_runtime == "disabled"
+
+
+def test_microvm_run_runtime_without_vm_image_raises() -> None:
+    with pytest.raises(ValueError, match="RUN_VM_IMAGE"):
+        Settings(
+            **_auth_kwargs(run_runtime="microvm", run_pixi_cache_dir="/data/pixi-cache")
+        )
+
+
+def test_microvm_run_runtime_without_pixi_cache_dir_raises() -> None:
+    with pytest.raises(ValueError, match="RUN_PIXI_CACHE_DIR"):
+        Settings(
+            **_auth_kwargs(
+                run_runtime="microvm",
+                run_vm_image="ghcr.io/example/runner:latest",
+            )
+        )
+
+
+def test_microvm_run_runtime_with_required_fields_is_accepted() -> None:
+    s = Settings(
+        **_auth_kwargs(
+            run_runtime="microvm",
+            run_vm_image="ghcr.io/example/runner:latest",
+            run_pixi_cache_dir="/data/pixi-cache",
+        )
+    )
+    assert s.run_runtime == "microvm"
+
+
+def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -> None:
+    s = Settings(**_auth_kwargs(run_runtime="unsafe-process"))
+    assert s.run_vm_image is None
+    assert s.run_pixi_cache_dir is None
 
 
 # --- OIDC ---------------------------------------------------------------

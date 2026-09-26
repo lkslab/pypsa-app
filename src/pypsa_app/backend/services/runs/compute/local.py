@@ -33,12 +33,15 @@ from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
 from snakedispatch.backend import (
     LauncherBusyError,
     LaunchError,
+    LocalRunsDisabledError,
     ShellBackend,
     WorkdirBusyError,
     build_backend,
 )
 from snakedispatch.config import LauncherConfig
 from snakedispatch.transport import TransportError
+from snakedispatch.vmhost import VmHostError
+from snakedispatch.vmimage import VmImageError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -86,19 +89,25 @@ def _map_errors() -> Iterator[None]:
 
     `job_id`/`workdir` are validated client-side before this is ever entered
     (`require_valid_job_id`, `require_valid_workdir`), so a `ValueError`
-    reaching here was never one of those checks — it is a launcher-side
+    reaching here was never one of those checks: it is a launcher-side
     failure (a corrupt control file: a partially written `exitcode` or `pid`,
     a truncated `git.json`). `WorkdirBusyError` -> 409 reports a live sibling
     run's client-facing reason instead of escaping as an unmapped
     `RuntimeError`. `LauncherBusyError` -> 503 is transient (every run VM
     slot is already held), so the flow's own retry policy applies; the
     `run-vm-slots` Prefect limit makes it near-unreachable in practice.
+    `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`), `VmHostError` (the
+    worker's host fails the microvm preflight, no `/dev/kvm` say) and
+    `VmImageError` (the configured guest image will not load or boot) are
+    all config refusals, not something a retry fixes, so they map to 500
+    like `LaunchError` rather than the transient 503 the deleted
+    `routes.py` used.
     """
     try:
         yield
     except LauncherJobNotFoundError as exc:
         raise JobNotFoundError(404, str(exc)) from exc
-    except LaunchError as exc:
+    except (LaunchError, LocalRunsDisabledError, VmHostError, VmImageError) as exc:
         raise ComputeError(500, str(exc)) from exc
     except WorkdirBusyError as exc:
         raise ComputeError(409, str(exc)) from exc
@@ -142,6 +151,14 @@ class LocalComputeBackend:
         return cls(build_backend(launcher_config_from_settings(settings)))
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        """Launch `job_id`, starting the shell first if this is its first call.
+
+        A fresh `LocalComputeBackend` is built per flow run in the worker
+        (see `from_settings`), so under the microvm runtime this lazy start
+        pays a guest-image boot probe plus a host-wide sandbox sweep on
+        every run, not once per worker: a few seconds per run, by design
+        rather than an oversight, and no caching across runs is planned.
+        """
         require_valid_job_id(job_id)
         with self._lock, _map_errors():
             if not self._started:
