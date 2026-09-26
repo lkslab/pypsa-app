@@ -54,11 +54,7 @@ def _job_label(job: RunJob) -> str:
 
 
 def _log_tail(project: Project, job: RunJob) -> str | None:
-    """The last lines of a job's ``log:`` file, None when it can't be read.
-
-    A remote run whose logs were never collected has no file, which is not
-    worth more than a DEBUG line.
-    """
+    """The last lines of a job's ``log:`` file, None when it can't be read."""
     if not job.log_path:
         return None
     try:
@@ -95,11 +91,7 @@ def _group_entry(jobs: list[RunJob]) -> str:
 
 
 def _entries(jobs: Sequence[RunJob]) -> list[list[RunJob]]:
-    """``jobs`` split into entries, in first-failed order.
-
-    Jobs carrying a traceback group on their exception line, a job without
-    one is an entry of its own.
-    """
+    """``jobs`` in first-failed order, those sharing an exception line grouped."""
     groups: dict[str, list[RunJob]] = {}
     entries: list[list[RunJob]] = []
     for job in jobs:

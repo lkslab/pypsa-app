@@ -130,12 +130,7 @@ def _error(record: LogRecord) -> dict[str, Any]:
 
 
 def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
-    """The `exception` and `traceback` fields a paired `job_error` gains.
-
-    The exception line is the traceback's last non-empty line, e.g.
-    `FileExistsError: [Errno 17] File exists: '...'`, or the bare class name
-    when the message is blank.
-    """
+    """The `exception` line and `traceback` a paired `job_error` gains."""
     lines = [line.strip() for line in message.splitlines() if line.strip()]
     return {
         "exception": lines[-1] if lines else exception,
@@ -267,12 +262,9 @@ class LogHandler(LogHandlerBase):
     # The output-cache directory a hit or store must land under, or None
     # when the run has no cache configured.
     _cache_root: Path | None
-    # Originating thread id -> the last `error` record's (message, exception
-    # class). Snakemake's `print_exception` logs a job's traceback as an
-    # `error` record with no jobid right before that job's `job_error`, from
-    # the same thread. Plugin handlers run behind Snakemake's QueueListener,
-    # so `emit` always runs in the listener thread and the key is
-    # `record.thread`, which survives the queue, not a thread-local.
+    # Originating thread id -> its last `error` record's (message, class),
+    # keyed by `record.thread` since `emit` runs in Snakemake's QueueListener
+    # thread, where a thread-local would merge every job's errors.
     _pending_errors: dict[int | None, tuple[str, str | None]]
 
     def __post_init__(self) -> None:

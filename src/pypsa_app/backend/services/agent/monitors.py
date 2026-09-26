@@ -739,8 +739,7 @@ def _run_fired_text(db: Session, run: Run) -> str:
     """The status line, imported networks, an optional bundle verdict, and
     for a failed run its failed jobs, closing on a pointer to the status tool.
 
-    The console tail only shows when no failed job carries an exception,
-    since the cause is otherwise known and the tail's warnings distract.
+    The console tail only shows when no failed job carries an exception.
     """
     networks = run.networks
     listed = (

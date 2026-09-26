@@ -193,9 +193,8 @@ class _EventProjector:
         self._benchmarked.add(jobid)
 
     def _apply_error(self, event: RunEvent) -> None:
-        # First wins, so later error events and replayed drains keep the
-        # first failure's line. The event attaches to no job: the plugin
-        # already paired it with its `job_error`.
+        # First wins, so a later error event or a replayed drain keeps the
+        # first failure's line.
         if self._run.error is None:
             self._run.error = (
                 exception_line(event.get("message")) or event.get("exception") or None
