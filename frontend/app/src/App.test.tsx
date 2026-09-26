@@ -472,15 +472,21 @@ const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | 
 })
 
 describe("AppRoutes run page", () => {
-  it("shows a run's identity bar and its section tabs", async () => {
+  it("renders the run inside an editor group, its tab labelled by the config basename", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
-      h.route(`/api/v1/runs/${RUN_ID}`, RUN)
-      h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
+      h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, configfile: "config/test/config.validator.yaml" })
+      h.route("/api/v1/projects/p1/contents", {
+        ...EMPTY_CONTENTS,
+        runs: [runRef({ configfile: "config/test/config.validator.yaml" })],
+      })
     })
 
     expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
-    expect(screen.getByRole("tablist")).toBeInTheDocument()
+    expect(await screen.findByRole("tab", { name: "config.validator.yaml" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
     expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
     expect(location()).toBe(`/projects/p1/runs/${RUN_ID}`)
   })
@@ -534,7 +540,7 @@ describe("AppRoutes run page", () => {
     expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
   })
 
-  it("holds the four breadcrumb items a run page carries: Projects, the project, Runs and the run label", async () => {
+  it("holds only Projects and the project in the breadcrumb, like every other tab", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
@@ -555,12 +561,10 @@ describe("AppRoutes run page", () => {
 
     await screen.findByText(RUN.workflow)
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
-    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(4))
+    await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
+    expect(within(nav).getAllByRole("listitem")).toHaveLength(2)
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
-    expect(within(nav).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/projects/p1")
-    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=p1")
-    // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
-    expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
+    expect(within(nav).queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 
   it("titles the tab from the run's config basename", async () => {
