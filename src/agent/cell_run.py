@@ -94,7 +94,7 @@ def _reduce_outcome(
         outcome, detail = "timeout", None
     elif not complete and not explained_stop:
         outcome = "error"
-        if result.truncated:
+        if result.line_truncated:
             detail = _TRUNCATED_DETAIL
         else:
             stderr_tail = result.stderr[-_STDERR_TAIL_BYTES:] if result.stderr else None
@@ -104,13 +104,15 @@ def _reduce_outcome(
     elif not last_ok:
         # The failing cell's own event already carries the error.
         outcome, detail = "error", None
-    elif result.truncated:
-        # Every requested cell still reported ok, so this is a chatty
-        # process tripping the output cap (stdout or stderr) rather than a
-        # protocol problem - and `exit_code` itself isn't trustworthy here:
-        # LocalExecutor.stream forces it to -1 whenever truncated is set,
-        # independent of the child's real exit status. Report `done`, only
-        # logging that the cap was hit.
+    elif result.line_truncated:
+        # Every requested cell still reported ok, so this is the process
+        # tripping the per-line or backlog cap after its last requested cell
+        # already reported in, not a protocol problem - and `exit_code`
+        # itself isn't trustworthy here: both streaming executors force it
+        # to -1 whenever `line_truncated` is set, independent of the child's
+        # real exit status. A stderr-only output cap leaves `line_truncated`
+        # false and falls through to the exit-code check below instead.
+        # Report `done`, only logging that the cap was hit.
         logger.warning(
             "cell_driver run hit the stream cap despite every requested "
             "cell reporting ok",

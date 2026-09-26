@@ -35,6 +35,12 @@ class ExecResult(BaseModel):
     exit_code: int
     truncated: bool
     timed_out: bool
+    # True only when a streaming executor's per-line or backlog cap killed the
+    # run (a genuine protocol/completeness problem); a collecting `run` call
+    # and a stderr-only output cap in `stream` both leave this False, so a
+    # caller reducing an outcome can tell the two apart from `truncated`
+    # alone, which conflates them.
+    line_truncated: bool = False
 
 
 class Executor(Protocol):
@@ -389,4 +395,5 @@ class LocalExecutor:
                 exit_code=exit_code,
                 truncated=truncated or stderr_truncated,
                 timed_out=timed_out,
+                line_truncated=truncated,
             )

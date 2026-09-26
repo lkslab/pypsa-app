@@ -25,6 +25,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 from typing import Any, cast
@@ -32,6 +33,13 @@ from typing import Any, cast
 # Must run before IPython (or matplotlib) pulls in a GUI backend that needs a
 # display this headless driver never has.
 os.environ.setdefault("MPLBACKEND", "Agg")
+
+# IPython otherwise creates $HOME/.ipython/profile_default itself the moment
+# a shell is instantiated - shared and writable across every user under
+# `unsafe-process`. Pointing IPYTHONDIR at a throwaway per-run directory
+# before IPython is imported keeps that write off the invoking user's real
+# home entirely, the same rationale as disabling history in `_build_shell`.
+os.environ["IPYTHONDIR"] = tempfile.mkdtemp(prefix="pypsa-app-ipython-")
 
 from IPython.core.displayhook import DisplayHook
 from IPython.core.interactiveshell import InteractiveShell
@@ -185,6 +193,19 @@ def _run_cell(shell: _QuietShell, code: str) -> tuple[list[dict[str, Any]], bool
     return outputs, result.success
 
 
+def _write_full(fd: int, data: bytes) -> None:
+    """`os.write(fd, data)`, retried until every byte lands.
+
+    A signal-interrupted write can return short (PEP 475 only retries an
+    `EINTR` that wrote nothing at all), which would otherwise splice an
+    NDJSON line in two.
+    """
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
+
+
 def main() -> int:
     # Reserve the real fd 1 for the NDJSON protocol before anything else runs,
     # then point fd 1 itself at fd 2: a cell writing straight to the raw file
@@ -207,7 +228,7 @@ def main() -> int:
             "ok": ok,
             "outputs": outputs,
         }
-        os.write(protocol_fd, (json.dumps(line) + "\n").encode("utf-8"))
+        _write_full(protocol_fd, (json.dumps(line) + "\n").encode("utf-8"))
         if not ok:
             break
     return 0

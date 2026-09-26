@@ -991,4 +991,5 @@ class MicroVMExecutor:
             ),
             truncated=outcome.truncated or stderr_truncated,
             timed_out=outcome.timed_out,
+            line_truncated=outcome.truncated,
         )

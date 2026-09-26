@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agent.main as agent_main
-from agent.cell_run import CellSpec, run_cells
+from agent.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.schemas import ExecConfig, ProjectDirInfo, ProjectNetworkInfo
 from tests.helpers.waiting import wait_for
@@ -186,8 +186,14 @@ async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
     tmp_path: Path,
 ) -> None:
     """A subprocess a cell launches inherits fd 1 by default; it must land
-    on the stderr side (post-dup2), not splice into the protocol stream."""
-    subprocess_code = "import subprocess\nsubprocess.run(['echo', 'hi'])\n"
+    on the stderr side (post-dup2), not splice into the protocol stream.
+
+    `printf` (no trailing newline, unlike `echo`) pins the full-write fix in
+    `cell_driver._write_full`: a short write here would otherwise still leave
+    the next cell's NDJSON line intact, since a complete line never needed
+    the retry loop to begin with.
+    """
+    subprocess_code = "import subprocess\nsubprocess.run(['printf', 'partial'])\n"
     cells = [_cell(0, subprocess_code), _cell(1, PRINT_CODE)]
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
@@ -261,6 +267,7 @@ async def test_history_disabled_creates_no_sqlite_file(
 
     assert events[-1]["outcome"] == "done"
     assert list(home.rglob("*.sqlite")) == []
+    assert not (home / ".ipython").exists()
 
 
 async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> None:
@@ -302,9 +309,13 @@ async def test_truncated_stderr_with_all_cells_ok_still_reports_done(
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
-async def test_truncated_stderr_with_missing_cell_reports_cap_detail(
+async def test_truncated_stderr_with_missing_cell_reports_stderr_tail(
     tmp_path: Path,
 ) -> None:
+    """A stderr-only output cap (`ExecResult.truncated` but not
+    `line_truncated`) is not a driver protocol problem, so a missing cell
+    report here still falls through to the normal stderr-tail/missing-report
+    detail rather than the cap message."""
     code = "import os\nos.write(2, b'e' * 500)\nos._exit(1)\n"
     cells = [_cell(0, code)]
 
@@ -313,7 +324,48 @@ async def test_truncated_stderr_with_missing_cell_reports_cap_detail(
     )
 
     assert events[-1]["outcome"] == "error"
-    assert "event cap" in (events[-1]["detail"] or "")
+    assert events[-1]["detail"] != _TRUNCATED_DETAIL
+    assert events[-1]["detail"] == "e" * 10
+
+
+class _LineTruncatedExecutor:
+    """A stub `Executor` whose stream ends immediately on a
+    `line_truncated=True` `ExecResult`, standing in for a real per-line or
+    backlog cap kill without needing an oversized line to trip it for real."""
+
+    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
+        raise NotImplementedError
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        yield ExecResult(
+            stdout="",
+            stderr="",
+            exit_code=-1,
+            truncated=True,
+            timed_out=False,
+            line_truncated=True,
+        )
+
+
+async def test_line_truncated_with_missing_cell_reports_cap_detail(
+    tmp_path: Path,
+) -> None:
+    """A genuine per-line/backlog cap kill (`line_truncated=True`) is a
+    driver protocol problem, so a missing cell report here does get the cap
+    detail - the counterpart the stderr-only case above must not reach."""
+    cells = [_cell(0, PRINT_CODE)]
+
+    events = [
+        event
+        async for event in run_cells(
+            _LineTruncatedExecutor(),
+            cells=cells,
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+        )
+    ]
+
+    assert events == [{"event": "end", "outcome": "error", "detail": _TRUNCATED_DETAIL}]
 
 
 async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None:
