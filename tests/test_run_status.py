@@ -20,7 +20,7 @@ from pypsa_app.backend.services.runs.status import (
     apply_backend_status,
     coarse_from_prefect_state,
 )
-from runbox.models import JobStatusResponse
+from runner.models import JobStatusResponse
 
 pytestmark = pytest.mark.prefect
 

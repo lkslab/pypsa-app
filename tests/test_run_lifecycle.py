@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
-from runbox.models import JobStatusResponse
+from runner.models import JobStatusResponse
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
 
 

@@ -3,7 +3,7 @@
  * state on the run page.
  *
  * The one journey that drives the whole execution chain from the browser, the
- * one-click project launcher, then runbox, pixi and snakemake underneath,
+ * one-click project launcher, then runner, pixi and snakemake underneath,
  * watched as it reaches a terminal status on the run page. Provisioning the
  * workflow and submitting the run are agent-driven in the app now (no manual
  * run form), so the test drives those two through the API and keeps the

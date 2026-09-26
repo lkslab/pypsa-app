@@ -48,8 +48,8 @@ from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.record import apply_events
-from runbox.events import parse_events
-from runbox.plugin.snakemake_logger_plugin_pypsa_app import (
+from runner.events import parse_events
+from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
     LogHandlerSettings,
 )

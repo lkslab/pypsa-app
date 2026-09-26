@@ -67,8 +67,8 @@ from pypsa_app.backend.services.runs.status import (
     bump_heartbeat,
 )
 from pypsa_app.backend.settings import settings
-from runbox.events import parse_events
-from runbox.models import JobCreate
+from runner.events import parse_events
+from runner.models import JobCreate
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,8 +78,8 @@ if TYPE_CHECKING:
     from prefect.tasks import Task
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
-    from runbox.control import Stream
-    from runbox.models import JobStatusResponse, Runtime
+    from runner.control import Stream
+    from runner.models import JobStatusResponse, Runtime
 
 logger = logging.getLogger(__name__)
 

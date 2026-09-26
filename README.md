@@ -63,12 +63,12 @@ the Dockerfile's `runner` stage: pixi, git, CA certificates, no app code, no pyt
 `make sandbox-images` builds both tarballs (`sandbox.tar` and `runner.tar`); `make dev` picks the
 overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the
 base stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`.
-`tests/runbox/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
+`tests/runner/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
 
 The run VM's pixi and download caches (`AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`,
-bind-mounted from `data/runbox/pixi-cache` on the host) must be warm before the first VM
+bind-mounted from `data/runner/pixi-cache` on the host) must be warm before the first VM
 run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. A dev
-machine that warmed the old path keeps it with a one-time `mv data/snakedispatch data/runbox`. Warm it
+machine that warmed the old path keeps it with a one-time `mv data/snakedispatch data/runner`. Warm it
 with `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or
 just run once with `RUN_RUNTIME=unsafe-process` first. microsandbox's own state
 (`/home/appuser/.microsandbox` inside each spawner container) is not persisted, so it dies with the

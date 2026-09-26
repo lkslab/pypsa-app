@@ -4,7 +4,7 @@
 through a real `ProcessTransport`. These tests instead use a fake transport to
 pin down behavior a contract test cannot see directly: how many times the
 underlying shell's `start()` runs, and the exact mapping from `Settings` to
-`RunboxConfig`.
+`RunnerConfig`.
 """
 
 from __future__ import annotations
@@ -14,17 +14,17 @@ import pytest
 from pypsa_app.backend.services.runs.compute import TRANSIENT_STATUSES, ComputeError
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
-    runbox_config_from_settings,
+    runner_config_from_settings,
 )
 from pypsa_app.backend.settings import Settings
-from runbox import control
-from runbox.backend import RunboxBusyError, ShellBackend
-from runbox.config import RunboxConfig
-from runbox.models import JobCreate
-from runbox.transport import CommandResult
-from runbox.vmhost import VmHostError
-from runbox.vmimage import VmImageError
-from tests.runbox.fakes import FakeTransport
+from runner import control
+from runner.backend import RunnerBusyError, ShellBackend
+from runner.config import RunnerConfig
+from runner.models import JobCreate
+from runner.transport import CommandResult
+from runner.vmhost import VmHostError
+from runner.vmimage import VmImageError
+from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
@@ -36,7 +36,7 @@ REDIS_URL = "redis://localhost:6379/0"
 class _RecordingTransport(FakeTransport):
     """A `FakeTransport` that counts `start()` calls and behaves like a
     freshly spawned run has gone live at once, mirroring the wrapper writing
-    its own pid (see `tests/runbox/test_backend_fake.py`).
+    its own pid (see `tests/runner/test_backend_fake.py`).
     """
 
     def __init__(self) -> None:
@@ -75,7 +75,7 @@ class _AlwaysBusyTransport(FakeTransport):
         workdir: str,
         max_duration: float | None = None,
     ) -> None:
-        raise RunboxBusyError
+        raise RunnerBusyError
 
 
 class _HostBrokenTransport(FakeTransport):
@@ -95,7 +95,7 @@ class _ImageBrokenTransport(FakeTransport):
 def _backend(
     transport: FakeTransport, local_runtime: str = "unsafe-process"
 ) -> LocalComputeBackend:
-    config = RunboxConfig(local_runtime=local_runtime)
+    config = RunnerConfig(local_runtime=local_runtime)
     return LocalComputeBackend(ShellBackend(transport, config))
 
 
@@ -134,10 +134,10 @@ def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     assert transport.start_calls == 1
 
 
-def test_runbox_config_from_settings_maps_every_run_field() -> None:
+def test_runner_config_from_settings_maps_every_run_field() -> None:
     settings = _microvm_settings()
 
-    config = runbox_config_from_settings(settings)
+    config = runner_config_from_settings(settings)
 
     assert config.local_runtime == "microvm"
     assert config.pixi_path == "/usr/bin/pixi"
@@ -154,17 +154,17 @@ def test_runbox_config_from_settings_maps_every_run_field() -> None:
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
-def test_runbox_config_from_settings_pins_local_mode_to_unsafe_process() -> None:
+def test_runner_config_from_settings_pins_local_mode_to_unsafe_process() -> None:
     settings = Settings()
 
-    config = runbox_config_from_settings(settings)
+    config = runner_config_from_settings(settings)
 
     assert settings.is_local is True
     assert config.local_runtime == "unsafe-process"
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
-def test_runbox_busy_error_surfaces_as_a_503_compute_error() -> None:
+def test_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
     transport = _AlwaysBusyTransport()
     transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
     transport.responses["status --porcelain"] = CommandResult(0, "", "")

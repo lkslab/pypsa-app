@@ -26,7 +26,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import project_dir
-from runbox.models import JobStatusResponse
+from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,

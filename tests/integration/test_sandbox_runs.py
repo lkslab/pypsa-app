@@ -4,12 +4,12 @@ Three properties a fixture-workflow run alone can prove from outside the
 seams. The run VM cannot reach private, stack-internal or metadata addresses.
 A cancel landing right after launch does not leak a VM that blocks a later
 run in the same project. Two concurrent runs share the pixi cache and
-runbox's between-workflow cache without corrupting either.
+runner's between-workflow cache without corrupting either.
 
 The network probe and the cache-hit test assert on `sandboxed_stack`, since
 under `unsafe-process` a run's shell reaches the stack's own services by
 design (that is the point of the non-sandboxed shape). The cancel test does
-not, a leaked VM would show up as runbox's 409 on the second run
+not, a leaked VM would show up as runner's 409 on the second run
 regardless of which shape is under test.
 """
 
@@ -102,10 +102,10 @@ def test_cancel_right_after_launch_does_not_leak_a_run_vm(
 ) -> None:
     """Cancelling the instant a run is submitted must not block a later run.
 
-    A run VM runbox failed to tear down after the cancel would surface
+    A run VM runner failed to tear down after the cancel would surface
     as its own 409 (a stale `run-<job>` sandbox already exists) the moment the
     second run tries to launch, which would turn up here as that run failing
-    to reach `COMPLETED`, not as an assertion on runbox's internals.
+    to reach `COMPLETED`, not as an assertion on runner's internals.
     """
     ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
@@ -142,7 +142,7 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
     """Two projects, one run each submitted back to back, both complete cleanly.
 
     Both runs clone the same fixture workflow, so they contend for the same
-    pixi environment cache and runbox's between-workflow output cache
+    pixi environment cache and runner's between-workflow output cache
     (`build_shared`'s `results/shared.txt`). Neither run should block, corrupt
     the other's env, or duplicate the shared cache entry. Each run's own jobs
     payload reports one of the two cache outcomes for that rule.

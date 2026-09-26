@@ -48,7 +48,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
 )
 from pypsa_app.backend.tasks import run_flow
-from runbox.models import JobStatusResponse, TailResponse
+from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -851,7 +851,7 @@ def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.services.runs.record import apply_events
-    from runbox.events import parse_events
+    from runner.events import parse_events
 
     project = _project(db)
     _make_clone_dir(project)

@@ -34,14 +34,14 @@ from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
 )
 from pypsa_app.backend.tasks import run_flow
-from runbox.backend import ShellBackend
-from runbox.config import RunboxConfig
-from runbox.models import JobCreate
-from runbox.transports.process import ProcessTransport
+from runner.backend import ShellBackend
+from runner.config import RunnerConfig
+from runner.models import JobCreate
+from runner.transports.process import ProcessTransport
 from tests.helpers.compute import install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
-from tests.runbox.fakes import write_fake_pixi
+from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,7 +82,7 @@ def make_local_backend(tmp_path: Path):
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-        config = RunboxConfig(
+        config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,

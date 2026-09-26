@@ -38,7 +38,7 @@ from pypsa_app.backend.services.runs.limits import (
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
-from runbox.models import HealthResponse, JobStatusResponse
+from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 

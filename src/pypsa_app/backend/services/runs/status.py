@@ -31,7 +31,7 @@ from prefect.client.schemas.objects import StateType
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
-from runbox.models import JobStatusResponse
+from runner.models import JobStatusResponse
 
 logger = logging.getLogger(__name__)
 

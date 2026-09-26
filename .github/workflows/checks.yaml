@@ -262,7 +262,7 @@ jobs:
     - name: Run sandbox runtime tests
       run: |
         uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
-        uv run --no-sync pytest tests/runbox/test_transport_microvm.py tests/runbox/test_vmimage.py -v
+        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py -v
 
   integration:
     name: Integration
@@ -307,7 +307,7 @@ jobs:
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/runbox/pixi-cache
+        path: data/runner/pixi-cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
@@ -381,7 +381,7 @@ jobs:
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/runbox/pixi-cache
+        path: data/runner/pixi-cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
@@ -550,7 +550,7 @@ jobs:
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/runbox/pixi-cache
+        path: data/runner/pixi-cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 

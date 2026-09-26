@@ -61,7 +61,7 @@ from pypsa_app.backend.services.refs import unresolved_entity_refs
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
-from runbox.control import APP_DIR
+from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     import uuid

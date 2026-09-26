@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.tasks import run_flow
-from runbox.models import HealthResponse, JobStatusResponse, TailResponse
+from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     import pytest
 
-    from runbox.control import Stream
-    from runbox.models import JobCreate
+    from runner.control import Stream
+    from runner.models import JobCreate
 
 __all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
 

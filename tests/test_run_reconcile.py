@@ -51,7 +51,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from runbox.models import HealthResponse, JobStatusResponse
+from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 

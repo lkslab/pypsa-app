@@ -34,7 +34,7 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
 )
 from pypsa_app.backend.settings import settings
-from runbox.control import APP_DIR
+from runner.control import APP_DIR
 from tests.helpers.git import git
 
 

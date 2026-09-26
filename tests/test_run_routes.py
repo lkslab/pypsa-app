@@ -45,7 +45,7 @@ from pypsa_app.backend.services.runs import backend_registry as backend_registry
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
-from runbox.models import JobCreate, JobStatusResponse
+from runner.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.users import (

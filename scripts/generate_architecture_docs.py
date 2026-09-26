@@ -1,6 +1,6 @@
 """Generate docs/architecture.md from module docstrings and feature-barrel comments.
 
-Walks `src/pypsa_app`, `src/agent` and `src/runbox` (skipping
+Walks `src/pypsa_app`, `src/agent` and `src/runner` (skipping
 `src/pypsa_app/knowledge`, `src/pypsa_app/backend/alembic` and any
 `__pycache__`) and renders one section per directory listing each module's
 first docstring paragraph, then walks `frontend/app/src/features` and
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
-PY_ROOTS = ["src/pypsa_app", "src/agent", "src/runbox"]
+PY_ROOTS = ["src/pypsa_app", "src/agent", "src/runner"]
 SKIP_DIR_PREFIXES = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
 FEATURES_ROOT = "frontend/app/src/features"
 

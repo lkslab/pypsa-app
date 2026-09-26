@@ -1,7 +1,7 @@
 """Projects the backend's event stream onto ``run_jobs`` rows.
 
 ``apply_events`` is the one place that turns the JSONL events
-``runbox.events.parse_events`` returns into ``RunJob`` row mutations,
+``runner.events.parse_events`` returns into ``RunJob`` row mutations,
 called by the run flow's monitor tick (``tasks/run_flow.py``) on every drain
 of a run's events tail. Rows are keyed by ``(run_id, snakemake_job_id)`` and
 every field write is a plain assignment, so replaying the same events twice
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from runbox.events import RunEvent
+    from runner.events import RunEvent
 
 # A timestamp that never wins a "latest" comparison, for a job with no
 # `finished_at` yet (should not happen for a FAILED job, but never raise

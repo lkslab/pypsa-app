@@ -851,8 +851,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_microvm_run_runtime(self) -> Self:
-        # Mirrors RunboxConfig's own per-field microvm validators
-        # (runbox/config.py), so a bad RUN_* config fails at boot
+        # Mirrors RunnerConfig's own per-field microvm validators
+        # (runner/config.py), so a bad RUN_* config fails at boot
         # instead of on the worker's first flow run.
         if self.run_runtime == "microvm":
             if self.run_vm_image is None:
@@ -865,8 +865,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_run_cache_dirs_are_absolute(self) -> Self:
-        # Mirrors RunboxConfig's own `_require_absolute_paths`
-        # (runbox/config.py: pixi_cache_dir, download_cache_dir), so a
+        # Mirrors RunnerConfig's own `_require_absolute_paths`
+        # (runner/config.py: pixi_cache_dir, download_cache_dir), so a
         # relative RUN_PIXI_CACHE_DIR/RUN_DOWNLOAD_CACHE_DIR fails at boot
         # instead of as a raw pydantic ValidationError on the worker's first
         # flow run.

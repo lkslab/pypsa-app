@@ -330,31 +330,31 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
 - `tools.py`: The assistant agent and its tools.
 
-## src/runbox
+## src/runner
 
-### src/runbox
+### src/runner
 
-runbox - a toolkit for running workflow jobs in processes and microVMs.
+runner - a toolkit for running workflow jobs in processes and microVMs.
 
-- `backend.py`: `ShellBackend`, runbox's whole orchestration, over a `Transport`.
+- `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
-- `config.py`: runbox's one config model.
+- `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
-- `transport.py`: The abstract execution boundary every runbox command runs through.
+- `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runbox's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
-### src/runbox/plugin
+### src/runner/plugin
 
 Access to the standalone logger plugin's source, as package data.
 
 - `snakemake_logger_plugin_pypsa_app.py`: Standalone Snakemake logger plugin, turns log records into JSONL events.
 
-### src/runbox/transports
+### src/runner/transports
 
 Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
 
