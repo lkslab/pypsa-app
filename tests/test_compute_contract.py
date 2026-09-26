@@ -13,6 +13,8 @@ a compliance gap in that adapter, not a test bug.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -20,9 +22,12 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
+from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
+from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from snakedispatch.backend import ShellBackend, build_backend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.main import create_app
@@ -30,6 +35,7 @@ from snakedispatch.models import JobCreate
 from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.asgi import SyncASGITransport
 from tests.helpers.git import git
+from tests.helpers.slurm_shim import write_slurm_shims
 from tests.snakedispatch.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
@@ -57,7 +63,18 @@ def workdir(tmp_path: Path) -> Path:
     return wd
 
 
-@pytest.fixture(params=["local", "http"])
+@pytest.fixture(
+    params=[
+        "local",
+        "http",
+        pytest.param(
+            "slurm",
+            marks=pytest.mark.skipif(
+                shutil.which("rsync") is None, reason="rsync is not installed"
+            ),
+        ),
+    ]
+)
 def kind(request: pytest.FixtureRequest) -> str:
     return request.param
 
@@ -71,12 +88,39 @@ def _build_backend(kind: str, config: LauncherConfig) -> ComputeBackend:
     return HttpComputeBackend(client)
 
 
+def _build_slurm_backend(
+    tmp_path: Path, pixi: Path, monkeypatch: pytest.MonkeyPatch
+) -> ComputeBackend:
+    shim_dir = write_slurm_shims(tmp_path / "shims")
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
+    key_path = tmp_path / "id_ed25519"
+    known_hosts = tmp_path / "known_hosts"
+    key_path.touch()
+    known_hosts.touch()
+    spec = SlurmSshBackendSpec(
+        name="cluster",
+        type="slurm-ssh",
+        host="cluster",
+        user="u",
+        key_path=str(key_path),
+        known_hosts=str(known_hosts),
+        remote_root=str(tmp_path / "remote"),
+        pixi_path=str(pixi),
+    )
+    session = SshSession(spec, tmp_path / "ssh")
+    return SlurmSshComputeBackend(spec, session)
+
+
 @pytest.fixture
-def make_backend(kind: str, tmp_path: Path) -> Callable[..., ComputeBackend]:
+def make_backend(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., ComputeBackend]:
     def _make(**pixi_kwargs: object) -> ComputeBackend:
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
+        if kind == "slurm":
+            return _build_slurm_backend(tmp_path, pixi, monkeypatch)
         config = LauncherConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
@@ -180,15 +224,31 @@ def test_delete_removes_the_control_directory(
     assert not (workdir / ".pypsa-app" / "runs" / JOB_ID).exists()
 
 
-def test_health_reports_unsafe_process_runtime(
-    make_backend: Callable[..., ComputeBackend],
+def test_collect_returns_an_empty_result_after_a_clean_run(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    """`LocalComputeBackend` and `HttpComputeBackend` already execute at the
+    hub, so `collect` is a no-op for them. `SlurmSshComputeBackend` pulls for
+    real but a freshly finished run has nothing on the hub to conflict with,
+    so it comes back empty here too."""
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    result = backend.collect(JOB_ID, str(workdir), None)
+
+    assert result.skipped_paths == []
+
+
+def test_health_reports_the_backends_own_runtime(
+    make_backend: Callable[..., ComputeBackend], kind: str
 ) -> None:
     backend = make_backend()
 
     health = backend.health()
 
     assert health is not None
-    assert health.runtime == "unsafe-process"
+    assert health.runtime == ("slurm" if kind == "slurm" else "unsafe-process")
     assert health.transport is True
 
 

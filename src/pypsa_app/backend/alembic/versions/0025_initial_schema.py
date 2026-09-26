@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0024
+Revision ID: 0025
 Revises:
-Create Date: 2026-09-25 18:48:39.772755
+Create Date: 2026-09-26 11:17:22.101272
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0024"
+revision: str = "0025"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -376,6 +376,7 @@ def upgrade() -> None:
         sa.Column("configfile", sa.String(length=512), nullable=True),
         sa.Column("snakemake_args", sa.JSON(), nullable=True),
         sa.Column("extra_files", sa.JSON(), nullable=True),
+        sa.Column("pull", sa.JSON(), nullable=True),
         sa.Column("config_snapshot", sa.Text(), nullable=True),
         sa.Column("callback_url", sa.String(length=512), nullable=True),
         sa.Column("git_sha", sa.String(length=40), nullable=True),
@@ -402,6 +403,7 @@ def upgrade() -> None:
         sa.Column("jobs_finished", sa.Integer(), nullable=True),
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("skipped_paths", sa.JSON(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),

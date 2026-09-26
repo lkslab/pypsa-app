@@ -61,6 +61,14 @@ class RunCreate(BaseModel):
             "Required when more than one backend is active."
         ),
     )
+    pull: list[str] | None = Field(
+        default=None,
+        description=(
+            "rsync filter patterns, workdir-relative, selecting what a backend "
+            "that pulls outputs back to the hub brings back. None pulls "
+            "everything the backend allows."
+        ),
+    )
     callback_url: HttpUrl | None = Field(
         default=None,
         description=(
@@ -193,12 +201,16 @@ class RunResponse(RunSummary):
 
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    pull: list[str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
     # The workflow-level failure message, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
+    # Workdir-relative paths a collect found already newer at the hub and left
+    # alone. Null until a collect has run, empty once one has and skipped none.
+    skipped_paths: list[str] | None = None
 
     @field_validator("callback_url", mode="before")
     @classmethod

@@ -2918,6 +2918,8 @@ export interface components {
             backend_id?: string | null;
             /** Configfile */
             configfile: string;
+            /** Pull */
+            pull?: string[] | null;
             /** Snakemake Args */
             snakemake_args?: string[] | null;
             /** Targets */
@@ -4549,6 +4551,11 @@ export interface components {
              */
             project_id: string;
             /**
+             * Pull
+             * @description rsync filter patterns, workdir-relative, selecting what a backend that pulls outputs back to the hub brings back. None pulls everything the backend allows.
+             */
+            pull?: string[] | null;
+            /**
              * Snakemake Args
              * @description Additional snakemake arguments appended to the backend's execution defaults. No need to pass own execution defaults like `--cores` or `--profile`.
              */
@@ -4776,6 +4783,10 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Pull */
+            pull?: string[] | null;
+            /** Skipped Paths */
+            skipped_paths?: string[] | null;
             /** Snakemake Args */
             snakemake_args?: string[] | null;
             /** Started At */

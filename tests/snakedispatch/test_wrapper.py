@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import time
+from typing import TYPE_CHECKING
 
 from snakedispatch.wrapper import PLUGIN_MODULE, PLUGIN_NAME, build_wrapper_script
+from tests.snakedispatch.fakes import write_fake_pixi
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestBuildWrapperScript:
@@ -236,3 +244,182 @@ class TestBuildWrapperScriptWithCache:
         capture_index = script.index("SNAKEMAKE_EXIT=$?")
         rm_index = script.index("rm -rf /data/cache/storage/job-1")
         assert capture_index < rm_index
+
+
+class TestBuildWrapperScriptWithHeartbeat:
+    def _build(self, **overrides):
+        kwargs = {
+            "pixi_path": "/opt/pixi",
+            "control_dir": "/work/project/.pypsa-app/runs/job-1",
+            "configfile": None,
+            "snakemake_args": [],
+            "job_id": "job-1",
+            "heartbeat_interval": 5,
+        }
+        kwargs.update(overrides)
+        return build_wrapper_script(**kwargs)
+
+    def test_no_heartbeat_loop_when_interval_unset(self):
+        script = self._build(heartbeat_interval=None)
+        assert "heartbeat" not in script
+        assert "HEARTBEAT_PID" not in script
+
+    def test_default_output_byte_identical_to_the_heartbeat_free_script(self):
+        script = self._build(heartbeat_interval=None)
+        assert script == (
+            "#!/bin/bash\n"
+            "CTL=/work/project/.pypsa-app/runs/job-1\n"
+            'echo $$ > "$CTL/pid"\n'
+            'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "LOGGER_ARGS=()\n"
+            'if /opt/pixi run python -c "import snakemake_logger_plugin_pypsa_app" '
+            ">/dev/null 2>&1; then\n"
+            "    LOGGER_ARGS=(\n"
+            '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
+            "    )\n"
+            "fi\n"
+            '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
+            '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
+            '    >> "$CTL/stdout.log" 2>&1\n'
+            'echo $? > "$CTL/exitcode"\n'
+        )
+
+    def test_touch_loop_present_with_interval_set(self):
+        script = self._build(heartbeat_interval=5)
+        assert (
+            'while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; sleep 5; done'
+            in script
+        )
+
+    def test_touch_loop_condition_checks_the_wrappers_own_pid(self):
+        # `$$` inside the subshell is the parent shell's pid (the wrapper
+        # itself, not the subshell), so the loop stops on its own once the
+        # wrapper dies even without an explicit kill (a targeted kill, OOM,
+        # SIGINT of just the wrapper process).
+        script = self._build()
+        assert 'while kill -0 "$$" 2>/dev/null; do' in script
+
+    def test_touch_loop_backgrounded_and_pid_recorded(self):
+        script = self._build()
+        assert (
+            '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
+            "sleep 5; done ) &\nHEARTBEAT_PID=$!\n" in script
+        )
+
+    def test_touch_loop_starts_right_after_the_pid_line(self):
+        script = self._build()
+        lines = script.splitlines()
+        pid_index = lines.index('echo $$ > "$CTL/pid"')
+        assert lines[pid_index + 1] == (
+            '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
+            "sleep 5; done ) &"
+        )
+        assert lines[pid_index + 2] == "HEARTBEAT_PID=$!"
+
+    def test_heartbeat_loop_killed_before_the_exit_file_is_written(self):
+        script = self._build()
+        kill_index = script.index('kill "$HEARTBEAT_PID"')
+        exit_index = script.index('> "$CTL/exitcode"')
+        assert kill_index < exit_index
+
+    def test_kill_is_best_effort(self):
+        script = self._build()
+        assert 'kill "$HEARTBEAT_PID" 2>/dev/null || true' in script
+
+    def test_exit_code_still_snakemakes_not_kills(self):
+        # The heartbeat loop's kill runs after snakemake's own exit status is
+        # captured into a variable, so `kill`'s own (always successful) exit
+        # status can never overwrite a nonzero snakemake exit code.
+        script = self._build()
+        capture_index = script.index("SNAKEMAKE_EXIT=$?")
+        kill_index = script.index('kill "$HEARTBEAT_PID"')
+        assert capture_index < kill_index
+
+    def test_exit_file_write_is_still_the_last_line(self):
+        script = self._build()
+        assert (
+            script.rstrip("\n").splitlines()[-1]
+            == 'echo "$SNAKEMAKE_EXIT" > "$CTL/exitcode"'
+        )
+
+    def test_combined_with_cache_kills_after_the_rm(self):
+        script = self._build(cache_dir="/data/cache")
+        rm_index = script.index("rm -rf /data/cache/storage/job-1")
+        kill_index = script.index('kill "$HEARTBEAT_PID"')
+        exit_index = script.index('> "$CTL/exitcode"')
+        assert rm_index < kill_index < exit_index
+
+    def test_real_run_touches_a_heartbeat_file_whose_mtime_advances(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        pixi = write_fake_pixi(pixi_home, sleep=2)
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            heartbeat_interval=1,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        proc = subprocess.Popen([str(script_path)], start_new_session=True)
+        try:
+            pid_path = control_dir / "pid"
+            deadline = time.time() + 5
+            while not pid_path.exists() and time.time() < deadline:
+                time.sleep(0.05)
+            assert pid_path.exists(), "pid file never appeared"
+            pid = int(pid_path.read_text().strip())
+            pgid = os.getpgid(pid)
+
+            heartbeat_path = control_dir / "heartbeat"
+            deadline = time.time() + 5
+            while not heartbeat_path.exists() and time.time() < deadline:
+                time.sleep(0.05)
+            assert heartbeat_path.exists(), "heartbeat file never appeared"
+            first_mtime = heartbeat_path.stat().st_mtime_ns
+
+            second_mtime = first_mtime
+            deadline = time.time() + 5
+            while second_mtime == first_mtime and time.time() < deadline:
+                time.sleep(0.1)
+                second_mtime = heartbeat_path.stat().st_mtime_ns
+            assert second_mtime > first_mtime, "heartbeat mtime never advanced"
+
+            proc.wait(timeout=10)
+            assert (control_dir / "exitcode").read_text().strip() == "0"
+
+            # The heartbeat subshell is killed right before the exit-code
+            # file is written, so no *new* touch happens once the script has
+            # exited (the exact instant its last `sleep` child, orphaned by
+            # the kill, itself exits is not guaranteed, only bounded by
+            # `heartbeat_interval`).
+            mtime_at_exit = heartbeat_path.stat().st_mtime_ns
+            time.sleep(2)
+            assert heartbeat_path.stat().st_mtime_ns == mtime_at_exit
+
+            # The heartbeat subshell shares the wrapper's process group and
+            # is killed right before the exit-code file is written, so the
+            # group should end up with no live process at all, within a
+            # bound of one heartbeat interval.
+            deadline = time.time() + 5
+            group_empty = False
+            while time.time() < deadline:
+                try:
+                    os.killpg(pgid, 0)
+                except ProcessLookupError:
+                    group_empty = True
+                    break
+                time.sleep(0.1)
+            assert group_empty, "a heartbeat process outlived the script"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)

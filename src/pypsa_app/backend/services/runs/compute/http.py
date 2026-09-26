@@ -13,11 +13,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from pypsa_app.backend.services.runs.compute import (
+    CollectResult,
     ComputeError,
     JobNotFoundError,
-    validate_workdir,
+    require_valid_job_id,
+    require_valid_workdir,
 )
-from snakedispatch.control import validate_job_id
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
@@ -27,28 +28,6 @@ if TYPE_CHECKING:
 __all__ = ["HttpComputeBackend"]
 
 DEFAULT_TIMEOUT = 30.0
-
-
-def _validate_workdir(workdir: str) -> None:
-    """`validate_workdir`, mapped to `ComputeError` so a bad workdir never
-    even reaches the launcher: a 422 response from it would otherwise fall
-    into `_request`'s own generic "any other >= 400" 502 mapping.
-    """
-    try:
-        validate_workdir(workdir)
-    except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
-
-
-def _validate_job_id(job_id: str) -> None:
-    """`validate_job_id`, mapped to `ComputeError` for the same reason as
-    `_validate_workdir`: a bad job id would otherwise round-trip to the
-    launcher only to come back as a 422 that `_request` folds into 502.
-    """
-    try:
-        validate_job_id(job_id)
-    except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
 
 
 class HttpComputeBackend:
@@ -86,14 +65,14 @@ class HttpComputeBackend:
         return response
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
-        _validate_job_id(job_id)
+        require_valid_job_id(job_id)
         response = self._request(
             "PUT", f"/jobs/{job_id}", json=spec.model_dump(mode="json")
         )
         return JobStatusResponse.model_validate(response.json())
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:
-        _validate_workdir(workdir)
+        require_valid_workdir(workdir)
         response = self._request("GET", f"/jobs/{job_id}", params={"workdir": workdir})
         return JobStatusResponse.model_validate(response.json())
 
@@ -105,7 +84,7 @@ class HttpComputeBackend:
         offset: int,
         limit: int = 65536,
     ) -> TailResponse:
-        _validate_workdir(workdir)
+        require_valid_workdir(workdir)
         response = self._request(
             "GET",
             f"/jobs/{job_id}/tail/{stream}",
@@ -114,14 +93,14 @@ class HttpComputeBackend:
         return TailResponse.model_validate(response.json())
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
-        _validate_workdir(workdir)
+        require_valid_workdir(workdir)
         response = self._request(
             "POST", f"/jobs/{job_id}/cancel", params={"workdir": workdir}
         )
         return JobStatusResponse.model_validate(response.json())
 
     def delete(self, job_id: str, workdir: str) -> None:
-        _validate_workdir(workdir)
+        require_valid_workdir(workdir)
         self._request("DELETE", f"/jobs/{job_id}", params={"workdir": workdir})
 
     def health(self) -> HealthResponse | None:
@@ -140,3 +119,12 @@ class HttpComputeBackend:
             return HealthResponse.model_validate(response.json())
         except ValueError:
             return None
+
+    def collect(
+        self,
+        job_id: str,  # noqa: ARG002 matches ComputeBackend interface
+        workdir: str,  # noqa: ARG002 matches ComputeBackend interface
+        pull: list[str] | None,  # noqa: ARG002 matches ComputeBackend interface
+    ) -> CollectResult:
+        """A launcher's run already executes at the hub, nothing to pull."""
+        return CollectResult()
