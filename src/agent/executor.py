@@ -383,6 +383,10 @@ class LocalExecutor:
                 stderr_task.cancel()
                 if proc.returncode is None:
                     _kill_process_group(proc)
+                    # reap it here: on an early aclose or a cancel nobody else
+                    # awaits the process, leaving a zombie until the loop runs
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
 
             returncode = proc.returncode
             exit_code = (
