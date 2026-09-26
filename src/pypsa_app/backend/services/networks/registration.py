@@ -17,13 +17,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     _apply_network_info,
     _write_record,
     import_network_file,
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
+from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
@@ -36,6 +37,32 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
+
+
+def register_single_file(db: Session, path: Path, user: User) -> Network:
+    """Adopt the network file at ``path``, in a project named after its stem.
+
+    Mirrors a registered directory reattaching to the same project: registering
+    the same path again finds the network it already filed (in a project
+    ``user`` owns) and refreshes that row instead of creating a second project.
+    Otherwise files a new stem-named project and registers into it.
+    """
+    existing = db.scalars(
+        select(Network)
+        .join(ProjectMember, ProjectMember.project_id == Network.project_id)
+        .where(
+            Network.source_path == str(path),
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == ProjectRole.OWNER,
+        )
+    ).first()
+
+    if existing is not None:
+        project = existing.project
+    else:
+        project = create_project(db, owner=user, name=path.stem, description=None)
+
+    return register_network_path(db, path, user, project)
 
 
 def register_network_path(

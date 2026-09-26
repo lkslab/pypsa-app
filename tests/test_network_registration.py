@@ -20,8 +20,11 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Network, User
-from pypsa_app.backend.services.networks.registration import register_network_path
+from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.services.networks.registration import (
+    register_network_path,
+    register_single_file,
+)
 from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 from tests.helpers.users import add_project
@@ -29,8 +32,6 @@ from tests.helpers.users import add_project
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-    from pypsa_app.backend.models import Project
 
 
 @pytest.fixture
@@ -502,3 +503,32 @@ def test_register_network_path_refuses_a_relative_path(
         register_network_path(db, Path("study.nc"), user, personal_project(db, user))
 
     assert excinfo.value.status_code == 422
+
+
+def test_register_single_file_creates_a_stem_named_project(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    user = system_user(db)
+
+    network = register_single_file(db, source_nc, user)
+
+    assert network.source_path == str(source_nc)
+    project = db.get(Project, network.project_id)
+    assert project.name == source_nc.stem
+
+
+def test_register_single_file_reuses_the_same_project_and_row(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    user = system_user(db)
+
+    first = register_single_file(db, source_nc, user)
+    second = register_single_file(db, source_nc, user)
+
+    assert second.id == first.id
+    assert second.project_id == first.project_id
+    assert len(db.scalars(select(Network)).all()) == 1
+    assert (
+        len(db.scalars(select(Project).where(Project.name == source_nc.stem)).all())
+        == 1
+    )
