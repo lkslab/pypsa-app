@@ -281,6 +281,11 @@ class TestExceptionLine:
             (_RULE_EXCEPTION, _RULE_EXCEPTION_LINE),
             ('WorkflowError in file "/w/Snakefile", line 3.', "WorkflowError"),
             ("Error: bad API call", "Error: bad API call"),
+            ("Error: no such rule.", "Error: no such rule."),
+            (
+                "Cancelling snakemake on user request.",
+                "Cancelling snakemake on user request.",
+            ),
             ("", None),
             (None, None),
         ],

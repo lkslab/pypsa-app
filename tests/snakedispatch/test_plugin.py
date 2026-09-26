@@ -47,6 +47,8 @@ if TYPE_CHECKING:
         'WorkflowError in file "/w/Snakefile", line 3.',
         'RuleException:\n  File "/w/Snakefile", line 12, in __rule_solve',
         "Error: bad API call",
+        "Error: no such rule.",
+        "Cancelling snakemake on user request.",
         "",
     ],
 )

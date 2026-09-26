@@ -131,6 +131,7 @@ def _error(record: LogRecord) -> dict[str, Any]:
 
 
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
+_ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
 
 
 def exception_line(text: str | None) -> str | None:
@@ -147,12 +148,13 @@ def exception_line(text: str | None) -> str | None:
         return lines[-1]
     # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
     # message, then frame lines, so the last line is a frame, not the cause.
-    name = first.split(" ", 1)[0].rstrip(":.")
+    header = _ERROR_HEADER.fullmatch(first)
+    if header is None:
+        return first
+    name = header.group(1)
     if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
         return f"{name}: {lines[1]}"
-    if first.endswith((":", ".")):
-        return name
-    return first
+    return name
 
 
 def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:

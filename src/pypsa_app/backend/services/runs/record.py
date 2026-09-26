@@ -40,6 +40,7 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 
 # Kept in step with the logger plugin's copy, which cannot import this module.
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
+_ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
 
 # Maps the plugin's lowercase wire values to the StrEnum members. Any other
 # value, including a missing key, is left for the caller to leave untouched.
@@ -227,12 +228,13 @@ def exception_line(text: str | None) -> str | None:
         return lines[-1]
     # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
     # message, then frame lines, so the last line is a frame, not the cause.
-    name = first.split(" ", 1)[0].rstrip(":.")
+    header = _ERROR_HEADER.fullmatch(first)
+    if header is None:
+        return first
+    name = header.group(1)
     if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
         return f"{name}: {lines[1]}"
-    if first.endswith((":", ".")):
-        return name
-    return first
+    return name
 
 
 def failed_jobs_of(run: Run) -> list[RunJob]:
