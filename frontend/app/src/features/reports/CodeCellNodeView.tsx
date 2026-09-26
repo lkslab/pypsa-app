@@ -175,7 +175,12 @@ export function CodeCellNodeView({ editor, getPos, selected, deleteNode }: React
           className="absolute top-2 right-3 flex items-center gap-1.5 text-xs text-muted-foreground select-none"
         >
           python
-          <span aria-hidden className={cn("size-1.5 rounded-full", DOT_CLASSES[state])} />
+          <span
+            role="img"
+            aria-label={`cell state: ${state}`}
+            title={`cell state: ${state}`}
+            className={cn("size-1.5 rounded-full", DOT_CLASSES[state])}
+          />
           {state === "stale" && "stale"}
         </span>
       </pre>

@@ -154,6 +154,15 @@ describe("CodeCellNodeView", () => {
 
     await waitFor(() => expect(cells(container)[0].dataset.cellState).toBe("done"))
     expect(screen.getByText("hi")).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "cell state: done" })).toBeInTheDocument()
+  })
+
+  it("labels the state dot for a freshly mounted (not yet run) cell", async () => {
+    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+    const { container } = mount("```{python}\nx = 1\n```")
+
+    await waitFor(() => expect(cells(container)).toHaveLength(1))
+    expect(screen.getByRole("img", { name: "cell state: none" })).toBeInTheDocument()
   })
 
   it("renders an image/png entry as an img with a data URL", async () => {
@@ -213,6 +222,20 @@ describe("CodeCellNodeView", () => {
     expect(cell.textContent).toContain("stale")
     const block = outputSlot(cell).firstElementChild as HTMLElement
     expect(block.className).toContain("opacity-60")
+    expect(screen.getByRole("img", { name: "cell state: stale" })).toBeInTheDocument()
+  })
+
+  it("labels the state dot for a cell whose only output is an error", async () => {
+    const hash = await cellHash("x = 1")
+    http.route(OUTPUTS_ROUTE, {
+      cells: [{ hash, outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }] }],
+      run: null,
+    })
+
+    const { container } = mount("```{python}\nx = 1\n```")
+
+    await waitFor(() => expect(cells(container)[0].dataset.cellState).toBe("error"))
+    expect(screen.getByRole("img", { name: "cell state: error" })).toBeInTheDocument()
   })
 
   it("still shows outputs in a read-only (editable=false) mount", async () => {
