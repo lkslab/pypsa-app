@@ -180,9 +180,9 @@ describe("AppRoutes", () => {
     expect(location()).toBe("/runs/j1")
   })
 
-  it("titles the runs list Runs", async () => {
+  it("says so on the withdrawn runs list route", async () => {
     setup("/runs")
-    await waitFor(() => expect(document.title).toBe("Runs · PyPSA App"), { timeout: 5000 })
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
   })
 })
 
@@ -222,30 +222,16 @@ describe("AppRoutes sidebar", () => {
     }
   })
 
-  it("reads Open a project off a project route, with no category heading and the Runs row still there", async () => {
+  it("reads Open a project off a project route, with no category heading", async () => {
     setup("/settings", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    expect(within(sidebar).getByRole("link", { name: "Runs" })).toBeInTheDocument()
     for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
-  })
-
-  it("shows nothing below the switcher on the runs list route and fires no /contents request", async () => {
-    setup("/runs", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
-    })
-
-    const sidebar = await sidebarInner()
-    await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Reports"]) {
-      expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
-    }
-    expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
   })
 })
 

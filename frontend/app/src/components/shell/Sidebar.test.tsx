@@ -93,7 +93,7 @@ function renderSidebar(path = "/projects") {
 }
 
 describe("Sidebar blocks", () => {
-  it("orders logo, switcher, Search, then footer Runs, Settings, Admin, account", () => {
+  it("orders logo, switcher, Search, then footer Settings, Admin, account", () => {
     authState = {
       ...authState,
       mode: "authenticated",
@@ -104,7 +104,6 @@ describe("Sidebar blocks", () => {
     const logo = screen.getByRole("link", { name: "PyPSA App" })
     const switcher = screen.getByRole("button", { name: "Open a project" })
     const search = screen.getByRole("button", { name: "Search commands" })
-    const runs = screen.getByRole("link", { name: "Runs" })
     const settings = screen.getByRole("link", { name: "Settings" })
     const admin = screen.getByRole("link", { name: "Admin" })
     const account = screen.getByRole("button", { name: "Account" })
@@ -112,13 +111,12 @@ describe("Sidebar blocks", () => {
     const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     expect(before(logo, switcher)).toBe(true)
     expect(before(switcher, search)).toBe(true)
-    expect(before(search, runs)).toBe(true)
-    expect(before(runs, settings)).toBe(true)
+    expect(before(search, settings)).toBe(true)
     expect(before(settings, admin)).toBe(true)
     expect(before(admin, account)).toBe(true)
   })
 
-  it("keeps the footer order Runs, Settings, Admin, account", () => {
+  it("keeps the footer order Settings, Admin, account, with no Runs link", () => {
     authState = {
       ...authState,
       mode: "authenticated",
@@ -127,7 +125,7 @@ describe("Sidebar blocks", () => {
     renderSidebar("/projects/A")
     const footer = document.querySelector('[data-slot="sidebar-footer"]')!
     const names = [...footer.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"))
-    expect(names).toEqual(["Runs", "Settings", "Admin", "Account"])
+    expect(names).toEqual(["Settings", "Admin", "Account"])
   })
 
   it("has no flat Projects nav item", () => {
@@ -150,7 +148,7 @@ describe("Sidebar content", () => {
   })
 
   it("renders nothing off a project route", () => {
-    renderSidebar("/runs")
+    renderSidebar("/settings")
     expect(screen.queryByText("Networks")).not.toBeInTheDocument()
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
     expect(screen.queryByText("Recent projects")).not.toBeInTheDocument()
@@ -261,8 +259,7 @@ describe("shortVersion", () => {
 })
 
 describe("Sidebar collapsed rail", () => {
-  it("carries logo, one project tile, Search, Runs with its badge, Settings, Account and the rail, no explorer", () => {
-    activeRunCount = { active: 2, failed: false }
+  it("carries logo, one project tile, Search, Settings, Account and the rail, no explorer", () => {
     authState = {
       ...authState,
       mode: "authenticated",
@@ -274,56 +271,33 @@ describe("Sidebar collapsed rail", () => {
 
     const present = (name: string | RegExp) =>
       screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
-    for (const name of ["PyPSA App", /search/i, "Runs", "Settings", "Account", "Sidebar rail"]) {
+    for (const name of ["PyPSA App", /search/i, "Settings", "Account", "Sidebar rail"]) {
       expect(present(name)).toBeInTheDocument()
     }
     // The one project switcher tile, no separate name button.
     expect(screen.getAllByRole("button", { name: "Alpha" })).toHaveLength(1)
-    expect(screen.getByRole("status", { name: "2 active run(s)" })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
     expect(screen.queryByText("Networks")).not.toBeInTheDocument()
   })
 
   it("renders no body content when collapsed off a project", () => {
     useWorkspaceLayout.setState({ sidebar: false })
-    renderSidebar("/runs")
+    renderSidebar("/settings")
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
   })
 })
 
-describe("Sidebar runs badge", () => {
-  it("mentions the failed run in the badge's accessible name", () => {
-    activeRunCount = { active: 2, failed: true }
-    renderSidebar()
-    expect(screen.getByRole("status", { name: "2 active run(s), latest run failed" })).toBeInTheDocument()
-  })
-})
-
-describe("Sidebar Runs footer item", () => {
-  it("scopes Runs to the project on a project route and queries that project's count", () => {
-    renderSidebar("/projects/A")
-    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=A")
-    expect(useActiveRunCount).toHaveBeenCalledWith({ enabled: true, projectId: "A" })
-  })
-
-  it("links to /runs off a project route", () => {
+describe("Sidebar footer", () => {
+  it("has no Runs link on or off a project route", () => {
+    const { unmount } = renderSidebar("/projects/A")
+    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
+    unmount()
     renderSidebar("/settings")
-    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs")
-    expect(useActiveRunCount).toHaveBeenCalledWith({ enabled: true, projectId: undefined })
-  })
-
-  it("stays active on /runs?project=A", () => {
-    renderSidebar("/runs?project=A")
-    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("data-active")
+    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 })
 
 describe("Sidebar gating", () => {
-  it("hides Runs when runs are disabled", () => {
-    authState = { ...authState, runsEnabled: false }
-    renderSidebar()
-    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
-  })
-
   it("hides Admin unless the user may administer", () => {
     authState = { ...authState, canAdminister: false }
     renderSidebar()
