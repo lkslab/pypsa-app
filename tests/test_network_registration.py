@@ -532,3 +532,46 @@ def test_register_single_file_reuses_the_same_project_and_row(
         len(db.scalars(select(Project).where(Project.name == source_nc.stem)).all())
         == 1
     )
+
+
+def test_register_single_file_refuses_a_missing_file_without_creating_a_project(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    user = system_user(db)
+    gone = tmp_path / "gone.nc"
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, gone, user)
+
+    assert not db.scalars(select(Project).where(Project.name == gone.stem)).all()
+
+
+def test_register_single_file_failure_leaves_no_project_behind(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    """An unreadable file only fails once its stem project already exists."""
+    user = system_user(db)
+    garbage = tmp_path / "garbage.nc"
+    garbage.parent.mkdir(parents=True, exist_ok=True)
+    garbage.write_bytes(b"definitely not netCDF")
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, garbage, user)
+
+    assert not db.scalars(select(Project).where(Project.name == garbage.stem)).all()
+    assert not db.scalars(select(Network)).all()
+
+
+def test_register_single_file_failure_on_reuse_keeps_the_existing_project(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    """The reuse path must never delete a project it did not create."""
+    user = system_user(db)
+    network = register_single_file(db, source_nc, user)
+    project_id = network.project_id
+    write_unconvertible_nc(source_nc)
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, source_nc, user)
+
+    assert db.get(Project, project_id) is not None

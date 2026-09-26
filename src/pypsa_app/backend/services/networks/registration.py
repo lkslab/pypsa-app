@@ -25,6 +25,7 @@ from pypsa_app.backend.services.networks.importer import (
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.projects.project import create_project
+from pypsa_app.backend.services.projects.workdir import delete_project_dir
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
@@ -45,8 +46,13 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
     Mirrors a registered directory reattaching to the same project: registering
     the same path again finds the network it already filed (in a project
     ``user`` owns) and refreshes that row instead of creating a second project.
-    Otherwise files a new stem-named project and registers into it.
+    Otherwise files a new stem-named project and registers into it, deleting
+    that project again if registering into it fails — a launch that never
+    succeeds must not leave an orphan project behind. A project reused from an
+    existing match is never deleted, whatever registering into it does.
     """
+    _validate_registration_path(path)
+
     existing = db.scalars(
         select(Network)
         .join(ProjectMember, ProjectMember.project_id == Network.project_id)
@@ -55,14 +61,20 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
             ProjectMember.user_id == user.id,
             ProjectMember.role == ProjectRole.OWNER,
         )
+        .order_by(Network.created_at)
     ).first()
 
     if existing is not None:
-        project = existing.project
-    else:
-        project = create_project(db, owner=user, name=path.stem, description=None)
+        return register_network_path(db, path, user, existing.project)
 
-    return register_network_path(db, path, user, project)
+    project = create_project(db, owner=user, name=path.stem, description=None)
+    try:
+        return register_network_path(db, path, user, project)
+    except Exception:
+        delete_project_dir(project)
+        db.delete(project)
+        db.commit()
+        raise
 
 
 def register_network_path(
