@@ -293,15 +293,17 @@ class Settings(BaseSettings):
     def runs_enabled(self) -> bool:
         """Local mode always runs on the vendored deps, server needs a backend.
 
-        Existence only, not a full parse, so `Settings` stays free of the
-        `services` layer (`load_backends_file` lives there and does the real
-        parse and validation). This only gates router mounting and the
-        boot-time checks below it, both of which tolerate a backends file
-        that declares zero live backends.
+        Server mode counts either a configured `run_runtime` (the worker
+        executes runs directly on its own host, no backends file needed) or
+        a backends file's mere existence, not a full parse, so `Settings`
+        stays free of the `services` layer (`load_backends_file` lives there
+        and does the real parse and validation). This only gates router
+        mounting and the boot-time checks below it, both of which tolerate a
+        backends file that declares zero live backends.
         """
         if self.is_local:
             return True
-        return self.backends_file_path.exists()
+        return self.run_runtime != "disabled" or self.backends_file_path.exists()
 
     @property
     def ratelimit_active(self) -> bool:

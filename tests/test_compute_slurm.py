@@ -337,8 +337,8 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `ComputeError`
-    from `SshSession.run`) must degrade `health()`, not escape it -- boot's
-    `verify_launcher_runtimes` calls this and must not fail startup over it.
+    from `SshSession.run`) must degrade `health()`, not escape it -- the run
+    flow's own `_backend_runtime` calls this and must not blow up over it.
     """
     backend = make_backend()
     original_run = backend._session.run

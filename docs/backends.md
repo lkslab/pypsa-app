@@ -14,17 +14,21 @@ either deployment mode. The compose stack sets it explicitly to
 and `prefect-worker` containers at that path; local mode has no such override, so it reads
 straight out of `data_dir/backends.yaml`. Pointing `BACKENDS_FILE` at a path that does not
 exist fails boot outright; leaving it unset and having no file at the default location does
-not, it just means zero backends configured (server mode) or the local sentinel alone
-(local mode).
+not, it just means zero backends configured (server mode with `RUN_RUNTIME=disabled`) or
+the local sentinel alone (local mode, or server mode with a `RUN_RUNTIME` configured).
 
 At boot, every parsed entry is upserted into the `snakedispatch_backends` table by `name`:
 a name that already has a row updates its type and URL and flips `is_active` back on, a new
 name inserts an active row, and a row whose name is no longer present in the file is
 deactivated (`is_active = False`), never deleted -- a run that still points at it keeps a
-display name instead of losing its backend reference. Local mode prepends a reserved
-sentinel row, the in-process `local` backend, ahead of the file's own entries; a file entry
-is not allowed to name itself `local` (`RESERVED_LOCAL_NAME`), and a duplicate name within
-the file itself fails to load.
+display name instead of losing its backend reference. Local mode always prepends a reserved
+sentinel row, the in-process `local` backend, ahead of the file's own entries; server mode
+prepends the same sentinel whenever `RUN_RUNTIME` is not `disabled`, so the `prefect-worker`
+container executes those runs directly on its own host (`microvm` when it has `/dev/kvm`,
+`unsafe-process` otherwise), no separate launcher needed. Turning `RUN_RUNTIME` back to
+`disabled` retires the row the next time boot syncs, the same deactivation a removed file
+entry gets. A file entry is not allowed to name itself `local` (`RESERVED_LOCAL_NAME`), and
+a duplicate name within the file itself fails to load.
 
 ## The `launcher` entry
 
@@ -115,15 +119,14 @@ installation reachable at `pixi_path`, and a `remote_root` writable by `user`.
 
 ## Health probing and boot behavior
 
-In server mode, startup probes every configured backend once
-(`verify_launcher_runtimes`; local mode skips this entirely, since local runs execute
-in-process and there is nothing to probe): for a `slurm-ssh` backend this is `ssh true`
-(bare transport reachability) followed by `sinfo`. An unreachable host, or one whose
-`sinfo` fails or times out, only logs a warning at boot and does not fail it -- the backend
-still gets its `snakedispatch_backends` row, still appears in `GET /api/v1/runs/backends`,
-and a user with access to it can still create a run against it. That run is accepted and
-queued; it only fails once the run flow actually reaches the host, and its first ssh call
-(a control-file `stat`, not the boot probe's `ssh true`) fails instead.
+Boot never probes a configured backend: a `slurm-ssh` entry gets its `snakedispatch_backends`
+row from the file alone, appears in `GET /api/v1/runs/backends`, and a user with access to it
+can create a run against it, whether or not the login node is actually reachable right now.
+That run is accepted and queued; it only fails once the run flow actually reaches the host,
+and its first ssh call (a control-file `stat`) fails instead. `GET /health`'s `checks["runs"]`
+reports the resolved run runtime this process is configured for (`RUN_RUNTIME`, pinned to
+`unsafe-process` in local mode), not a probe of any backend -- a lying config fails the run
+itself, not this check.
 
 ## Local mode
 
