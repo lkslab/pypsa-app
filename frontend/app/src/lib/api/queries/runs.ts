@@ -7,6 +7,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
+import { closeDeletedTab } from "@/stores/tabs"
+import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 
 export interface RunListParams {
@@ -19,18 +21,38 @@ export interface RunListParams {
 
 const NON_TERMINAL = new Set(["QUEUED", "RUNNING"])
 
-export function useRuns(params: RunListParams, enabled = true) {
+export function useRuns(params: RunListParams, enabled = true, { keepPrevious = true } = {}) {
   return useQuery<RunListResponse>({
     queryKey: keys.runsList(params),
     queryFn: async () => unwrap(await api.GET("/api/v1/runs/", { params: { query: params } })),
     enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
     // Several subscribers share the one list key (the run tool, the active-run
     // count, the list pages); without this each mount refires the request.
     staleTime: 5000,
     refetchInterval: (query) =>
       query.state.data?.data.some((r) => NON_TERMINAL.has(r.status)) ? 5000 : false,
   })
+}
+
+// ponytail: 500 is the API's ceiling, paginate the explorer category if a project ever exceeds it
+const PROJECT_RUNS_LIMIT = 500
+
+/**
+ * One project's runs, newest first, on the list's polling cadence. No
+ * placeholder, so a project switch never shows the previous project's runs.
+ */
+export function useProjectRuns(projectId: string | undefined, enabled = true) {
+  return useRuns(
+    {
+      limit: PROJECT_RUNS_LIMIT,
+      sort_by: "created_at",
+      sort_dir: "desc",
+      filter_q: projectId ? projectFilterQ(projectId) : undefined,
+    },
+    enabled && !!projectId,
+    { keepPrevious: false },
+  )
 }
 
 export function useRun(id: string | undefined) {
@@ -162,8 +184,9 @@ export function useDeleteRun() {
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
+      closeDeletedTab({ kind: "run", runId: id })
       invalidateRunLists(qc)
-      // A run page watching this id must not keep showing the deleted run.
+      // Another view watching this id must not keep showing the deleted run.
       // react-query keeps stale data on a failed refetch, so an invalidate
       // alone would not do it. Dropping the cached detail and refetching lands
       // the page on its own not-found state instead.
@@ -189,7 +212,7 @@ export function isTerminalRun(status: string) {
 
 /**
  * The recent-runs list the shell watches. One set of params, so the status bar,
- * the rail badge and the completion notices all subscribe to a single query
+ * the Runs badge and the completion notices all subscribe to a single query
  * rather than each polling their own.
  */
 const SHELL_RUNS: RunListParams = { limit: 50, sort_by: "created_at", sort_dir: "desc" }
@@ -201,8 +224,8 @@ export function useActiveRunSummaries(enabled = true) {
 /**
  * Shell activity: in-flight runs, and whether the newest one failed. Shares
  * the viewlet's query. A `projectId` narrows both to that project's own runs,
- * so the sidebar footer badge inside a project counts only that project's
- * runs, within the shared 50-newest window.
+ * so the explorer's Runs badge counts only that project's runs, within the
+ * shared 50-newest window.
  */
 export function useActiveRunCount({ enabled = true, projectId }: { enabled?: boolean; projectId?: string } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []

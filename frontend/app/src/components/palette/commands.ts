@@ -38,12 +38,13 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath, runPath, runsPath } from "@/lib/open"
+import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
   networkId?: string
+  /** Runs are enabled on this deployment. */
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
@@ -133,15 +134,6 @@ export const commands: Command[] = [
     },
   },
 
-  {
-    id: "nav.runs",
-    label: "Runs",
-    group: "Navigation",
-    icon: Play,
-    enabled: (c) => !!c.runsEnabled,
-    run: (c) =>
-      c.navigate(inWorkspace(c) ? runsPath(useTabStore.getState().activeProjectId ?? undefined) : runsPath()),
-  },
   {
     id: "nav.projects",
     label: "Projects",

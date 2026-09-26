@@ -293,6 +293,11 @@ class Project(Base):
     is_personal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    # True while `name` is still the app-assigned placeholder, cleared once a
+    # user rename or the auto-naming turn writes one.
+    name_is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False

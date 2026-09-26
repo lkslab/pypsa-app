@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, utcnow
+from pypsa_app.backend.models import AgentMessage, AgentSession, Project, utcnow
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
@@ -261,21 +261,35 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
                     extra={"message_id": str(spec.message_id)},
                 )
             await buffer.append(TurnEvent("done", {}))
-            await buffer.close()
-            # Titling runs after done/close, never before: it must not hold the
-            # turn's completion signal open for a model round-trip. Safe here
-            # since _title_session swallows every exception and never touches
-            # the buffer.
-            if (
-                request is not None
-                and acc.status == "complete"
-                and any(p["type"] == "text" and p["text"] for p in acc.parts)
-            ):
-                await _title_session(spec.session_id, request.model.model_dump())
+            await _title_then_close(spec, request, acc, buffer)
         finally:
             registry._buffers.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
         raise asyncio.CancelledError
+
+
+async def _title_then_close(
+    spec: TurnSpec,
+    request: TurnRequest | None,
+    acc: _PartsAccumulator,
+    buffer: TurnBuffer,
+) -> None:
+    """Title an answered turn, then close the buffer.
+
+    Titling may delay only the close, by at most TITLE_TIMEOUT, never `done`.
+    The close survives a cancellation mid-titling.
+    """
+    try:
+        if (
+            request is not None
+            and acc.status == "complete"
+            and any(p["type"] == "text" and p["text"] for p in acc.parts)
+        ):
+            await _title_turn(
+                spec.session_id, spec.project_id, request.model.model_dump(), buffer
+            )
+    finally:
+        await buffer.close()
 
 
 async def _emit_snapshot(
@@ -356,41 +370,156 @@ def snapshot_turn(
     }
 
 
-def _first_exchange_in_session(session_id: uuid.UUID) -> FirstExchange | None:
-    """Open its own session since it runs in a worker thread, mirroring
-    `snapshot_turn`."""
+def _titling_context(
+    session_id: uuid.UUID, project_id: uuid.UUID
+) -> tuple[FirstExchange | None, bool]:
+    """The opening exchange and the project's current default-name flag, read
+    off one session so both reflect the same instant. Mirrors `snapshot_turn`
+    in opening its own session since it runs in a worker thread."""
     with new_session() as db:
-        return first_exchange(db, session_id)
-
-
-async def _title_session(session_id: uuid.UUID, model_block: dict[str, Any]) -> None:
-    """Generate and apply a session title, never delaying or failing the turn.
-
-    Best-effort. Any exception, including a timeout or a request failure, is
-    swallowed with a WARNING carrying the session id.
-    """
-    try:
-        exchange = await asyncio.to_thread(_first_exchange_in_session, session_id)
+        exchange = first_exchange(db, session_id)
         if exchange is None:
-            return
-        async with asyncio.timeout(TITLE_TIMEOUT):
-            title = await request_title(
-                {
-                    "model": model_block,
-                    "user_text": exchange.user_text,
-                    "assistant_text": exchange.assistant_text,
-                }
-            )
+            return None, False
+        project = db.get(Project, project_id)
+        return exchange, project is not None and project.name_is_default
 
-        def _apply() -> bool:
-            with new_session() as db:
-                return apply_generated_title(db, session_id, title)
 
-        await asyncio.to_thread(_apply)
+async def _request_session_title(
+    model_block: dict[str, Any], exchange: FirstExchange, session_id: uuid.UUID
+) -> str | None:
+    """Best-effort session-title request. Any failure, including a timeout
+    the shared budget imposes, is swallowed with a WARNING carrying the
+    session id and returns ``None`` instead of raising, so a sibling request
+    under the same `asyncio.gather` is never cancelled by this one."""
+    try:
+        return await request_title(
+            {
+                "model": model_block,
+                "user_text": exchange.user_text,
+                "assistant_text": exchange.assistant_text,
+                "kind": "session",
+            }
+        )
     except Exception:
         logger.warning(
             "Session title failed",
             extra={"session_id": str(session_id)},
+            exc_info=True,
+        )
+        return None
+
+
+async def _request_project_title(
+    model_block: dict[str, Any], exchange: FirstExchange, project_id: uuid.UUID
+) -> str | None:
+    """The project-title counterpart of `_request_session_title`, same
+    best-effort shape."""
+    try:
+        return await request_title(
+            {
+                "model": model_block,
+                "user_text": exchange.user_text,
+                "assistant_text": exchange.assistant_text,
+                "kind": "project",
+            }
+        )
+    except Exception:
+        logger.warning(
+            "Project title failed",
+            extra={"project_id": str(project_id)},
+            exc_info=True,
+        )
+        return None
+
+
+def _apply_generated_names(
+    session_id: uuid.UUID,
+    project_id: uuid.UUID,
+    session_title: str | None,
+    project_title: str | None,
+) -> tuple[str | None, str | None]:
+    """Write both guarded names off one session, skipping a writer whose
+    request never produced a title. A guard refusal (the session or project
+    was renamed meanwhile) yields ``None`` for that side without raising."""
+    from pypsa_app.backend.services.projects.project import (  # noqa: PLC0415
+        apply_generated_project_name,
+    )
+
+    with new_session() as db:
+        applied_session = (
+            apply_generated_title(db, session_id, session_title)
+            if session_title is not None
+            else None
+        )
+        applied_project = (
+            apply_generated_project_name(db, project_id, project_title)
+            if project_title is not None
+            else None
+        )
+        return applied_session, applied_project
+
+
+async def _title_turn(
+    session_id: uuid.UUID,
+    project_id: uuid.UUID,
+    model_block: dict[str, Any],
+    buffer: TurnBuffer,
+) -> None:
+    """Name the session and, on its project's first exchange, the project
+    too, appending the `title` event when at least one write lands.
+
+    Never delays or fails the turn: an ineligible session, a request pair
+    that misses the shared `TITLE_TIMEOUT`, or writes both guards refuse
+    close the stream with no event, same as if titling had never run.
+    """
+    try:
+        exchange, name_is_default = await asyncio.to_thread(
+            _titling_context, session_id, project_id
+        )
+        if exchange is None:
+            return
+        try:
+            async with asyncio.timeout(TITLE_TIMEOUT):
+                if name_is_default:
+                    session_title, project_title = await asyncio.gather(
+                        _request_session_title(model_block, exchange, session_id),
+                        _request_project_title(model_block, exchange, project_id),
+                    )
+                else:
+                    session_title = await _request_session_title(
+                        model_block, exchange, session_id
+                    )
+                    project_title = None
+        except TimeoutError:
+            logger.warning(
+                "Titling timed out",
+                extra={"session_id": str(session_id), "project_id": str(project_id)},
+                exc_info=True,
+            )
+            return
+
+        if session_title is None and project_title is None:
+            return
+
+        applied_session, applied_project = await asyncio.to_thread(
+            _apply_generated_names, session_id, project_id, session_title, project_title
+        )
+        if applied_session is None and applied_project is None:
+            return
+        await buffer.append(
+            TurnEvent(
+                "title",
+                {
+                    "session_title": applied_session,
+                    "project_name": applied_project,
+                    "project_id": str(project_id),
+                },
+            )
+        )
+    except Exception:
+        logger.warning(
+            "Titling failed",
+            extra={"session_id": str(session_id), "project_id": str(project_id)},
             exc_info=True,
         )
 

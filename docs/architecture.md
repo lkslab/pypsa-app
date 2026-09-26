@@ -327,7 +327,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
-- `title.py`: One-shot session title generator. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls.
+- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
 - `tools.py`: The assistant agent and its tools.
 
 ## src/snakedispatch
@@ -372,9 +372,9 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
-- `runs`: The runs domain's public surface is the runs list page, the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting.
+- `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).
 - `settings`: The settings domain's public surface, the one routed page plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.

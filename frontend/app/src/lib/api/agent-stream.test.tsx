@@ -614,7 +614,7 @@ describe("useAgentTurn", () => {
     expect(MockEventSource.instances).toHaveLength(0)
   })
 
-  it("finishes and closes the connection on done", () => {
+  it("finishes on done, holds the stream for a title, and closes quietly on the server's drop", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
@@ -626,7 +626,17 @@ describe("useAgentTurn", () => {
 
     expect(result.current.status).toBe("done")
     expect(result.current.parts).toEqual([{ type: "text", text: "hi" }])
+    // A `title` event may still follow, so the source stays open until the
+    // server ends the stream.
+    expect(source.closed).toBe(false)
+
+    act(() => {
+      source.emit("error")
+    })
+
     expect(source.closed).toBe(true)
+    expect(result.current.status).toBe("done")
+    expect(result.current.error).toBeNull()
   })
 
   it("closes the connection and stops the flush timer on unmount", () => {

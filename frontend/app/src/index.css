@@ -304,6 +304,7 @@
   .report-doc [data-type="rowContainer"],
   .report-doc [data-type="plotDirective"],
   .report-doc [data-type="figureDirective"],
+  .report-doc [data-type="codeCell"],
   .report-doc [data-type="calloutNode"],
   .report-doc [data-type="unknownDirective"] {
     break-inside: avoid;
@@ -564,6 +565,12 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 .report-doc .ProseMirror pre code {
   font-size: 0.85em;
+}
+.report-doc .ProseMirror pre span[style*="--shiki-light"] {
+  color: var(--shiki-light);
+}
+.dark .report-doc .ProseMirror pre span[style*="--shiki-light"] {
+  color: var(--shiki-dark);
 }
 .report-doc .ProseMirror table {
   width: 100%;

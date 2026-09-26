@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router"
-import { useNetwork, useProjectContents, useReport } from "@/lib/api/queries"
+import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
 import { openTab, type TabDescriptor } from "@/stores/tabs"
 
@@ -26,6 +26,7 @@ export type MemberCheck = (desc: TabDescriptor) => Membership
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
   if (!contents) return undefined
   if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
+  if (desc.kind === "run") return contents.runs.some((r) => r.id === desc.runId)
   return contents.reports.some((r) => r.id === desc.reportId)
 }
 
@@ -46,8 +47,10 @@ export interface ArtifactHome {
 export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
   const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const report = useReport(desc?.kind === "report" ? desc.reportId : undefined)
+  const run = useRun(desc?.kind === "run" ? desc.runId : undefined)
   if (desc?.kind === "network") return { projectId: network.data?.project_id, missing: network.isError }
   if (desc?.kind === "report") return { projectId: report.data?.project_id, missing: report.isError }
+  if (desc?.kind === "run") return { projectId: run.data?.project_id, missing: run.isError }
   return { projectId: undefined, missing: false }
 }
 
@@ -100,16 +103,11 @@ export function useOpenInProject(projectId: string | undefined) {
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
+  if (desc.kind === "run") return `${base}/runs/${desc.runId}`
   return `${base}/reports/${desc.reportId}`
 }
 
-/** The address a project's overview page opens at. */
-export const overviewPath = (projectId: string): string => `/projects/${projectId}/overview`
-
-/** The address the runs list opens at, scoped to a project when one is given. */
-export const runsPath = (projectId?: string): string => (projectId ? `/runs?project=${projectId}` : "/runs")
-
-/** The address a run's own page opens at, a routed workspace page rather than a tab. */
+/** The address a run's tab opens at, with its section and job when given. */
 export const runPath = (projectId: string, runId: string, opts?: { section?: string; job?: string }): string => {
   const params = new URLSearchParams()
   if (opts?.section) params.set("section", opts.section)

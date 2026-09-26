@@ -1,7 +1,7 @@
 /**
- * The assistant as a side panel of a project workspace. Same chat as the global
- * page, but every session it opens or starts belongs to this project, which is
- * also what the agent is allowed to reach. The open session lives in the layout
+ * The assistant as a side panel of a project workspace. Every session it opens
+ * or starts belongs to this project, which is also what the agent is allowed to
+ * reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on, and a write-back
  * effect keeps that pointer naming whatever session is actually on screen, so an
  * outside reader (the command palette) can tell which one is open.
@@ -123,7 +123,7 @@ export default function ProjectAssistantPanel({
     if (active && active.id !== openedId) setActiveSession(projectId, active.id)
   }, [active, openedId, projectId, setActiveSession])
 
-  // An outside trigger (ProjectOverview's New chat action) asks this panel to
+  // An outside trigger (e.g. the palette's New chat action) asks this panel to
   // open its empty composer. Only the panel for the requested project reacts,
   // and only if the reader is allowed to start one.
   useEffect(() => {

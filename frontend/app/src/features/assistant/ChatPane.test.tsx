@@ -5,12 +5,13 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { keys } from "@/lib/api/queries"
 import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { keys } from "@/lib/api/queries"
 import type { components } from "@/lib/api/schema"
 import {
   LIST_META,
@@ -1427,4 +1428,126 @@ describe("ChatPane subagent monitor", () => {
       expect(invalidated).not.toContainEqual(keys.report("parent-report"))
     },
   )
+})
+
+/**
+ * The `title` event lands after `done` on a first exchange, carrying the
+ * generated session title and (when written) project name. The stream folds
+ * both straight into the caches, so the session list and the project rows
+ * update without a refetch.
+ */
+describe("ChatPane live titles", () => {
+  const PROJECT_ROW = {
+    id: "p1",
+    name: "Untitled project 1",
+    effective_role: "owner" as const,
+    instance_visible: false,
+    is_personal: false,
+    via_admin: false,
+    path_missing: false,
+    name_is_default: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  }
+
+  const seedProjectCaches = (client: QueryClient) => {
+    // The harness client garbage-collects unobserved entries at once
+    // (gcTime 0), and these seeds have no component reading them, so pin them.
+    client.setQueryDefaults(keys.projectRoot(), { gcTime: Infinity })
+    client.setQueryDefaults(keys.projects(), { gcTime: Infinity })
+    client.setQueryData(keys.project("p1"), PROJECT_ROW)
+    client.setQueryData(keys.projectsList({ limit: 100 }), {
+      data: [PROJECT_ROW],
+      meta: { count: 1, limit: 100, offset: 0, total: 1 },
+    })
+    // Lives under the same ["projects"] prefix with a row-less shape, so it
+    // pins the title write's shape guard.
+    client.setQueryData(keys.workflowStatus("p1"), WORKFLOW_STATUS)
+  }
+
+  const WORKFLOW_STATUS = {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: null,
+    branch: null,
+  }
+
+  it("applies the session title and project name from a title event with no refetch", async () => {
+    const { client } = setup({ messages: [streamingMessage] })
+    seedProjectCaches(client)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    // The session detail must have landed, or the later refetch would race the
+    // direct cache write this test is about.
+    await waitFor(() =>
+      expect(client.getQueryData(keys.agentSession("s1"))).toBeTruthy(),
+    )
+    const projectGets = () => http.requests.filter((r) => r.path.startsWith("/api/v1/projects")).length
+    const before = projectGets()
+
+    act(() => {
+      const source = ScriptedEventSource.instances[0]
+      source.emit("text-delta", { delta: "Hello" })
+      source.emit("done")
+      source.emit("title", {
+        session_title: "Nordic grid study",
+        project_name: "Nordic Grid 2040",
+        project_id: "p1",
+      })
+    })
+
+    // The caches are written directly on the event, before any refetch could
+    // answer. (`done` separately invalidates the session, whose refetch returns
+    // the server-persisted title in production.)
+    const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))
+    expect(current?.name).toBe("Nordic grid study")
+    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
+    expect(project?.name).toBe("Nordic Grid 2040")
+    expect(project?.name_is_default).toBe(false)
+    const list = client.getQueryData<{ data: (typeof PROJECT_ROW)[] }>(keys.projectsList({ limit: 100 }))
+    expect(list?.data[0]?.name).toBe("Nordic Grid 2040")
+    // The row-less entry under the same prefix passes through untouched.
+    expect(client.getQueryData(keys.workflowStatus("p1"))).toEqual(WORKFLOW_STATUS)
+    // No project request went out for the update.
+    expect(projectGets()).toBe(before)
+    expect(ScriptedEventSource.instances[0].closed).toBe(true)
+  })
+
+  it("keeps status done and surfaces no error when the stream ends after done with no title", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Hi" }], ["done"]]
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The server closing the stream reaches the client as a payload-less
+    // error event. After `done` that is the normal end, not a reconnect.
+    act(() => ScriptedEventSource.instances[0].emit("error"))
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(ScriptedEventSource.instances).toHaveLength(1)
+    expect(ScriptedEventSource.instances[0].closed).toBe(true)
+    expect(screen.queryByText(/connection to the assistant was lost/i)).toBeNull()
+  })
+
+  it("touches no project cache when the title event carries a null project name", async () => {
+    const { client } = setup({ messages: [streamingMessage] })
+    seedProjectCaches(client)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    await waitFor(() =>
+      expect(client.getQueryData(keys.agentSession("s1"))).toBeTruthy(),
+    )
+
+    act(() => {
+      const source = ScriptedEventSource.instances[0]
+      source.emit("done")
+      source.emit("title", { session_title: "Nordic grid study", project_name: null, project_id: "p1" })
+    })
+
+    const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))
+    expect(current?.name).toBe("Nordic grid study")
+    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
+    expect(project?.name).toBe("Untitled project 1")
+    expect(project?.name_is_default).toBe(true)
+  })
 })
