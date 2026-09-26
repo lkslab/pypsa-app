@@ -1,16 +1,21 @@
 /**
  * dispatchTarget and parseEnvelope are pure parsing helpers. useSubagentTurn
- * mirrors ChatPane's live/persisted handover for a child session, so its tests
- * drive the same ScriptedEventSource rig against a session's own message list.
+ * mirrors ChatPane's live/persisted handover for a child session, discovering
+ * its live turn through the child session's own `live_message_id` rather than
+ * scanning its messages, so its tests script both the session and messages
+ * routes and drive the same ScriptedEventSource rig.
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
+import { queryClient } from "@/lib/api/query-client"
+import type { components } from "@/lib/api/schema"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { dispatchTarget, parseEnvelope, useSubagentTurn } from "./subagent"
 
 let http: FetchStub
+const SESSION_PATH = "/api/v1/agent/sessions/child-1"
 const MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
 
 beforeEach(() => {
@@ -24,6 +29,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+type AgentSession = components["schemas"]["AgentSessionResponse"]
+
+const childSession = (over: Partial<AgentSession> = {}): AgentSession => ({
+  id: "child-1",
+  name: "Investigate solar capacity",
+  model: null,
+  project_id: "p1",
+  created_at: "2026-08-17T09:00:00Z",
+  updated_at: "2026-08-17T09:00:00Z",
+  monitors: [],
+  live_message_id: null,
+  ...over,
+})
+
 const streamingMessage: AgentMessageResponse = {
   id: "m2",
   role: "assistant",
@@ -32,9 +51,9 @@ const streamingMessage: AgentMessageResponse = {
   created_at: "2026-08-17T09:30:00Z",
 }
 
-const renderSubagentTurn = (sessionId: string | null, onSettled?: () => void) => {
+const renderSubagentTurn = (sessionId: string | null) => {
   const client = testQueryClient()
-  return renderHook(() => useSubagentTurn(sessionId, onSettled), { wrapper: wrapper(client) })
+  return renderHook(() => useSubagentTurn(sessionId), { wrapper: wrapper(client) })
 }
 
 describe("dispatchTarget", () => {
@@ -89,7 +108,8 @@ describe("parseEnvelope", () => {
 })
 
 describe("useSubagentTurn", () => {
-  it("exposes the name of the last live tool-call", async () => {
+  it("attaches to the child's live turn via its session's live_message_id, no message scan", async () => {
+    http.route(SESSION_PATH, childSession({ live_message_id: "m2" }), 200)
     http.route(MESSAGES_PATH, [streamingMessage], 200)
     ScriptedEventSource.script = [["tool-call", { id: "t1", name: "get_statistics", args: {} }]]
 
@@ -97,26 +117,40 @@ describe("useSubagentTurn", () => {
 
     await waitFor(() => expect(result.current.currentTool).toBe("get_statistics"))
     expect(result.current.phase).toBe("running")
+    expect(result.current.liveMessageId).toBe("m2")
+  })
+
+  it("reads finished with no live_message_id and no messages streaming", async () => {
+    http.route(SESSION_PATH, childSession({ live_message_id: null }), 200)
+    http.route(MESSAGES_PATH, [{ ...streamingMessage, status: "complete" }], 200)
+
+    const { result } = renderSubagentTurn("child-1")
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    expect(result.current.phase).toBe("finished")
+    expect(result.current.liveMessageId).toBeNull()
+    expect(result.current.currentTool).toBeNull()
   })
 
   it("clears currentTool once the child settles, even though useAgentTurn keeps its old parts", async () => {
+    http.route(SESSION_PATH, childSession({ live_message_id: "m2" }), 200)
     http.route(MESSAGES_PATH, [streamingMessage], 200)
     ScriptedEventSource.script = [["tool-call", { id: "t1", name: "get_statistics", args: {} }]]
 
     const { result } = renderSubagentTurn("child-1")
     await waitFor(() => expect(result.current.currentTool).toBe("get_statistics"))
 
-    // Settle, then have the refetch report the message as complete so
-    // liveMessageId clears - useAgentTurn itself never empties turn.parts,
-    // so currentTool must be gated on liveMessageId rather than turn.parts.
-    http.route(MESSAGES_PATH, [{ ...streamingMessage, status: "complete" }], 200)
+    // The child's turn ends; the session route now answers with the id cleared,
+    // so a refetch (triggered by the turn-end invalidation) drops liveMessageId.
+    http.route(SESSION_PATH, childSession({ live_message_id: null }), 200)
     act(() => ScriptedEventSource.instances[0].emit("done"))
 
     await waitFor(() => expect(result.current.liveMessageId).toBeNull())
     expect(result.current.currentTool).toBeNull()
   })
 
-  it("refetches messages once the stream settles", async () => {
+  it("invalidates its own messages and session once the stream settles", async () => {
+    http.route(SESSION_PATH, childSession({ live_message_id: "m2" }), 200)
     http.route(MESSAGES_PATH, [streamingMessage], 200)
     renderSubagentTurn("child-1")
 
@@ -130,32 +164,6 @@ describe("useSubagentTurn", () => {
     )
   })
 
-  it("guards onSettled with a ref so a re-run of the settle effect does not refire it", async () => {
-    http.route(MESSAGES_PATH, [streamingMessage], 200)
-    const onSettledA = vi.fn()
-    const client = testQueryClient()
-    const { rerender } = renderHook(({ onSettled }) => useSubagentTurn("child-1", onSettled), {
-      wrapper: wrapper(client),
-      initialProps: { onSettled: onSettledA },
-    })
-
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    act(() => ScriptedEventSource.instances[0].emit("done"))
-    await waitFor(() => expect(onSettledA).toHaveBeenCalledTimes(1))
-
-    // A fresh onSettled identity forces the settle effect to re-run for the
-    // same already-settled message id. The settledRef guard must still
-    // swallow it rather than calling the new callback.
-    const onSettledB = vi.fn()
-    rerender({ onSettled: onSettledB })
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    })
-
-    expect(onSettledB).not.toHaveBeenCalled()
-    expect(onSettledA).toHaveBeenCalledTimes(1)
-  })
-
   it("reports phase failed with the envelope's error for a failed final message", async () => {
     const failed: AgentMessageResponse = {
       id: "m2",
@@ -167,6 +175,7 @@ describe("useSubagentTurn", () => {
       status: "error",
       created_at: "2026-08-17T09:30:00Z",
     }
+    http.route(SESSION_PATH, childSession({ live_message_id: null }), 200)
     http.route(MESSAGES_PATH, [failed], 200)
 
     const { result } = renderSubagentTurn("child-1")
@@ -184,6 +193,7 @@ describe("useSubagentTurn", () => {
       status: "cancelled",
       created_at: "2026-08-17T09:30:00Z",
     }
+    http.route(SESSION_PATH, childSession({ live_message_id: null }), 200)
     http.route(MESSAGES_PATH, [stopped], 200)
 
     const { result } = renderSubagentTurn("child-1")
@@ -192,7 +202,7 @@ describe("useSubagentTurn", () => {
     expect(result.current.phase).toBe("failed")
   })
 
-  it("stays idle with no messages and no session", () => {
+  it("stays idle with no session id", () => {
     const { result } = renderSubagentTurn(null)
     expect(result.current.phase).toBe("finished")
     expect(result.current.liveMessageId).toBeNull()
@@ -200,30 +210,27 @@ describe("useSubagentTurn", () => {
     expect(result.current.envelope).toBeNull()
   })
 
-  it("fires onSettled once when it mounts against an already-terminal child", async () => {
-    http.route(MESSAGES_PATH, [{ ...streamingMessage, status: "complete" }], 200)
-    const onSettled = vi.fn()
-
-    const { result } = renderSubagentTurn("child-1", onSettled)
-
-    await waitFor(() => expect(result.current.phase).toBe("finished"))
-    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1))
-
-    // Stays at one call - no live message ever armed, so the streaming->terminal
-    // settle effect never runs for this session.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10))
+  it("fires every row of the tool-effects table when a ctx is given", async () => {
+    http.route(SESSION_PATH, childSession({ live_message_id: "m2" }), 200)
+    http.route(MESSAGES_PATH, [streamingMessage], 200)
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "promote_network", args: {} }]]
+    // useAgentTurn applies the tool-effects table against the app's singleton
+    // query client, not whatever QueryClientProvider wraps the render tree, so
+    // that's what a tool-result's invalidations land on.
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const client = testQueryClient()
+    renderHook(() => useSubagentTurn("child-1", { sessionId: "child-1", projectId: "p1" }), {
+      wrapper: wrapper(client),
     })
-    expect(onSettled).toHaveBeenCalledTimes(1)
-  })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "promoted" }),
+    )
 
-  it("never fires onSettled before the child's messages have loaded", async () => {
-    const onSettled = vi.fn()
-    renderSubagentTurn(null, onSettled)
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    })
-    expect(onSettled).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["networks"] }),
+    )
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "networks"] })
+    invalidateSpy.mockRestore()
   })
 })

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
@@ -8,43 +8,29 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
+import type { ToolEffectContext } from "./tool-effects"
 import { liveStatus, partsText, toTurnView } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
-  isTerminalRun,
   keys,
   useActivateSkill,
-  useActiveRunSummaries,
   useAgentMessages,
-  useAgentSessions,
+  useAgentSession,
   useCancelAgentSession,
   useSendAgentMessage,
   useUpdateAgentSession,
-  projectFilterQ,
 } from "@/lib/api/queries"
 import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 
-// The server commits the resume turn a beat after the run flips terminal, and
-// neither the messages nor the sessions query polls on its own, so after a settle
-// we poll for the streaming message for a bounded window then give up.
-const RESUME_POLL_INTERVAL_MS = 1500
-const RESUME_POLL_ATTEMPTS = 12
-
-// Tool calls that dispatch a run, so a settled call of one of these is what a
-// pending session springs from.
-const RUN_DISPATCH_TOOLS = new Set(["snakemake", "run_config", "ensure_baseline", "submit_bundle"])
-
-// While a task monitor is armed, how often the sessions list is re-read to see it settle.
-const TASK_MONITOR_POLL_MS = 2000
-
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
- * A project id only says which session list this pane reads from, so the
- * project panel shares the cache entry it already filled. An `initialMessage`
- * is the first message of a just-created session, sent once on mount then
- * cleared by the parent through `onInitialSent`.
+ * A project id scopes the tool-effects table (workdir, workflow status,
+ * figures) a streamed tool call refreshes; this pane's own session and
+ * message queries key off `sessionId` alone. An `initialMessage` is the first
+ * message of a just-created session, sent once on mount then cleared by the
+ * parent through `onInitialSent`.
  */
 export function ChatPane({
   sessionId,
@@ -61,7 +47,7 @@ export function ChatPane({
 }) {
   const qc = useQueryClient()
   const { data: messages, refetch } = useAgentMessages(sessionId)
-  const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
+  const { data: agentSession } = useAgentSession(sessionId)
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
@@ -69,29 +55,16 @@ export function ChatPane({
   const { agentModels } = useAuth()
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
-  const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
-  const activeSkill = sessions?.find((s) => s.id === sessionId)?.active_skill ?? null
+  const sessionModel = agentSession?.model ?? agentModels[0]
+  const activeSkill = agentSession?.active_skill ?? null
+  const boundReportId = agentSession?.report_id
+  const monitors = agentSession?.monitors ?? []
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
-  const turn = useAgentTurn(sessionId, liveMessageId)
-  const activeRuns = useActiveRunSummaries()
-  const monitors = useMemo(
-    () => sessions?.find((s) => s.id === sessionId)?.monitors ?? [],
-    [sessions, sessionId],
+  const toolEffectCtx: ToolEffectContext = useMemo(
+    () => ({ sessionId, projectId, boundReportId }),
+    [sessionId, projectId, boundReportId],
   )
-  const runMonitors = useMemo(() => monitors.filter((m) => m.kind === "run"), [monitors])
-  const taskMonitorIds = useMemo(
-    () => monitors.filter((m) => m.kind === "task").map((m) => m.id),
-    [monitors],
-  )
-  const seenTaskMonitorsRef = useRef<Set<string>>(new Set())
-  // Fired-once guard so a settled run invalidates exactly once, and a run seen
-  // live so its later absence reads as "finished" rather than "not yet listed".
-  const handledRunRef = useRef<Set<string>>(new Set())
-  const seenActiveRef = useRef<Set<string>>(new Set())
-  const runDispatchCountRef = useRef(0)
-  const cloneCountRef = useRef(0)
-  const changeCardCountRef = useRef(0)
-  const [awaitingResume, setAwaitingResume] = useState(false)
+  const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
   const [input, setInput] = useState("")
   // slashHighlight is the keyboard-nav position, slashDismissed records an
   // Escape for the text currently typed. handleInputChange clears the
@@ -100,159 +73,46 @@ export function ChatPane({
   const [slashDismissed, setSlashDismissed] = useState(false)
   const slashItems = slashDismissed ? [] : (matchSlashCommands(input) ?? [])
   const slashOpen = slashItems.length > 0
-  // Ids the client has already seen through to a terminal state. A message can
-  // stay "streaming" in a stale refetch (e.g. an orphaned turn the server hasn't
-  // healed yet), so without this the resume effect below would re-arm the same
-  // id forever, opening a fresh EventSource on every render.
+  // Ids the client has already seen through to a terminal state. The session
+  // detail poll can still answer with a stale live_message_id for one this
+  // client already ran to done/error/cancelled (a beat before the server
+  // commits its own clear), so without this the sync effect below would
+  // re-arm the same id forever, opening a fresh EventSource on every render.
   const finishedRef = useRef<Set<string>>(new Set())
   // The server stores that a turn failed but not why, so the handover to the
   // refetched message would drop back to the generic line. Keep the stream's own
   // wording by message id for as long as the page lives.
   const liveErrorsRef = useRef<Map<string, string>>(new Map())
 
-  // A streaming message may already exist after a reload, so resume its stream,
-  // unless this client already ran that id to a terminal state this session.
+  // Attach to the session's live turn: a reload finds one already streaming,
+  // and a monitor's resume turn arrives the same way once the session poll
+  // (armed inside useAgentSession while a monitor is pending) picks it up.
+  // This is the only turn-discovery path besides the immediate
+  // TurnStartedResponse.message_id startTurn arms below.
   useEffect(() => {
-    const streaming = messages?.find(
-      (m) => m.status === "streaming" && !finishedRef.current.has(m.id),
-    )
-    if (streaming && !liveMessageId) setLiveMessageId(streaming.id)
-  }, [messages, liveMessageId])
+    if (liveMessageId) return
+    const candidate = agentSession?.live_message_id
+    if (candidate && !finishedRef.current.has(candidate)) setLiveMessageId(candidate)
+  }, [agentSession?.live_message_id, liveMessageId])
 
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
-  // Also invalidates sessions, since the model's activate-skill tool may
-  // have flipped active_skill mid-turn and the slash control reads it off
-  // this same list. And, when this session is bound to a report, invalidates
-  // that report's own query too — this is what catches a study artifact write
-  // (write_artifact/edit_artifact on report.md), which emits no report-created
-  // event of its own to invalidate through agent-stream.
-  const boundReportId = sessions?.find((s) => s.id === sessionId)?.report_id
+  // Only the messages list and this session's own detail refresh here - a tool
+  // call's own effects (report writes, figure bundles, workdir changes, …) are
+  // caught live through the tool-effects table inside useAgentTurn instead.
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
-    qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    if (projectId) qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
-    if (boundReportId) qc.invalidateQueries({ queryKey: keys.report(boundReportId) })
-    refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
-  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId, boundReportId])
-
-  // Live pickup: once a monitored run settles (terminal in the active list, or
-  // gone after being seen there), refresh messages so the resume effect above
-  // arms the new streaming turn, and sessions so the monitor card clears.
-  // Several monitors settling in the same pass still fire one shared refresh.
-  useEffect(() => {
-    if (activeRuns == null) return
-    let anySettled = false
-    for (const monitor of runMonitors) {
-      const id = monitor.subject_id
-      if (handledRunRef.current.has(id)) continue
-      const row = activeRuns.find((r) => r.id === id)
-      if (row && !isTerminalRun(row.status)) {
-        seenActiveRef.current.add(id)
-        continue
-      }
-      const terminal = row != null && isTerminalRun(row.status)
-      const gone = row == null && seenActiveRef.current.has(id)
-      if (!terminal && !gone) continue
-      handledRunRef.current.add(id)
-      anySettled = true
-    }
-    if (!anySettled) return
-    qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
-    qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    setAwaitingResume(true)
-  }, [runMonitors, activeRuns, qc, sessionId])
-
-  // Live pickup for a subagent monitor: MonitorCard's own useSubagentTurn calls
-  // this once the child's turn settles, the same trigger the run settle effect
-  // above uses, reusing the same resume-poll machinery.
-  const handleSubagentSettled = useCallback(() => {
-    qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-    setAwaitingResume(true)
-  }, [qc, sessionId])
-
-  // Live pickup for a task monitor (a workflow clone): nothing else polls
-  // the sessions list, so re-read it while one is armed, and treat an armed
-  // monitor dropping out of it as settled, the same trigger as a run settle.
-  useEffect(() => {
-    if (taskMonitorIds.length === 0) return
-    const timer = setInterval(
-      () => qc.invalidateQueries({ queryKey: keys.agentSessions() }),
-      TASK_MONITOR_POLL_MS,
-    )
-    return () => clearInterval(timer)
-  }, [taskMonitorIds.length, qc])
-  useEffect(() => {
-    if (!sessions) return
-    const armed = new Set(taskMonitorIds)
-    const settled = [...seenTaskMonitorsRef.current].some((id) => !armed.has(id))
-    seenTaskMonitorsRef.current = armed
-    if (!settled) return
-    if (projectId) qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
-    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-    setAwaitingResume(true)
-  }, [sessions, taskMonitorIds, qc, sessionId, projectId])
-
-  // The settle above races the server's not-yet-committed resume turn, so poll
-  // the messages until it arrives (the resume effect then arms it) or give up.
-  useEffect(() => {
-    if (!awaitingResume) return
-    if (liveMessageId) {
-      setAwaitingResume(false)
-      return
-    }
-    let attempts = 0
-    const timer = setInterval(() => {
-      attempts += 1
-      void refetch()
-      if (attempts >= RESUME_POLL_ATTEMPTS) setAwaitingResume(false)
-    }, RESUME_POLL_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [awaitingResume, liveMessageId, refetch])
-
-  // A run dispatched mid-turn should surface as a pending session at once, so the
-  // monitor card appears without waiting on the sessions poll.
-  useEffect(() => {
-    runDispatchCountRef.current = 0
-    cloneCountRef.current = 0
-    changeCardCountRef.current = 0
-  }, [liveMessageId])
-  useEffect(() => {
-    const count = turn.parts.filter(
-      (p) => p.type === "tool-call" && RUN_DISPATCH_TOOLS.has(p.name) && p.summary !== "",
-    ).length
-    if (count > runDispatchCountRef.current) {
-      runDispatchCountRef.current = count
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    }
-  }, [turn.parts, qc])
-  // A clone queued mid-turn flips the workflow status to cloning, whose own
-  // poll then tracks it to ready, and arms a task monitor on the session.
-  useEffect(() => {
-    const count = turn.parts.filter(
-      (p) => p.type === "tool-call" && p.name === "clone_workflow" && p.summary !== "",
-    ).length
-    if (count > cloneCountRef.current) {
-      cloneCountRef.current = count
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      if (projectId) qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
-    }
-  }, [turn.parts, qc, projectId])
-  // A change card means the turn touched the tree, so the project's diff and
-  // workdir views are stale and refetch.
-  useEffect(() => {
-    if (!projectId) return
-    const count = turn.parts.filter((p) => p.type === "change-card").length
-    if (count > changeCardCountRef.current) {
-      changeCardCountRef.current = count
-      qc.invalidateQueries({ queryKey: ["project", projectId, "diff"] })
-      qc.invalidateQueries({ queryKey: ["project", projectId, "workdir"] })
-    }
-  }, [turn.parts, qc, projectId])
+    qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+    // One call refreshes messages and sequences the clear - invalidateQueries
+    // already refetches this active query, so a second explicit refetch()
+    // right after would race it into issuing a duplicate request.
+    qc
+      .invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      .then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
+  }, [turn.status, turn.error, liveMessageId, qc, sessionId])
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
@@ -417,13 +277,7 @@ export function ChatPane({
         </Conversation>
       </PlotDataProvider>
       <div className="px-6 pb-4">
-        {!streaming && (
-          <MonitorCard
-            monitors={monitors}
-            sessionId={sessionId}
-            onSubagentSettled={handleSubagentSettled}
-          />
-        )}
+        {!streaming && <MonitorCard monitors={monitors} sessionId={sessionId} ctx={toolEffectCtx} />}
         {composer}
       </div>
     </div>

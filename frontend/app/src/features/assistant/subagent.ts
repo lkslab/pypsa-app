@@ -5,10 +5,12 @@
  * The monitor row, the dispatch chip and the child transcript view all read
  * through this instead of re-deriving it.
  */
-import { useEffect, useRef } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
-import { useAgentMessages } from "@/lib/api/queries"
+import { keys, useAgentMessages, useAgentSession } from "@/lib/api/queries"
+import type { ToolEffectContext } from "./tool-effects"
 
 /** Phase 1's SubagentEnvelope shape, replayed on the subagent-ref and output parts. */
 export interface SubagentEnvelope {
@@ -72,29 +74,28 @@ export interface SubagentTurnState {
 }
 
 /**
- * A child session's own turn, mirroring ChatPane's live/persisted handover:
- * arms `useAgentTurn` on the newest streaming message and refetches once the
- * stream settles. `onSettled` fires exactly once per settled message id, ref-
- * guarded the same way ChatPane's `finishedRef` is - and once more, ref-
- * guarded per session id, when the hook mounts against a child whose messages
- * are already terminal (a remounted monitor row whose stream this instance
- * never observed), so a caller's awaitingResume still gets poked.
+ * A child session's own turn, mirroring ChatPane's live/persisted handover.
+ * Its live turn is discovered the same way ChatPane's is: the child session's
+ * own `live_message_id`, never a scan of its messages. `ctx`, when given,
+ * lets the child's own tool calls refresh the same views a top-level turn's
+ * would (passed straight through to `useAgentTurn`).
  */
-export function useSubagentTurn(sessionId: string | null, onSettled?: () => void): SubagentTurnState {
-  const { data: messages, refetch, isError: messagesError } = useAgentMessages(sessionId ?? undefined)
-  const streamingMessage = messages?.findLast((m) => m.status === "streaming")
-  const liveMessageId = streamingMessage?.id ?? null
-  const turn = useAgentTurn(sessionId, liveMessageId)
+export function useSubagentTurn(sessionId: string | null, ctx?: ToolEffectContext): SubagentTurnState {
+  const qc = useQueryClient()
+  const { data: messages, isError: messagesError } = useAgentMessages(sessionId ?? undefined)
+  const { data: session } = useAgentSession(sessionId ?? undefined)
+  const liveMessageId = session?.live_message_id ?? null
+  const turn = useAgentTurn(sessionId, liveMessageId, ctx)
 
-  const settledRef = useRef<Set<string>>(new Set())
+  // The stream itself observes the child's own turn ending live, so no poll
+  // is needed here - just refresh its messages (the transcript handover) and
+  // its own session detail (clearing live_message_id) once it settles.
   useEffect(() => {
-    if (!liveMessageId) return
+    if (!sessionId || !liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
-    if (settledRef.current.has(liveMessageId)) return
-    settledRef.current.add(liveMessageId)
-    void refetch()
-    onSettled?.()
-  }, [turn.status, liveMessageId, refetch, onSettled])
+    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+  }, [turn.status, liveMessageId, sessionId, qc])
 
   // useAgentTurn keeps its last parts around once messageId goes null, so
   // gate on liveMessageId rather than turn.parts alone - otherwise a settled
@@ -107,7 +108,7 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
   const outputPart = lastAssistant?.parts.parts?.findLast((p) => p.type === "output")
   const envelope = outputPart?.type === "output" ? parseEnvelope(outputPart.envelope) : null
 
-  const anyStreaming = messages?.some((m) => m.status === "streaming") ?? false
+  const anyStreaming = liveMessageId != null || (messages?.some((m) => m.status === "streaming") ?? false)
   const failed =
     (lastAssistant != null &&
       (lastAssistant.status === "error" ||
@@ -115,26 +116,6 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
         lastAssistant.status === "cancelled")) ||
     envelope?.error != null
   const phase: SubagentTurnState["phase"] = anyStreaming ? "running" : failed ? "failed" : "finished"
-
-  // Tracks whether this hook instance ever saw a live message, so the
-  // mount-terminal effect below only fires for a child it never watched
-  // running - a child that did run through to settle here is already
-  // covered by the settledRef effect above, and firing both would double-count.
-  const everRunningRef = useRef(false)
-  useEffect(() => {
-    if (liveMessageId) everRunningRef.current = true
-  }, [liveMessageId])
-
-  const mountTerminalRef = useRef<Set<string>>(new Set())
-  useEffect(() => {
-    if (!sessionId) return
-    if (!messages || messages.length === 0) return
-    if (phase === "running") return
-    if (everRunningRef.current) return
-    if (mountTerminalRef.current.has(sessionId)) return
-    mountTerminalRef.current.add(sessionId)
-    onSettled?.()
-  }, [sessionId, messages, phase, onSettled])
 
   return {
     messages,

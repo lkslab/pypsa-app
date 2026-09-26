@@ -14,7 +14,6 @@ import type { components } from "@/lib/api/schema"
 import {
   LIST_META,
   ME,
-  recordInvalidations,
   RUN,
   stubClipboard,
   stubFetch,
@@ -98,8 +97,12 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
+  monitors: [],
+  live_message_id: null,
   ...over,
 })
+
+const SESSION_PATH = "/api/v1/agent/sessions/s1"
 
 const setup = ({
   messages = [],
@@ -114,7 +117,16 @@ const setup = ({
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
-  http.route("/api/v1/agent/sessions/", sessions ?? [session()])
+  // `sessions` historically held the whole list; every caller passes at most
+  // one entry for "s1" (or none, meaning the default). The session-detail
+  // route - not the list - is what ChatPane itself reads. Absent an explicit
+  // `sessions` override, default `live_message_id` to a streaming fixture
+  // message already in `messages` - this pane discovers its live turn through
+  // the session, never by scanning messages itself, so a caller putting a
+  // "streaming" message in the fixture still needs the session to say so.
+  const defaultLiveId = messages.find((m) => m.role === "assistant" && m.status === "streaming")?.id ?? null
+  const current = sessions?.find((s) => s.id === "s1") ?? sessions?.[0] ?? session({ live_message_id: defaultLiveId })
+  http.route(SESSION_PATH, current, 200)
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   http.route(MESSAGES_PATH, messages, 200)
 
@@ -390,35 +402,10 @@ describe("ChatPane live turn", () => {
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
   })
 
-  it("invalidates sessions once a dispatch tool call gains a summary", async () => {
-    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "snakemake", args: {} }]]
-    const { client } = setup({ messages: [streamingMessage] })
-
-    const invalidated = recordInvalidations(client)
-    await screen.findByText("Tools used (1)")
-    act(() =>
-      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "queued run-1" }),
-    )
-
-    await waitFor(() => {
-      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
-    })
-  })
-
-  it("invalidates the workflow status once a clone tool call gains a summary", async () => {
-    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "clone_workflow", args: {} }]]
-    const { client } = setup({ messages: [streamingMessage] })
-
-    const invalidated = recordInvalidations(client)
-    await screen.findByText("Tools used (1)")
-    act(() =>
-      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "cloning" }),
-    )
-
-    await waitFor(() => {
-      expect(invalidated).toContainEqual(["projects", "p1", "workflow"])
-    })
-  })
+  // Which keys a dispatch/clone tool call invalidates is the tool-effects
+  // table's own concern, covered row by row in agent-stream.test.tsx; this
+  // pane only needs to plumb a ctx through, which the regression coverage
+  // under "ChatPane waiting on monitors" below exercises end to end.
 })
 
 describe("ChatPane figures", () => {
@@ -975,8 +962,6 @@ describe("ChatPane model selector", () => {
   })
 })
 
-const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }]
-
 type Monitor = components["schemas"]["MonitorResponse"]
 
 const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
@@ -1012,6 +997,9 @@ const subagentMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   child_session_id: "child-1",
   ...over,
 })
+
+const CHILD_SESSION_PATH = "/api/v1/agent/sessions/child-1"
+const CHILD_MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
 
 describe("ChatPane waiting on monitors", () => {
   const withRunMonitor = {
@@ -1091,114 +1079,126 @@ describe("ChatPane waiting on monitors", () => {
     expect(screen.queryByText("Import network")).toBeNull()
   })
 
-  it("invalidates messages and sessions exactly once when the run monitor's run settles", async () => {
-    const { client } = setup(withRunMonitor)
-    await screen.findByRole("link")
-
-    const invalidated = recordInvalidations(client)
-    // The run reaches a terminal status in the polled list.
-    http.route("/api/v1/runs/", {
-      data: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
-      meta: LIST_META,
-    })
-    act(() => {
-      client.setQueryData(RUNS_KEY, {
-        data: [{ id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
-        meta: {},
-      })
+  it("shows a fired run monitor's real status on the pending card", async () => {
+    setup({
+      sessions: [session({ monitors: [runMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
+      runs: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
     })
 
-    await waitFor(() => {
-      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
-      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
-    })
+    expect(await screen.findByText("Completed")).toBeInTheDocument()
   })
 
-  it("polls sessions while a task monitor is armed and picks up its settle", async () => {
-    const { client } = setup({ sessions: [session({ monitors: [taskMonitor()] })] })
+  it("shows a fired task monitor as done on the pending card", async () => {
+    setup({
+      sessions: [session({ monitors: [taskMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
+    })
+
+    expect(await screen.findByText("Done")).toBeInTheDocument()
+  })
+
+  it(
+    "polls the session detail until a resume turn's live_message_id appears, with no prior runs seen, then attaches",
+    async () => {
+      // The regression this guards: a run dispatched mid-turn used to be missed
+      // when its own run never showed up in the polled runs list at all. Now
+      // settling is discovered purely off this session's own detail, with the
+      // runs list left empty throughout.
+      setup({ sessions: [session({ monitors: [runMonitor()] })], runs: [] })
+      await screen.findByText("cfg.yaml")
+
+      http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-1" }), 200)
+
+      await waitFor(
+        () =>
+          expect(
+            ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-1")),
+          ).toBe(true),
+        { timeout: 4000 },
+      )
+    },
+  )
+
+  it("picks up a task monitor's settle through the same session poll", async () => {
+    setup({ sessions: [session({ monitors: [taskMonitor()] })] })
     await screen.findByText("Import network")
 
-    const invalidated = recordInvalidations(client)
-    // The tick loop settles the monitor, so the next poll no longer lists it.
-    http.route("/api/v1/agent/sessions/", [session({ monitors: [] })])
+    http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)
 
     await waitFor(
-      () => {
-        expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
-        expect(invalidated.some((k) => k[0] === "projects" && k[2] === "workflow")).toBe(true)
-      },
+      () =>
+        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-2"))).toBe(
+          true,
+        ),
       { timeout: 4000 },
     )
   })
 
-  it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
-    const { client } = setup({
-      sessions: [session({ monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2" })] })],
-      runs: [
-        { ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" },
-        { ...RUN, id: "run-2", status: "RUNNING" as const, configfile: "cfg2.yaml" },
-      ],
-    })
-    await screen.findByText(/waiting on 2 runs/i)
+  it("picks up a subagent monitor's settle through the same session poll", async () => {
+    http.route(CHILD_MESSAGES_PATH, [], 200)
+    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+    await screen.findByText("Investigate solar capacity")
 
-    const invalidated = recordInvalidations(client)
-    // Both runs reach a terminal status in the same polled list update.
-    http.route("/api/v1/runs/", {
-      data: [
-        { ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
-        { ...RUN, id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
-      ],
-      meta: LIST_META,
-    })
-    act(() => {
-      client.setQueryData(RUNS_KEY, {
-        data: [
-          { id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
-          { id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
-        ],
-        meta: {},
-      })
-    })
+    http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-3" }), 200)
 
-    await waitFor(() => {
-      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
-      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    await waitFor(
+      () =>
+        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-3"))).toBe(
+          true,
+        ),
+      { timeout: 4000 },
+    )
+  })
+
+  it("polls nothing when a session carries no monitors and nothing is streaming", async () => {
+    setup({ sessions: [session({ monitors: [] })] })
+    await screen.findByPlaceholderText(/ask/i)
+
+    const before = http.requests.filter((r) => r.path === SESSION_PATH).length
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before)
+  })
+
+  it("attaches on load through the session's live_message_id alone, with no message scan", async () => {
+    // No streaming message in the fixture at all - if this attached, it can
+    // only be reading the session's own field.
+    setup({ sessions: [session({ live_message_id: "m2" })], messages: [] })
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(ScriptedEventSource.instances[0].url).toContain("message=m2")
+  })
+
+  it("backs the session poll off from 2s to 10s once a pending monitor has sat over a minute", async () => {
+    vi.useFakeTimers()
+    const pending = runMonitor({ state: "fired", settled_at: "2020-01-01T00:00:00Z" })
+    setup({
+      sessions: [session({ monitors: [pending] })],
+      runs: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
     })
+    // Let the mount fetch (and its effects) settle before counting requests.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const before = http.requests.filter((r) => r.path === SESSION_PATH).length
+
+    // Nothing yet at the point a 2s cadence would have already polled again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000)
+    })
+    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before)
+
+    // Exactly one more poll once the 10s mark is crossed.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000)
+    })
+    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before + 1)
+
+    vi.useRealTimers()
   })
 })
-
-describe("ChatPane report binding", () => {
-  it("invalidates the bound report's query when a turn on a bound session settles", async () => {
-    const { client } = setup({
-      messages: [streamingMessage],
-      sessions: [session({ report_id: "r7" })],
-    })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    const invalidated = recordInvalidations(client)
-    act(() => ScriptedEventSource.instances[0].emit("done"))
-
-    await waitFor(() => {
-      expect(invalidated.some((k) => k[0] === "report" && k[1] === "r7")).toBe(true)
-    })
-  })
-
-  it("invalidates no report query when the session carries no bound report", async () => {
-    const { client } = setup({ messages: [streamingMessage], sessions: [session()] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    const invalidated = recordInvalidations(client)
-    act(() => ScriptedEventSource.instances[0].emit("done"))
-
-    await waitFor(() => expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true))
-    expect(invalidated.some((k) => k[0] === "report")).toBe(false)
-  })
-})
-
-const CHILD_MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
 
 describe("ChatPane subagent monitor", () => {
   it("shows the subagent's name and current tool once the stream reports one, no status badge", async () => {
+    http.route(CHILD_SESSION_PATH, { ...session({ id: "child-1" }), live_message_id: "c1" }, 200)
     http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
     ScriptedEventSource.script = [["tool-call", { id: "t1", name: "list_networks", args: {} }]]
     setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
@@ -1211,6 +1211,7 @@ describe("ChatPane subagent monitor", () => {
 
   it("opens the child session in the workspace layout store when clicked", async () => {
     useTabStore.getState().setActiveProject("p1")
+    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
     http.route(CHILD_MESSAGES_PATH, [])
     setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
 
@@ -1220,19 +1221,22 @@ describe("ChatPane subagent monitor", () => {
     expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
   })
 
-  it("invalidates sessions and the parent's messages once the child settles", async () => {
-    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
-    ScriptedEventSource.script = [["done"]]
-    const { client } = setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
-
-    const invalidated = recordInvalidations(client)
-    await waitFor(() => {
-      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
-      expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true)
+  it("shows a fired subagent monitor's settled status on the pending card", async () => {
+    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
+    http.route(CHILD_MESSAGES_PATH, [], 200)
+    setup({
+      sessions: [
+        session({
+          monitors: [subagentMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })],
+        }),
+      ],
     })
+
+    expect(await screen.findByText("Done")).toBeInTheDocument()
   })
 
   it("adds a subagent clause to the summary, after runs and tasks", async () => {
+    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
     http.route(CHILD_MESSAGES_PATH, [])
     setup({
       sessions: [session({ monitors: [runMonitor(), taskMonitor(), subagentMonitor()] })],

@@ -4,9 +4,16 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
+import { toolEffectKeys, type ToolEffectContext } from "@/features/assistant"
 import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
+
+/** Invalidates every key in the list. Shared by the tool-effects table and
+ * the custom-figure event, so both stale caches the same way. */
+function invalidateAll(keyList: readonly (readonly unknown[])[]) {
+  for (const key of keyList) void queryClient.invalidateQueries({ queryKey: key })
+}
 
 const MAX_RECONNECTS = 5
 
@@ -32,7 +39,11 @@ function friendlyError(message: string): string {
   return m
 }
 
-export function useAgentTurn(sessionId: string | null, messageId: string | null) {
+export function useAgentTurn(
+  sessionId: string | null,
+  messageId: string | null,
+  ctx?: ToolEffectContext,
+) {
   const [parts, setParts] = useState<MessagePart[]>([])
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
   const [usage, setUsage] = useState<AgentUsage | null>(null)
@@ -40,6 +51,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
   // Events land faster than a render is worth, so they fold into a ref and the
   // flush timer publishes a fresh array.
   const partsRef = useRef<MessagePart[]>([])
+  // Read inside the stream effect without tearing the connection down when a
+  // caller hands in a fresh object identity every render.
+  const ctxRef = useRef(ctx)
+  ctxRef.current = ctx
 
   useEffect(() => {
     if (!sessionId || !messageId) {
@@ -51,6 +66,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     setUsage(null)
     setError(null)
     setStatus("streaming")
+    // One fired set per message id, deliberately not cleared in `onopen`: a
+    // reconnect replays the whole buffer from the top, and a tool-result this
+    // client already applied the table for must not re-fire it.
+    const firedToolIds = new Set<string>()
 
     const source = new EventSource(
       `/api/v1/agent/sessions/${sessionId}/events?message=${messageId}`,
@@ -114,14 +133,17 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     source.addEventListener("tool-result", (e) => {
       const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
       if (!data) return
-      partsRef.current = partsRef.current.map((part) =>
-        part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
-      )
-      // save_report just wrote the session's report (markdown, maybe its name):
-      // refetch any open editor and the report chip, whose useReport has a 60s
-      // staleTime. No id rides the summary, so the whole report prefix invalidates.
-      if (data.name === "save_report") {
-        void queryClient.invalidateQueries({ queryKey: keys.reportRoot() })
+      let toolName = data.name
+      partsRef.current = partsRef.current.map((part) => {
+        if (part.type !== "tool-call" || part.id !== data.id) return part
+        toolName ??= part.name
+        return { ...part, summary: data.summary }
+      })
+      // Apply the tool-effects table once per call id: a reconnect replays the
+      // whole buffer, including tool-results this client already handled.
+      if (toolName && ctxRef.current && !firedToolIds.has(data.id)) {
+        firedToolIds.add(data.id)
+        invalidateAll(toolEffectKeys(toolName, ctxRef.current))
       }
       dirty = true
     })
@@ -176,12 +198,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       // `projectFigures` (the picker's list) is a separate key and gets its
       // own invalidation, since a new or regenerated bundle changes what that
       // list shows.
-      void queryClient.invalidateQueries({
-        queryKey: keys.projectFigure(data.project_id, data.figure_id),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.projectFigures(data.project_id),
-      })
+      invalidateAll([keys.projectFigure(data.project_id, data.figure_id), keys.projectFigures(data.project_id)])
       dirty = true
     })
     source.addEventListener("usage", (e) => {

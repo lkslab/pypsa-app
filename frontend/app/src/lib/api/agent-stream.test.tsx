@@ -6,6 +6,7 @@
  */
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ToolEffectContext } from "@/features/assistant"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 import { useAgentTurn } from "./agent-stream"
@@ -242,47 +243,115 @@ describe("useAgentTurn", () => {
     invalidateSpy.mockRestore()
   })
 
-  it("invalidates the report cache when a save_report tool call settles", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
+  describe("tool-effects table", () => {
+    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
 
-    act(() => {
-      source.emitOpen()
-      source.emit("tool-call", { id: "t1", name: "save_report", args: { name: "Renamed", markdown: "# Hi" } })
-      source.emit("tool-result", { id: "t1", name: "save_report", summary: '{"report_id": "r1", "name": "Renamed"}' })
-      vi.advanceTimersByTime(200)
+    /** Streams one tool-call/tool-result pair for `name` and returns every key
+     * `invalidateQueries` was called with, as plain arrays for `toEqual`. */
+    function fireTool(name: string, extraCtx: Partial<ToolEffectContext> = {}) {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1", { ...ctx, ...extraCtx }))
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name, args: {} })
+        source.emit("tool-result", { id: "t1", name, summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+
+      const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
+      invalidateSpy.mockRestore()
+      return calls
+    }
+
+    it("invalidates runs, admin runs and this session for a run-dispatch tool", () => {
+      expect(fireTool("snakemake")).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1")])
     })
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
-    expect(result.current.parts).toEqual([
-      {
-        type: "tool-call",
-        id: "t1",
-        name: "save_report",
-        args: { name: "Renamed", markdown: "# Hi" },
-        summary: '{"report_id": "r1", "name": "Renamed"}',
-      },
-    ])
-    invalidateSpy.mockRestore()
-  })
-
-  it("does not invalidate the report cache for an unrelated tool call", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
-      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      vi.advanceTimersByTime(200)
+    it("invalidates the workflow status and this session for clone_workflow", () => {
+      expect(fireTool("clone_workflow")).toEqual([keys.workflowStatus("p1"), keys.agentSession("s1")])
     })
 
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
-    invalidateSpy.mockRestore()
+    it("invalidates the project's whole workdir for write_file and edit_file", () => {
+      expect(fireTool("write_file")).toEqual([keys.projectWorkdirRoot("p1")])
+      expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
+    })
+
+    it("invalidates the bound report when save_report settles on a bound session", () => {
+      expect(fireTool("save_report")).toEqual([keys.report("r1")])
+    })
+
+    it("invalidates the report root when write_artifact settles on an unbound session", () => {
+      expect(fireTool("write_artifact", { boundReportId: null })).toEqual([keys.reportRoot()])
+    })
+
+    it("invalidates the project's figure list for create_figure, regenerate_figure and attach_figure", () => {
+      expect(fireTool("create_figure")).toEqual([keys.projectFigures("p1")])
+      expect(fireTool("regenerate_figure")).toEqual([keys.projectFigures("p1")])
+      expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
+    })
+
+    it("invalidates both network lists for promote_network", () => {
+      expect(fireTool("promote_network")).toEqual([keys.networks(), keys.adminNetworks()])
+    })
+
+    it("invalidates this session for activate_skill and monitor", () => {
+      expect(fireTool("activate_skill")).toEqual([keys.agentSession("s1")])
+      expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
+    })
+
+    it("invalidates nothing for an unknown tool name", () => {
+      expect(fireTool("list_networks")).toEqual([])
+    })
+
+    it("invalidates nothing without a ctx", () => {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1"))
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "snakemake", args: {} })
+        source.emit("tool-result", { id: "t1", name: "snakemake", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      invalidateSpy.mockRestore()
+    })
+
+    it("applies a tool-result's row only once when a reconnect replays the same buffer", () => {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1", ctx))
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
+        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+        keys.networks(),
+        keys.adminNetworks(),
+      ])
+      invalidateSpy.mockClear()
+
+      // A reconnect replays the whole buffer from the top - the fired-ids set
+      // survives `onopen`, so the same call id must not invalidate again.
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
+        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      invalidateSpy.mockRestore()
+    })
   })
 
   it("patches each tool call's summary by id when results arrive out of order", () => {

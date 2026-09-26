@@ -22,7 +22,7 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
   const child = useAgentSession(sessionId)
   const parent = useAgentSession(child.data?.parent_session_id ?? undefined)
   const cancel = useCancelAgentSession(sessionId)
-  const turn = useSubagentTurn(sessionId)
+  const turn = useSubagentTurn(sessionId, { sessionId, projectId })
   useTick(turn.phase === "running")
 
   // The parent may have been deleted (cascading the child with it) between

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ListChecks, Loader2, Play, Workflow } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, ListChecks, Loader2, Play, Workflow } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { EmbedCard } from "@/components/embed-card"
@@ -12,24 +12,37 @@ import { useTick } from "@/lib/use-tick"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { useSubagentTurn } from "./subagent"
+import type { ToolEffectContext } from "./tool-effects"
 
 const ROW_CLASS = "flex items-center gap-2.5 px-2.5 py-1 text-2xs"
 
+/** A row settled (fired/expired) rather than still armed: "Done" unless the
+ * monitor timed out waiting for its subject instead of catching it fire. */
+function settledLabel(monitor: MonitorResponse): string | null {
+  if (monitor.state === "fired") return "Done"
+  if (monitor.state === "expired") return "Timed out"
+  return null
+}
+
 /**
- * The chat pane's waiting affordance while monitors are armed: a compact card
- * above the composer counting the watched runs, tasks and subagents by kind, one row each.
- * A single monitor renders as one header-less row; two or more get a collapsible
- * header. The card ticks every second so each row's elapsed clock counts up
- * live. Renders nothing when no monitors are armed.
+ * The chat pane's waiting affordance while monitors are armed or pending: a
+ * compact card above the composer counting the watched runs, tasks and
+ * subagents by kind, one row each. A single monitor renders as one
+ * header-less row; two or more get a collapsible header. The card ticks every
+ * second so each row's elapsed clock counts up live. A pending (fired/expired,
+ * not yet delivered) monitor keeps its row here, showing its settled status,
+ * until the resume turn's own chip takes over - a cleared monitor never
+ * arrives in the list, so it just disappears. Renders nothing with no
+ * monitors at all.
  */
 export function MonitorCard({
   monitors,
   sessionId,
-  onSubagentSettled,
+  ctx,
 }: {
   monitors: MonitorResponse[]
   sessionId: string
-  onSubagentSettled?: (childSessionId: string) => void
+  ctx?: ToolEffectContext
 }) {
   // Tick only while there is something to count up; with no monitors the card
   // renders null, so an interval here would spin for the pane's whole lifetime.
@@ -70,7 +83,7 @@ export function MonitorCard({
         monitors.map((m) => {
           if (m.kind === "run") return <MonitorRunRow key={m.id} monitor={m} />
           if (m.kind === "task") return <MonitorTaskRow key={m.id} monitor={m} />
-          return <MonitorSubagentRow key={m.id} monitor={m} onSettled={onSubagentSettled} />
+          return <MonitorSubagentRow key={m.id} monitor={m} ctx={ctx} />
         })}
     </EmbedCard>
   )
@@ -116,13 +129,20 @@ function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
   )
 }
 
-/** A watched task: name and elapsed only, inert. The trailing spacer keeps the
- * elapsed column aligned with the run rows' link chevron. */
+/** A watched task: name and elapsed only, inert, plus a settled indicator once
+ * the workflow clone it watches has fired or expired. The trailing spacer
+ * keeps the elapsed column aligned with the run rows' link chevron. */
 function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
+  const settled = settledLabel(monitor)
   return (
     <div className={ROW_CLASS}>
-      <ListChecks className="size-3 shrink-0 text-muted-foreground" />
+      {settled ? (
+        <Check className="size-3 shrink-0 text-success" />
+      ) : (
+        <ListChecks className="size-3 shrink-0 text-muted-foreground" />
+      )}
       <span className="min-w-0 flex-1 truncate font-medium">{monitor.name}</span>
+      {settled && <span className="shrink-0 text-muted-foreground">{settled}</span>}
       <span className="shrink-0 tabular-nums text-muted-foreground">
         {formatClock(monitor.started_at)}
       </span>
@@ -134,23 +154,18 @@ function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
 /**
  * A watched subagent row: name, the child's current tool once the stream
  * reports one, elapsed time, and a chevron. Disabled without a project or a
- * child session to open. No status badge - the tool name carries what the
- * child is doing, and clears once it settles.
+ * child session to open. No status badge while running - the tool name
+ * carries what the child is doing - but a fired/expired monitor shows its
+ * settled status in the same place, until the resume turn's own chip in the
+ * conversation takes over.
  */
-function MonitorSubagentRow({
-  monitor,
-  onSettled,
-}: {
-  monitor: MonitorResponse
-  onSettled?: (childSessionId: string) => void
-}) {
+function MonitorSubagentRow({ monitor, ctx }: { monitor: MonitorResponse; ctx?: ToolEffectContext }) {
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
   const childId = monitor.child_session_id ?? null
-  const { currentTool } = useSubagentTurn(childId, () => {
-    if (childId) onSettled?.(childId)
-  })
+  const { currentTool } = useSubagentTurn(childId, ctx)
   const canOpen = !!activeProjectId && !!childId
+  const settled = settledLabel(monitor)
 
   return (
     <button
@@ -163,7 +178,11 @@ function MonitorSubagentRow({
     >
       <Workflow className="size-3 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate font-medium">{monitor.name}</span>
-      {currentTool && <span className="shrink-0 truncate text-muted-foreground">{currentTool}</span>}
+      {settled ? (
+        <span className="shrink-0 truncate text-muted-foreground">{settled}</span>
+      ) : (
+        currentTool && <span className="shrink-0 truncate text-muted-foreground">{currentTool}</span>
+      )}
       <span className="shrink-0 tabular-nums text-muted-foreground">
         {formatClock(monitor.started_at)}
       </span>

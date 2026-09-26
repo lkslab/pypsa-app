@@ -48,13 +48,15 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
+  monitors: [],
+  live_message_id: null,
   ...over,
 })
 
 const setup = (sessionOverrides: Partial<AgentSession> = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/agent/sessions/", [session(sessionOverrides)])
+  http.route("/api/v1/agent/sessions/s1", session(sessionOverrides), 200)
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/agent/sessions/s1/messages", [], 200)
   http.route(ACTIVATE_PATH, session({ ...sessionOverrides, active_skill: "study" }))
