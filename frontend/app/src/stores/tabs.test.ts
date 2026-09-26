@@ -248,14 +248,10 @@ describe("resolveTab", () => {
 })
 
 describe("resolvePage", () => {
-  it("recognises the overview route", () => {
-    const r = resolvePage("/projects/p1/overview")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "overview" } })
-  })
-
-  it("returns null for tab routes and the bare project root", () => {
+  it("returns null for tab routes, the withdrawn overview route and the bare project root", () => {
     expect(resolvePage("/projects/p1/networks/n1")).toBeNull()
     expect(resolvePage("/projects/p1/reports/r1")).toBeNull()
+    expect(resolvePage("/projects/p1/overview")).toBeNull()
     expect(resolvePage("/projects/p1")).toBeNull()
     expect(resolvePage("/projects")).toBeNull()
     expect(resolvePage("/")).toBeNull()

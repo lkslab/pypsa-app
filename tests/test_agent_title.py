@@ -14,6 +14,7 @@ from agent.title import (
     TitleRequest,
     clean_title,
     generate_title,
+    project_title_agent,
     title_agent,
 )
 
@@ -53,6 +54,45 @@ async def test_generate_title_cleans_the_model_output() -> None:
         title = await generate_title(request)
 
     assert title == "Storage Needs"
+
+
+async def test_generate_title_defaults_to_session_kind() -> None:
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="How much storage do we need?",
+        assistant_text="It depends on the resolution.",
+    )
+
+    assert request.kind == "session"
+
+    with (
+        title_agent.override(model=TestModel(custom_output_text="Session Title")),
+        project_title_agent.override(
+            model=TestModel(custom_output_text="Project Title")
+        ),
+    ):
+        title = await generate_title(request)
+
+    assert title == "Session Title"
+
+
+async def test_generate_title_project_kind_uses_the_project_agent() -> None:
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="How much storage do we need?",
+        assistant_text="It depends on the resolution.",
+        kind="project",
+    )
+
+    with (
+        title_agent.override(model=TestModel(custom_output_text="Session Title")),
+        project_title_agent.override(
+            model=TestModel(custom_output_text='"Storage Study."')
+        ),
+    ):
+        title = await generate_title(request)
+
+    assert title == "Storage Study"
 
 
 async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:

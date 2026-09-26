@@ -15,7 +15,8 @@ figure-script guide (`create_figure`/`regenerate_figure`, exec-only) live in
 `tools.py`'s `project_instructions` instead, since those tools are visible
 whenever exec is on, study active or not. `TITLE` is the one-shot session
 title generator's instruction text (`agent.title`), unrelated to the turn
-loop above.
+loop above. `PROJECT_TITLE` is the same generator's project-title variant,
+naming the study itself rather than summarizing the opening question.
 Ported from zygon's context/CONTEXT.md and reworded around this app's own
 tools, dropping narration lines, the AskUserQuestion prohibition, the
 baseline.txt and SESSION COMPLETE sentinels, the compute-envelope gate, and
@@ -198,6 +199,12 @@ says they have what they need.
 TITLE = """\
 Write a short title for this conversation, at most six words. No quotes, no
 trailing period, in the conversation's own language.
+"""
+
+PROJECT_TITLE = """\
+Write a short study/project name, at most six words, that names the study
+rather than summarizing the question. No quotes, no trailing period, in the
+conversation's own language.
 """
 
 
