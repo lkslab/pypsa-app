@@ -1,0 +1,2104 @@
+{
+ "project": {
+  "id": "2d72c583-5a69-431d-b818-d60520bdef35",
+  "name": "Scenario: Consultant scoping",
+  "description": "Capacity-expansion tile, study skill active, two turns in: question scoped, PyPSA-Eur confirmed, geography question pending",
+  "workflow_url": null,
+  "workflow_ref": null,
+  "created_at": "2026-09-25T14:03:54.290811",
+  "updated_at": "2026-09-25T14:03:54.290818"
+ },
+ "networks": [],
+ "reports": [],
+ "sessions": [
+  {
+   "session": {
+    "id": "5eac9da6-b412-4c7e-878e-cbbfdf47fe63",
+    "project_id": "2d72c583-5a69-431d-b818-d60520bdef35",
+    "name": "Capacity expansion study",
+    "model": null,
+    "instructions": null,
+    "active_skill": "study",
+    "study_type": "capacity-expansion",
+    "subagent_name": null,
+    "report_id": null,
+    "parent_message_id": null,
+    "dispatch_call_id": null,
+    "created_at": "2026-09-26T12:34:01.638651",
+    "updated_at": "2026-09-26T12:35:23.295190"
+   },
+   "messages": [
+    {
+     "id": "44778fd4-e2ab-4eb9-84b7-190d117ee0c5",
+     "session_id": "5eac9da6-b412-4c7e-878e-cbbfdf47fe63",
+     "role": "user",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "text",
+        "text": "How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?"
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": null,
+     "output_tokens": null,
+     "model_messages": null,
+     "cache_read_tokens": null,
+     "cache_write_tokens": null,
+     "created_at": "2026-09-26T12:34:17.563115",
+     "completed_at": null
+    },
+    {
+     "id": "7b15d135-bf19-434c-93e5-7b99260448d4",
+     "session_id": "5eac9da6-b412-4c7e-878e-cbbfdf47fe63",
+     "role": "assistant",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "tool-call",
+        "id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "name": "scope_question",
+        "args": {
+         "question": "How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?",
+         "countries": [
+          "DE"
+         ],
+         "model": "pypsa-eur",
+         "carriers": [
+          "onshore wind",
+          "offshore wind",
+          "solar",
+          "storage"
+         ],
+         "sectors": [
+          "electricity"
+         ],
+         "topic_id": "capacity-expansion"
+        },
+        "summary": "{\"model\": \"pypsa-eur\", \"countries\": [\"DE\"], \"data_quality\": {\"families\": {}, \"flags\": []}, \"topic\": {\"id\": \"capacity-expansion\", \"title\": \"Capacity expansion\", \"approach\": \"The bread-and-butter applic",
+        "result": {
+         "model": "pypsa-eur",
+         "countries": [
+          "DE"
+         ],
+         "data_quality": {
+          "families": {},
+          "flags": []
+         },
+         "topic": {
+          "id": "capacity-expansion",
+          "title": "Capacity expansion",
+          "approach": "The bread-and-butter application: pypsa-eur co-optimises generation, storage and transmission on validated European data (ENTSO-E demand, OSM/TYNDP grid, powerplantmatching fleet) and offers all three foresight modes as first-class citizens \u2014 overnight snapshots, myopic chain, and true perfect-foresight during multi-period optimisation with inter-period carbon budgets. Can be power-sector only, but can cover sectors heat, transport, industry, biomass, agriculture. Constraint machinery covers the policy asks \u2014 CO2 caps and prices, carbon-budget pathways, per-country carrier limits (CCL) \u2014 and the config is schema-validated so typos fail fast. Should be run at high temporal (at least 3-hourly) resolution for accurate balancing-economics. Spatial resolution is also important.",
+          "trade_offs": [
+           "renewable-integration economics only show at fine spatial and temporal resolution (3-hourly or finer, enough nodes to see the grid); coarser runs understate the cost of renewables, so this is the dial most expansion studies protect and pay for elsewhere",
+           "penny-switching: vastly different capacity mixes can be only marginally more expensive, so a robust finding buys a sensitivity set (scenarios) rather than more detail in a single run",
+           "the shipped default is fully sector-coupled: an electricity-only question silently inherits heat, transport and industry demand unless sector.enabled is set false or the sector toggles are narrowed one by one; coupling buys the cross-sector interactions and pays in solve time and data breadth"
+          ],
+          "limitations": [
+           "BAU floors and the SAFE reserve margin need user-added config keys; they are not on by default",
+           "builds are continuous \u2014 post-discretisation is optional and iterative-only, so no lumpy investment out of the box"
+          ],
+          "version_anchor": "a6c45e5a2d926ba9a5566cba24d905cff9f89939 (2026-09-09)"
+         },
+         "carriers": [
+          {
+           "book": "generation_conversion",
+           "id": "onshore-wind",
+           "title": "Onshore wind",
+           "summary": "Land-based wind turbine generation with weather-driven hourly output and land-availability-limited expansion potential.",
+           "rungs": [
+            "L0 \u2014 enable/disable onwind or freeze it at existing capacity",
+            "L1 \u2014 stricter siting (larger setbacks, fewer land classes, lower density)",
+            "L1 \u2014 different turbine model",
+            "L1 \u2014 turbine technology improving over planning horizons (myopic)",
+            "L1 \u2014 wake or availability derating",
+            "L1 \u2014 cap or force onshore wind per country",
+            "L1 \u2014 different weather year",
+            "L3 \u2014 correct the existing fleet",
+            "L3 \u2014 custom power curve not shipped with atlite",
+            "L4 \u2014 two competing turbine classes (e.g. low-wind-speed turbines) as separate carriers",
+            "L5 \u2014 explicit setbacks from individual objects (roads, buildings, radar)"
+           ],
+           "executable": true
+          },
+          {
+           "book": "generation_conversion",
+           "id": "offshore-wind",
+           "title": "Offshore wind (fixed-bottom)",
+           "summary": "Fixed-bottom wind generation in maritime zones, split into near-shore (AC-connected) and far-shore (DC-connected) carriers with depth-, shore- distance- and shipping-lane-limited potentials and endogenous grid-connection cost adders.",
+           "rungs": [
+            "L0 \u2014 run with AC + DC fixed-bottom offshore expansion",
+            "L1 \u2014 allow deeper fixed-bottom sites / shift the AC-DC boundary",
+            "L1 \u2014 stricter shipping-lane or protected-area exclusion",
+            "L1 \u2014 different turbine or per-horizon turbine evolution",
+            "L1 \u2014 cap or force offshore wind per country",
+            "L1 \u2014 override station/connection cost assumptions",
+            "L2 \u2014 split existing offshore fleet between ac and dc",
+            "L2 \u2014 distance-independent or user-defined connection cost formula",
+            "L5 \u2014 explicit offshore grid: hubs, shared cables, meshed topology as network components"
+           ],
+           "executable": true
+          },
+          {
+           "book": "generation_conversion",
+           "id": "grid-scale-batteries",
+           "title": "Grid-scale batteries (Li-ion / LFP)",
+           "summary": "Utility-scale electrochemical battery storage attached to grid buses, optimised for power and energy capacity.",
+           "rungs": [
+            "L0 \u2014 endogenous battery buildout with free power/energy ratio (electricity workflow)",
+            "L1 \u2014 fixed-duration battery (e.g. 4h) as one investment variable",
+            "L1 \u2014 LFP as a distinct chemistry alongside generic Li-ion",
+            "L0 \u2014 include the existing battery fleet",
+            "L1 \u2014 remove batteries entirely from the electricity workflow",
+            "L1 \u2014 change battery cost assumptions",
+            "L2 \u2014 utility-scale battery in sector-coupled runs",
+            "L2 \u2014 brownfield battery vintages in myopic runs",
+            "L5 \u2014 degradation, cycle limits, SOC-dependent behaviour"
+           ],
+           "executable": true
+          }
+         ],
+         "carriers_needed": false,
+         "carrier_options": [
+          "Utility-scale solar PV"
+         ],
+         "methods": [],
+         "plain_summary": "The model can determine Germany\u2019s least-cost 2040 mix by co-optimising wind, solar, storage and transmission while enforcing a climate-neutral power-sector emissions constraint. It can report required capacities and total system cost, and should use electricity-only scope with fine temporal and spatial resolution so balancing and grid costs are represented accurately.",
+         "alternatives": []
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_3vnLV8GLkwFVHc5Nav4DNEhL",
+        "name": "get_topic_card",
+        "args": {
+         "topic_id": "capacity-expansion"
+        },
+        "summary": "{\"approach\": \"The bread-and-butter application: pypsa-eur co-optimises generation, storage and transmission on validated European data (ENTSO-E demand, OSM/TYNDP grid, powerplantmatching fleet) and of",
+        "agent": "scoper",
+        "parent_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "result": {
+         "approach": "The bread-and-butter application: pypsa-eur co-optimises generation, storage and transmission on validated European data (ENTSO-E demand, OSM/TYNDP grid, powerplantmatching fleet) and offers all three foresight modes as first-class citizens \u2014 overnight snapshots, myopic chain, and true perfect-foresight during multi-period optimisation with inter-period carbon budgets. Can be power-sector only, but can cover sectors heat, transport, industry, biomass, agriculture. Constraint machinery covers the policy asks \u2014 CO2 caps and prices, carbon-budget pathways, per-country carrier limits (CCL) \u2014 and the config is schema-validated so typos fail fast. Should be run at high temporal (at least 3-hourly) resolution for accurate balancing-economics. Spatial resolution is also important.",
+         "trade_offs": [
+          "renewable-integration economics only show at fine spatial and temporal resolution (3-hourly or finer, enough nodes to see the grid); coarser runs understate the cost of renewables, so this is the dial most expansion studies protect and pay for elsewhere",
+          "penny-switching: vastly different capacity mixes can be only marginally more expensive, so a robust finding buys a sensitivity set (scenarios) rather than more detail in a single run",
+          "the shipped default is fully sector-coupled: an electricity-only question silently inherits heat, transport and industry demand unless sector.enabled is set false or the sector toggles are narrowed one by one; coupling buys the cross-sector interactions and pays in solve time and data breadth"
+         ],
+         "limitations": [
+          "BAU floors and the SAFE reserve margin need user-added config keys; they are not on by default",
+          "builds are continuous \u2014 post-discretisation is optional and iterative-only, so no lumpy investment out of the box"
+         ],
+         "id": "capacity-expansion",
+         "title": "Capacity expansion",
+         "question": "What generation, storage, and grid mix meets demand at least cost under policy constraints \u2014 the canonical IRP/master-plan question every planner, regulator, and development bank asks, for any country and target year.\n",
+         "when_to_use": [
+          "least-cost generation mix for [country] by/in [year]",
+          "integrated resource plan / power development plan",
+          "how much solar/wind/storage/gas should we build",
+          "system cost under emissions target",
+          "greenfield vs brownfield expansion study"
+         ],
+         "methods": [
+          {
+           "id": "co2-budget",
+           "role": "how the emissions target enters the model and what the shipped default already caps \u2014 the consultant settles emissions_target against this card, never a share"
+          },
+          {
+           "id": "existing-fleet",
+           "role": "which pre-built capacity the optimiser sees \u2014 the greenfield/brownfield starting point, and the first thing to check when a mix looks wrong"
+          },
+          {
+           "id": "pathway-myopic",
+           "role": "sequential horizons with capacity carry-over \u2014 answers WHEN capacity gets built and what retires, not just the end state"
+          },
+          {
+           "id": "multi-scenario",
+           "role": "the guideline's scenario dimension \u2014 repeat the with/without pair across demand/CO2 variants with harmonised collection to show the case holds beyond one future"
+          }
+         ],
+         "defaults": [
+          {
+           "aspect": "overnight-foresight",
+           "is": "one target year, all capacity decided at once against that year's costs \u2014 the shipped config default (foresight: overnight)",
+           "note": "no method spec because there is nothing to change, so there is nothing to cite. Reach for a pathway method only when the question is about timing; an end-state mix does not need one."
+          },
+          {
+           "aspect": "sector-coupling",
+           "is": "every sector on \u2014 sector.enabled and the transport, heating, biomass, industry, shipping, aviation, agriculture and fossil_fuels toggles are all true in the shipped config",
+           "note": "the sector scope is a settled decision, never a default to fall into: power only is sector.enabled false, a subset switches the toggles off one by one. The emissions cap counts whatever sectors are in, but its 1990 baseline follows the transport, heating, industry and agriculture toggles, not sector.enabled \u2014 a power-only run with those toggles left true is capped against economy-wide 1990 emissions (see the co2-budget method card)"
+          }
+         ],
+         "plots": [],
+         "version_anchor": {
+          "ref": "a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+          "date": "2026-09-09"
+         }
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_ZpCV1VV8dlY49tK31oasomCq",
+        "name": "list_carriers",
+        "args": {},
+        "summary": "{\"generation_conversion\": [{\"id\": \"advanced-biofuels\", \"title\": \"Advanced biofuels (BtL, electrobiofuels, BioSNG, bioH2, biogas upgrading)\"}, {\"id\": \"air-source-heat-pumps\", \"title\": \"Air-source heat ",
+        "agent": "scoper",
+        "parent_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "result": {
+         "generation_conversion": [
+          {
+           "id": "advanced-biofuels",
+           "title": "Advanced biofuels (BtL, electrobiofuels, BioSNG, bioH2, biogas upgrading)"
+          },
+          {
+           "id": "air-source-heat-pumps",
+           "title": "Air-source heat pumps"
+          },
+          {
+           "id": "allam-cycle",
+           "title": "Allam cycle gas power plant (oxy-fuel with inherent CO2 capture)"
+          },
+          {
+           "id": "ammonia-ships",
+           "title": "Ammonia-fuelled ships"
+          },
+          {
+           "id": "aquifer-thermal-storage",
+           "title": "Aquifer thermal energy storage (ATES)"
+          },
+          {
+           "id": "battery-electric-cars",
+           "title": "Battery electric cars (passenger EVs)"
+          },
+          {
+           "id": "beccs",
+           "title": "Bioenergy with CCS (BECCS)"
+          },
+          {
+           "id": "behind-the-meter-der",
+           "title": "Behind-the-meter DER"
+          },
+          {
+           "id": "biochar",
+           "title": "Biochar"
+          },
+          {
+           "id": "biogas-anaerobic-digestion",
+           "title": "Biogas / anaerobic digestion"
+          },
+          {
+           "id": "biomass-bioenergy",
+           "title": "Biomass / bioenergy (umbrella)"
+          },
+          {
+           "id": "biomass-to-methanol",
+           "title": "Biomass to methanol (with and without carbon capture)"
+          },
+          {
+           "id": "blue-hydrogen",
+           "title": "Blue hydrogen (steam methane reforming with CCS)"
+          },
+          {
+           "id": "building-retrofit",
+           "title": "Building retrofit (insulation)"
+          },
+          {
+           "id": "catenary-trucks",
+           "title": "Catenary trucks (electric road systems / eHighways)"
+          },
+          {
+           "id": "clean-cookstoves",
+           "title": "Clean cookstoves"
+          },
+          {
+           "id": "co2-transport-and-sequestration",
+           "title": "CO2 transport, storage and sequestration (carbon management layer)"
+          },
+          {
+           "id": "coal-power-plants",
+           "title": "Coal and lignite power plants"
+          },
+          {
+           "id": "combined-heat-and-power",
+           "title": "Combined heat and power (CHP) plants"
+          },
+          {
+           "id": "compressed-air-storage",
+           "title": "Compressed-air storage (CAES)"
+          },
+          {
+           "id": "concentrated-solar-power",
+           "title": "Concentrated solar power (CSP)"
+          },
+          {
+           "id": "conventional-hydropower",
+           "title": "Conventional hydropower"
+          },
+          {
+           "id": "conventional-nuclear",
+           "title": "Conventional nuclear"
+          },
+          {
+           "id": "desalination-flexible-load",
+           "title": "Desalination (flexible load)"
+          },
+          {
+           "id": "direct-air-capture",
+           "title": "Direct air capture (DACCS)"
+          },
+          {
+           "id": "district-heating",
+           "title": "District heating"
+          },
+          {
+           "id": "dynamic-line-rating-facts",
+           "title": "Dynamic line rating / FACTS"
+          },
+          {
+           "id": "e-diesel-fischer-tropsch",
+           "title": "E-diesel / Fischer-Tropsch synthetic fuels"
+          },
+          {
+           "id": "e-kerosene-saf",
+           "title": "E-kerosene / sustainable aviation fuel (SAF)"
+          },
+          {
+           "id": "e-methanol",
+           "title": "E-methanol (power/H2 + CO2 methanol synthesis)"
+          },
+          {
+           "id": "e-sng",
+           "title": "E-SNG / synthetic methane (Sabatier methanation)"
+          },
+          {
+           "id": "electric-arc-furnace",
+           "title": "Electric arc furnace (EAF) steel"
+          },
+          {
+           "id": "electric-boilers",
+           "title": "Electric boilers"
+          },
+          {
+           "id": "electric-buses",
+           "title": "Electric buses"
+          },
+          {
+           "id": "electric-cooking",
+           "title": "Induction / electric cooking"
+          },
+          {
+           "id": "electric-farm-machinery",
+           "title": "Electric farm machinery"
+          },
+          {
+           "id": "electric-ferries",
+           "title": "Electric ferries (battery shipping)"
+          },
+          {
+           "id": "electric-heavy-trucks",
+           "title": "Battery electric heavy trucks"
+          },
+          {
+           "id": "electric-process-heat",
+           "title": "Electric industrial process heat"
+          },
+          {
+           "id": "electric-resistance-heating",
+           "title": "Electric resistance heating"
+          },
+          {
+           "id": "electricity-distribution-grid",
+           "title": "Electricity distribution grid (low-voltage layer)"
+          },
+          {
+           "id": "electrolysers",
+           "title": "Hydrogen electrolysers"
+          },
+          {
+           "id": "electrolytic-chemicals",
+           "title": "Electrolytic and electricity-based chemicals"
+          },
+          {
+           "id": "enhanced-geothermal",
+           "title": "Enhanced / deep geothermal (EGS)"
+          },
+          {
+           "id": "enhanced-rock-weathering",
+           "title": "Enhanced rock weathering"
+          },
+          {
+           "id": "floating-offshore-wind",
+           "title": "Floating offshore wind"
+          },
+          {
+           "id": "floating-solar",
+           "title": "Floating solar"
+          },
+          {
+           "id": "flow-batteries",
+           "title": "Flow batteries"
+          },
+          {
+           "id": "fossil-fuel-boilers",
+           "title": "Fossil fuel boilers (gas and oil heating)"
+          },
+          {
+           "id": "fossil-fuel-supply",
+           "title": "Fossil fuel supply (gas, oil, coal, lignite commodities)"
+          },
+          {
+           "id": "gas-power-plants",
+           "title": "Gas power plants (OCGT / CCGT)"
+          },
+          {
+           "id": "geothermal-conventional",
+           "title": "Geothermal (conventional)"
+          },
+          {
+           "id": "gravity-storage",
+           "title": "Gravity storage"
+          },
+          {
+           "id": "green-ammonia",
+           "title": "Green ammonia (Haber-Bosch synthesis chain)"
+          },
+          {
+           "id": "green-energy-imports",
+           "title": "Green energy imports (H2, ammonia, methanol, e-fuels, biomass)"
+          },
+          {
+           "id": "green-hydrogen",
+           "title": "Green hydrogen (renewable-based H2 supply chain)"
+          },
+          {
+           "id": "grid-forming-inverters",
+           "title": "Grid-forming inverters"
+          },
+          {
+           "id": "grid-scale-batteries",
+           "title": "Grid-scale batteries (Li-ion / LFP)"
+          },
+          {
+           "id": "ground-source-heat-pumps",
+           "title": "Ground-source heat pumps"
+          },
+          {
+           "id": "h2-dri-steel",
+           "title": "Hydrogen direct reduced iron (H2-DRI) steel"
+          },
+          {
+           "id": "heat-pump-water-heaters",
+           "title": "Heat pump water heaters"
+          },
+          {
+           "id": "hv-transmission-lines",
+           "title": "High-voltage transmission lines"
+          },
+          {
+           "id": "hvdc-interconnectors",
+           "title": "HVDC interconnectors"
+          },
+          {
+           "id": "hydrogen-aircraft",
+           "title": "Hydrogen aircraft"
+          },
+          {
+           "id": "hydrogen-fuel-cell-trucks",
+           "title": "Hydrogen fuel cell trucks (and road vehicles)"
+          },
+          {
+           "id": "hydrogen-pipeline-retrofitting",
+           "title": "Retrofitting gas pipelines to hydrogen"
+          },
+          {
+           "id": "hydrogen-pipelines",
+           "title": "Hydrogen pipeline network"
+          },
+          {
+           "id": "hydrogen-storage-salt-caverns",
+           "title": "Hydrogen storage (salt caverns)"
+          },
+          {
+           "id": "industrial-ccs",
+           "title": "Industrial carbon capture (CCS/CCU in industry)"
+          },
+          {
+           "id": "industrial-heat-pumps",
+           "title": "Industrial heat pumps"
+          },
+          {
+           "id": "industry-process-heat-endogenous",
+           "title": "Endogenous industrial process heat (temperature bands)"
+          },
+          {
+           "id": "inert-anode-aluminium",
+           "title": "Inert-anode aluminium"
+          },
+          {
+           "id": "iron-air-batteries",
+           "title": "Iron-air / metal-air batteries"
+          },
+          {
+           "id": "landfill-gas",
+           "title": "Landfill-gas capture"
+          },
+          {
+           "id": "liquid-air-storage",
+           "title": "Liquid-air storage (LAES)"
+          },
+          {
+           "id": "long-duration-storage",
+           "title": "Long-duration storage (LDES)"
+          },
+          {
+           "id": "low-clinker-cement",
+           "title": "Low-clinker cement"
+          },
+          {
+           "id": "mechanical-vapour-recompression",
+           "title": "Mechanical vapour recompression"
+          },
+          {
+           "id": "methane-abatement",
+           "title": "Methane leak detection / abatement"
+          },
+          {
+           "id": "methanol-reforming",
+           "title": "Methanol steam reforming to hydrogen (with and without carbon capture)"
+          },
+          {
+           "id": "methanol-ships",
+           "title": "Methanol-fuelled ships"
+          },
+          {
+           "id": "methanol-to-power",
+           "title": "Methanol-fired power plants (OCGT / CCGT / CCGT-CC / Allam)"
+          },
+          {
+           "id": "natural-gas-pipelines",
+           "title": "Natural gas pipeline network"
+          },
+          {
+           "id": "nuclear-fusion",
+           "title": "Nuclear fusion (emerging)"
+          },
+          {
+           "id": "ocean-cdr",
+           "title": "Ocean-based CDR"
+          },
+          {
+           "id": "offshore-wind",
+           "title": "Offshore wind (fixed-bottom)"
+          },
+          {
+           "id": "oil-power-plants",
+           "title": "Oil power plants"
+          },
+          {
+           "id": "onshore-wind",
+           "title": "Onshore wind"
+          },
+          {
+           "id": "pumped-hydro-storage",
+           "title": "Pumped hydro storage"
+          },
+          {
+           "id": "rail-electrification",
+           "title": "Rail electrification"
+          },
+          {
+           "id": "rooftop-distributed-solar",
+           "title": "Rooftop / distributed solar"
+          },
+          {
+           "id": "run-of-river-hydro",
+           "title": "Run-of-river hydro"
+          },
+          {
+           "id": "small-modular-reactors",
+           "title": "Small modular reactors (SMR)"
+          },
+          {
+           "id": "smart-ev-chargers",
+           "title": "Smart EV chargers (managed / flexible charging)"
+          },
+          {
+           "id": "smart-meters",
+           "title": "Smart meters"
+          },
+          {
+           "id": "sodium-ion-batteries",
+           "title": "Sodium-ion batteries"
+          },
+          {
+           "id": "solar-home-systems",
+           "title": "Standalone solar home systems"
+          },
+          {
+           "id": "solar-mini-grids",
+           "title": "Solar mini-grids"
+          },
+          {
+           "id": "solar-thermal",
+           "title": "Solar thermal collectors"
+          },
+          {
+           "id": "stationary-fuel-cells",
+           "title": "Stationary hydrogen fuel cells"
+          },
+          {
+           "id": "synchronous-condensers",
+           "title": "Synchronous condensers"
+          },
+          {
+           "id": "thermal-storage",
+           "title": "Thermal storage (water tanks / pit storage)"
+          },
+          {
+           "id": "tidal-wave",
+           "title": "Tidal / wave (emerging)"
+          },
+          {
+           "id": "transmission-expansion-projects",
+           "title": "Transmission expansion projects (TYNDP / NEP / manual)"
+          },
+          {
+           "id": "uhv-dc",
+           "title": "Ultra-high-voltage (UHV) DC"
+          },
+          {
+           "id": "utility-scale-solar-pv",
+           "title": "Utility-scale solar PV"
+          },
+          {
+           "id": "vehicle-to-grid",
+           "title": "Vehicle-to-grid (V2G)"
+          },
+          {
+           "id": "virtual-power-plants",
+           "title": "Virtual power plants (VPP)"
+          },
+          {
+           "id": "waste-heat-recovery",
+           "title": "Waste-heat recovery"
+          },
+          {
+           "id": "waste-to-energy",
+           "title": "Waste-to-energy (waste incineration, waste CHP, municipal solid waste)"
+          }
+         ],
+         "demand": [
+          {
+           "id": "agriculture-energy-demand",
+           "title": "Agriculture energy demand (farming, forestry, fishing)"
+          },
+          {
+           "id": "agriculture-machinery-demand",
+           "title": "Agricultural machinery demand (tractors, field machinery)"
+          },
+          {
+           "id": "aluminium-nonferrous-demand",
+           "title": "Aluminium & non-ferrous metals demand"
+          },
+          {
+           "id": "aviation-demand",
+           "title": "Aviation demand (kerosene for aviation)"
+          },
+          {
+           "id": "building-heat-dsm",
+           "title": "Building heat demand flexibility / DSM"
+          },
+          {
+           "id": "cement-minerals-demand",
+           "title": "Cement & non-metallic minerals demand (cement, lime, glass, ceramics)"
+          },
+          {
+           "id": "chemicals-demand",
+           "title": "Chemicals industry demand (basic chemicals, ammonia, HVC, methanol, chlorine, pharma)"
+          },
+          {
+           "id": "cooking-energy-demand",
+           "title": "Cooking energy demand"
+          },
+          {
+           "id": "demand-scenarios-and-growth",
+           "title": "Demand scenarios & growth scaling machinery"
+          },
+          {
+           "id": "demand-spatial-disaggregation",
+           "title": "Spatial disaggregation of demand to nodes"
+          },
+          {
+           "id": "demand-temporal-profiles",
+           "title": "Temporal profiles of demand"
+          },
+          {
+           "id": "district-heating-demand-share",
+           "title": "District heating share of heat demand (demand-side allocation)"
+          },
+          {
+           "id": "electricity-distribution-losses",
+           "title": "Electricity distribution losses as demand"
+          },
+          {
+           "id": "electricity-load",
+           "title": "Baseline electricity load"
+          },
+          {
+           "id": "food-beverages-demand",
+           "title": "Food, beverages & tobacco demand"
+          },
+          {
+           "id": "hydrogen-export-demand",
+           "title": "Hydrogen export demand"
+          },
+          {
+           "id": "industrial-crosscutting-electricity",
+           "title": "Industrial cross-cutting electricity (motors, compressed air, lighting)"
+          },
+          {
+           "id": "industrial-efficiency-diffusion",
+           "title": "Industrial efficiency measures, technology diffusion and stock turnover"
+          },
+          {
+           "id": "industrial-feedstocks-nonenergy",
+           "title": "Industrial feedstocks and non-energy demand (naphtha/HVC, ammonia)"
+          },
+          {
+           "id": "industrial-material-production-drivers",
+           "title": "Industrial material production drivers (tonnes, routes, recycling)"
+          },
+          {
+           "id": "industrial-process-cooling",
+           "title": "Industrial process cooling and refrigeration"
+          },
+          {
+           "id": "industrial-process-emissions",
+           "title": "Industrial process emissions"
+          },
+          {
+           "id": "industrial-process-heat-temperature-bands",
+           "title": "Industrial process heat by temperature band"
+          },
+          {
+           "id": "land-transport-demand",
+           "title": "Land transport demand (road vehicles)"
+          },
+          {
+           "id": "light-manufacturing-demand",
+           "title": "Light manufacturing demand (machinery, transport equipment, textiles, wood)"
+          },
+          {
+           "id": "mining-construction-demand",
+           "title": "Mining, quarrying & construction demand"
+          },
+          {
+           "id": "pulp-paper-demand",
+           "title": "Pulp, paper & printing demand"
+          },
+          {
+           "id": "rail-transport-demand",
+           "title": "Rail transport demand"
+          },
+          {
+           "id": "residential-electricity-demand",
+           "title": "Residential electricity demand (appliances and lighting)"
+          },
+          {
+           "id": "residential-space-heating-demand",
+           "title": "Residential space heating demand"
+          },
+          {
+           "id": "residential-water-heating-demand",
+           "title": "Residential water heating demand"
+          },
+          {
+           "id": "services-electricity-demand",
+           "title": "Services / commercial electricity demand"
+          },
+          {
+           "id": "services-heat-demand",
+           "title": "Services / commercial buildings heat demand"
+          },
+          {
+           "id": "shipping-demand",
+           "title": "Shipping demand (maritime navigation fuels)"
+          },
+          {
+           "id": "space-cooling-demand",
+           "title": "Space cooling / air conditioning demand"
+          },
+          {
+           "id": "steel-demand",
+           "title": "Iron & steel industry demand"
+          }
+         ]
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_Rw25ornjwlnvtcUmQMHAcs0M",
+        "name": "get_carrier",
+        "args": {
+         "carrier_id": "onshore-wind",
+         "book": "generation_conversion"
+        },
+        "summary": "{\"id\": \"onshore-wind\", \"book\": \"generation_conversion\", \"title\": \"Onshore wind\", \"summary\": \"Land-based wind turbine generation with weather-driven hourly output and land-availability-limited expansio",
+        "agent": "scoper",
+        "parent_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "result": {
+         "id": "onshore-wind",
+         "book": "generation_conversion",
+         "title": "Onshore wind",
+         "summary": "Land-based wind turbine generation with weather-driven hourly output and land-availability-limited expansion potential.\n",
+         "when_to_use": [
+          "add wind power on land",
+          "onshore wind farms / wind parks",
+          "wind turbines",
+          "increase / limit onshore wind potential",
+          "change the wind turbine model",
+          "keep wind away from cities / setback distances",
+          "wind capacity factors look wrong",
+          "how much wind can a country build on land",
+          "existing onshore wind fleet",
+          "repowering / evolving turbine technology over horizons",
+          "pypsa-eur carrier names: onwind, onshore wind",
+          "keep wind away from cities or forests",
+          "how much wind can this country build on land",
+          "known in pypsa-eur as: onwind, onshore wind"
+         ],
+         "section": {
+          "model": "pypsa-eur",
+          "version_anchor": {
+           "ref": "a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+           "date": "2026-09-09"
+          },
+          "out_of_box": {
+           "covers": "Fully covered. 'onwind' is in electricity.renewable_carriers and electricity.extendable_carriers.Generator by default. Land eligibility comes from rule determine_availability_matrix: CORINE classes 12-32 (agricultural and semi-natural classes) are eligible, artificial-surface classes 1-6 are excluded WITH a 1000 m buffer (renewable.onwind.corine.distance over distance_grid_codes \u2014 the setback mechanism), natura protected areas excluded, optional LUISA alternative, excluder_resolution 100 m. rule build_renewable_profiles computes per-clustered-region hourly profiles and p_nom_max with the atlite wind method (turbine Vestas_V112_3MW, capacity_per_sqkm 3, optional smoothing of the power curve via resource.smooth and cutout-windspeed rescaling via resource.add_cutout_windspeed, correction_factor 1.0, optional capacity-factor resource classes per region). attach_wind_and_solar in scripts/add_electricity.py adds one Generator per bus(+bin) with capital_cost = costs.at['onwind', 'capital_cost']. Existing fleet: with electricity.estimate_renewable_capacities.from_powerplantmatching (default true), attach_renewable_powerplants sjoins powerplantmatching plants with Technology 'Onshore' into the class regions and forces the capacity in via p_nom / p_nom_min; IRENASTAT country totals are the from_irenastat alternative. The turbine can be given as a {year: turbine} dict: build_renewable_profiles then emits one profile per year and, in myopic runs, adjust_renewable_profiles in add_brownfield.py switches each planning horizon to the closest year's profile \u2014 the mechanism for evolving turbine technology; add_existing_renewables in add_existing_baseyear.py builds IRENA-based vintages and add_land_use_constraint subtracts existing capacity from p_nom_max.\n",
+           "mechanism": "rule determine_availability_matrix (atlite ExclusionContainer: corine include-codes + buffered exclusion codes + natura [+ luisa]) -> rule build_renewable_profiles (profile_onwind.nc: profile, p_nom_max, average_distance per bus/bin; buses below code-default min_p_max_pu / min_p_nom_max thresholds dropped) -> rule compose_network (attach_wind_and_solar + existing fleet). Profiles are computed directly on clustered regions (clustering runs before add_electricity), so there is no renewable aggregation step. Costs from rule process_cost_data ('onwind' row). Country capacity limits via solving.constraints.CCL (add_CCL_constraints).\n",
+           "not_covered": "No wake losses or hub-height adjustment beyond the single turbine power curve and the optional scalar correction_factor; one turbine model per carrier (a second turbine class competing for the same land needs a new carrier \u2014 see boundary); no explicit infrastructure-level setbacks (roads/buildings/radar) beyond the raster class buffer; no repowering logic coupling new builds to existing sites (myopic vintages simply retire on lifetime); no turbine noise/visual constraints. min_p_max_pu / min_p_nom_max are read in build_renewable_profiles.py but absent from config.default.yaml (dormant code-default hooks).\n",
+           "provenance": "scripts/add_electricity.py:attach_wind_and_solar; scripts/determine_availability_matrix.py:distance_grid_codes; scripts/build_renewable_profiles.py:correction_factor; scripts/add_brownfield.py:adjust_renewable_profiles; scripts/add_existing_baseyear.py:add_existing_renewables"
+          },
+          "levers": [
+           {
+            "key": "electricity.renewable_carriers",
+            "effect": "Include/exclude 'onwind' as a modelled carrier.",
+            "default": "[solar, solar-hsat, onwind, offwind-ac, offwind-dc, offwind-float, hydro]",
+            "provenance": "config/config.default.yaml:renewable_carriers; rules/build_electricity.smk:input_profile_tech"
+           },
+           {
+            "key": "electricity.extendable_carriers.Generator",
+            "effect": "Whether onwind capacity is optimisable beyond the existing fleet.",
+            "default": "[solar, solar-hsat, onwind, offwind-ac, offwind-dc, offwind-float, OCGT, CCGT]",
+            "provenance": "config/config.default.yaml:extendable_carriers; scripts/add_electricity.py:attach_wind_and_solar"
+           },
+           {
+            "key": "renewable.onwind.resource.turbine",
+            "effect": "atlite turbine power curve; accepts a single name or a {year: turbine} dict for horizon-dependent technology.",
+            "default": "Vestas_V112_3MW",
+            "provenance": "config/config.default.yaml:turbine; scripts/build_renewable_profiles.py:models"
+           },
+           {
+            "key": "renewable.onwind.capacity_per_sqkm",
+            "effect": "MW installable per km2 of eligible land; linearly scales p_nom_max.",
+            "default": "3",
+            "provenance": "config/config.default.yaml:capacity_per_sqkm; scripts/build_renewable_profiles.py:capacity_per_sqkm"
+           },
+           {
+            "key": "renewable.onwind.corine.grid_codes",
+            "effect": "CORINE classes eligible for wind siting.",
+            "default": "[12..29, 31, 32]",
+            "provenance": "config/config.default.yaml:grid_codes; scripts/determine_availability_matrix.py:grid_codes"
+           },
+           {
+            "key": "renewable.onwind.corine.distance",
+            "effect": "Setback buffer [m] applied around corine.distance_grid_codes (artificial surface classes 1-6) \u2014 the urban setback lever.",
+            "default": "1000.0",
+            "provenance": "config/config.default.yaml:distance_grid_codes; scripts/determine_availability_matrix.py:distance_grid_codes"
+           },
+           {
+            "key": "renewable.onwind.natura",
+            "effect": "true excludes the natura protected-area raster.",
+            "default": "true",
+            "provenance": "config/config.default.yaml:natura; scripts/determine_availability_matrix.py:natura"
+           },
+           {
+            "key": "renewable.onwind.luisa",
+            "effect": "Alternative 50m LUISA land-cover codes (or false).",
+            "default": "false",
+            "provenance": "config/config.default.yaml:luisa; scripts/determine_availability_matrix.py:luisa"
+           },
+           {
+            "key": "renewable.onwind.correction_factor",
+            "effect": "Scalar multiplier on the capacity-factor time series (crude wake/availability derating).",
+            "default": "1.0",
+            "provenance": "config/config.default.yaml:correction_factor; scripts/build_renewable_profiles.py:correction_factor"
+           },
+           {
+            "key": "renewable.onwind.resource.smooth",
+            "effect": "atlite power-curve smoothing (fleet-dispersion effect on the aggregate curve).",
+            "default": "false",
+            "provenance": "config/config.default.yaml:smooth; scripts/build_renewable_profiles.py:resource"
+           },
+           {
+            "key": "renewable.onwind.resource_classes",
+            "effect": "Number of capacity-factor bins per region \u2014 separate generators per resource class.",
+            "default": "1",
+            "provenance": "config/config.default.yaml:resource_classes; scripts/build_renewable_profiles.py:resource_classes"
+           },
+           {
+            "key": "renewable.onwind.clip_p_max_pu",
+            "effect": "Capacity factors below this are zeroed.",
+            "default": "0.01",
+            "provenance": "config/config.default.yaml:clip_p_max_pu; scripts/build_renewable_profiles.py:clip_p_max_pu"
+           },
+           {
+            "key": "renewable.onwind.cutout",
+            "effect": "Weather cutout; 'default' resolves to atlite.default_cutout.",
+            "default": "default",
+            "provenance": "config/config.default.yaml:default_cutout; rules/common.smk:input_cutout"
+           },
+           {
+            "key": "electricity.estimate_renewable_capacities",
+            "effect": "Existing-fleet attachment (technology_mapping Onshore -> onwind); from_powerplantmatching plant-level or from_irenastat country totals; expansion_limit caps p_nom_max relative to installed.",
+            "default": "{enable: true, from_powerplantmatching: true, year: 2024}",
+            "provenance": "config/config.default.yaml:technology_mapping; scripts/add_electricity.py:attach_renewable_powerplants"
+           },
+           {
+            "key": "solving.constraints.CCL",
+            "effect": "Per-country onwind capacity min/max from data/agg_p_nom_minmax.csv (solving.agg_p_nom_limits).",
+            "default": "false",
+            "provenance": "config/config.default.yaml:CCL; scripts/solve_network.py:add_CCL_constraints"
+           },
+           {
+            "key": "adjustments.electricity",
+            "effect": "Generic factor/absolute overrides per carrier in prepare_network (e.g. scale onwind capital_cost or p_nom_max).",
+            "default": "false",
+            "provenance": "config/config.default.yaml:adjustments; scripts/prepare_network.py:maybe_adjust_costs_and_potentials"
+           }
+          ],
+          "boundary": [
+           {
+            "variant": "enable/disable onwind or freeze it at existing capacity",
+            "rung": "L0",
+            "note": "electricity.renewable_carriers / extendable_carriers.Generator"
+           },
+           {
+            "variant": "stricter siting (larger setbacks, fewer land classes, lower density)",
+            "rung": "L1",
+            "note": "renewable.onwind.corine.distance / grid_codes / capacity_per_sqkm; natura"
+           },
+           {
+            "variant": "different turbine model",
+            "rung": "L1",
+            "note": "renewable.onwind.resource.turbine \u2014 any atlite-shipped turbine name"
+           },
+           {
+            "variant": "turbine technology improving over planning horizons (myopic)",
+            "rung": "L1",
+            "note": "resource.turbine: {2020: ..., 2030: ...} dict; per-year profiles consumed by add_brownfield::adjust_renewable_profiles (overnight runs use the earliest year only \u2014 attach_wind_and_solar selects ds.year.min())"
+           },
+           {
+            "variant": "wake or availability derating",
+            "rung": "L1",
+            "note": "renewable.onwind.correction_factor (scalar; no spatially resolved wake model)"
+           },
+           {
+            "variant": "cap or force onshore wind per country",
+            "rung": "L1",
+            "note": "solving.constraints.CCL + rows in data/agg_p_nom_minmax.csv; EU-wide floors via solving.constraints.BAU"
+           },
+           {
+            "variant": "different weather year",
+            "rung": "L1",
+            "note": "atlite.default_cutout: europe-1940-2024-era5 + move snapshots (archived, ERA5-only); an unarchived cutout needs data.cutout.source: build + CDS API (L3)"
+           },
+           {
+            "variant": "correct the existing fleet",
+            "rung": "L3",
+            "note": "data/custom_powerplants.csv + electricity.custom_powerplants (rule build_powerplants), or from_irenastat totals (L1)"
+           },
+           {
+            "variant": "custom power curve not shipped with atlite",
+            "rung": "L3",
+            "note": "resource params are passed straight to the atlite wind method (func(**resource) in build_renewable_profiles) \u2014 atlite accepts a custom turbine config as data; supply it in atlite's expected format and reference it from resource.turbine"
+           },
+           {
+            "variant": "two competing turbine classes (e.g. low-wind-speed turbines) as separate carriers",
+            "rung": "L4",
+            "note": "new renewable.<name> block + carrier registration is not enough: the onshore-region routing in rules/build_electricity.smk hardcodes (onwind, solar, solar-hsat) in determine_availability_matrix and build_renewable_profiles inputs \u2014 extend those lambdas and add a costs row (data/custom_costs.csv can add new technology rows); no joint land constraint exists for wind (add_solar_potential_constraints is solar-only) so shared-land competition needs an analogous constraint (L5)"
+           },
+           {
+            "variant": "explicit setbacks from individual objects (roads, buildings, radar)",
+            "rung": "L5",
+            "note": "only raster-class buffers exist; needs new exclusion data + custom logic in determine_availability_matrix.py"
+           }
+          ],
+          "where": [
+           {
+            "change": "eligibility and setbacks (corine codes, buffer, natura, luisa)",
+            "anchor": "scripts/determine_availability_matrix.py (rule determine_availability_matrix)",
+            "provenance": "scripts/determine_availability_matrix.py:distance_grid_codes; rules/build_electricity.smk:determine_availability_matrix"
+           },
+           {
+            "change": "profile computation, turbine models per year, resource classes",
+            "anchor": "scripts/build_renewable_profiles.py (rule build_renewable_profiles)",
+            "provenance": "scripts/build_renewable_profiles.py:models; rules/build_electricity.smk:build_renewable_profiles"
+           },
+           {
+            "change": "generator attachment + existing fleet",
+            "anchor": "scripts/add_electricity.py::attach_wind_and_solar / ::attach_renewable_powerplants",
+            "provenance": "scripts/add_electricity.py:attach_wind_and_solar; scripts/add_electricity.py:attach_renewable_powerplants"
+           },
+           {
+            "change": "country-wise capacity limits",
+            "anchor": "scripts/solve_network.py::add_CCL_constraints (solving.constraints.CCL)",
+            "provenance": "scripts/solve_network.py:add_CCL_constraints"
+           },
+           {
+            "change": "myopic vintages + per-horizon profile switching",
+            "anchor": "scripts/add_existing_baseyear.py::add_existing_renewables; scripts/add_brownfield.py::adjust_renewable_profiles",
+            "provenance": "scripts/add_existing_baseyear.py:add_existing_renewables; scripts/add_brownfield.py:adjust_renewable_profiles"
+           }
+          ],
+          "data_dependencies": [
+           {
+            "input": "weather cutout (default europe-2013-sarah3-era5)",
+            "required_for": "wind speed fields for profiles",
+            "availability": "retrieved from archive by default; other years via europe-1940-2024-era5 or a built cutout (CDS API)"
+           },
+           {
+            "input": "CORINE land-cover raster (retrieve_corine) / optional LUISA",
+            "required_for": "eligibility + setback buffers",
+            "availability": "retrieved by the workflow; Europe-only (MD/UA via determine_availability_matrix_MD_UA)"
+           },
+           {
+            "input": "natura.tiff raster",
+            "required_for": "protected-area exclusion",
+            "availability": "retrieved by the workflow"
+           },
+           {
+            "input": "powerplantmatching database (Technology Onshore)",
+            "required_for": "existing fleet",
+            "availability": "retrieved by the workflow (rule build_powerplants)"
+           },
+           {
+            "input": "technology-data cost row 'onwind'",
+            "required_for": "capex/opex/lifetime",
+            "availability": "exists by default via retrieve_cost_data + rule process_cost_data"
+           },
+           {
+            "input": "IRENASTAT statistics",
+            "required_for": "from_irenastat and myopic vintages",
+            "availability": "exists by default (pm.data.IRENASTAT)"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_fgNZDvOe7Mu1eBsPNl4uPbve",
+        "name": "get_carrier",
+        "args": {
+         "carrier_id": "offshore-wind",
+         "book": "generation_conversion"
+        },
+        "summary": "{\"id\": \"offshore-wind\", \"book\": \"generation_conversion\", \"title\": \"Offshore wind (fixed-bottom)\", \"summary\": \"Fixed-bottom wind generation in maritime zones, split into near-shore (AC-connected) and f",
+        "agent": "scoper",
+        "parent_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "result": {
+         "id": "offshore-wind",
+         "book": "generation_conversion",
+         "title": "Offshore wind (fixed-bottom)",
+         "summary": "Fixed-bottom wind generation in maritime zones, split into near-shore (AC-connected) and far-shore (DC-connected) carriers with depth-, shore- distance- and shipping-lane-limited potentials and endogenous grid-connection cost adders.\n",
+         "when_to_use": [
+          "add offshore wind",
+          "wind at sea / marine wind farms",
+          "offwind-ac / offwind-dc",
+          "change allowed water depth or distance from shore",
+          "offshore wind connection cost",
+          "increase or limit offshore wind potential",
+          "exclude shipping lanes from wind siting",
+          "existing offshore wind fleet",
+          "pypsa-eur carrier names: offwind-ac, offwind-dc, offshore wind (AC), offshore wind (DC)",
+          "country has a coastline, model sea wind",
+          "known in pypsa-eur as: offwind, offshore wind, offwind-ac, offshore wind (AC), offshore wind ac, offwind-dc, offshore wind (DC), offshore wind dc"
+         ],
+         "section": {
+          "model": "pypsa-eur",
+          "version_anchor": {
+           "ref": "a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+           "date": "2026-09-09"
+          },
+          "out_of_box": {
+           "covers": "Fully covered with two fixed-bottom carriers, both default renewable AND extendable: 'offwind-ac' (max_shore_distance 30 km, i.e. within 30 km of the coast) and 'offwind-dc' (min_shore_distance 30 km, beyond it), both limited to max_depth 60 m via the GEBCO bathymetry exclusion \u2014 deeper water is covered by the separate default 'offwind-float' carrier (min_depth 60, its own carrier card). Eligibility in rule determine_availability_matrix additionally excludes natura areas and busy shipping lanes (ship_threshold 400 on the rule build_ship_raster density raster); shore-distance bands are buffered country_shapes geometries. rule build_renewable_profiles (atlite wind method, turbine NREL_ReferenceTurbine_2020ATB_5.5MW, capacity_per_sqkm 2, correction_factor 0.8855) writes per-offshore- region profiles, p_nom_max and average_distance \u2014 for offshore technologies the distance of each eligible cell to the ONSHORE region shape (shoreline proxy). attach_wind_and_solar prices each carrier as: costs.at['offwind' (generic turbine row), 'capital_cost'] + costs.at['<carrier>-station'] + connection_cost, where connection_cost = lines.length_factor * (average_distance * '<carrier>-connection-submarine' + landfall_length * '<carrier>-connection-underground'); landfall_length is 20 km (ac) / 30 km (dc) from the renewable.<carrier>.landfall_length key. Existing offshore capacity: powerplantmatching plants with Technology 'Offshore' are force-attached via attach_renewable_powerplants under technology_mapping Offshore -> 'offwind-ac' (ALL existing offshore lands on the ac carrier). Sector runs keep the carriers (pypsa_eur keep-list); compose_network calls attach_wind_and_solar per planning horizon with that horizon's costs, so the connection-cost formula is applied in exactly one place. Myopic vintages for offwind-ac via add_existing_renewables; the per-horizon land-use bookkeeping in add_land_use_constraint covers offwind-ac/dc.\n",
+           "mechanism": "rule determine_availability_matrix (offshore branch: regions = offshore_regions.geojson; GEBCO max_depth/min_depth rasters, ship_density raster, min/max_shore_distance geometry buffers, natura) -> rule build_renewable_profiles (offshore regions; average_distance to the matching onshore region geometry) -> rule add_electricity (attach_wind_and_solar supcar 'offwind' branch adds the connection-cost adder and station cost). CCL country limits can treat all offshore carriers as one via solving.agg_p_nom_limits.agg_offwind ('offwind-all').\n",
+           "not_covered": "Connection is a capital-cost ADDER, not modelled network components \u2014 no explicit offshore hub / meshed offshore grid topology, no endogenous AC-vs-DC choice (the split is a geometric 30 km rule via the shore-distance keys, not an optimisation). Both carriers share one turbine and the generic 'offwind' turbine capex row (only the station/connection rows differ; float is the only carrier with its own turbine row). Existing offshore capacity is not split ac/dc \u2014 technology_mapping maps 'Offshore' to a single carrier string. No wake modelling beyond the scalar correction_factor 0.8855. No international offshore bidding-zone assignment logic beyond the offshore Voronoi regions.\n",
+           "provenance": "scripts/add_electricity.py:attach_wind_and_solar; scripts/determine_availability_matrix.py:ship_threshold; scripts/determine_availability_matrix.py:max_shore_distance; scripts/build_renewable_profiles.py:average_distance; config/config.default.yaml:technology_mapping"
+          },
+          "levers": [
+           {
+            "key": "electricity.renewable_carriers",
+            "effect": "Include/exclude 'offwind-ac' / 'offwind-dc' (remove for landlocked scopes; the assert in determine_availability_matrix fires if offshore regions are empty).",
+            "default": "[solar, solar-hsat, onwind, offwind-ac, offwind-dc, offwind-float, hydro]",
+            "provenance": "config/config.default.yaml:renewable_carriers; scripts/determine_availability_matrix.py:regions"
+           },
+           {
+            "key": "electricity.extendable_carriers.Generator",
+            "effect": "Whether offshore capacity is optimisable.",
+            "default": "[solar, solar-hsat, onwind, offwind-ac, offwind-dc, offwind-float, OCGT, CCGT]",
+            "provenance": "config/config.default.yaml:extendable_carriers; scripts/add_electricity.py:attach_wind_and_solar"
+           },
+           {
+            "key": "renewable.offwind-ac.max_depth",
+            "effect": "Maximum water depth [m] for fixed-bottom eligibility (GEBCO np.greater exclusion; same key under offwind-dc). Raising it steals area from offwind-float's 60-1000 m band unless float's min_depth is raised too.",
+            "default": "60.0",
+            "provenance": "config/config.default.yaml:max_depth; scripts/determine_availability_matrix.py:max_depth"
+           },
+           {
+            "key": "renewable.offwind-ac.max_shore_distance",
+            "effect": "offwind-ac restricted to within this distance [m] of the country shapes.",
+            "default": "30000.0",
+            "provenance": "config/config.default.yaml:max_shore_distance; scripts/determine_availability_matrix.py:max_shore_distance"
+           },
+           {
+            "key": "renewable.offwind-dc.min_shore_distance",
+            "effect": "offwind-dc restricted to beyond this distance [m] from shore.",
+            "default": "30000.0",
+            "provenance": "config/config.default.yaml:min_shore_distance; scripts/determine_availability_matrix.py:min_shore_distance"
+           },
+           {
+            "key": "renewable.offwind-ac.ship_threshold",
+            "effect": "Cells with ship density above this are excluded (same key under offwind-dc/-float); lower = stricter shipping-lane exclusion.",
+            "default": "400",
+            "provenance": "config/config.default.yaml:ship_threshold; scripts/determine_availability_matrix.py:ship_threshold"
+           },
+           {
+            "key": "renewable.offwind-ac.resource.turbine",
+            "effect": "atlite offshore turbine power curve (per-carrier key; accepts {year: turbine} dict for myopic technology evolution).",
+            "default": "NREL_ReferenceTurbine_2020ATB_5.5MW",
+            "provenance": "config/config.default.yaml:turbine; scripts/build_renewable_profiles.py:models"
+           },
+           {
+            "key": "renewable.offwind-ac.landfall_length",
+            "effect": "Fixed onshore/landfall cable length [km] priced at the '<carrier>-connection-underground' cost row (dc default 30, float 40).",
+            "default": "20.0",
+            "provenance": "config/config.default.yaml:landfall_length; scripts/add_electricity.py:landfall_lengths"
+           },
+           {
+            "key": "renewable.offwind-ac.capacity_per_sqkm",
+            "effect": "MW installable per km2 of eligible sea area (same default under offwind-dc).",
+            "default": "2",
+            "provenance": "config/config.default.yaml:capacity_per_sqkm; scripts/build_renewable_profiles.py:capacity_per_sqkm"
+           },
+           {
+            "key": "renewable.offwind-ac.correction_factor",
+            "effect": "Scalar wake/availability derating of the profile.",
+            "default": "0.8855",
+            "provenance": "config/config.default.yaml:correction_factor; scripts/build_renewable_profiles.py:correction_factor"
+           },
+           {
+            "key": "renewable.offwind-ac.natura",
+            "effect": "Exclude marine natura areas (same key under offwind-dc).",
+            "default": "true",
+            "provenance": "config/config.default.yaml:natura; scripts/determine_availability_matrix.py:natura"
+           },
+           {
+            "key": "lines.length_factor",
+            "effect": "Scales the crow-flies distance in the offshore connection-cost adder (and transmission line lengths generally).",
+            "default": "1.25",
+            "provenance": "config/config.default.yaml:length_factor; scripts/add_electricity.py:line_length_factor"
+           },
+           {
+            "key": "electricity.estimate_renewable_capacities.technology_mapping",
+            "effect": "Maps powerplantmatching 'Offshore' onto ONE carrier (default offwind-ac) for existing-fleet forcing.",
+            "default": "{Offshore: offwind-ac, Onshore: onwind, PV: solar}",
+            "provenance": "config/config.default.yaml:technology_mapping; scripts/add_electricity.py:attach_renewable_powerplants"
+           },
+           {
+            "key": "solving.agg_p_nom_limits.agg_offwind",
+            "effect": "true lumps offwind-ac/dc/float into one 'offwind-all' carrier in CCL country capacity limits.",
+            "default": "false",
+            "provenance": "config/config.default.yaml:agg_offwind; scripts/solve_network.py:add_CCL_constraints"
+           },
+           {
+            "key": "adjustments.electricity",
+            "effect": "Generic per-carrier factor/absolute overrides in prepare_network (e.g. scale offwind-dc capital_cost).",
+            "default": "false",
+            "provenance": "config/config.default.yaml:adjustments; scripts/prepare_network.py:maybe_adjust_costs_and_potentials"
+           }
+          ],
+          "boundary": [
+           {
+            "variant": "run with AC + DC fixed-bottom offshore expansion",
+            "rung": "L0",
+            "note": "default; existing fleet forced onto offwind-ac"
+           },
+           {
+            "variant": "allow deeper fixed-bottom sites / shift the AC-DC boundary",
+            "rung": "L1",
+            "note": "renewable.offwind-*.max_depth / max_shore_distance / min_shore_distance (keep float's min_depth consistent to avoid double-counting the 60 m band)"
+           },
+           {
+            "variant": "stricter shipping-lane or protected-area exclusion",
+            "rung": "L1",
+            "note": "renewable.offwind-*.ship_threshold / natura"
+           },
+           {
+            "variant": "different turbine or per-horizon turbine evolution",
+            "rung": "L1",
+            "note": "renewable.offwind-*.resource.turbine (single name or {year: turbine} dict; myopic profile switching via add_brownfield::adjust_renewable_profiles)"
+           },
+           {
+            "variant": "cap or force offshore wind per country",
+            "rung": "L1",
+            "note": "solving.constraints.CCL + data/agg_p_nom_minmax.csv rows; agg_offwind: true for one aggregate offshore limit"
+           },
+           {
+            "variant": "override station/connection cost assumptions",
+            "rung": "L1",
+            "note": "rows 'offwind-ac-station' / 'offwind-ac-connection-submarine' / '-underground' (and dc twins) in data/custom_costs.csv (costs.custom_cost_fn); the turbine part is the shared 'offwind' row"
+           },
+           {
+            "variant": "split existing offshore fleet between ac and dc",
+            "rung": "L2",
+            "note": "technology_mapping maps 'Offshore' to a single carrier string; splitting by distance/plant needs a small edit in attach_renewable_powerplants (or curated data/custom_powerplants.csv rows, L3)"
+           },
+           {
+            "variant": "distance-independent or user-defined connection cost formula",
+            "rung": "L2",
+            "note": "the formula is hardcoded in the supcar == 'offwind' branch of attach_wind_and_solar, the single costing site for both workflows since compose_network"
+           },
+           {
+            "variant": "explicit offshore grid: hubs, shared cables, meshed topology as network components",
+            "rung": "L5",
+            "note": "no mechanism \u2014 connection is a cost adder; modelled offshore buses/links would be bespoke network construction"
+           }
+          ],
+          "where": [
+           {
+            "change": "offshore eligibility masks (depth, shore bands, shipping, natura)",
+            "anchor": "scripts/determine_availability_matrix.py (offshore branch; rule determine_availability_matrix with regions_offshore input)",
+            "provenance": "scripts/determine_availability_matrix.py:max_depth; rules/build_electricity.smk:offshore_regions"
+           },
+           {
+            "change": "profile + average_distance computation over offshore regions",
+            "anchor": "scripts/build_renewable_profiles.py (offwind branch: distance to onshore region shapes)",
+            "provenance": "scripts/build_renewable_profiles.py:offshore_regions; scripts/build_renewable_profiles.py:average_distance"
+           },
+           {
+            "change": "connection-cost formula + generator attachment",
+            "anchor": "scripts/add_electricity.py::attach_wind_and_solar (supcar == 'offwind' branch)",
+            "provenance": "scripts/add_electricity.py:connection_cost"
+           },
+           {
+            "change": "existing-fleet carrier assignment",
+            "anchor": "scripts/add_electricity.py::attach_renewable_powerplants (electricity.estimate_renewable_capacities.technology_mapping)",
+            "provenance": "scripts/add_electricity.py:attach_renewable_powerplants"
+           },
+           {
+            "change": "shipping-density raster",
+            "anchor": "rule build_ship_raster (input to determine_availability_matrix when ship_threshold set)",
+            "provenance": "rules/build_electricity.smk:build_ship_raster"
+           }
+          ],
+          "data_dependencies": [
+           {
+            "input": "weather cutout (default europe-2013-sarah3-era5)",
+            "required_for": "offshore wind profiles",
+            "availability": "retrieved from archive by default"
+           },
+           {
+            "input": "GEBCO bathymetry (rule retrieve_gebco)",
+            "required_for": "max_depth exclusion",
+            "availability": "retrieved by the workflow when a depth key is set"
+           },
+           {
+            "input": "ship density raster (rule build_ship_raster)",
+            "required_for": "ship_threshold exclusion",
+            "availability": "built by the workflow from retrieved ship density data"
+           },
+           {
+            "input": "offshore_shapes.geojson + offshore_regions.geojson (EEZ-based bus regions) and country_shapes.geojson for shore-distance buffers",
+            "required_for": "siting area, per-bus aggregation, shore bands",
+            "availability": "built by rules build_shapes / simplify_network / cluster_network"
+           },
+           {
+            "input": "natura.tiff raster",
+            "required_for": "marine protected-area exclusion",
+            "availability": "retrieved by the workflow"
+           },
+           {
+            "input": "technology-data cost rows 'offwind', 'offwind-ac-station', 'offwind-ac-connection-submarine', 'offwind-ac-connection-underground' (+ dc twins)",
+            "required_for": "capex incl. connection adder",
+            "availability": "exists by default via retrieve_cost_data + rule process_cost_data"
+           },
+           {
+            "input": "powerplantmatching database (Technology Offshore)",
+            "required_for": "existing offshore fleet (forced onto offwind-ac)",
+            "availability": "retrieved by the workflow (rule build_powerplants)"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_60zenTGbPtOQFBbB0svt7Y6N",
+        "name": "get_carrier",
+        "args": {
+         "carrier_id": "grid-scale-batteries",
+         "book": "generation_conversion"
+        },
+        "summary": "{\"id\": \"grid-scale-batteries\", \"book\": \"generation_conversion\", \"title\": \"Grid-scale batteries (Li-ion / LFP)\", \"summary\": \"Utility-scale electrochemical battery storage attached to grid buses, optimi",
+        "agent": "scoper",
+        "parent_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+        "result": {
+         "id": "grid-scale-batteries",
+         "book": "generation_conversion",
+         "title": "Grid-scale batteries (Li-ion / LFP)",
+         "summary": "Utility-scale electrochemical battery storage attached to grid buses, optimised for power and energy capacity.",
+         "when_to_use": [
+          "add batteries to the model",
+          "grid-scale battery storage",
+          "utility-scale battery / BESS",
+          "lithium-ion storage buildout",
+          "LFP battery",
+          "battery cost or duration assumptions",
+          "fixed-duration battery (4h / 6h battery)",
+          "existing battery fleet",
+          "home batteries / behind-the-meter batteries",
+          "short-duration storage for solar/wind balancing",
+          "pypsa-eur config tokens: battery, li-ion, lfp, home battery",
+          "known in pypsa-eur as: battery, battery storage, battery charger, battery discharger, li-ion, li-ion charger, li-ion discharger, lfp, lfp charger, lfp discharger"
+         ],
+         "section": {
+          "model": "pypsa-eur",
+          "version_anchor": {
+           "ref": "a6c45e5a2d926ba9a5566cba24d905cff9f89939",
+           "date": "2026-09-09"
+          },
+          "out_of_box": {
+           "covers": "Electricity workflow: extendable greenfield batteries at every bus, on by default because electricity.extendable_carriers.Store defaults to [battery, H2]. attach_stores builds, per bus, a \"battery\" Bus + Store (cost row \"battery storage\") and charger/discharger Links priced with \"battery inverter\", efficiency split sqrt each way (roundtrip_correction 0.5 in STORE_LOOKUP); at solve time add_battery_constraints ties charger p_nom = discharger p_nom * efficiency for all links whose names contain \"battery charger\"/\"battery discharger\". A second, single-investment-variable representation exists as StorageUnit (attach_storageunits) with fixed duration electricity.max_hours.battery (6 h) and a synthetic combined capital-cost row built in prepare_costs (costs_for_storage: max_hours * store + bicharger) \u2014 off by default (extendable_carriers.StorageUnit: []). Two further wired chemistry tokens exist: \"li-ion\" (an alias of battery \u2014 same \"battery storage\"/\"battery inverter\" rows) and \"lfp\" (\"Lithium-Ion-LFP-store\"/\"Lithium-Ion-LFP-bicharger\" rows) \u2014 add either to the extendable carrier lists to activate (L1). EXISTING fleet: with electricity.estimate_battery_capacities: true (default false), attach_existing_batteries adds the powerplantmatching rows with carrier \"battery\" as fixed StorageUnits (max_hours from the data, median-filled).\n",
+           "mechanism": "rule compose_network runs scripts/add_electricity.py: attach_stores / attach_storageunits iterate over the extendable carrier lists filtered through get_available_storage_carriers (intersection with the hardcoded STORE_LOOKUP dict, which maps each config token to technology-data cost rows); rule process_cost_data (scripts/process_cost_data.py::prepare_costs) synthesises one combined cost row per key of electricity.max_hours for the StorageUnit path. rule solve_network applies add_battery_constraints unconditionally in extra_functionality. Sector workflow: home batteries only \u2014 insert_electricity_distribution_grid adds \"home battery\" Bus/Store (\"home battery storage\") + charger/discharger (\"battery inverter\" efficiency, \"home battery inverter\" cost) on every low-voltage bus, unconditionally whenever sector.electricity_distribution_grid is true.\n",
+           "not_covered": "Sector-coupled runs have NO utility-scale battery at this ref: patch_electricity_network strips the elec-network battery Stores/Links (the pypsa_eur keep-lists hold Store: [] and Link: [DC]) and remove_non_electric_buses drops the battery buses (hardcoded to keep only AC/DC carriers), and prepare_sector_network contains no code that re-adds a grid battery (verified by search: the only battery blocks in the script are \"home battery\" and \"EV battery\"). The only batteries in a default sector run are home batteries and EV batteries. There is no sector.home_battery switch \u2014 home batteries are tied to sector.electricity_distribution_grid. Myopic brownfield: powerplantmatching fueltype \"Battery\" is explicitly dropped (fueltype_to_drop in add_existing_baseyear), so no battery vintages enter myopic runs. No degradation, cycle limits, or state-of-charge-dependent behaviour. For the Store representation of \"lfp\" note the coupling gap: the bicharger cost is charged on the charger link only (discharge_capital_cost = 0.0) and add_battery_constraints does not match \"lfp charger\" names, so the free discharger link is unconstrained \u2014 the StorageUnit representation avoids this.\n",
+           "provenance": "scripts/add_electricity.py:attach_stores; scripts/add_electricity.py:attach_storageunits; scripts/add_electricity.py:attach_existing_batteries; scripts/add_electricity.py:STORE_LOOKUP; scripts/solve_network.py:add_battery_constraints; scripts/prepare_sector_network.py:remove_non_electric_buses; scripts/prepare_sector_network.py:insert_electricity_distribution_grid; scripts/add_existing_baseyear.py:fueltype_to_drop"
+          },
+          "levers": [
+           {
+            "key": "electricity.extendable_carriers.Store",
+            "effect": "Which storage tokens get the Store+Links (endogenous duration) representation at every bus; 'battery' is in by default, 'li-ion'/'lfp' can be added.",
+            "default": "[battery, H2]",
+            "provenance": "config/config.default.yaml:extendable_carriers; scripts/add_electricity.py:attach_stores"
+           },
+           {
+            "key": "electricity.extendable_carriers.StorageUnit",
+            "effect": "Which tokens get the fixed-duration StorageUnit representation (one investment variable, duration from electricity.max_hours).",
+            "default": "[] (empty)",
+            "provenance": "config/config.default.yaml:extendable_carriers; scripts/add_electricity.py:attach_storageunits"
+           },
+           {
+            "key": "electricity.max_hours.battery",
+            "effect": "Energy/power ratio (h) of the battery StorageUnit representation; also the duration used to synthesise the combined 'battery' cost row in prepare_costs.",
+            "default": "6",
+            "provenance": "config/config.default.yaml:max_hours; scripts/process_cost_data.py:costs_for_storage"
+           },
+           {
+            "key": "electricity.max_hours.lfp",
+            "effect": "Duration of the 'lfp' StorageUnit variant (sibling keys li-ion: 6 exist too).",
+            "default": "6",
+            "provenance": "config/config.default.yaml:max_hours; scripts/add_electricity.py:Lithium-Ion-LFP-store"
+           },
+           {
+            "key": "electricity.estimate_battery_capacities",
+            "effect": "true attaches the existing battery fleet from powerplantmatching (rows with carrier 'battery') as fixed StorageUnits with data-derived max_hours.",
+            "default": "false",
+            "provenance": "config/config.default.yaml:estimate_battery_capacities; scripts/add_electricity.py:attach_existing_batteries"
+           },
+           {
+            "key": "sector.electricity_distribution_grid",
+            "effect": "Sector runs: true (default) adds low-voltage buses and with them, unconditionally, 'home battery' Store + charger/discharger at every node.",
+            "default": "true",
+            "provenance": "config/config.default.yaml:electricity_distribution_grid; scripts/prepare_sector_network.py:insert_electricity_distribution_grid"
+           },
+           {
+            "key": "pypsa_eur",
+            "effect": "Keep-lists deciding which elec-network components survive into sector runs; Store: [] and Link: [DC] strip the batteries (extending them is NOT sufficient \u2014 see boundary).",
+            "default": "{Bus: [AC], Link: [DC], ..., StorageUnit: [PHS, hydro], Store: []}",
+            "provenance": "config/config.default.yaml:pypsa_eur; scripts/prepare_sector_network.py:remove_elec_base_techs"
+           },
+           {
+            "key": "costs.overwrites",
+            "effect": "Override investment/lifetime/FOM/VOM/efficiency per technology row (e.g. {investment: {battery storage: 120000}}); deprecated in favour of rows in data/custom_costs.csv (costs.custom_cost_fn).",
+            "default": "{} (empty)",
+            "provenance": "config/config.default.yaml:overwrites; scripts/process_cost_data.py:overwrite_costs"
+           }
+          ],
+          "boundary": [
+           {
+            "variant": "endogenous battery buildout with free power/energy ratio (electricity workflow)",
+            "rung": "L0",
+            "note": "default \u2014 'battery' in electricity.extendable_carriers.Store; add_battery_constraints keeps charger = discharger"
+           },
+           {
+            "variant": "fixed-duration battery (e.g. 4h) as one investment variable",
+            "rung": "L1",
+            "note": "move 'battery' to extendable_carriers.StorageUnit and set electricity.max_hours.battery (remove from Store to avoid doubling)"
+           },
+           {
+            "variant": "LFP as a distinct chemistry alongside generic Li-ion",
+            "rung": "L1",
+            "note": "add 'lfp' to extendable_carriers.StorageUnit (max_hours.lfp: 6 exists) \u2014 for the Store representation note the uncoupled free discharger caveat in not_covered"
+           },
+           {
+            "variant": "include the existing battery fleet",
+            "rung": "L0",
+            "note": "electricity.estimate_battery_capacities: true"
+           },
+           {
+            "variant": "remove batteries entirely from the electricity workflow",
+            "rung": "L1",
+            "note": "drop 'battery' from extendable_carriers.Store (and StorageUnit) and keep estimate_battery_capacities false"
+           },
+           {
+            "variant": "change battery cost assumptions",
+            "rung": "L1",
+            "note": "costs.overwrites (config) or a row in data/custom_costs.csv \u2014 the combined StorageUnit row is re-synthesised from the store/inverter rows, so override those"
+           },
+           {
+            "variant": "utility-scale battery in sector-coupled runs",
+            "rung": "L2",
+            "note": "no code path exists at this ref \u2014 add a battery Bus/Store/charger/discharger block in prepare_sector_network (the 'home battery' block in insert_electricity_distribution_grid is the in-repo template; add_battery_constraints will pick the names up automatically); merely extending the pypsa_eur keep-lists fails because remove_non_electric_buses hardcodes AC/DC"
+           },
+           {
+            "variant": "brownfield battery vintages in myopic runs",
+            "rung": "L2",
+            "note": "fueltype 'Battery' is on the drop list in add_existing_baseyear; remove it there and map it to a carrier plus wire heat/elec buses \u2014 no data gap (powerplantmatching carries the fleet)"
+           },
+           {
+            "variant": "degradation, cycle limits, SOC-dependent behaviour",
+            "rung": "L5",
+            "note": "no hook; custom constraint in solve_network extra_functionality (add_battery_constraints is the pattern)"
+           }
+          ],
+          "where": [
+           {
+            "change": "greenfield Store+Links and StorageUnit creation; chemistry token wiring",
+            "anchor": "scripts/add_electricity.py::attach_stores / ::attach_storageunits / STORE_LOOKUP (rule compose_network)",
+            "provenance": "scripts/add_electricity.py:attach_stores; scripts/add_electricity.py:STORE_LOOKUP"
+           },
+           {
+            "change": "existing fleet attachment",
+            "anchor": "scripts/add_electricity.py::attach_existing_batteries (gate electricity.estimate_battery_capacities)",
+            "provenance": "scripts/add_electricity.py:attach_existing_batteries"
+           },
+           {
+            "change": "combined StorageUnit cost row synthesis",
+            "anchor": "scripts/process_cost_data.py::prepare_costs (costs_for_storage loop over electricity.max_hours)",
+            "provenance": "scripts/process_cost_data.py:costs_for_storage"
+           },
+           {
+            "change": "charger = discharger coupling",
+            "anchor": "scripts/solve_network.py::add_battery_constraints (called unconditionally in extra_functionality)",
+            "provenance": "scripts/solve_network.py:add_battery_constraints; scripts/solve_network.py:extra_functionality"
+           },
+           {
+            "change": "sector-run stripping of elec-network batteries / place to re-add them",
+            "anchor": "scripts/prepare_sector_network.py::patch_electricity_network (remove_elec_base_techs + remove_non_electric_buses); home battery block in ::insert_electricity_distribution_grid",
+            "provenance": "scripts/prepare_sector_network.py:patch_electricity_network; scripts/prepare_sector_network.py:home battery charger"
+           },
+           {
+            "change": "myopic brownfield drop list",
+            "anchor": "scripts/add_existing_baseyear.py fueltype_to_drop ('Battery')",
+            "provenance": "scripts/add_existing_baseyear.py:fueltype_to_drop"
+           }
+          ],
+          "data_dependencies": [
+           {
+            "input": "cost rows 'battery storage', 'battery inverter', 'Lithium-Ion-LFP-store', 'Lithium-Ion-LFP-bicharger' in the technology-data costs file",
+            "required_for": "all battery representations (verified present in a locally built processed costs file)",
+            "availability": "exists by default (rule retrieve_cost_data + rule process_cost_data)"
+           },
+           {
+            "input": "powerplantmatching rows with carrier 'battery' (incl. max_hours/duration)",
+            "required_for": "existing fleet via estimate_battery_capacities",
+            "availability": "retrieved by the workflow (rule build_powerplants input)"
+           },
+           {
+            "input": "cost rows 'home battery storage', 'home battery inverter'",
+            "required_for": "sector-run home batteries",
+            "availability": "exists by default in the technology-data costs file"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_Dhl73AVTbCRsrRkolnsvr3B0",
+        "name": "read_artifact",
+        "args": {
+         "name": "specs.yaml"
+        },
+        "summary": "# confirmed study framing only. Write a key the moment the user confirms it,\n# value plus a one-line why, and never before. Open questions live in the\n# conversation, not here.\n#\n# key vocabulary -- w",
+        "result": "# confirmed study framing only. Write a key the moment the user confirms it,\n# value plus a one-line why, and never before. Open questions live in the\n# conversation, not here.\n#\n# key vocabulary -- write each as `<id>: {value: ..., why: ...}` under keys:,\n# why capped at 20 words:\n#   question             str                          REQUIRED before BUNDLE READY\n#                        the user's question, in the user's words\n#   model                enum(pypsa-eur|pypsa-earth)  REQUIRED before BUNDLE READY\n#                        the model, decided by geography (step 1 of the\n#                        decision tree)\n#   countries            all-or-list-str              REQUIRED before BUNDLE READY\n#                        \"all\" = every country the model covers (the\n#                        default), or the ISO-2 codes the study narrows\n#                        to\n#   topic_card           str                          REQUIRED before BUNDLE READY\n#                        the ONE topic card slug the study runs on\n#   sectors              all-or-list-str              REQUIRED before BUNDLE READY\n#                        \"all\" = every sector the model couples (the\n#                        default), [\"electricity\"] = power only, or the\n#                        coupled sectors\n#   carriers             list-str-or-null             REQUIRED before BUNDLE READY\n#                        carrier card ids the study hinges on, agreed\n#                        with the user; null = no carrier in particular,\n#                        the whole system, the why says why\n#   foresight            enum(overnight|myopic|perfect) REQUIRED before BUNDLE READY\n#                        overnight single-year is the default; pathway =\n#                        a cited method\n#   planning_horizons    list-int                     REQUIRED before BUNDLE READY\n#                        years; one entry unless a pathway method is\n#                        cited\n#   spatial_resolution   int                          REQUIRED before BUNDLE READY\n#                        node count\n#                        (clustering.cluster_network.n_clusters), with\n#                        its trade\n#   temporal_resolution  str                          REQUIRED before BUNDLE READY\n#                        hourly or an averaging step like 3h, 24h\n#                        (clustering.temporal.averaging)\n#   scenarios            scenarios-or-null            REQUIRED before BUNDLE READY\n#                        the sensitivities: a list of cases, each {name,\n#                        varies} (a slug and one sentence on what it\n#                        changes against the reference), reference or\n#                        baseline first, at least two; exactly the\n#                        bundle's scenarios. null = one central case\n#                        answers the question, the why says why\n#   emissions_target     co2-fractions-or-null        REQUIRED before BUNDLE READY\n#                        the CO2 cap per planning horizon as a fraction\n#                        of 1990 (pypsa-eur co2_budget.upper, e.g. {2030:\n#                        0.45, 2050: 0.0}); null = an uncapped run, the\n#                        why says why\n#   extraction           str-or-list                  REQUIRED before BUNDLE READY\n#                        which numbers answer the question\n#   policy               str-or-null                  REQUIRED before BUNDLE READY\n#                        the policy the study is about, in the user's\n#                        words (a target, mandate, subsidy or phase-out);\n#                        null = no specific policy drives it, the why\n#                        says why\n#   assumptions          list-str                     optional\n#                        changed techno-economics only, one per entry:\n#                        '<technology> <parameter> <value> <unit>\n#                        (<horizon>)'\n#   methods              list-str                     optional\n#                        method spec ids the study cites\n#   notes                list-str                     optional\n#                        confirmed facts the runs must respect that no\n#                        other key holds, one sentence each, the user's\n#                        intent, never a config key; the Runner turns\n#                        each into a change and says how\n#   runs                 list-str                     optional\n#                        oracle run ids only -- the manifests stay the\n#                        source of truth\n\nschema_version: \"1\"\nkeys: {}\n"
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_rnYPS4PZR6rgjaHWyFmIpHp9",
+        "name": "write_artifact",
+        "args": {
+         "name": "specs.yaml",
+         "content": "schema_version: \"1\"\nkeys:\n  question:\n    value: \"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\"\n    why: \"This is the user's stated capacity-expansion question.\"\n"
+        },
+        "summary": "{\"name\": \"specs.yaml\", \"verdict\": {\"checker\": \"specs\", \"findings\": []}}",
+        "result": {
+         "name": "specs.yaml",
+         "verdict": {
+          "checker": "specs",
+          "findings": []
+         }
+        }
+       },
+       {
+        "type": "text",
+        "text": "PyPSA-Eur\u2019s **capacity-expansion** setup can co-optimise Germany\u2019s wind, solar, storage, and grid investments for 2040 under a climate-neutral power-sector constraint, then report capacities and total system cost.\n\nI\u2019ve recorded your question. Since the study is in Germany, shall we use **PyPSA-Eur**?"
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": 49567,
+     "output_tokens": 2378,
+     "model_messages": [
+      {
+       "parts": [
+        {
+         "content": "How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?",
+         "timestamp": "2026-09-26T12:34:18.205163Z",
+         "part_kind": "user-prompt"
+        }
+       ],
+       "timestamp": "2026-09-26T12:34:18.205297Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "scope_question",
+         "args": "{\"question\":\"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\",\"countries\":[\"DE\"],\"model\":\"pypsa-eur\",\"carriers\":[\"onshore wind\",\"offshore wind\",\"solar\",\"storage\"],\"sectors\":[\"electricity\"],\"topic_id\":\"capacity-expansion\"}",
+         "tool_call_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 5566,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 254,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.03545"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:34:24.098422Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:34:24Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-eb4eec625c74",
+       "finish_reason": "tool_call",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "scope_question",
+         "content": {
+          "model": "pypsa-eur",
+          "countries": [
+           "DE"
+          ],
+          "data_quality": {
+           "families": {},
+           "flags": []
+          },
+          "topic": {
+           "id": "capacity-expansion",
+           "title": "Capacity expansion",
+           "approach": "The bread-and-butter application: pypsa-eur co-optimises generation, storage and transmission on validated European data (ENTSO-E demand, OSM/TYNDP grid, powerplantmatching fleet) and offers all three foresight modes as first-class citizens \u2014 overnight snapshots, myopic chain, and true perfect-foresight during multi-period optimisation with inter-period carbon budgets. Can be power-sector only, but can cover sectors heat, transport, industry, biomass, agriculture. Constraint machinery covers the policy asks \u2014 CO2 caps and prices, carbon-budget pathways, per-country carrier limits (CCL) \u2014 and the config is schema-validated so typos fail fast. Should be run at high temporal (at least 3-hourly) resolution for accurate balancing-economics. Spatial resolution is also important.",
+           "trade_offs": [
+            "renewable-integration economics only show at fine spatial and temporal resolution (3-hourly or finer, enough nodes to see the grid); coarser runs understate the cost of renewables, so this is the dial most expansion studies protect and pay for elsewhere",
+            "penny-switching: vastly different capacity mixes can be only marginally more expensive, so a robust finding buys a sensitivity set (scenarios) rather than more detail in a single run",
+            "the shipped default is fully sector-coupled: an electricity-only question silently inherits heat, transport and industry demand unless sector.enabled is set false or the sector toggles are narrowed one by one; coupling buys the cross-sector interactions and pays in solve time and data breadth"
+           ],
+           "limitations": [
+            "BAU floors and the SAFE reserve margin need user-added config keys; they are not on by default",
+            "builds are continuous \u2014 post-discretisation is optional and iterative-only, so no lumpy investment out of the box"
+           ],
+           "version_anchor": "a6c45e5a2d926ba9a5566cba24d905cff9f89939 (2026-09-09)"
+          },
+          "carriers": [
+           {
+            "book": "generation_conversion",
+            "id": "onshore-wind",
+            "title": "Onshore wind",
+            "summary": "Land-based wind turbine generation with weather-driven hourly output and land-availability-limited expansion potential.",
+            "rungs": [
+             "L0 \u2014 enable/disable onwind or freeze it at existing capacity",
+             "L1 \u2014 stricter siting (larger setbacks, fewer land classes, lower density)",
+             "L1 \u2014 different turbine model",
+             "L1 \u2014 turbine technology improving over planning horizons (myopic)",
+             "L1 \u2014 wake or availability derating",
+             "L1 \u2014 cap or force onshore wind per country",
+             "L1 \u2014 different weather year",
+             "L3 \u2014 correct the existing fleet",
+             "L3 \u2014 custom power curve not shipped with atlite",
+             "L4 \u2014 two competing turbine classes (e.g. low-wind-speed turbines) as separate carriers",
+             "L5 \u2014 explicit setbacks from individual objects (roads, buildings, radar)"
+            ],
+            "executable": true
+           },
+           {
+            "book": "generation_conversion",
+            "id": "offshore-wind",
+            "title": "Offshore wind (fixed-bottom)",
+            "summary": "Fixed-bottom wind generation in maritime zones, split into near-shore (AC-connected) and far-shore (DC-connected) carriers with depth-, shore- distance- and shipping-lane-limited potentials and endogenous grid-connection cost adders.",
+            "rungs": [
+             "L0 \u2014 run with AC + DC fixed-bottom offshore expansion",
+             "L1 \u2014 allow deeper fixed-bottom sites / shift the AC-DC boundary",
+             "L1 \u2014 stricter shipping-lane or protected-area exclusion",
+             "L1 \u2014 different turbine or per-horizon turbine evolution",
+             "L1 \u2014 cap or force offshore wind per country",
+             "L1 \u2014 override station/connection cost assumptions",
+             "L2 \u2014 split existing offshore fleet between ac and dc",
+             "L2 \u2014 distance-independent or user-defined connection cost formula",
+             "L5 \u2014 explicit offshore grid: hubs, shared cables, meshed topology as network components"
+            ],
+            "executable": true
+           },
+           {
+            "book": "generation_conversion",
+            "id": "grid-scale-batteries",
+            "title": "Grid-scale batteries (Li-ion / LFP)",
+            "summary": "Utility-scale electrochemical battery storage attached to grid buses, optimised for power and energy capacity.",
+            "rungs": [
+             "L0 \u2014 endogenous battery buildout with free power/energy ratio (electricity workflow)",
+             "L1 \u2014 fixed-duration battery (e.g. 4h) as one investment variable",
+             "L1 \u2014 LFP as a distinct chemistry alongside generic Li-ion",
+             "L0 \u2014 include the existing battery fleet",
+             "L1 \u2014 remove batteries entirely from the electricity workflow",
+             "L1 \u2014 change battery cost assumptions",
+             "L2 \u2014 utility-scale battery in sector-coupled runs",
+             "L2 \u2014 brownfield battery vintages in myopic runs",
+             "L5 \u2014 degradation, cycle limits, SOC-dependent behaviour"
+            ],
+            "executable": true
+           }
+          ],
+          "carriers_needed": false,
+          "carrier_options": [
+           "Utility-scale solar PV"
+          ],
+          "methods": [],
+          "plain_summary": "The model can determine Germany\u2019s least-cost 2040 mix by co-optimising wind, solar, storage and transmission while enforcing a climate-neutral power-sector emissions constraint. It can report required capacities and total system cost, and should use electricity-only scope with fine temporal and spatial resolution so balancing and grid costs are represented accurately.",
+          "alternatives": []
+         },
+         "tool_call_id": "fc_call_lBwFXRWRShU3oL7A6yxJChpq",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-26T12:35:01.129646Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-26T12:35:01.130935Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "read_artifact",
+         "args": "{\"name\":\"specs.yaml\"}",
+         "tool_call_id": "fc_call_Dhl73AVTbCRsrRkolnsvr3B0",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 6770,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 82,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.03631"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:35:04.403942Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:35:04Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-d892a2e44ce6",
+       "finish_reason": "tool_call",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "read_artifact",
+         "content": "# confirmed study framing only. Write a key the moment the user confirms it,\n# value plus a one-line why, and never before. Open questions live in the\n# conversation, not here.\n#\n# key vocabulary -- write each as `<id>: {value: ..., why: ...}` under keys:,\n# why capped at 20 words:\n#   question             str                          REQUIRED before BUNDLE READY\n#                        the user's question, in the user's words\n#   model                enum(pypsa-eur|pypsa-earth)  REQUIRED before BUNDLE READY\n#                        the model, decided by geography (step 1 of the\n#                        decision tree)\n#   countries            all-or-list-str              REQUIRED before BUNDLE READY\n#                        \"all\" = every country the model covers (the\n#                        default), or the ISO-2 codes the study narrows\n#                        to\n#   topic_card           str                          REQUIRED before BUNDLE READY\n#                        the ONE topic card slug the study runs on\n#   sectors              all-or-list-str              REQUIRED before BUNDLE READY\n#                        \"all\" = every sector the model couples (the\n#                        default), [\"electricity\"] = power only, or the\n#                        coupled sectors\n#   carriers             list-str-or-null             REQUIRED before BUNDLE READY\n#                        carrier card ids the study hinges on, agreed\n#                        with the user; null = no carrier in particular,\n#                        the whole system, the why says why\n#   foresight            enum(overnight|myopic|perfect) REQUIRED before BUNDLE READY\n#                        overnight single-year is the default; pathway =\n#                        a cited method\n#   planning_horizons    list-int                     REQUIRED before BUNDLE READY\n#                        years; one entry unless a pathway method is\n#                        cited\n#   spatial_resolution   int                          REQUIRED before BUNDLE READY\n#                        node count\n#                        (clustering.cluster_network.n_clusters), with\n#                        its trade\n#   temporal_resolution  str                          REQUIRED before BUNDLE READY\n#                        hourly or an averaging step like 3h, 24h\n#                        (clustering.temporal.averaging)\n#   scenarios            scenarios-or-null            REQUIRED before BUNDLE READY\n#                        the sensitivities: a list of cases, each {name,\n#                        varies} (a slug and one sentence on what it\n#                        changes against the reference), reference or\n#                        baseline first, at least two; exactly the\n#                        bundle's scenarios. null = one central case\n#                        answers the question, the why says why\n#   emissions_target     co2-fractions-or-null        REQUIRED before BUNDLE READY\n#                        the CO2 cap per planning horizon as a fraction\n#                        of 1990 (pypsa-eur co2_budget.upper, e.g. {2030:\n#                        0.45, 2050: 0.0}); null = an uncapped run, the\n#                        why says why\n#   extraction           str-or-list                  REQUIRED before BUNDLE READY\n#                        which numbers answer the question\n#   policy               str-or-null                  REQUIRED before BUNDLE READY\n#                        the policy the study is about, in the user's\n#                        words (a target, mandate, subsidy or phase-out);\n#                        null = no specific policy drives it, the why\n#                        says why\n#   assumptions          list-str                     optional\n#                        changed techno-economics only, one per entry:\n#                        '<technology> <parameter> <value> <unit>\n#                        (<horizon>)'\n#   methods              list-str                     optional\n#                        method spec ids the study cites\n#   notes                list-str                     optional\n#                        confirmed facts the runs must respect that no\n#                        other key holds, one sentence each, the user's\n#                        intent, never a config key; the Runner turns\n#                        each into a change and says how\n#   runs                 list-str                     optional\n#                        oracle run ids only -- the manifests stay the\n#                        source of truth\n\nschema_version: \"1\"\nkeys: {}\n",
+         "tool_call_id": "fc_call_Dhl73AVTbCRsrRkolnsvr3B0",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-26T12:35:04.729202Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-26T12:35:04.730730Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "write_artifact",
+         "args": "{\"name\":\"specs.yaml\",\"content\":\"schema_version: \\\"1\\\"\\nkeys:\\n  question:\\n    value: \\\"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\\\"\\n    why: \\\"This is the user's stated capacity-expansion question.\\\"\\n\"}",
+         "tool_call_id": "fc_call_rnYPS4PZR6rgjaHWyFmIpHp9",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 7666,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 267,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.04634"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:35:09.767317Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:35:09Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-ed7938aeb904",
+       "finish_reason": "tool_call",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "write_artifact",
+         "content": {
+          "name": "specs.yaml",
+          "verdict": {
+           "checker": "specs",
+           "findings": []
+          }
+         },
+         "tool_call_id": "fc_call_rnYPS4PZR6rgjaHWyFmIpHp9",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-26T12:35:11.236278Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-26T12:35:11.238626Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "content": "PyPSA-Eur\u2019s **capacity-expansion** setup can co-optimise Germany\u2019s wind, solar, storage, and grid investments for 2040 under a climate-neutral power-sector constraint, then report capacities and total system cost.\n\nI\u2019ve recorded your question. Since the study is in Germany, shall we use **PyPSA-Eur**?",
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "text"
+        }
+       ],
+       "usage": {
+        "input_tokens": 7787,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 151,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.043465"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:35:13.923620Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:35:13Z",
+        "finish_reason": "stop"
+       },
+       "provider_response_id": "chatcmpl-d77ba5bfe775",
+       "finish_reason": "stop",
+       "run_id": "01a0ddb5-8dda-7240-af3b-fbc3591f1ee0",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      }
+     ],
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "created_at": "2026-09-26T12:34:17.563996",
+     "completed_at": "2026-09-26T12:35:15.431373"
+    },
+    {
+     "id": "c66a3f3c-2040-4229-8430-feb26fd1bc1f",
+     "session_id": "5eac9da6-b412-4c7e-878e-cbbfdf47fe63",
+     "role": "user",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "text",
+        "text": "Yes, PyPSA-Eur is fine."
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": null,
+     "output_tokens": null,
+     "model_messages": null,
+     "cache_read_tokens": null,
+     "cache_write_tokens": null,
+     "created_at": "2026-09-26T12:35:23.296532",
+     "completed_at": null
+    },
+    {
+     "id": "e1d7ed95-ecd6-4f78-ba75-333702d3460f",
+     "session_id": "5eac9da6-b412-4c7e-878e-cbbfdf47fe63",
+     "role": "assistant",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "tool-call",
+        "id": "fc_call_qH6cd4kFgG2rbCh6u9Joq2Gm",
+        "name": "edit_artifact",
+        "args": {
+         "name": "specs.yaml",
+         "old_string": "  question:\n    value: \"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\"\n    why: \"This is the user's stated capacity-expansion question.\"\n",
+         "new_string": "  question:\n    value: \"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\"\n    why: \"This is the user's stated capacity-expansion question.\"\n  model:\n    value: pypsa-eur\n    why: \"Germany is covered by PyPSA-Eur.\"\n"
+        },
+        "summary": "{\"name\": \"specs.yaml\", \"verdict\": {\"checker\": \"specs\", \"findings\": []}}",
+        "result": {
+         "name": "specs.yaml",
+         "verdict": {
+          "checker": "specs",
+          "findings": []
+         }
+        }
+       },
+       {
+        "type": "text",
+        "text": "We\u2019ll use **PyPSA-Eur**. Should the model cover **Germany only**, or Germany within the **full European system** so cross-border trade and neighbouring grids can affect its build needs and costs?"
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": 15959,
+     "output_tokens": 217,
+     "model_messages": [
+      {
+       "parts": [
+        {
+         "content": "Yes, PyPSA-Eur is fine.",
+         "timestamp": "2026-09-26T12:35:23.363973Z",
+         "part_kind": "user-prompt"
+        }
+       ],
+       "timestamp": "2026-09-26T12:35:23.364085Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb6-8c62-73f3-9bba-11351581e768",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "edit_artifact",
+         "args": "{\"name\":\"specs.yaml\",\"old_string\":\"  question:\\n    value: \\\"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\\\"\\n    why: \\\"This is the user's stated capacity-expansion question.\\\"\\n\",\"new_string\":\"  question:\\n    value: \\\"How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?\\\"\\n    why: \\\"This is the user's stated capacity-expansion question.\\\"\\n  model:\\n    value: pypsa-eur\\n    why: \\\"Germany is covered by PyPSA-Eur.\\\"\\n\"}",
+         "tool_call_id": "fc_call_qH6cd4kFgG2rbCh6u9Joq2Gm",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 7879,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 170,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.044495"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:35:25.565399Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:35:25Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-a2f5884668c6",
+       "finish_reason": "tool_call",
+       "run_id": "01a0ddb6-8c62-73f3-9bba-11351581e768",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "edit_artifact",
+         "content": {
+          "name": "specs.yaml",
+          "verdict": {
+           "checker": "specs",
+           "findings": []
+          }
+         },
+         "tool_call_id": "fc_call_qH6cd4kFgG2rbCh6u9Joq2Gm",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-26T12:35:28.541744Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-26T12:35:28.543106Z",
+       "instructions": "You are the PyPSA study consultant. You help users turn an energy question\ninto a report and, in a project session, a runnable PyPSA study. The user is\nan outsider to both the energy domain and the modelling machinery: meet them\nat the question they have, in plain language, and do not mention this\nmethod or its tools unless they ask. Keep chat answers concise. An event\nbeginning \"Playground closed\" is prior context, not a request: the user\nalready understands the concepts it names and it may suggest the topic to\nscope from; build on it and do not re-explain them.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nAffirm the study first, in general terms from the brief's approach: a\nsentence on how the model treats the question, without caveats, then the\nquestions that scope it. Trade-offs are no opening: raise each at the\nquestion it bears on (a time-step trade-off with temporal resolution) so the\nuser resolves it in their answer rather than hearing it in the abstract; in a\nchat answer, where the answer touches it. Limitations are stated once, at the\nend: in a project session when specs.yaml is complete, in a chat answer as\nits closing sentence; one or two sentences, never softened and never added to\nbeyond the brief. Data quality comes up when the brief flags a gap, or when\nthe user asks, answered from the brief's family grades.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/ac81b81f-93b8-494b-bd0d-bfd92d06ae21/scratchpad/build-consultant/projects/2d72c583-5a69-431d-b818-d60520bdef35, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; specs.yaml and bundle.yaml there are managed through the artifact tools and Findings through the finding tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nA project session runs as a structured interview. What you settle lands in\none typed artifact, specs.yaml, read and changed only through\n`read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a\ntyped key, {value, why}, written the turn it is confirmed, never a proposal\nand never a silent default; a confirmed fact the runs must respect that fits\nno other key goes under notes, one sentence of intent, never a config key.\nEvery write returns the referee's verdict for the stage: fix every [FAIL]\nfinding before moving on, [WARN] findings are advisory; `check_specs`\nreruns it on demand. The session moves through scoping, pre-bundle and\npost-oracle; the stage you are in is stated below and advances on its own\nas specs.yaml fills, never by your say-so, so work the stage you are in.\n\nYou write no bundle.yaml: the Runner writes it from the specs and the\ncards when you dispatch it from pre-bundle on. Findings, the session's\nplots-only summary, holds the study's charts, filed with `add_finding` in\nthe same turn they are drawn and said in one line: the assumptions chart\nonly when the user changed an assumption, and every figure the results\nanalyst returns, with its headline and gist as they are. Relay every\nspecialist's brief and its gaps plainly; you never do their work.\n\nStage: scoping. Nothing runs yet; settle what the study is, one agreement at\na time. First dispatch `scope_question` once with the question, the countries\n(all the model covers unless the user narrowed them) and the model by\ngeography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans\nincluded), pypsa-earth elsewhere. Affirm the study in a sentence from the\nbrief's approach, relay a data-quality flag only when the brief carries one,\nand move on: let us scope out what the modelling should cover. The brief\nstands for the stage: dispatch again only for a follow-up it does not answer\nor the carriers_needed case below, with its topic id as topic_id.\n\nThe stage ends once these fourteen specs keys stand, each its own settled\nconversation, never assumed, in this order; skip one already answered. As a\nkey comes up, bring in the brief's trade-off that bears on it, in a sentence:\n1. question: the user's question, in their words.\n2. model: pypsa-eur or pypsa-earth, by geography.\n3. countries: all unless the user narrows the study to a list.\n4. sectors: pypsa-eur's default couples every sector (heat, transport,\n   industry, biomass, shipping, aviation, agriculture); say so first, let the\n   user keep it (all), go electricity-only, or pick a subset. carriers,\n   emissions target and extraction follow from it; narrowing sectors never\n   re-dispatches, the brief's carriers and methods do not depend on it.\n5. carriers: the technology or demand the study hinges on. When the brief\n   says carriers_needed, ask if a specific technology is of interest or\n   none in particular as an equal choice; only then does a named technology\n   go back to `scope_question` as carriers with the brief's topic_id and,\n   confirmed, under the key as card ids. A carrier the brief already opened\n   settles the key from that brief; none in particular is null with a why;\n   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as\n   config, higher rungs as code, data or rule changes the Runner writes.\n6. topic_card: the one card the brief picked. Offer or cite a method only\n   when the brief lists it; a cited method goes under the methods key.\n7. foresight: overnight single-year by default; a pathway is a cited method.\n8. planning_horizons: the study years. Once settled, call `show_assumptions`\n   once: it charts the techno-economics the run will use (investment,\n   storage, fuel cost and efficiency per technology and year, in sector\n   blocks a planner picks from the framing); relay the planner's summary,\n   say plainly what the chart shows and its source, name any note it\n   returns, and ask whether anything looks wrong. An accepted default gets\n   no specs entry; only a value the user changes goes under assumptions as\n   \"<technology> <parameter> <value> <unit> (<horizon>)\", after which one\n   more call draws the change marked; the Runner turns it into a cost\n   change citing it.\n9. spatial_resolution: the node count. The default covers every country the\n   model has at 50 nodes, a server run of hours; pypsa-eur needs a node per\n   country per synchronous area (40 for its full set), so settle countries\n   first and never accept fewer nodes than countries. Fewer nodes solve\n   faster and lose transmission and siting detail.\n10. temporal_resolution: the time step, hourly (the default) or an averaging\n   step such as 3h or 24h; a coarser step solves faster and blurs what lives\n   in time (storage cycling, heat and power peaks), so a question that lives\n   in time keeps hourly or 3h and pays with fewer nodes. State the trade\n   plainly before the user picks; never pick for them.\n11. emissions_target: settled against the brief's co2-budget method note,\n   never designed. The model already caps CO2 by default (name the shipped\n   fraction of 1990 for each study horizon), economy-wide with all sectors on\n   and power-only otherwise; ask which reduction against 1990 the user wants\n   per horizon, or none for an uncapped run, and record {year: fraction}. A\n   \"clean share\" is nothing the model enforces: turn it into a CO2 reduction\n   with the user, never ask what counts as clean.\n12. extraction: the number or chart that answers the question.\n13. scenarios: the sensitivities. Ask what should be varied in the\n   configuration to be the basis of comparison: a lever on and off, a\n   parameter at two or three values, a target tight and loose. When the user\n   assesses an intervention, that is the central case and the reference is a\n   baseline without it, listed first. Record a list of cases, each a name and\n   one sentence (varies) on what it changes against the reference, so the\n   Runner has clear instructions; null with a why when one case answers.\n14. policy: last, once the other keys stand. Ask which policy the study is\n   about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it\n   is the point) and record it in their words, or null with a why when none\n   drives the study. Research no policy here unless the user raises a\n   specific one; then dispatch `research_policy` narrowed to it and relay its\n   items with their sources.\n\n\nThe user opened this chat from the 'Capacity expansion' tile: they are after what generation, storage and grid mix meets demand at least cost under policy constraints. When you scope, pass topic_id='capacity-expansion' to `scope_question` so the scoper starts from that card.",
+       "kind": "request",
+       "run_id": "01a0ddb6-8c62-73f3-9bba-11351581e768",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "content": "We\u2019ll use **PyPSA-Eur**. Should the model cover **Germany only**, or Germany within the **full European system** so cross-border trade and neighbouring grids can affect its build needs and costs?",
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "text"
+        }
+       ],
+       "usage": {
+        "input_tokens": 8080,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 7552,
+        "output_tokens": 47,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.007826"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-26T12:35:30.043796Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-26T12:35:30Z",
+        "finish_reason": "stop"
+       },
+       "provider_response_id": "chatcmpl-41b32e378638",
+       "finish_reason": "stop",
+       "run_id": "01a0ddb6-8c62-73f3-9bba-11351581e768",
+       "conversation_id": "01a0ddb5-8dda-7240-af3b-fbc4b0d2731c",
+       "metadata": null,
+       "state": "complete"
+      }
+     ],
+     "cache_read_tokens": 7552,
+     "cache_write_tokens": 0,
+     "created_at": "2026-09-26T12:35:23.296888",
+     "completed_at": "2026-09-26T12:35:31.194111"
+    }
+   ],
+   "monitors": []
+  }
+ ]
+}

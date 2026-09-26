@@ -4,8 +4,12 @@ repos:
   hooks:
   - id: check-added-large-files
     args: ["--maxkb=2000"]
+    # Recorded scenarios (scenarios/<name>/) are app state copied verbatim,
+    # not source; the formatters leave them as the app wrote them.
   - id: trailing-whitespace
+    exclude: ^scenarios/[^/]+/
   - id: end-of-file-fixer
+    exclude: ^scenarios/[^/]+/
   - id: check-yaml
     # These two use Docker Compose's !override/!reset merge tags, which the
     # hook's plain YAML loader doesn't know.
@@ -47,6 +51,7 @@ repos:
   hooks:
   - id: pretty-format-yaml
     args: [--autofix, --indent, "2", --preserve-quotes]
+    exclude: ^scenarios/[^/]+/
 
     # Detect secrets
 - repo: https://github.com/gitleaks/gitleaks

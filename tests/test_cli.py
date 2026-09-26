@@ -282,3 +282,53 @@ def test_occupied_port_exits_nonzero(tmp_path: Path):
 
     assert proc.returncode != 0, proc.stdout + proc.stderr
     assert "address already in use" in (proc.stdout + proc.stderr).lower()
+
+
+# --- scenarios -------------------------------------------------------------
+
+
+def test_scenario_flag_mints_a_data_dir_and_opens_the_first_scenario(
+    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(
+        "pypsa_app.cli.user_cache_dir", lambda *_: str(tmp_path / "cache")
+    )
+    monkeypatch.setattr(
+        "pypsa_app.cli.user_data_dir", lambda *_: str(tmp_path / "cli-data")
+    )
+    restored = [
+        SimpleNamespace(meta=SimpleNamespace(title="Bob"), open_path="/projects/p1"),
+        SimpleNamespace(meta=SimpleNamespace(title="Study"), open_path="/projects/p2"),
+    ]
+    with patch(
+        "pypsa_app.scenarios.restore.restore_into_current_data_dir",
+        return_value=restored,
+    ) as restore:
+        calls = cli("--scenario", "bob", "--scenario", "study")
+
+    assert restore.call_args.args[0] == ["bob", "study"]
+    assert restore.call_args.kwargs == {
+        "provision": False,
+        "llm_settings_from": Path(tmp_path / "cli-data"),
+    }
+    assert Path(os.environ["DATA_DIR"]).parent == tmp_path / "cache" / "scenarios"
+    assert browser_url(calls) == "http://127.0.0.1:8000/projects/p1"
+    assert "Scenario: Bob -> /projects/p1" in calls.result.output
+
+
+def test_scenario_flag_keeps_an_explicit_data_dir(cli, tmp_path: Path):
+    with patch(
+        "pypsa_app.scenarios.restore.restore_into_current_data_dir",
+        return_value=[],
+    ):
+        calls = cli(
+            "--scenario", "all", "--provision", "--data-dir", tmp_path, "--no-browser"
+        )
+    assert os.environ["DATA_DIR"] == str(tmp_path)
+    assert calls.uvicorn.called
+
+
+def test_scenario_flag_in_server_mode_is_a_usage_error(cli):
+    os.environ["MODE"] = "server"
+    calls = cli("--scenario", "bob", exit_code=2)
+    assert "local-mode only" in calls.result.output

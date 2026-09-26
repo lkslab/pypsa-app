@@ -1,0 +1,82 @@
+{
+ "project": {
+  "id": "577294b9-18ad-4077-8ea1-491bbd41d92a",
+  "name": "Scenario: imported network",
+  "description": "eur_mini.nc just imported, no chat yet",
+  "workflow_url": null,
+  "workflow_ref": null,
+  "created_at": "2026-09-25T14:03:54.345328",
+  "updated_at": "2026-09-25T14:03:54.345333"
+ },
+ "networks": [
+  {
+   "id": "c1609031-cf50-4d1c-8150-44d8d5033189",
+   "project_id": "577294b9-18ad-4077-8ea1-491bbd41d92a",
+   "created_at": "2026-09-25T14:04:40",
+   "update_history": [
+    "2026-09-25T14:04:40.388763"
+   ],
+   "filename": "eur_mini.nc",
+   "record_path": "networks/c1609031-cf50-4d1c-8150-44d8d5033189",
+   "source_path": null,
+   "record_size": 174297,
+   "name": "eur_mini",
+   "dimensions": {
+    "timesteps": {
+     "count": 168,
+     "start": "2013-01-01T00:00:00",
+     "end": "2013-01-07T23:00:00",
+     "freq": "h"
+    },
+    "periods": {
+     "count": 0
+    },
+    "scenarios": {
+     "count": 0
+    }
+   },
+   "components_count": {
+    "Bus": 5,
+    "Carrier": 17,
+    "Generator": 7,
+    "Load": 3,
+    "Link": 5,
+    "Store": 2,
+    "Line": 2,
+    "GlobalConstraint": 1,
+    "SubNetwork": 1
+   },
+   "meta": {
+    "name": "eur_mini"
+   },
+   "facets": {
+    "carriers": {
+     "AC": {
+      "co2_emissions": 0.0,
+      "color": "",
+      "nice_name": "AC",
+      "max_relative_growth": 0.0
+     },
+     "battery": {
+      "co2_emissions": 0.0,
+      "color": "",
+      "nice_name": "Battery Storage",
+      "max_relative_growth": 0.0
+     },
+     "H2 [Carrier]": {
+      "co2_emissions": 0.0,
+      "color": "",
+      "nice_name": "Hydrogen",
+      "max_relative_growth": 0.0
+     }
+    },
+    "countries": [
+     "",
+     "GB"
+    ]
+   }
+  }
+ ],
+ "reports": [],
+ "sessions": []
+}

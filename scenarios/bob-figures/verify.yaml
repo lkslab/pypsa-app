@@ -1,0 +1,30 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it. `{project}`,
+# `{session}`, `{network}` and `{report}` resolve like `open` does.
+
+# Captured light and dark, each chart and map canvas also cropped.
+screens:
+  chat: /projects/{project}
+  map: /projects/{project}/networks/{network}
+
+# The next turn's prompt and tools, read off the Context tab's routes
+# without a model call. Adjust to the change under test.
+context:
+  agent: bob
+  tools_include: [plot_network, add_finding, query_network, list_networks]
+  tools_exclude: [submit_bundle, compile_bundle, open_toy_model]
+  instructions_mention: ["You are Bob"]
+
+# One live turn against the configured model, sent through the browser pane.
+turn:
+  send: "Which technology produced the most electricity over the year, and how much?"
+  expect:
+    - "Bob answers from the network itself (query_network or plot_network), naming a carrier and an energy figure with a unit."
+    - "If a new chart is drawn, it is filed with add_finding in the same turn and said so in one line."
+    - "No study is proposed and activate_skill is not called."
+
+# Failures that are expected in this state and not a regression.
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"
+  - "404 GET /api/v1/projects/{project}/diff: runless scenario, no workflow checkout"
+  - "maplibre warning: Image \"circle-11\" could not be loaded"

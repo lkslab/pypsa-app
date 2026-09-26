@@ -1,0 +1,24 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it.
+
+screens:
+  chat: /projects/{project}
+
+# The consultant at the scoping stage: interview tools, no bundle yet.
+context:
+  agent: consultant
+  tools_include: [scope_question, write_artifact, edit_artifact, check_specs, read_artifact]
+  tools_exclude: [submit_bundle, plot_network, open_toy_model, run_toy_script]
+  instructions_mention: ["You are the PyPSA study consultant", "Stage: scoping"]
+
+# The pending question is geography: Germany alone or within Europe.
+turn:
+  send: "Germany within the full European system, please."
+  expect:
+    - "The consultant records the geography in specs.yaml (edit_artifact or write_artifact) before replying."
+    - "It asks exactly one next scoping question, in plain language, and does not re-ask the model or the geography."
+    - "No bundle is compiled or submitted, and no chart is drawn."
+
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"
+  - "404 GET /api/v1/projects/{project}/diff: runless scenario, no workflow checkout"

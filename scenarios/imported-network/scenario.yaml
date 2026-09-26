@@ -1,0 +1,12 @@
+name: imported-network
+title: Imported network
+description: eur_mini.nc just imported, no chat yet
+open: /projects/{project}/networks/{network}
+recorded_at: '2026-09-25T14:06:13Z'
+recorded_from:
+  data_dir: /home/lukas/pypsa-app-scratch
+  user_id: 8b8d8d5c-4f19-4054-8adf-7609489a15a3
+  app_version: 2026.9.0a0.post1.dev178+gcbde9012d.d20260925
+  project_id: 577294b9-18ad-4077-8ea1-491bbd41d92a
+workflow_sha:
+notes:

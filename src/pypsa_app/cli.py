@@ -2,6 +2,8 @@
 
 One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
 project (a directory) or a network (a network file) before the server starts.
+`--scenario NAME` instead restores recorded development scenarios
+(`pypsa_app.scenarios`) into a fresh data dir and opens the first one.
 """
 
 import os
@@ -10,11 +12,13 @@ import threading
 import urllib.error
 import urllib.request
 import webbrowser
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import click
 import uvicorn
+from platformdirs import user_cache_dir, user_data_dir
 
 VERSION = version("pypsa-app")
 
@@ -71,6 +75,21 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     "--no-browser", is_flag=True, help="Do not open a browser window on startup"
 )
 @click.option(
+    "--scenario",
+    "scenarios",
+    multiple=True,
+    metavar="NAME",
+    help=(
+        "Restore a recorded scenario (a name under scenarios/, a path, or 'all') "
+        "into a fresh data dir before serving; repeatable. Local mode only."
+    ),
+)
+@click.option(
+    "--provision",
+    is_flag=True,
+    help="With --scenario, also clone each scenario's workflow before serving",
+)
+@click.option(
     "--info",
     is_flag=True,
     is_eager=True,
@@ -78,13 +97,15 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     callback=_show_info,
     help="Show information about the installation and exit",
 )
-def main(
+def main(  # noqa: PLR0913, PLR0917 one parameter per click option
     target: Path | None,
     host: str | None,
     port: int,
     data_dir: Path | None,
     reload: bool,  # noqa: FBT001 Click maps the --reload flag to this callback param
     no_browser: bool,  # noqa: FBT001 same for --no-browser
+    scenarios: tuple[str, ...],
+    provision: bool,  # noqa: FBT001 same for --provision
 ) -> None:
     """Start the PyPSA app, registering TARGET first if one is given.
 
@@ -92,16 +113,33 @@ def main(
     (.nc, .h5, .xlsx) to register as a network. Local mode only, a server
     registers through its API.
     """
+    server_mode = os.getenv("MODE", "local").strip().lower() == "server"
+
+    if scenarios and server_mode:
+        msg = "--scenario is local-mode only; a server owns its projects"
+        raise click.UsageError(msg)
+    # The data dir this start would have used: its assistant settings (the
+    # model and key configured in the app) are carried into the scenario dir.
+    previous_data_dir = Path(os.environ.get("DATA_DIR") or _default_data_dir())
+    if scenarios and data_dir is None:
+        # A fresh dir per start, so the scenarios come up pristine and the
+        # user's own data dir is never written to.
+        data_dir = _scenario_data_dir()
+        click.echo(f"   Scenario data dir: {data_dir}")
     if data_dir:
         os.environ["DATA_DIR"] = str(data_dir)
-
-    server_mode = os.getenv("MODE", "local").strip().lower() == "server"
 
     if target is not None:
         if server_mode:
             msg = "TARGET is local-mode only; a server registers through its API"
             raise click.UsageError(msg)
         _register(target.expanduser().resolve())
+
+    open_path = "/"
+    if scenarios:
+        open_path = _restore_scenarios(
+            list(scenarios), provision=provision, settings_from=previous_data_dir
+        )
 
     if host is None:
         host = "0.0.0.0" if server_mode else "127.0.0.1"  # noqa: S104
@@ -114,7 +152,9 @@ def main(
     if not server_mode and not no_browser:
         # Daemon, so a start that dies (an occupied port, say) exits right away
         # instead of leaving the waiter hanging.
-        opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
+        opener = threading.Thread(
+            target=_open_when_ready, args=[url.rstrip("/") + open_path], daemon=True
+        )
         opener.start()
 
     uvicorn.run(
@@ -137,6 +177,41 @@ def _open_when_ready(url: str) -> None:
         except (urllib.error.URLError, OSError):
             time.sleep(BROWSER_POLL_SECONDS)
     webbrowser.open(url)
+
+
+def _default_data_dir() -> str:
+    """The data dir `settings.data_dir` defaults to, without importing it."""
+    return user_data_dir("pypsa-app", "PyPSA")
+
+
+def _scenario_data_dir() -> Path:
+    """A new, timestamped data dir under the user's cache dir."""
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    return Path(user_cache_dir("pypsa-app", "PyPSA")) / "scenarios" / stamp
+
+
+def _restore_scenarios(
+    specs: list[str], *, provision: bool, settings_from: Path
+) -> str:
+    """Restore the scenarios into the data dir and return the path to open.
+
+    Imports are local, like `_register`'s, so `--version` and `--info` never
+    pay for them.
+    """
+    from pypsa_app.scenarios.manifest import ScenarioError  # noqa: PLC0415
+    from pypsa_app.scenarios.restore import (  # noqa: PLC0415
+        restore_into_current_data_dir,
+    )
+
+    try:
+        restored = restore_into_current_data_dir(
+            specs, provision=provision, llm_settings_from=settings_from
+        )
+    except ScenarioError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for item in restored:
+        click.echo(f"   Scenario: {item.meta.title} -> {item.open_path}")
+    return restored[0].open_path if restored else "/"
 
 
 def _register(target: Path) -> None:

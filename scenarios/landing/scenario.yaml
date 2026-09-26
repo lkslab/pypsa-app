@@ -1,0 +1,12 @@
+name: landing
+title: Landing
+description: 'A fresh project with no session: the tile hero'
+open: /projects/{project}
+recorded_at: '2026-09-25T14:06:09Z'
+recorded_from:
+  data_dir: /home/lukas/pypsa-app-scratch
+  user_id: 8b8d8d5c-4f19-4054-8adf-7609489a15a3
+  app_version: 2026.9.0a0.post1.dev178+gcbde9012d.d20260925
+  project_id: c6f61ff2-befe-4617-bdaf-ef83385a435e
+workflow_sha:
+notes:

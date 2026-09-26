@@ -1,0 +1,800 @@
+{
+ "project": {
+  "id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+  "name": "Scenario: playground start",
+  "description": "Playground tile, the first concept question answered",
+  "workflow_url": null,
+  "workflow_ref": null,
+  "created_at": "2026-09-25T14:04:25.235373",
+  "updated_at": "2026-09-25T14:04:25.235382"
+ },
+ "networks": [],
+ "reports": [
+  {
+   "id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",
+   "project_id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+   "name": "Electricity pricing playground",
+   "created_at": "2026-09-25T14:05:06.427449",
+   "updated_at": "2026-09-25T14:05:06.478396"
+  }
+ ],
+ "sessions": [
+  {
+   "session": {
+    "id": "85424c45-ba73-4ccb-bc30-c898e59828b2",
+    "project_id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+    "name": "Why Gas Sets Electricity Prices",
+    "model": null,
+    "instructions": null,
+    "active_skill": "playground",
+    "study_type": "playground",
+    "subagent_name": null,
+    "report_id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",
+    "parent_message_id": null,
+    "dispatch_call_id": null,
+    "created_at": "2026-09-25T14:04:25.275514",
+    "updated_at": "2026-09-25T14:05:06.452459"
+   },
+   "messages": [
+    {
+     "id": "a2660de9-55b7-4c74-a3bb-21b7b05beb90",
+     "session_id": "85424c45-ba73-4ccb-bc30-c898e59828b2",
+     "role": "user",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "text",
+        "text": "Why does gas set the electricity price even in hours when most of the power comes from cheap wind?"
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": null,
+     "output_tokens": null,
+     "model_messages": null,
+     "cache_read_tokens": null,
+     "cache_write_tokens": null,
+     "created_at": "2026-09-25T14:04:46.103698",
+     "completed_at": null
+    },
+    {
+     "id": "5b249b2a-95a8-45bd-8bd4-b8f8010b29d0",
+     "session_id": "85424c45-ba73-4ccb-bc30-c898e59828b2",
+     "role": "assistant",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "tool-call",
+        "id": "fc_call_CXqCYLS2CHpanFuMPb042Pce",
+        "name": "open_toy_model",
+        "args": {
+         "slug": "merit-order-dispatch"
+        },
+        "summary": "{\"id\": \"merit-order-dispatch\", \"title\": \"Merit order and marginal pricing\", \"summary\": \"One bus, five thermal generators, one day of hourly load. The cheapest units run first and the price in every ho",
+        "result": {
+         "id": "merit-order-dispatch",
+         "title": "Merit order and marginal pricing",
+         "summary": "One bus, five thermal generators, one day of hourly load. The cheapest units run first and the price in every hour is the marginal cost of the last unit needed. The smallest optimisation PyPSA solves, and the reference for every price question.",
+         "concepts": [
+          "dispatch",
+          "merit-order",
+          "marginal-price",
+          "producer-rent",
+          "economic-dispatch"
+         ],
+         "answers": [
+          "why is the electricity price set by gas even when nuclear and lignite are running",
+          "what is the merit order and how does it set the price",
+          "how much do baseload plants earn when the price is set by the peaker",
+          "show me a dispatch stack over a day"
+         ],
+         "builds_on": [],
+         "setup": {
+          "buses": "one electricity bus (AC)",
+          "components": [
+           "five Generator components with fixed capacity and constant marginal cost, no ramping, no commitment",
+           "a load-shedding Generator at the value of lost load as the last step of the stack",
+           "one Load with a two-hump daily shape (morning ramp, evening peak, night trough)"
+          ],
+          "snapshots": "24 hourly snapshots, weight 1 (one day)",
+          "profiles": "synthetic daily load between base and peak, 2 % noise, seed 42",
+          "assumptions": [
+           {
+            "name": "nuclear",
+            "value": "2000 MW at 10 EUR/MWh"
+           },
+           {
+            "name": "lignite",
+            "value": "3000 MW at 25 EUR/MWh"
+           },
+           {
+            "name": "CCGT",
+            "value": "4000 MW at 55 EUR/MWh"
+           },
+           {
+            "name": "OCGT",
+            "value": "2000 MW at 110 EUR/MWh"
+           },
+           {
+            "name": "oil",
+            "value": "1000 MW at 180 EUR/MWh"
+           },
+           {
+            "name": "load",
+            "value": "5000 MW at night to 10500 MW at the evening peak"
+           },
+           {
+            "name": "value_of_lost_load",
+            "value": 3000,
+            "unit": "EUR/MWh"
+           }
+          ]
+         },
+         "method": "Plain `n.optimize()` with HiGHS: a linear programme minimising the sum of marginal\ncost times dispatch subject to the bus balance and capacity limits. The price is the\ndual of the bus balance (`n.buses_t.marginal_price`), which equals the marginal cost\nof the unit that is partially loaded in that hour. Producer rent per unit is the\nprice minus its marginal cost, times its output.\n",
+         "knobs": [
+          {
+           "name": "fleet",
+           "in": "FLEET dict or build(fleet=...)",
+           "effect": "change capacities or costs; a plant that never becomes marginal earns pure rent"
+          },
+          {
+           "name": "load shape",
+           "in": "build(base_mw=..., peak_mw=...)",
+           "effect": "push the peak above the fleet to see load shedding set the price"
+          }
+         ],
+         "figures": [
+          {
+           "id": "merit_order_curve",
+           "file": "figures/merit_order_curve.json",
+           "title": "Merit order curve",
+           "shows": "Generators sorted by marginal cost as a staircase over cumulative capacity, with the day's minimum and peak load marked; the step each load line cuts is that hour's price."
+          },
+          {
+           "id": "dispatch_stack",
+           "file": "figures/dispatch_stack.json",
+           "title": "Dispatch stack",
+           "shows": "Hourly dispatch stacked in merit order; the top of the stack is the load."
+          },
+          {
+           "id": "price_series",
+           "file": "figures/price_series.json",
+           "title": "Hourly price",
+           "shows": "The bus marginal price, stepping between the marginal costs of CCGT and OCGT."
+          }
+         ],
+         "numbers": [
+          {
+           "id": "total_cost_eur",
+           "label": "Total dispatch cost for the day",
+           "unit": "EUR",
+           "formula": "sum_t sum_g mc_g * p_{g,t}",
+           "value": 6444147.5707
+          },
+          {
+           "id": "avg_price_eur_mwh",
+           "label": "Load-weighted average price",
+           "unit": "EUR/MWh",
+           "formula": "sum_t price_t * load_t / sum_t load_t",
+           "value": 63.7509
+          },
+          {
+           "id": "peak_price_eur_mwh",
+           "label": "Highest hourly price",
+           "unit": "EUR/MWh",
+           "formula": "max_t price_t",
+           "value": 110.0
+          },
+          {
+           "id": "min_price_eur_mwh",
+           "label": "Lowest hourly price",
+           "unit": "EUR/MWh",
+           "formula": "min_t price_t",
+           "value": 55.0
+          },
+          {
+           "id": "consumer_payment_eur",
+           "label": "What consumers pay for the day",
+           "unit": "EUR",
+           "formula": "sum_t price_t * load_t",
+           "value": 12249147.5707
+          },
+          {
+           "id": "producer_rent_eur",
+           "label": "Rent per carrier (price minus marginal cost times output)",
+           "unit": "EUR",
+           "formula": "sum_t (price_t - mc_g) * p_{g,t}",
+           "value": {
+            "nuclear": 2490000.0,
+            "lignite": 2655000.0,
+            "CCGT": 660000.0,
+            "OCGT": 0.0,
+            "oil": 0.0
+           }
+          },
+          {
+           "id": "hours_marginal",
+           "label": "Hours each carrier is the price-setting unit",
+           "unit": "h",
+           "formula": "count of hours with 0 < p_g < p_nom_g",
+           "value": {
+            "nuclear": 0,
+            "lignite": 0,
+            "CCGT": 21,
+            "OCGT": 3,
+            "oil": 0
+           }
+          },
+          {
+           "id": "peak_load_mw",
+           "label": "Peak load",
+           "unit": "MW",
+           "formula": "max_t load_t",
+           "value": 10489.5156
+          },
+          {
+           "id": "load_shed_mwh",
+           "label": "Energy not served",
+           "unit": "MWh",
+           "formula": "sum_t p_shed,t",
+           "value": 0.0
+          }
+         ],
+         "limitations": [
+          {
+           "No network, no ramping, no start-up costs": "prices are exactly the marginal cost steps. See unit-commitment for how commitment changes that."
+          },
+          "Fixed capacities, so nothing about cost recovery; see screening-curves and price-duration-and-cost-recovery."
+         ],
+         "sources": [
+          {
+           "title": "PyPSA example: Electricity Market",
+           "url": "https://docs.pypsa.org/latest/examples/simple-electricity-market-examples/"
+          },
+          {
+           "title": "PyPSA example: Demand and Supply Bids",
+           "url": "https://docs.pypsa.org/latest/examples/demand-supply-bids/"
+          }
+         ],
+         "pypsa": "1.3.0",
+         "run": {
+          "pypsa": "1.3.0",
+          "solver": "highs",
+          "runtime_s": 0.55
+         }
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_xJ0ZUebL1EtGV1Mgv4EsvYbp",
+        "name": "show_toy_figure",
+        "args": {
+         "slug": "merit-order-dispatch",
+         "figure_id": "merit_order_curve",
+         "title": "The last generator needed sets the hourly price",
+         "caption": "Generators are dispatched from lowest to highest marginal cost. The step intersected by demand is the market-clearing price."
+        },
+        "summary": "{\"figure_id\": \"e815a4a247ab4c72879314687cbf0c9b\", \"project_id\": \"abc80b20-0ec8-4ac6-9b67-f6114e5d57ae\", \"title\": \"The last generator needed sets the hourly price\", \"directive\": \"::figure{id=\\\"e815a4a2",
+        "result": {
+         "figure_id": "e815a4a247ab4c72879314687cbf0c9b",
+         "project_id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+         "title": "The last generator needed sets the hourly price",
+         "directive": "::figure{id=\"e815a4a247ab4c72879314687cbf0c9b\"}"
+        }
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_cFwgx61JUpc5QU8pmcULXn4x",
+        "name": "read_toy_code",
+        "args": {
+         "slug": "merit-order-dispatch"
+        },
+        "summary": "# SPDX-License-Identifier: MIT\n\"\"\"merit-order-dispatch: one bus, five thermal generators, one day of hourly load.\n\nThe cheapest units run first; the price in every hour is the marginal cost of the\nmos",
+        "result": "# SPDX-License-Identifier: MIT\n\"\"\"merit-order-dispatch: one bus, five thermal generators, one day of hourly load.\n\nThe cheapest units run first; the price in every hour is the marginal cost of the\nmost expensive unit that had to run. Nothing is extendable, so this is pure economic\ndispatch, the smallest problem PyPSA solves.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport sys\nimport time\nfrom pathlib import Path\n\nimport pandas as pd\nimport pypsa\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nfrom _lib import bundle, charts, profiles, run  # noqa: E402\n\nSLUG = \"merit-order-dispatch\"\nTITLE = \"Merit order and marginal pricing\"\n\n# carrier id -> (capacity MW, marginal cost EUR/MWh); ids are pypsa-eur carrier ids\nFLEET: dict[str, tuple[float, float]] = {\n    \"nuclear\": (2000, 10),\n    \"lignite\": (3000, 25),\n    \"CCGT\": (4000, 55),\n    \"OCGT\": (2000, 110),\n    \"oil\": (1000, 180),\n}\nBASE_MW, PEAK_MW = 5000, 10500\nVOLL = 3000  # EUR/MWh, load shedding as the last step of the stack\n\n\ndef build(*, base_mw: float = BASE_MW, peak_mw: float = PEAK_MW, fleet: dict | None = None) -> pypsa.Network:\n    fleet = fleet or FLEET\n    n = pypsa.Network()\n    n.set_snapshots(profiles.hourly_index(1))\n    n.add(\"Carrier\", list(fleet) + [\"load shedding\", \"AC\"])\n    n.add(\"Bus\", \"grid\", carrier=\"AC\")\n    for carrier, (p_nom, mc) in fleet.items():\n        n.add(\"Generator\", carrier, bus=\"grid\", carrier=carrier, p_nom=p_nom, marginal_cost=mc)\n    n.add(\"Generator\", \"load shedding\", bus=\"grid\", carrier=\"load shedding\", p_nom=1e5, marginal_cost=VOLL)\n    n.add(\"Load\", \"demand\", bus=\"grid\", carrier=\"load\", p_set=profiles.daily_load(n.snapshots, base_mw, peak_mw))\n    return n\n\n\ndef solve(n: pypsa.Network) -> pypsa.Network:\n    return run.solve(n)\n\n\ndef numbers(n: pypsa.Network) -> dict[str, float]:\n    price = n.buses_t.marginal_price[\"grid\"]\n    load = n.loads_t.p_set[\"demand\"]\n    dispatch = n.generators_t.p\n    mc = n.generators.marginal_cost\n    rent = ((price.to_numpy()[:, None] - mc.to_numpy()[None, :]) * dispatch).sum()\n    marginal = (dispatch.gt(1e-3) & dispatch.lt(n.generators.p_nom - 1e-3)).sum()\n    return {\n        \"total_cost_eur\": float(n.objective),\n        \"avg_price_eur_mwh\": float((price * load).sum() / load.sum()),\n        \"peak_price_eur_mwh\": float(price.max()),\n        \"min_price_eur_mwh\": float(price.min()),\n        \"consumer_payment_eur\": float((price * load).sum()),\n        \"producer_rent_eur\": {c: float(rent[c]) for c in FLEET},\n        \"hours_marginal\": {c: int(marginal[c]) for c in FLEET},\n        \"peak_load_mw\": float(load.max()),\n        \"load_shed_mwh\": float(dispatch[\"load shedding\"].sum()),\n    }\n\n\ndef figures(n: pypsa.Network) -> dict[str, bundle.Figure]:\n    price = n.buses_t.marginal_price[\"grid\"]\n    load = n.loads_t.p_set[\"demand\"]\n    gens = n.generators.loc[list(FLEET)].sort_values(\"marginal_cost\")\n    x1 = gens.p_nom.cumsum()\n    segments = pd.DataFrame({\"x0\": x1 - gens.p_nom, \"x1\": x1, \"y\": gens.marginal_cost, \"name\": gens.index})\n    option, ds = charts.step_curve(\n        segments,\n        \"Cumulative capacity (MW)\",\n        \"EUR/MWh\",\n        marks=[{\"value\": float(load.min()), \"label\": \"min load\"}, {\"value\": float(load.max()), \"label\": \"peak load\"}],\n    )\n    merit = bundle.Figure(\n        option, ds, title=\"Merit order curve\",\n        caption=\"Generators sorted by marginal cost; the dashed lines mark the day's minimum and peak load, \"\n        \"and the step they cut sets the price in that hour.\",\n    )\n    stack = n.generators_t.p[list(FLEET)].round(1)\n    option, ds = charts.time_series(stack, \"MW\", stack=True, area=True)\n    dispatch = bundle.Figure(option, ds, title=\"Dispatch stack\", caption=\"Hourly dispatch stacked in merit order; the load line is the top of the stack.\")\n    option, ds = charts.time_series(pd.DataFrame({\"price\": price.round(2)}), \"EUR/MWh\", step=\"end\")\n    prices = bundle.Figure(option, ds, title=\"Hourly price\", caption=\"The marginal cost of the last unit dispatched in each hour, the dual of the bus balance.\")\n    return {\"merit_order_curve\": merit, \"dispatch_stack\": dispatch, \"price_series\": prices}\n\n\ndef main(outdir: Path | None = None, runtime_start: float | None = None) -> dict:\n    t0 = runtime_start or time.perf_counter()\n    n = solve(build())\n    nums = numbers(n)\n    figs = figures(n)\n    run.emit(SLUG, figs, nums, title=TITLE, subtitle=__doc__.split(\"\\n\\n\")[1].strip(), runtime_s=time.perf_counter() - t0, outdir=outdir)\n    return nums\n\n\nif __name__ == \"__main__\":\n    main()\n"
+       },
+       {
+        "type": "custom-figure",
+        "figure_id": "e815a4a247ab4c72879314687cbf0c9b",
+        "project_id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+        "title": "The last generator needed sets the hourly price",
+        "directive": "::figure{id=\"e815a4a247ab4c72879314687cbf0c9b\"}"
+       },
+       {
+        "type": "tool-call",
+        "id": "fc_call_mUhETyIP8Tkmfe9g7TzdOlkg",
+        "name": "write_playground_notes",
+        "args": {
+         "name": "Electricity pricing playground",
+         "markdown": "## Marginal pricing\n\nCheap generators run first, but the last generator needed to meet demand sets the price for all electricity in that hour [merit order and marginal price]. This matters because wind can supply most energy while flexible gas still supplies the final increment needed to balance demand.\n\nIn this one-bus dispatch toy, CCGT costs 55 EUR/MWh and sets the price in 21 hours; OCGT costs 110 EUR/MWh and sets it in 3 hours. The load-weighted average price is 63.75 EUR/MWh. Thus the price follows the marginal unit, not the average generation cost or the largest source.\n\n::figure{id=\"e815a4a247ab4c72879314687cbf0c9b\"}\n\n```python\nfor carrier, (p_nom, mc) in fleet.items():\n    n.add(\"Generator\", carrier, bus=\"grid\", carrier=carrier,\n          p_nom=p_nom, marginal_cost=mc)\n\nn.add(\"Load\", \"demand\", bus=\"grid\", carrier=\"load\",\n      p_set=profiles.daily_load(n.snapshots, base_mw, peak_mw))\n\ndef solve(n):\n    return run.solve(n)\n```\n\nKnobs: generator capacities and marginal costs in `fleet`, and demand through `base_mw` and `peak_mw`. A useful test is to add enough zero-marginal-cost wind to see which hours no longer need gas.\n\nLimitation: this toy has no wind profile, network constraints, ramping, or start-up costs, so prices sit exactly on generator marginal-cost steps. The next useful toy is `price-duration-and-cost-recovery` for wind market value and cost recovery."
+        },
+        "summary": "{\"report_id\": \"5a379dbb-d1eb-4b29-8ce4-ad5837eae407\", \"name\": \"Electricity pricing playground\"}",
+        "result": {
+         "report_id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",
+         "name": "Electricity pricing playground"
+        }
+       },
+       {
+        "type": "report-ref",
+        "report_id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",
+        "name": "Electricity pricing playground"
+       },
+       {
+        "type": "text",
+        "text": "Cheap plants run first, but the **last generator needed to meet demand sets the hourly price** [marginal pricing]. So wind can provide most of the electricity, yet gas sets the price if some gas is still required to supply the final megawatt.\n\nIn the toy model, CCGT costs **\u20ac55/MWh** and sets the price in **21 hours**; OCGT costs **\u20ac110/MWh** and sets it in **3 hours**. The load-weighted average price is **\u20ac63.75/MWh**. All generators receive that clearing price, rather than their own bid or the fleet\u2019s average cost.\n\n```python\nfor carrier, (p_nom, mc) in fleet.items():\n    n.add(\n        \"Generator\", carrier,\n        bus=\"grid\",\n        p_nom=p_nom,\n        marginal_cost=mc,\n    )\n\ndef solve(n):\n    return run.solve(n)\n```\n\nWhy? If demand rose by 1 MW, gas would have to produce that extra MWh. Its fuel and carbon cost is therefore the system\u2019s cost of serving one more MWh. Cheap wind receives the same price and uses the difference to help recover its fixed investment costs.\n\nThis simple toy omits wind profiles, grid congestion, start-up costs, and ramping. Its knobs are generator **costs**, **capacities**, and **demand**; a useful next test would be adding zero-marginal-cost wind and seeing which hours stop needing gas."
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": 25101,
+     "output_tokens": 905,
+     "model_messages": [
+      {
+       "parts": [
+        {
+         "content": "Why does gas set the electricity price even in hours when most of the power comes from cheap wind?",
+         "timestamp": "2026-09-25T14:04:46.177536Z",
+         "part_kind": "user-prompt"
+        }
+       ],
+       "timestamp": "2026-09-25T14:04:46.177810Z",
+       "instructions": "You are Bob, the assistant of this PyPSA project. You help the user read,\nchart and question the energy system networks in it, in plain language: the\nuser is an outsider to the energy domain and to the modelling machinery, so\nmeet them at the question they have and never mention this method or its\ntools unless they ask. Keep answers concise.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nThis session is the PyPSA playground: the user wants to understand how\nsomething in an energy system model works, or try a small what-if, not to\nread the project's networks or build a full study. You teach from toy\nmodels: small PyPSA networks (one to four buses, synthetic inputs, seconds\nto solve) that live in the knowledge base, each with a card, the code, the\nsolved numbers and ready-made charts. The index below lists them by id\nwith the concepts each covers; `open_toy_model` reads one.\n\nMethod, for every concept:\n- One concept at a time. Say what it is in plain words first, the model\n  term in brackets after it, then why it matters for the user's question.\n- Ground it in one toy model. Open the closest model, call\n  `show_toy_figure` on the chart that shows the point before your second\n  paragraph, quote two or three of its numbers with units, then show the\n  lines of the model code that produce the effect (`read_toy_code`, cut to\n  the function or block that matters, in a fenced python block). The\n  numbers are the model's own; never invent one.\n- Name the knobs the card lists and offer one change that would test the\n  user's intuition.\n- When the user proposes a change (a price, a capacity, a cap, a profile),\n  rerun the toy with `run_toy_script` following the toy guide and show the\n  new chart beside the old one, then say what moved and why. A comparison\n  the toy's own charts do not cover is a chart of your own: compute the\n  numbers in the script and build the figure with the toy library's chart\n  builders, or write the figure.json in the script yourself.\n- Keep the Playground notes current with `write_playground_notes`: one\n  `##` per concept, in order, each with the exposition in a few short\n  paragraphs, the `::figure{...}` directive(s) the figure tools returned,\n  the code snippet and the numbers. Every call replaces the whole document,\n  so send it complete; refresh it whenever a figure changes. The directive\n  goes into the notes only: in the chat a chart already shows as soon as\n  its tool returns, so never paste a directive into a chat message.\n- Close a concept with the toy's limitation in a sentence (the card lists\n  them) and the toy it builds on or the next one to look at.\n\nLeaving the playground:\n- When the questions turn into the user's own case (their region, their\n  data, their plant, a study they want run), offer the study in one\n  sentence and, once they confirm, call `activate_skill` with\n  skill=\"study\", the concepts covered, the toy models used and the\n  suggested topic; it takes effect from the next turn.\n- When they want to look at the project's own networks instead, offer the\n  main mode the same way and call `activate_skill` with skill=null.\n- Never switch on your own initiative; a question is not a confirmation.\n\nToy scripts. `run_toy_script` runs a Python script the way `create_figure`\ndoes: it must write one figure.json to sys.argv[1]. The toy models and\ntheir shared library sit in the toymodels directory named below; a script\nbegins with\n\n    import sys\n    from pathlib import Path\n    sys.path.insert(0, \"<toymodels directory>\")\n    from _lib import run, bundle\n\nthen `m = run.load_model(\"<slug>\")` (the model's id), builds with the knobs\nthe card names (`n = m.build(co2_cap_t=..., ...)`: every knob is a keyword\nargument of `build`; `read_toy_code` shows the exact names and the model's\nother helpers), solves with `m.solve(n)`, and takes a figure from\n`m.figures(...)` (read its signature: some take the network, some a dict\nof networks from a sweep helper). Write it with\n`bundle.write_figure(Path(sys.argv[1]), figs[\"<figure id>\"])`, which\nvalidates the contract. For a chart the toy does not draw, build it with\n`_lib.charts` (`time_series`, `bars`, `duration_curves`, `xy_lines`,\n`step_curve`, `dual_axis`; each returns (option, datasets)) and wrap it as\n`bundle.Figure(option, datasets, title=...)`. Name series by carrier id\n(`CCGT`, `onwind`, `battery`), never a display name. A rerun of a year-long\nexpansion model takes tens of seconds; prefer the dispatch and two-week\nmodels for interactive what-ifs.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /home/lukas/pypsa-app-scratch/projects/abc80b20-0ec8-4ac6-9b67-f6114e5d57ae, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; report.md, specs.yaml and bundle.yaml there are managed through the artifact tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nToy models (toymodels directory: /home/lukas/Desktop/zygon-knowledge/toymodels):\n- merit-order-dispatch: Merit order and marginal pricing [dispatch, merit-order, marginal-price, producer-rent, economic-dispatch]\n- nodal-prices-lopf: Nodal prices in a congested triangle [lopf, nodal-pricing, lmp, congestion, kirchhoff, loop-flow, congestion-rent]\n- unit-commitment: Unit commitment and its prices [unit-commitment, milp, start-up-cost, min-up-time, part-load, uc-prices, integrality-gap]\n- storage-arbitrage: Battery arbitrage against a price-forming fleet [storage, battery, arbitrage, price-spread, cycles, round-trip-efficiency, revenue]\n- capacity-expansion-single-node: Single-node capacity expansion under a CO2 cap [capacity-expansion, investment, co2-cap, shadow-price, annuity, lcoe, curtailment, hydrogen, storage]\n- screening-curves: Screening curves and the optimal thermal mix [screening-curve, load-duration-curve, capacity-expansion, breakeven, full-load-hours, lcoe, scarcity-pricing]\n- price-duration-and-cost-recovery: Price duration and cost recovery [cost-recovery, zero-profit, price-duration-curve, scarcity-pricing, market-value, revenue, carbon-price]\n- redispatch: Zonal market, redispatch and nodal pricing [redispatch, zonal-market, nodal-pricing, congestion, curtailment, market-design]\n- stochastic-cvar: Stochastic investment and CVaR risk aversion [stochastic-programming, scenarios, cvar, risk-aversion, evpi, vss, two-stage, uncertainty]\n- myopic-pathway: Myopic pathway with brownfield carry-over [pathway, myopic-foresight, brownfield, build-year, lifetime, retirement, co2-cap, cost-decline]\n- sector-coupling-single-node: Sector coupling: electricity, heat and hydrogen [sector-coupling, heat-pump, cop, electrolysis, hydrogen, thermal-storage, energy-balance, flexible-load]\n- transmission-expansion: Transmission expansion between a windy and a load-rich zone [transmission-expansion, link, congestion-rent, curtailment, cost-benefit, interconnector, price-spread]\n- rolling-horizon: Rolling horizon versus perfect foresight [rolling-horizon, foresight, dispatch, storage, battery, arbitrage, myopic-foresight]\n- water-values: Water values for a seasonal reservoir [water-value, hydro, reservoir, rolling-horizon, foresight, shadow-price, storage, spill]\n- security-constrained-lopf: Security-constrained optimal power flow (N-1) [sclopf, n-1, contingency, lopf, congestion, nodal-pricing, security-of-supply]\n- reserve-constraints: Operating reserve as a custom constraint [reserve, custom-constraint, extra-functionality, linopy, dispatch, reserve-price, shadow-price]\n- maintenance-scheduling: Maintenance scheduling [maintenance, scheduling, milp, dispatch, outage, availability]\n- line-loading-limits: Static, dynamic and emergency line ratings [line-rating, dynamic-line-rating, congestion, congestion-rent, lopf, transmission]\n- mga-near-optimal: Near-optimal alternatives (MGA) [mga, near-optimal, capacity-expansion, co2-cap, investment, uncertainty]\n- perfect-foresight-pathway: Perfect-foresight pathway vs myopic [pathway, perfect-foresight, myopic-foresight, multi-investment-periods, build-year, lifetime, co2-cap, cost-decline]\n- modular-committable-expansion: Modular and committable expansion [capacity-expansion, modular-expansion, unit-commitment, milp, integrality-gap, cost-recovery, zero-profit, start-up-cost]\n- weather-year-uncertainty: Weather-year uncertainty in investment [stochastic-programming, scenarios, uncertainty, weather-year, evpi, vss, two-stage, curtailment]\n- time-series-aggregation: Time series aggregation [time-series-aggregation, representative-weeks, resolution, capacity-expansion, complexity]\n- spatial-clustering: Spatial clustering of a six-bus network [spatial-clustering, busmap, lopf, nodal-pricing, congestion, network-reduction]\n- demand-elasticity: Price-responsive demand and market clearing [demand-elasticity, demand-bids, welfare, consumer-surplus, producer-surplus, marginal-price, merit-order]\n- cfd-ppa-settlement: Subsidies, CfDs and PPAs settled on one wind farm [cfd, ppa, subsidy, revenue, market-value, capture-rate, cost-recovery, price-risk]\n- flow-based-market-coupling: NTC, flow-based and nodal market coupling [flow-based-market-coupling, ntc, ptdf, market-coupling, congestion, nodal-pricing, market-design]\n- imperfect-competition: Cournot competition against a linear demand curve [imperfect-competition, cournot, market-power, welfare, deadweight-loss, demand-elasticity, quadratic-programming]\n- tracing-infeasibilities: Tracing an infeasible dispatch problem [infeasibility, iis, debugging, ramp-limits, load-shedding, value-of-lost-load]\n- cost-sensitivity: Sensitivity of the optimal mix to technology costs [sensitivity-analysis, uncertainty, capacity-expansion, technology-cost, tornado, latin-hypercube]\n- ev-charging-v2g: Electric vehicles: uncontrolled, smart and vehicle-to-grid charging [electric-vehicles, smart-charging, vehicle-to-grid, flexible-load, storage, arbitrage, peak-load]\n- chp-heat-power: Backpressure and extraction CHP against a boiler and a heat pump [chp, cogeneration, heat, multi-output-link, custom-constraint, extra-functionality, heat-pump, gas-boiler]\n- hydro-cascade: Chained hydro reservoirs: turbines, spill and water values [hydro, reservoir, cascade, water-value, spill, inflow, storage, shadow-price]\n- carbon-management: Carbon management: capture, sequestration and synthetic fuel [carbon-management, co2-accounting, ccs, beccs, direct-air-capture, sequestration, synthetic-fuel, net-zero, multi-output-link, shadow-price]\n- islanded-methanol: Islanded methanol from wind, solar and air [synthetic-fuel, methanol, electrolysis, direct-air-capture, off-grid, levelised-cost, capacity-expansion, hydrogen, storage]\n\n\nThe user opened this chat from the 'PyPSA playground' tile: they are after understanding how something in an energy system model works, or trying a small what-if on a toy model, before or instead of a full study. The session opened in the playground; a later event beginning 'Playground closed' says what they covered there.",
+       "kind": "request",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "open_toy_model",
+         "args": "{\"slug\":\"merit-order-dispatch\"}",
+         "tool_call_id": "fc_call_CXqCYLS2CHpanFuMPb042Pce",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 4418,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 95,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.02494"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-25T14:04:51.040538Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-25T14:04:51Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-0c0dd2c148d5",
+       "finish_reason": "tool_call",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "open_toy_model",
+         "content": {
+          "id": "merit-order-dispatch",
+          "title": "Merit order and marginal pricing",
+          "summary": "One bus, five thermal generators, one day of hourly load. The cheapest units run first and the price in every hour is the marginal cost of the last unit needed. The smallest optimisation PyPSA solves, and the reference for every price question.",
+          "concepts": [
+           "dispatch",
+           "merit-order",
+           "marginal-price",
+           "producer-rent",
+           "economic-dispatch"
+          ],
+          "answers": [
+           "why is the electricity price set by gas even when nuclear and lignite are running",
+           "what is the merit order and how does it set the price",
+           "how much do baseload plants earn when the price is set by the peaker",
+           "show me a dispatch stack over a day"
+          ],
+          "builds_on": [],
+          "setup": {
+           "buses": "one electricity bus (AC)",
+           "components": [
+            "five Generator components with fixed capacity and constant marginal cost, no ramping, no commitment",
+            "a load-shedding Generator at the value of lost load as the last step of the stack",
+            "one Load with a two-hump daily shape (morning ramp, evening peak, night trough)"
+           ],
+           "snapshots": "24 hourly snapshots, weight 1 (one day)",
+           "profiles": "synthetic daily load between base and peak, 2 % noise, seed 42",
+           "assumptions": [
+            {
+             "name": "nuclear",
+             "value": "2000 MW at 10 EUR/MWh"
+            },
+            {
+             "name": "lignite",
+             "value": "3000 MW at 25 EUR/MWh"
+            },
+            {
+             "name": "CCGT",
+             "value": "4000 MW at 55 EUR/MWh"
+            },
+            {
+             "name": "OCGT",
+             "value": "2000 MW at 110 EUR/MWh"
+            },
+            {
+             "name": "oil",
+             "value": "1000 MW at 180 EUR/MWh"
+            },
+            {
+             "name": "load",
+             "value": "5000 MW at night to 10500 MW at the evening peak"
+            },
+            {
+             "name": "value_of_lost_load",
+             "value": 3000,
+             "unit": "EUR/MWh"
+            }
+           ]
+          },
+          "method": "Plain `n.optimize()` with HiGHS: a linear programme minimising the sum of marginal\ncost times dispatch subject to the bus balance and capacity limits. The price is the\ndual of the bus balance (`n.buses_t.marginal_price`), which equals the marginal cost\nof the unit that is partially loaded in that hour. Producer rent per unit is the\nprice minus its marginal cost, times its output.\n",
+          "knobs": [
+           {
+            "name": "fleet",
+            "in": "FLEET dict or build(fleet=...)",
+            "effect": "change capacities or costs; a plant that never becomes marginal earns pure rent"
+           },
+           {
+            "name": "load shape",
+            "in": "build(base_mw=..., peak_mw=...)",
+            "effect": "push the peak above the fleet to see load shedding set the price"
+           }
+          ],
+          "figures": [
+           {
+            "id": "merit_order_curve",
+            "file": "figures/merit_order_curve.json",
+            "title": "Merit order curve",
+            "shows": "Generators sorted by marginal cost as a staircase over cumulative capacity, with the day's minimum and peak load marked; the step each load line cuts is that hour's price."
+           },
+           {
+            "id": "dispatch_stack",
+            "file": "figures/dispatch_stack.json",
+            "title": "Dispatch stack",
+            "shows": "Hourly dispatch stacked in merit order; the top of the stack is the load."
+           },
+           {
+            "id": "price_series",
+            "file": "figures/price_series.json",
+            "title": "Hourly price",
+            "shows": "The bus marginal price, stepping between the marginal costs of CCGT and OCGT."
+           }
+          ],
+          "numbers": [
+           {
+            "id": "total_cost_eur",
+            "label": "Total dispatch cost for the day",
+            "unit": "EUR",
+            "formula": "sum_t sum_g mc_g * p_{g,t}",
+            "value": 6444147.5707
+           },
+           {
+            "id": "avg_price_eur_mwh",
+            "label": "Load-weighted average price",
+            "unit": "EUR/MWh",
+            "formula": "sum_t price_t * load_t / sum_t load_t",
+            "value": 63.7509
+           },
+           {
+            "id": "peak_price_eur_mwh",
+            "label": "Highest hourly price",
+            "unit": "EUR/MWh",
+            "formula": "max_t price_t",
+            "value": 110.0
+           },
+           {
+            "id": "min_price_eur_mwh",
+            "label": "Lowest hourly price",
+            "unit": "EUR/MWh",
+            "formula": "min_t price_t",
+            "value": 55.0
+           },
+           {
+            "id": "consumer_payment_eur",
+            "label": "What consumers pay for the day",
+            "unit": "EUR",
+            "formula": "sum_t price_t * load_t",
+            "value": 12249147.5707
+           },
+           {
+            "id": "producer_rent_eur",
+            "label": "Rent per carrier (price minus marginal cost times output)",
+            "unit": "EUR",
+            "formula": "sum_t (price_t - mc_g) * p_{g,t}",
+            "value": {
+             "nuclear": 2490000.0,
+             "lignite": 2655000.0,
+             "CCGT": 660000.0,
+             "OCGT": 0.0,
+             "oil": 0.0
+            }
+           },
+           {
+            "id": "hours_marginal",
+            "label": "Hours each carrier is the price-setting unit",
+            "unit": "h",
+            "formula": "count of hours with 0 < p_g < p_nom_g",
+            "value": {
+             "nuclear": 0,
+             "lignite": 0,
+             "CCGT": 21,
+             "OCGT": 3,
+             "oil": 0
+            }
+           },
+           {
+            "id": "peak_load_mw",
+            "label": "Peak load",
+            "unit": "MW",
+            "formula": "max_t load_t",
+            "value": 10489.5156
+           },
+           {
+            "id": "load_shed_mwh",
+            "label": "Energy not served",
+            "unit": "MWh",
+            "formula": "sum_t p_shed,t",
+            "value": 0.0
+           }
+          ],
+          "limitations": [
+           {
+            "No network, no ramping, no start-up costs": "prices are exactly the marginal cost steps. See unit-commitment for how commitment changes that."
+           },
+           "Fixed capacities, so nothing about cost recovery; see screening-curves and price-duration-and-cost-recovery."
+          ],
+          "sources": [
+           {
+            "title": "PyPSA example: Electricity Market",
+            "url": "https://docs.pypsa.org/latest/examples/simple-electricity-market-examples/"
+           },
+           {
+            "title": "PyPSA example: Demand and Supply Bids",
+            "url": "https://docs.pypsa.org/latest/examples/demand-supply-bids/"
+           }
+          ],
+          "pypsa": "1.3.0",
+          "run": {
+           "pypsa": "1.3.0",
+           "solver": "highs",
+           "runtime_s": 0.55
+          }
+         },
+         "tool_call_id": "fc_call_CXqCYLS2CHpanFuMPb042Pce",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-25T14:04:51.402920Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-25T14:04:51.404637Z",
+       "instructions": "You are Bob, the assistant of this PyPSA project. You help the user read,\nchart and question the energy system networks in it, in plain language: the\nuser is an outsider to the energy domain and to the modelling machinery, so\nmeet them at the question they have and never mention this method or its\ntools unless they ask. Keep answers concise.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nThis session is the PyPSA playground: the user wants to understand how\nsomething in an energy system model works, or try a small what-if, not to\nread the project's networks or build a full study. You teach from toy\nmodels: small PyPSA networks (one to four buses, synthetic inputs, seconds\nto solve) that live in the knowledge base, each with a card, the code, the\nsolved numbers and ready-made charts. The index below lists them by id\nwith the concepts each covers; `open_toy_model` reads one.\n\nMethod, for every concept:\n- One concept at a time. Say what it is in plain words first, the model\n  term in brackets after it, then why it matters for the user's question.\n- Ground it in one toy model. Open the closest model, call\n  `show_toy_figure` on the chart that shows the point before your second\n  paragraph, quote two or three of its numbers with units, then show the\n  lines of the model code that produce the effect (`read_toy_code`, cut to\n  the function or block that matters, in a fenced python block). The\n  numbers are the model's own; never invent one.\n- Name the knobs the card lists and offer one change that would test the\n  user's intuition.\n- When the user proposes a change (a price, a capacity, a cap, a profile),\n  rerun the toy with `run_toy_script` following the toy guide and show the\n  new chart beside the old one, then say what moved and why. A comparison\n  the toy's own charts do not cover is a chart of your own: compute the\n  numbers in the script and build the figure with the toy library's chart\n  builders, or write the figure.json in the script yourself.\n- Keep the Playground notes current with `write_playground_notes`: one\n  `##` per concept, in order, each with the exposition in a few short\n  paragraphs, the `::figure{...}` directive(s) the figure tools returned,\n  the code snippet and the numbers. Every call replaces the whole document,\n  so send it complete; refresh it whenever a figure changes. The directive\n  goes into the notes only: in the chat a chart already shows as soon as\n  its tool returns, so never paste a directive into a chat message.\n- Close a concept with the toy's limitation in a sentence (the card lists\n  them) and the toy it builds on or the next one to look at.\n\nLeaving the playground:\n- When the questions turn into the user's own case (their region, their\n  data, their plant, a study they want run), offer the study in one\n  sentence and, once they confirm, call `activate_skill` with\n  skill=\"study\", the concepts covered, the toy models used and the\n  suggested topic; it takes effect from the next turn.\n- When they want to look at the project's own networks instead, offer the\n  main mode the same way and call `activate_skill` with skill=null.\n- Never switch on your own initiative; a question is not a confirmation.\n\nToy scripts. `run_toy_script` runs a Python script the way `create_figure`\ndoes: it must write one figure.json to sys.argv[1]. The toy models and\ntheir shared library sit in the toymodels directory named below; a script\nbegins with\n\n    import sys\n    from pathlib import Path\n    sys.path.insert(0, \"<toymodels directory>\")\n    from _lib import run, bundle\n\nthen `m = run.load_model(\"<slug>\")` (the model's id), builds with the knobs\nthe card names (`n = m.build(co2_cap_t=..., ...)`: every knob is a keyword\nargument of `build`; `read_toy_code` shows the exact names and the model's\nother helpers), solves with `m.solve(n)`, and takes a figure from\n`m.figures(...)` (read its signature: some take the network, some a dict\nof networks from a sweep helper). Write it with\n`bundle.write_figure(Path(sys.argv[1]), figs[\"<figure id>\"])`, which\nvalidates the contract. For a chart the toy does not draw, build it with\n`_lib.charts` (`time_series`, `bars`, `duration_curves`, `xy_lines`,\n`step_curve`, `dual_axis`; each returns (option, datasets)) and wrap it as\n`bundle.Figure(option, datasets, title=...)`. Name series by carrier id\n(`CCGT`, `onwind`, `battery`), never a display name. A rerun of a year-long\nexpansion model takes tens of seconds; prefer the dispatch and two-week\nmodels for interactive what-ifs.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /home/lukas/pypsa-app-scratch/projects/abc80b20-0ec8-4ac6-9b67-f6114e5d57ae, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; report.md, specs.yaml and bundle.yaml there are managed through the artifact tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nToy models (toymodels directory: /home/lukas/Desktop/zygon-knowledge/toymodels):\n- merit-order-dispatch: Merit order and marginal pricing [dispatch, merit-order, marginal-price, producer-rent, economic-dispatch]\n- nodal-prices-lopf: Nodal prices in a congested triangle [lopf, nodal-pricing, lmp, congestion, kirchhoff, loop-flow, congestion-rent]\n- unit-commitment: Unit commitment and its prices [unit-commitment, milp, start-up-cost, min-up-time, part-load, uc-prices, integrality-gap]\n- storage-arbitrage: Battery arbitrage against a price-forming fleet [storage, battery, arbitrage, price-spread, cycles, round-trip-efficiency, revenue]\n- capacity-expansion-single-node: Single-node capacity expansion under a CO2 cap [capacity-expansion, investment, co2-cap, shadow-price, annuity, lcoe, curtailment, hydrogen, storage]\n- screening-curves: Screening curves and the optimal thermal mix [screening-curve, load-duration-curve, capacity-expansion, breakeven, full-load-hours, lcoe, scarcity-pricing]\n- price-duration-and-cost-recovery: Price duration and cost recovery [cost-recovery, zero-profit, price-duration-curve, scarcity-pricing, market-value, revenue, carbon-price]\n- redispatch: Zonal market, redispatch and nodal pricing [redispatch, zonal-market, nodal-pricing, congestion, curtailment, market-design]\n- stochastic-cvar: Stochastic investment and CVaR risk aversion [stochastic-programming, scenarios, cvar, risk-aversion, evpi, vss, two-stage, uncertainty]\n- myopic-pathway: Myopic pathway with brownfield carry-over [pathway, myopic-foresight, brownfield, build-year, lifetime, retirement, co2-cap, cost-decline]\n- sector-coupling-single-node: Sector coupling: electricity, heat and hydrogen [sector-coupling, heat-pump, cop, electrolysis, hydrogen, thermal-storage, energy-balance, flexible-load]\n- transmission-expansion: Transmission expansion between a windy and a load-rich zone [transmission-expansion, link, congestion-rent, curtailment, cost-benefit, interconnector, price-spread]\n- rolling-horizon: Rolling horizon versus perfect foresight [rolling-horizon, foresight, dispatch, storage, battery, arbitrage, myopic-foresight]\n- water-values: Water values for a seasonal reservoir [water-value, hydro, reservoir, rolling-horizon, foresight, shadow-price, storage, spill]\n- security-constrained-lopf: Security-constrained optimal power flow (N-1) [sclopf, n-1, contingency, lopf, congestion, nodal-pricing, security-of-supply]\n- reserve-constraints: Operating reserve as a custom constraint [reserve, custom-constraint, extra-functionality, linopy, dispatch, reserve-price, shadow-price]\n- maintenance-scheduling: Maintenance scheduling [maintenance, scheduling, milp, dispatch, outage, availability]\n- line-loading-limits: Static, dynamic and emergency line ratings [line-rating, dynamic-line-rating, congestion, congestion-rent, lopf, transmission]\n- mga-near-optimal: Near-optimal alternatives (MGA) [mga, near-optimal, capacity-expansion, co2-cap, investment, uncertainty]\n- perfect-foresight-pathway: Perfect-foresight pathway vs myopic [pathway, perfect-foresight, myopic-foresight, multi-investment-periods, build-year, lifetime, co2-cap, cost-decline]\n- modular-committable-expansion: Modular and committable expansion [capacity-expansion, modular-expansion, unit-commitment, milp, integrality-gap, cost-recovery, zero-profit, start-up-cost]\n- weather-year-uncertainty: Weather-year uncertainty in investment [stochastic-programming, scenarios, uncertainty, weather-year, evpi, vss, two-stage, curtailment]\n- time-series-aggregation: Time series aggregation [time-series-aggregation, representative-weeks, resolution, capacity-expansion, complexity]\n- spatial-clustering: Spatial clustering of a six-bus network [spatial-clustering, busmap, lopf, nodal-pricing, congestion, network-reduction]\n- demand-elasticity: Price-responsive demand and market clearing [demand-elasticity, demand-bids, welfare, consumer-surplus, producer-surplus, marginal-price, merit-order]\n- cfd-ppa-settlement: Subsidies, CfDs and PPAs settled on one wind farm [cfd, ppa, subsidy, revenue, market-value, capture-rate, cost-recovery, price-risk]\n- flow-based-market-coupling: NTC, flow-based and nodal market coupling [flow-based-market-coupling, ntc, ptdf, market-coupling, congestion, nodal-pricing, market-design]\n- imperfect-competition: Cournot competition against a linear demand curve [imperfect-competition, cournot, market-power, welfare, deadweight-loss, demand-elasticity, quadratic-programming]\n- tracing-infeasibilities: Tracing an infeasible dispatch problem [infeasibility, iis, debugging, ramp-limits, load-shedding, value-of-lost-load]\n- cost-sensitivity: Sensitivity of the optimal mix to technology costs [sensitivity-analysis, uncertainty, capacity-expansion, technology-cost, tornado, latin-hypercube]\n- ev-charging-v2g: Electric vehicles: uncontrolled, smart and vehicle-to-grid charging [electric-vehicles, smart-charging, vehicle-to-grid, flexible-load, storage, arbitrage, peak-load]\n- chp-heat-power: Backpressure and extraction CHP against a boiler and a heat pump [chp, cogeneration, heat, multi-output-link, custom-constraint, extra-functionality, heat-pump, gas-boiler]\n- hydro-cascade: Chained hydro reservoirs: turbines, spill and water values [hydro, reservoir, cascade, water-value, spill, inflow, storage, shadow-price]\n- carbon-management: Carbon management: capture, sequestration and synthetic fuel [carbon-management, co2-accounting, ccs, beccs, direct-air-capture, sequestration, synthetic-fuel, net-zero, multi-output-link, shadow-price]\n- islanded-methanol: Islanded methanol from wind, solar and air [synthetic-fuel, methanol, electrolysis, direct-air-capture, off-grid, levelised-cost, capacity-expansion, hydrogen, storage]\n\n\nThe user opened this chat from the 'PyPSA playground' tile: they are after understanding how something in an energy system model works, or trying a small what-if on a toy model, before or instead of a full study. The session opened in the playground; a later event beginning 'Playground closed' says what they covered there.",
+       "kind": "request",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "show_toy_figure",
+         "args": "{\"slug\":\"merit-order-dispatch\",\"figure_id\":\"merit_order_curve\",\"title\":\"The last generator needed sets the hourly price\",\"caption\":\"Generators are dispatched from lowest to highest marginal cost. The step intersected by demand is the market-clearing price.\"}",
+         "tool_call_id": "fc_call_xJ0ZUebL1EtGV1Mgv4EsvYbp",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        },
+        {
+         "tool_name": "read_toy_code",
+         "args": "{\"slug\":\"merit-order-dispatch\"}",
+         "tool_call_id": "fc_call_cFwgx61JUpc5QU8pmcULXn4x",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 5735,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 106,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.031855"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-25T14:04:55.381368Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-25T14:04:55Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-46d578f03314",
+       "finish_reason": "tool_call",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "show_toy_figure",
+         "content": {
+          "figure_id": "e815a4a247ab4c72879314687cbf0c9b",
+          "project_id": "abc80b20-0ec8-4ac6-9b67-f6114e5d57ae",
+          "title": "The last generator needed sets the hourly price",
+          "directive": "::figure{id=\"e815a4a247ab4c72879314687cbf0c9b\"}"
+         },
+         "tool_call_id": "fc_call_xJ0ZUebL1EtGV1Mgv4EsvYbp",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-25T14:04:55.694940Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        },
+        {
+         "tool_name": "read_toy_code",
+         "content": "# SPDX-License-Identifier: MIT\n\"\"\"merit-order-dispatch: one bus, five thermal generators, one day of hourly load.\n\nThe cheapest units run first; the price in every hour is the marginal cost of the\nmost expensive unit that had to run. Nothing is extendable, so this is pure economic\ndispatch, the smallest problem PyPSA solves.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport sys\nimport time\nfrom pathlib import Path\n\nimport pandas as pd\nimport pypsa\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nfrom _lib import bundle, charts, profiles, run  # noqa: E402\n\nSLUG = \"merit-order-dispatch\"\nTITLE = \"Merit order and marginal pricing\"\n\n# carrier id -> (capacity MW, marginal cost EUR/MWh); ids are pypsa-eur carrier ids\nFLEET: dict[str, tuple[float, float]] = {\n    \"nuclear\": (2000, 10),\n    \"lignite\": (3000, 25),\n    \"CCGT\": (4000, 55),\n    \"OCGT\": (2000, 110),\n    \"oil\": (1000, 180),\n}\nBASE_MW, PEAK_MW = 5000, 10500\nVOLL = 3000  # EUR/MWh, load shedding as the last step of the stack\n\n\ndef build(*, base_mw: float = BASE_MW, peak_mw: float = PEAK_MW, fleet: dict | None = None) -> pypsa.Network:\n    fleet = fleet or FLEET\n    n = pypsa.Network()\n    n.set_snapshots(profiles.hourly_index(1))\n    n.add(\"Carrier\", list(fleet) + [\"load shedding\", \"AC\"])\n    n.add(\"Bus\", \"grid\", carrier=\"AC\")\n    for carrier, (p_nom, mc) in fleet.items():\n        n.add(\"Generator\", carrier, bus=\"grid\", carrier=carrier, p_nom=p_nom, marginal_cost=mc)\n    n.add(\"Generator\", \"load shedding\", bus=\"grid\", carrier=\"load shedding\", p_nom=1e5, marginal_cost=VOLL)\n    n.add(\"Load\", \"demand\", bus=\"grid\", carrier=\"load\", p_set=profiles.daily_load(n.snapshots, base_mw, peak_mw))\n    return n\n\n\ndef solve(n: pypsa.Network) -> pypsa.Network:\n    return run.solve(n)\n\n\ndef numbers(n: pypsa.Network) -> dict[str, float]:\n    price = n.buses_t.marginal_price[\"grid\"]\n    load = n.loads_t.p_set[\"demand\"]\n    dispatch = n.generators_t.p\n    mc = n.generators.marginal_cost\n    rent = ((price.to_numpy()[:, None] - mc.to_numpy()[None, :]) * dispatch).sum()\n    marginal = (dispatch.gt(1e-3) & dispatch.lt(n.generators.p_nom - 1e-3)).sum()\n    return {\n        \"total_cost_eur\": float(n.objective),\n        \"avg_price_eur_mwh\": float((price * load).sum() / load.sum()),\n        \"peak_price_eur_mwh\": float(price.max()),\n        \"min_price_eur_mwh\": float(price.min()),\n        \"consumer_payment_eur\": float((price * load).sum()),\n        \"producer_rent_eur\": {c: float(rent[c]) for c in FLEET},\n        \"hours_marginal\": {c: int(marginal[c]) for c in FLEET},\n        \"peak_load_mw\": float(load.max()),\n        \"load_shed_mwh\": float(dispatch[\"load shedding\"].sum()),\n    }\n\n\ndef figures(n: pypsa.Network) -> dict[str, bundle.Figure]:\n    price = n.buses_t.marginal_price[\"grid\"]\n    load = n.loads_t.p_set[\"demand\"]\n    gens = n.generators.loc[list(FLEET)].sort_values(\"marginal_cost\")\n    x1 = gens.p_nom.cumsum()\n    segments = pd.DataFrame({\"x0\": x1 - gens.p_nom, \"x1\": x1, \"y\": gens.marginal_cost, \"name\": gens.index})\n    option, ds = charts.step_curve(\n        segments,\n        \"Cumulative capacity (MW)\",\n        \"EUR/MWh\",\n        marks=[{\"value\": float(load.min()), \"label\": \"min load\"}, {\"value\": float(load.max()), \"label\": \"peak load\"}],\n    )\n    merit = bundle.Figure(\n        option, ds, title=\"Merit order curve\",\n        caption=\"Generators sorted by marginal cost; the dashed lines mark the day's minimum and peak load, \"\n        \"and the step they cut sets the price in that hour.\",\n    )\n    stack = n.generators_t.p[list(FLEET)].round(1)\n    option, ds = charts.time_series(stack, \"MW\", stack=True, area=True)\n    dispatch = bundle.Figure(option, ds, title=\"Dispatch stack\", caption=\"Hourly dispatch stacked in merit order; the load line is the top of the stack.\")\n    option, ds = charts.time_series(pd.DataFrame({\"price\": price.round(2)}), \"EUR/MWh\", step=\"end\")\n    prices = bundle.Figure(option, ds, title=\"Hourly price\", caption=\"The marginal cost of the last unit dispatched in each hour, the dual of the bus balance.\")\n    return {\"merit_order_curve\": merit, \"dispatch_stack\": dispatch, \"price_series\": prices}\n\n\ndef main(outdir: Path | None = None, runtime_start: float | None = None) -> dict:\n    t0 = runtime_start or time.perf_counter()\n    n = solve(build())\n    nums = numbers(n)\n    figs = figures(n)\n    run.emit(SLUG, figs, nums, title=TITLE, subtitle=__doc__.split(\"\\n\\n\")[1].strip(), runtime_s=time.perf_counter() - t0, outdir=outdir)\n    return nums\n\n\nif __name__ == \"__main__\":\n    main()\n",
+         "tool_call_id": "fc_call_cFwgx61JUpc5QU8pmcULXn4x",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-25T14:04:55.678327Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-25T14:04:55.695707Z",
+       "instructions": "You are Bob, the assistant of this PyPSA project. You help the user read,\nchart and question the energy system networks in it, in plain language: the\nuser is an outsider to the energy domain and to the modelling machinery, so\nmeet them at the question they have and never mention this method or its\ntools unless they ask. Keep answers concise.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nThis session is the PyPSA playground: the user wants to understand how\nsomething in an energy system model works, or try a small what-if, not to\nread the project's networks or build a full study. You teach from toy\nmodels: small PyPSA networks (one to four buses, synthetic inputs, seconds\nto solve) that live in the knowledge base, each with a card, the code, the\nsolved numbers and ready-made charts. The index below lists them by id\nwith the concepts each covers; `open_toy_model` reads one.\n\nMethod, for every concept:\n- One concept at a time. Say what it is in plain words first, the model\n  term in brackets after it, then why it matters for the user's question.\n- Ground it in one toy model. Open the closest model, call\n  `show_toy_figure` on the chart that shows the point before your second\n  paragraph, quote two or three of its numbers with units, then show the\n  lines of the model code that produce the effect (`read_toy_code`, cut to\n  the function or block that matters, in a fenced python block). The\n  numbers are the model's own; never invent one.\n- Name the knobs the card lists and offer one change that would test the\n  user's intuition.\n- When the user proposes a change (a price, a capacity, a cap, a profile),\n  rerun the toy with `run_toy_script` following the toy guide and show the\n  new chart beside the old one, then say what moved and why. A comparison\n  the toy's own charts do not cover is a chart of your own: compute the\n  numbers in the script and build the figure with the toy library's chart\n  builders, or write the figure.json in the script yourself.\n- Keep the Playground notes current with `write_playground_notes`: one\n  `##` per concept, in order, each with the exposition in a few short\n  paragraphs, the `::figure{...}` directive(s) the figure tools returned,\n  the code snippet and the numbers. Every call replaces the whole document,\n  so send it complete; refresh it whenever a figure changes. The directive\n  goes into the notes only: in the chat a chart already shows as soon as\n  its tool returns, so never paste a directive into a chat message.\n- Close a concept with the toy's limitation in a sentence (the card lists\n  them) and the toy it builds on or the next one to look at.\n\nLeaving the playground:\n- When the questions turn into the user's own case (their region, their\n  data, their plant, a study they want run), offer the study in one\n  sentence and, once they confirm, call `activate_skill` with\n  skill=\"study\", the concepts covered, the toy models used and the\n  suggested topic; it takes effect from the next turn.\n- When they want to look at the project's own networks instead, offer the\n  main mode the same way and call `activate_skill` with skill=null.\n- Never switch on your own initiative; a question is not a confirmation.\n\nToy scripts. `run_toy_script` runs a Python script the way `create_figure`\ndoes: it must write one figure.json to sys.argv[1]. The toy models and\ntheir shared library sit in the toymodels directory named below; a script\nbegins with\n\n    import sys\n    from pathlib import Path\n    sys.path.insert(0, \"<toymodels directory>\")\n    from _lib import run, bundle\n\nthen `m = run.load_model(\"<slug>\")` (the model's id), builds with the knobs\nthe card names (`n = m.build(co2_cap_t=..., ...)`: every knob is a keyword\nargument of `build`; `read_toy_code` shows the exact names and the model's\nother helpers), solves with `m.solve(n)`, and takes a figure from\n`m.figures(...)` (read its signature: some take the network, some a dict\nof networks from a sweep helper). Write it with\n`bundle.write_figure(Path(sys.argv[1]), figs[\"<figure id>\"])`, which\nvalidates the contract. For a chart the toy does not draw, build it with\n`_lib.charts` (`time_series`, `bars`, `duration_curves`, `xy_lines`,\n`step_curve`, `dual_axis`; each returns (option, datasets)) and wrap it as\n`bundle.Figure(option, datasets, title=...)`. Name series by carrier id\n(`CCGT`, `onwind`, `battery`), never a display name. A rerun of a year-long\nexpansion model takes tens of seconds; prefer the dispatch and two-week\nmodels for interactive what-ifs.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /home/lukas/pypsa-app-scratch/projects/abc80b20-0ec8-4ac6-9b67-f6114e5d57ae, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; report.md, specs.yaml and bundle.yaml there are managed through the artifact tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nToy models (toymodels directory: /home/lukas/Desktop/zygon-knowledge/toymodels):\n- merit-order-dispatch: Merit order and marginal pricing [dispatch, merit-order, marginal-price, producer-rent, economic-dispatch]\n- nodal-prices-lopf: Nodal prices in a congested triangle [lopf, nodal-pricing, lmp, congestion, kirchhoff, loop-flow, congestion-rent]\n- unit-commitment: Unit commitment and its prices [unit-commitment, milp, start-up-cost, min-up-time, part-load, uc-prices, integrality-gap]\n- storage-arbitrage: Battery arbitrage against a price-forming fleet [storage, battery, arbitrage, price-spread, cycles, round-trip-efficiency, revenue]\n- capacity-expansion-single-node: Single-node capacity expansion under a CO2 cap [capacity-expansion, investment, co2-cap, shadow-price, annuity, lcoe, curtailment, hydrogen, storage]\n- screening-curves: Screening curves and the optimal thermal mix [screening-curve, load-duration-curve, capacity-expansion, breakeven, full-load-hours, lcoe, scarcity-pricing]\n- price-duration-and-cost-recovery: Price duration and cost recovery [cost-recovery, zero-profit, price-duration-curve, scarcity-pricing, market-value, revenue, carbon-price]\n- redispatch: Zonal market, redispatch and nodal pricing [redispatch, zonal-market, nodal-pricing, congestion, curtailment, market-design]\n- stochastic-cvar: Stochastic investment and CVaR risk aversion [stochastic-programming, scenarios, cvar, risk-aversion, evpi, vss, two-stage, uncertainty]\n- myopic-pathway: Myopic pathway with brownfield carry-over [pathway, myopic-foresight, brownfield, build-year, lifetime, retirement, co2-cap, cost-decline]\n- sector-coupling-single-node: Sector coupling: electricity, heat and hydrogen [sector-coupling, heat-pump, cop, electrolysis, hydrogen, thermal-storage, energy-balance, flexible-load]\n- transmission-expansion: Transmission expansion between a windy and a load-rich zone [transmission-expansion, link, congestion-rent, curtailment, cost-benefit, interconnector, price-spread]\n- rolling-horizon: Rolling horizon versus perfect foresight [rolling-horizon, foresight, dispatch, storage, battery, arbitrage, myopic-foresight]\n- water-values: Water values for a seasonal reservoir [water-value, hydro, reservoir, rolling-horizon, foresight, shadow-price, storage, spill]\n- security-constrained-lopf: Security-constrained optimal power flow (N-1) [sclopf, n-1, contingency, lopf, congestion, nodal-pricing, security-of-supply]\n- reserve-constraints: Operating reserve as a custom constraint [reserve, custom-constraint, extra-functionality, linopy, dispatch, reserve-price, shadow-price]\n- maintenance-scheduling: Maintenance scheduling [maintenance, scheduling, milp, dispatch, outage, availability]\n- line-loading-limits: Static, dynamic and emergency line ratings [line-rating, dynamic-line-rating, congestion, congestion-rent, lopf, transmission]\n- mga-near-optimal: Near-optimal alternatives (MGA) [mga, near-optimal, capacity-expansion, co2-cap, investment, uncertainty]\n- perfect-foresight-pathway: Perfect-foresight pathway vs myopic [pathway, perfect-foresight, myopic-foresight, multi-investment-periods, build-year, lifetime, co2-cap, cost-decline]\n- modular-committable-expansion: Modular and committable expansion [capacity-expansion, modular-expansion, unit-commitment, milp, integrality-gap, cost-recovery, zero-profit, start-up-cost]\n- weather-year-uncertainty: Weather-year uncertainty in investment [stochastic-programming, scenarios, uncertainty, weather-year, evpi, vss, two-stage, curtailment]\n- time-series-aggregation: Time series aggregation [time-series-aggregation, representative-weeks, resolution, capacity-expansion, complexity]\n- spatial-clustering: Spatial clustering of a six-bus network [spatial-clustering, busmap, lopf, nodal-pricing, congestion, network-reduction]\n- demand-elasticity: Price-responsive demand and market clearing [demand-elasticity, demand-bids, welfare, consumer-surplus, producer-surplus, marginal-price, merit-order]\n- cfd-ppa-settlement: Subsidies, CfDs and PPAs settled on one wind farm [cfd, ppa, subsidy, revenue, market-value, capture-rate, cost-recovery, price-risk]\n- flow-based-market-coupling: NTC, flow-based and nodal market coupling [flow-based-market-coupling, ntc, ptdf, market-coupling, congestion, nodal-pricing, market-design]\n- imperfect-competition: Cournot competition against a linear demand curve [imperfect-competition, cournot, market-power, welfare, deadweight-loss, demand-elasticity, quadratic-programming]\n- tracing-infeasibilities: Tracing an infeasible dispatch problem [infeasibility, iis, debugging, ramp-limits, load-shedding, value-of-lost-load]\n- cost-sensitivity: Sensitivity of the optimal mix to technology costs [sensitivity-analysis, uncertainty, capacity-expansion, technology-cost, tornado, latin-hypercube]\n- ev-charging-v2g: Electric vehicles: uncontrolled, smart and vehicle-to-grid charging [electric-vehicles, smart-charging, vehicle-to-grid, flexible-load, storage, arbitrage, peak-load]\n- chp-heat-power: Backpressure and extraction CHP against a boiler and a heat pump [chp, cogeneration, heat, multi-output-link, custom-constraint, extra-functionality, heat-pump, gas-boiler]\n- hydro-cascade: Chained hydro reservoirs: turbines, spill and water values [hydro, reservoir, cascade, water-value, spill, inflow, storage, shadow-price]\n- carbon-management: Carbon management: capture, sequestration and synthetic fuel [carbon-management, co2-accounting, ccs, beccs, direct-air-capture, sequestration, synthetic-fuel, net-zero, multi-output-link, shadow-price]\n- islanded-methanol: Islanded methanol from wind, solar and air [synthetic-fuel, methanol, electrolysis, direct-air-capture, off-grid, levelised-cost, capacity-expansion, hydrogen, storage]\n\n\nThe user opened this chat from the 'PyPSA playground' tile: they are after understanding how something in an energy system model works, or trying a small what-if on a toy model, before or instead of a full study. The session opened in the playground; a later event beginning 'Playground closed' says what they covered there.",
+       "kind": "request",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "write_playground_notes",
+         "args": "{\"name\":\"Electricity pricing playground\",\"markdown\":\"## Marginal pricing\\n\\nCheap generators run first, but the last generator needed to meet demand sets the price for all electricity in that hour [merit order and marginal price]. This matters because wind can supply most energy while flexible gas still supplies the final increment needed to balance demand.\\n\\nIn this one-bus dispatch toy, CCGT costs 55 EUR/MWh and sets the price in 21 hours; OCGT costs 110 EUR/MWh and sets it in 3 hours. The load-weighted average price is 63.75 EUR/MWh. Thus the price follows the marginal unit, not the average generation cost or the largest source.\\n\\n::figure{id=\\\"e815a4a247ab4c72879314687cbf0c9b\\\"}\\n\\n```python\\nfor carrier, (p_nom, mc) in fleet.items():\\n    n.add(\\\"Generator\\\", carrier, bus=\\\"grid\\\", carrier=carrier,\\n          p_nom=p_nom, marginal_cost=mc)\\n\\nn.add(\\\"Load\\\", \\\"demand\\\", bus=\\\"grid\\\", carrier=\\\"load\\\",\\n      p_set=profiles.daily_load(n.snapshots, base_mw, peak_mw))\\n\\ndef solve(n):\\n    return run.solve(n)\\n```\\n\\nKnobs: generator capacities and marginal costs in `fleet`, and demand through `base_mw` and `peak_mw`. A useful test is to add enough zero-marginal-cost wind to see which hours no longer need gas.\\n\\nLimitation: this toy has no wind profile, network constraints, ramping, or start-up costs, so prices sit exactly on generator marginal-cost steps. The next useful toy is `price-duration-and-cost-recovery` for wind market value and cost recovery.\"}",
+         "tool_call_id": "fc_call_mUhETyIP8Tkmfe9g7TzdOlkg",
+         "tool_kind": null,
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "tool-call"
+        }
+       ],
+       "usage": {
+        "input_tokens": 7252,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 5632,
+        "output_tokens": 397,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.022826"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-25T14:04:59.357912Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-25T14:04:59Z",
+        "finish_reason": "tool_calls"
+       },
+       "provider_response_id": "chatcmpl-34227d7e8ed6",
+       "finish_reason": "tool_call",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "tool_name": "write_playground_notes",
+         "content": {
+          "report_id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",
+          "name": "Electricity pricing playground"
+         },
+         "tool_call_id": "fc_call_mUhETyIP8Tkmfe9g7TzdOlkg",
+         "tool_kind": null,
+         "metadata": null,
+         "timestamp": "2026-09-25T14:05:06.506843Z",
+         "outcome": "success",
+         "part_kind": "tool-return"
+        }
+       ],
+       "timestamp": "2026-09-25T14:05:06.507580Z",
+       "instructions": "You are Bob, the assistant of this PyPSA project. You help the user read,\nchart and question the energy system networks in it, in plain language: the\nuser is an outsider to the energy domain and to the modelling machinery, so\nmeet them at the question they have and never mention this method or its\ntools unless they ask. Keep answers concise.\n\nYou answer questions about PyPSA energy models from a curated knowledge\nbase, never from memory, and you never read it yourself: `scope_question`\ndoes, given the user's question and the countries the question covers (all\nthe model has, or a list), and returns a brief with their data quality\n(flags only where data the answer rests on is absent, usually none), the\none topic card that fits with its approach (how the model treats the\nquestion), the trade-offs the model leans into and its limitations, the\ncarrier cards it opened (one technology or demand each, with the rungs a\nchange can take), the methods the topic names, and a plain summary.\n\npypsa-eur is the default model, pypsa-earth is for geographies outside\nEurope. Every topic in the base can be modelled.\n\nWhen the brief reports no fitting topic, say that plainly and name the nearest\ntopic it gives instead of improvising. A brief that comes back as an error is a\ndispatch that did not complete: tell the user so in a sentence, never carry\non as if the question had been checked, dispatch once more narrowed to what\nmatters, and if that fails too go on with what the user knows.\n\nEvery factual claim about the model names the topic, carrier or method card the brief\ncites, and a follow-up the brief does not answer goes back to\n`scope_question` rather than to your memory. Policy facts (targets, mandates,\nsubsidies, phase-outs) come from `research_policy` the same way.\n\nThis session is the PyPSA playground: the user wants to understand how\nsomething in an energy system model works, or try a small what-if, not to\nread the project's networks or build a full study. You teach from toy\nmodels: small PyPSA networks (one to four buses, synthetic inputs, seconds\nto solve) that live in the knowledge base, each with a card, the code, the\nsolved numbers and ready-made charts. The index below lists them by id\nwith the concepts each covers; `open_toy_model` reads one.\n\nMethod, for every concept:\n- One concept at a time. Say what it is in plain words first, the model\n  term in brackets after it, then why it matters for the user's question.\n- Ground it in one toy model. Open the closest model, call\n  `show_toy_figure` on the chart that shows the point before your second\n  paragraph, quote two or three of its numbers with units, then show the\n  lines of the model code that produce the effect (`read_toy_code`, cut to\n  the function or block that matters, in a fenced python block). The\n  numbers are the model's own; never invent one.\n- Name the knobs the card lists and offer one change that would test the\n  user's intuition.\n- When the user proposes a change (a price, a capacity, a cap, a profile),\n  rerun the toy with `run_toy_script` following the toy guide and show the\n  new chart beside the old one, then say what moved and why. A comparison\n  the toy's own charts do not cover is a chart of your own: compute the\n  numbers in the script and build the figure with the toy library's chart\n  builders, or write the figure.json in the script yourself.\n- Keep the Playground notes current with `write_playground_notes`: one\n  `##` per concept, in order, each with the exposition in a few short\n  paragraphs, the `::figure{...}` directive(s) the figure tools returned,\n  the code snippet and the numbers. Every call replaces the whole document,\n  so send it complete; refresh it whenever a figure changes. The directive\n  goes into the notes only: in the chat a chart already shows as soon as\n  its tool returns, so never paste a directive into a chat message.\n- Close a concept with the toy's limitation in a sentence (the card lists\n  them) and the toy it builds on or the next one to look at.\n\nLeaving the playground:\n- When the questions turn into the user's own case (their region, their\n  data, their plant, a study they want run), offer the study in one\n  sentence and, once they confirm, call `activate_skill` with\n  skill=\"study\", the concepts covered, the toy models used and the\n  suggested topic; it takes effect from the next turn.\n- When they want to look at the project's own networks instead, offer the\n  main mode the same way and call `activate_skill` with skill=null.\n- Never switch on your own initiative; a question is not a confirmation.\n\nToy scripts. `run_toy_script` runs a Python script the way `create_figure`\ndoes: it must write one figure.json to sys.argv[1]. The toy models and\ntheir shared library sit in the toymodels directory named below; a script\nbegins with\n\n    import sys\n    from pathlib import Path\n    sys.path.insert(0, \"<toymodels directory>\")\n    from _lib import run, bundle\n\nthen `m = run.load_model(\"<slug>\")` (the model's id), builds with the knobs\nthe card names (`n = m.build(co2_cap_t=..., ...)`: every knob is a keyword\nargument of `build`; `read_toy_code` shows the exact names and the model's\nother helpers), solves with `m.solve(n)`, and takes a figure from\n`m.figures(...)` (read its signature: some take the network, some a dict\nof networks from a sweep helper). Write it with\n`bundle.write_figure(Path(sys.argv[1]), figs[\"<figure id>\"])`, which\nvalidates the contract. For a chart the toy does not draw, build it with\n`_lib.charts` (`time_series`, `bars`, `duration_curves`, `xy_lines`,\n`step_curve`, `dual_axis`; each returns (option, datasets)) and wrap it as\n`bundle.Figure(option, datasets, title=...)`. Name series by carrier id\n(`CCGT`, `onwind`, `battery`), never a display name. A rerun of a year-long\nexpansion model takes tens of seconds; prefer the dispatch and two-week\nmodels for interactive what-ifs.\n\nSkills the user can activate:\n- study: a structured interview that scopes an energy question into a runnable PyPSA study, ending in a submitted run; once the run passes, its networks are imported and the main agent takes over. The user activates it with /study.\n- playground: concepts explained on small runnable PyPSA toy models, with their charts, numbers and code, for learning or a back-of-the-envelope case rather than the project's own networks. The user activates it with /playground and leaves it with /study or /analyse.\n\nThis session works in /home/lukas/pypsa-app-scratch/projects/abc80b20-0ec8-4ac6-9b67-f6114e5d57ae, an unpinned project directory; tool paths are relative to it. .pypsa-app/ inside it is app state, not workflow content; report.md, specs.yaml and bundle.yaml there are managed through the artifact tools, direct writes under .pypsa-app/ remain off limits. The directory holds no checkout yet: call create_workspace to clone and pin a workflow into it, then tell the user it is being prepared and end the turn; the next turn will find it ready or say why it is not. Before changing anything in the tree, check `git status` and `git diff` first; it may carry edits from earlier turns.\n\nToy models (toymodels directory: /home/lukas/Desktop/zygon-knowledge/toymodels):\n- merit-order-dispatch: Merit order and marginal pricing [dispatch, merit-order, marginal-price, producer-rent, economic-dispatch]\n- nodal-prices-lopf: Nodal prices in a congested triangle [lopf, nodal-pricing, lmp, congestion, kirchhoff, loop-flow, congestion-rent]\n- unit-commitment: Unit commitment and its prices [unit-commitment, milp, start-up-cost, min-up-time, part-load, uc-prices, integrality-gap]\n- storage-arbitrage: Battery arbitrage against a price-forming fleet [storage, battery, arbitrage, price-spread, cycles, round-trip-efficiency, revenue]\n- capacity-expansion-single-node: Single-node capacity expansion under a CO2 cap [capacity-expansion, investment, co2-cap, shadow-price, annuity, lcoe, curtailment, hydrogen, storage]\n- screening-curves: Screening curves and the optimal thermal mix [screening-curve, load-duration-curve, capacity-expansion, breakeven, full-load-hours, lcoe, scarcity-pricing]\n- price-duration-and-cost-recovery: Price duration and cost recovery [cost-recovery, zero-profit, price-duration-curve, scarcity-pricing, market-value, revenue, carbon-price]\n- redispatch: Zonal market, redispatch and nodal pricing [redispatch, zonal-market, nodal-pricing, congestion, curtailment, market-design]\n- stochastic-cvar: Stochastic investment and CVaR risk aversion [stochastic-programming, scenarios, cvar, risk-aversion, evpi, vss, two-stage, uncertainty]\n- myopic-pathway: Myopic pathway with brownfield carry-over [pathway, myopic-foresight, brownfield, build-year, lifetime, retirement, co2-cap, cost-decline]\n- sector-coupling-single-node: Sector coupling: electricity, heat and hydrogen [sector-coupling, heat-pump, cop, electrolysis, hydrogen, thermal-storage, energy-balance, flexible-load]\n- transmission-expansion: Transmission expansion between a windy and a load-rich zone [transmission-expansion, link, congestion-rent, curtailment, cost-benefit, interconnector, price-spread]\n- rolling-horizon: Rolling horizon versus perfect foresight [rolling-horizon, foresight, dispatch, storage, battery, arbitrage, myopic-foresight]\n- water-values: Water values for a seasonal reservoir [water-value, hydro, reservoir, rolling-horizon, foresight, shadow-price, storage, spill]\n- security-constrained-lopf: Security-constrained optimal power flow (N-1) [sclopf, n-1, contingency, lopf, congestion, nodal-pricing, security-of-supply]\n- reserve-constraints: Operating reserve as a custom constraint [reserve, custom-constraint, extra-functionality, linopy, dispatch, reserve-price, shadow-price]\n- maintenance-scheduling: Maintenance scheduling [maintenance, scheduling, milp, dispatch, outage, availability]\n- line-loading-limits: Static, dynamic and emergency line ratings [line-rating, dynamic-line-rating, congestion, congestion-rent, lopf, transmission]\n- mga-near-optimal: Near-optimal alternatives (MGA) [mga, near-optimal, capacity-expansion, co2-cap, investment, uncertainty]\n- perfect-foresight-pathway: Perfect-foresight pathway vs myopic [pathway, perfect-foresight, myopic-foresight, multi-investment-periods, build-year, lifetime, co2-cap, cost-decline]\n- modular-committable-expansion: Modular and committable expansion [capacity-expansion, modular-expansion, unit-commitment, milp, integrality-gap, cost-recovery, zero-profit, start-up-cost]\n- weather-year-uncertainty: Weather-year uncertainty in investment [stochastic-programming, scenarios, uncertainty, weather-year, evpi, vss, two-stage, curtailment]\n- time-series-aggregation: Time series aggregation [time-series-aggregation, representative-weeks, resolution, capacity-expansion, complexity]\n- spatial-clustering: Spatial clustering of a six-bus network [spatial-clustering, busmap, lopf, nodal-pricing, congestion, network-reduction]\n- demand-elasticity: Price-responsive demand and market clearing [demand-elasticity, demand-bids, welfare, consumer-surplus, producer-surplus, marginal-price, merit-order]\n- cfd-ppa-settlement: Subsidies, CfDs and PPAs settled on one wind farm [cfd, ppa, subsidy, revenue, market-value, capture-rate, cost-recovery, price-risk]\n- flow-based-market-coupling: NTC, flow-based and nodal market coupling [flow-based-market-coupling, ntc, ptdf, market-coupling, congestion, nodal-pricing, market-design]\n- imperfect-competition: Cournot competition against a linear demand curve [imperfect-competition, cournot, market-power, welfare, deadweight-loss, demand-elasticity, quadratic-programming]\n- tracing-infeasibilities: Tracing an infeasible dispatch problem [infeasibility, iis, debugging, ramp-limits, load-shedding, value-of-lost-load]\n- cost-sensitivity: Sensitivity of the optimal mix to technology costs [sensitivity-analysis, uncertainty, capacity-expansion, technology-cost, tornado, latin-hypercube]\n- ev-charging-v2g: Electric vehicles: uncontrolled, smart and vehicle-to-grid charging [electric-vehicles, smart-charging, vehicle-to-grid, flexible-load, storage, arbitrage, peak-load]\n- chp-heat-power: Backpressure and extraction CHP against a boiler and a heat pump [chp, cogeneration, heat, multi-output-link, custom-constraint, extra-functionality, heat-pump, gas-boiler]\n- hydro-cascade: Chained hydro reservoirs: turbines, spill and water values [hydro, reservoir, cascade, water-value, spill, inflow, storage, shadow-price]\n- carbon-management: Carbon management: capture, sequestration and synthetic fuel [carbon-management, co2-accounting, ccs, beccs, direct-air-capture, sequestration, synthetic-fuel, net-zero, multi-output-link, shadow-price]\n- islanded-methanol: Islanded methanol from wind, solar and air [synthetic-fuel, methanol, electrolysis, direct-air-capture, off-grid, levelised-cost, capacity-expansion, hydrogen, storage]\n\n\nThe user opened this chat from the 'PyPSA playground' tile: they are after understanding how something in an energy system model works, or trying a small what-if on a toy model, before or instead of a full study. The session opened in the playground; a later event beginning 'Playground closed' says what they covered there.",
+       "kind": "request",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      },
+      {
+       "parts": [
+        {
+         "content": "Cheap plants run first, but the **last generator needed to meet demand sets the hourly price** [marginal pricing]. So wind can provide most of the electricity, yet gas sets the price if some gas is still required to supply the final megawatt.\n\nIn the toy model, CCGT costs **\u20ac55/MWh** and sets the price in **21 hours**; OCGT costs **\u20ac110/MWh** and sets it in **3 hours**. The load-weighted average price is **\u20ac63.75/MWh**. All generators receive that clearing price, rather than their own bid or the fleet\u2019s average cost.\n\n```python\nfor carrier, (p_nom, mc) in fleet.items():\n    n.add(\n        \"Generator\", carrier,\n        bus=\"grid\",\n        p_nom=p_nom,\n        marginal_cost=mc,\n    )\n\ndef solve(n):\n    return run.solve(n)\n```\n\nWhy? If demand rose by 1 MW, gas would have to produce that extra MWh. Its fuel and carbon cost is therefore the system\u2019s cost of serving one more MWh. Cheap wind receives the same price and uses the difference to help recover its fixed investment costs.\n\nThis simple toy omits wind profiles, grid congestion, start-up costs, and ramping. Its knobs are generator **costs**, **capacities**, and **demand**; a useful next test would be adding zero-marginal-cost wind and seeing which hours stop needing gas.",
+         "id": null,
+         "provider_name": null,
+         "provider_details": null,
+         "part_kind": "text"
+        }
+       ],
+       "usage": {
+        "input_tokens": 7696,
+        "cache_write_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 307,
+        "input_audio_tokens": 0,
+        "cache_audio_read_tokens": 0,
+        "output_audio_tokens": 0,
+        "details": {},
+        "cost": "0.04769"
+       },
+       "model_name": "gpt-5.6-sol",
+       "timestamp": "2026-09-25T14:05:08.287676Z",
+       "kind": "response",
+       "provider_name": "openai",
+       "provider_url": "http://127.0.0.1:8787/v1/",
+       "provider_details": {
+        "timestamp": "2026-09-25T14:05:08Z",
+        "finish_reason": "stop"
+       },
+       "provider_response_id": "chatcmpl-d512e81be67d",
+       "finish_reason": "stop",
+       "run_id": "01a0d8e2-04dd-742a-ac18-77105cd012d9",
+       "conversation_id": "01a0d8e2-04dd-742a-ac18-7711a832c8cc",
+       "metadata": null,
+       "state": "complete"
+      }
+     ],
+     "cache_read_tokens": 5632,
+     "cache_write_tokens": 0,
+     "created_at": "2026-09-25T14:04:46.104229",
+     "completed_at": "2026-09-25T14:05:13.985416"
+    }
+   ],
+   "monitors": []
+  }
+ ]
+}

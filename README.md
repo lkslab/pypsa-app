@@ -82,12 +82,15 @@ uv run pypsa-app ~/my-study      # register a workflow checkout as a project, th
 uv run pypsa-app ~/base.nc       # register a network file (.nc, .h5, .xlsx), then serve
 uv run pypsa-app --no-browser --port 8080
 uv run pypsa-app --info          # version, interpreter, and the data/database env vars
+uv run pypsa-app --scenario all  # serve the recorded development scenarios from a fresh data dir
 ```
 
 A registered directory is used in place, never copied; a registered network file is read where
 it lies and converted into the app's own record, leaving the original untouched. The only
 settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
-server-mode only.
+server-mode only. `--scenario` starts into a recorded state (a project with a network
+imported, a chat mid-way, a report ready to write) so a change can be checked against it;
+see [scenarios/README.md](scenarios/README.md) for recording one.
 
 Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` env var makes the assistant export
 OpenTelemetry traces — one `turn` span per assistant reply, tagged with the session and message

@@ -1,0 +1,8 @@
+schema_version: "1"
+keys:
+  question:
+    value: "How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?"
+    why: "This is the user's stated capacity-expansion question."
+  model:
+    value: pypsa-eur
+    why: "Germany is covered by PyPSA-Eur."

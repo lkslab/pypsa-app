@@ -133,3 +133,6 @@ compose/compose.local.yaml
 
 # Rendered design references and the figure gallery (make render-gallery)
 frontend/screenshots/
+
+# Recorded development scenarios that stay on this machine (see scenarios/README.md)
+/scenarios/local/
