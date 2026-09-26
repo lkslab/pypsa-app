@@ -478,11 +478,11 @@ jobs:
         key: slurm-pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: slurm-pixi-cache-
 
-    # KVM_GID= pins the base stack shape, so no sandbox images are built on
+    # KVM_GID='' pins the base stack shape, so no sandbox images are built on
     # this runner; SLURM_STACK=1 adds the slurm fixture container and its
     # compose overlay.
     - name: Start the test stack
-      run: SLURM_STACK=1 KVM_GID= make test-stack-up
+      run: SLURM_STACK=1 KVM_GID='' make test-stack-up
 
     # PYPSA_APP_TEST_REQUIRE_SLURM=1 turns the slurm-only tests' skip into a
     # failure, and pytest exits 5 when a marker selects nothing, so this job
