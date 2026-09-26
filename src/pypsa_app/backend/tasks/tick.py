@@ -1,9 +1,10 @@
 """The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
 
-One loop, one process-wide instance, started by the lifespan in both app
-modes (``main.py``). Each tick runs three phases in order, each isolated in
-its own try/except so a failure in one never skips the next. Phase 1 runs
-``reconcile_runs`` and fires its callbacks. Phase 2 runs
+One loop, one process-wide instance, always started by the lifespan in both
+app modes (``main.py``), runs enabled or not. Each tick runs three phases in
+order, each isolated in its own try/except so a failure in one never skips
+the next. Phase 1 runs ``reconcile_runs`` and fires its callbacks, skipped
+when runs are disabled. Phase 2 runs
 ``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
 too, so an evaluation failure still lets this tick claim and deliver
 whatever was already settled and undelivered, this tick's or an earlier
@@ -152,8 +153,12 @@ async def run_tick_loop(
     health: TickHealth,
     *,
     turns: TurnRegistry,
+    reconcile: bool = True,
 ) -> None:
     """Periodically reconcile non-terminal runs and deliver settled monitors.
+
+    ``reconcile=False`` (runs disabled) skips phase 1 and keeps monitor
+    delivery, which a workflow clone monitor needs without any backend.
 
     Each of the three phases (``_reconcile_phase``, the pair making up phase
     2, ``_resume_phase``) isolates its own exception and hands it back
@@ -177,7 +182,7 @@ async def run_tick_loop(
         while True:
             await asyncio.sleep(interval)
 
-            reconcile_exc = await _reconcile_phase(_track)
+            reconcile_exc = await _reconcile_phase(_track) if reconcile else None
             evaluate_exc = await _evaluate_phase()
             deliveries, claim_exc = await _claim_phase()
             resume_exc = await _resume_phase(deliveries, turns, _track)

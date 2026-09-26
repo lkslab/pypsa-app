@@ -138,6 +138,35 @@ async def test_tick_runs_phases_in_order(
     assert calls == ["reconcile", "evaluate", "claim"]
 
 
+async def test_tick_without_runs_still_evaluates_monitors(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def _reconcile() -> list[PendingCallback]:
+        calls.append("reconcile")
+        return []
+
+    async def _evaluate() -> None:
+        calls.append("evaluate")
+
+    def _claim() -> list[Delivery]:
+        calls.append("claim")
+        return []
+
+    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "claim_deliveries", _claim)
+    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(
+            interval=0, health=tick.TickHealth(), turns=TurnRegistry(), reconcile=False
+        )
+
+    assert calls == ["evaluate", "claim"]
+
+
 async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

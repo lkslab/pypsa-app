@@ -260,24 +260,26 @@ def _make_lifespan(
             verify_launcher_runtimes, settings, app.state.backend_registry
         )
 
-        # One tick loop in both modes: every run executes as a Prefect flow
-        # now, local or HPC, so the crash net that catches a flow that never
-        # got to report its own terminal status applies either way. The
-        # health object is exposed on app.state unconditionally, so a
-        # deployment with runs disabled still has something to read.
+        # One tick loop in both modes, always started. Assistant monitors
+        # (a workflow clone, not only a run) settle through it, so a
+        # deployment without compute backends still needs it. Only the run
+        # reconcile phase depends on runs being enabled.
         tick_health = TickHealth()
         app.state.tick_health = tick_health
         app.state.metrics_registry = build_registry(tick_health)
-        app.state.tick_task = None
-        if settings.runs_enabled:
-            app.state.tick_task = asyncio.create_task(
-                run_tick_loop(
-                    interval=settings.run_sync_interval,
-                    health=tick_health,
-                    turns=app.state.turns,
-                )
+        app.state.tick_task = asyncio.create_task(
+            run_tick_loop(
+                interval=settings.run_sync_interval,
+                health=tick_health,
+                turns=app.state.turns,
+                reconcile=settings.runs_enabled,
             )
-            logger.info("Run tick loop started, every %ss", settings.run_sync_interval)
+        )
+        logger.info(
+            "Tick loop started, every %ss (runs %s)",
+            settings.run_sync_interval,
+            "enabled" if settings.runs_enabled else "disabled",
+        )
 
         yield
 

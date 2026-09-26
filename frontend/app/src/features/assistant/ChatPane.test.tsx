@@ -404,6 +404,21 @@ describe("ChatPane live turn", () => {
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
   })
+
+  it("invalidates the workflow status once a clone tool call gains a summary", async () => {
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "clone_workflow", args: {} }]]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await screen.findByText("Tools used (1)")
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "cloning" }),
+    )
+
+    await waitFor(() => {
+      expect(invalidated).toContainEqual(["projects", "p1", "workflow"])
+    })
+  })
 })
 
 describe("ChatPane figures", () => {
@@ -1097,6 +1112,23 @@ describe("ChatPane waiting on monitors", () => {
       expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
+  })
+
+  it("polls sessions while a task monitor is armed and picks up its settle", async () => {
+    const { client } = setup({ sessions: [session({ monitors: [taskMonitor()] })] })
+    await screen.findByText("Import network")
+
+    const invalidated = recordInvalidations(client)
+    // The tick loop settles the monitor, so the next poll no longer lists it.
+    http.route("/api/v1/agent/sessions/", [session({ monitors: [] })])
+
+    await waitFor(
+      () => {
+        expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+        expect(invalidated.some((k) => k[0] === "projects" && k[2] === "workflow")).toBe(true)
+      },
+      { timeout: 4000 },
+    )
   })
 
   it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
