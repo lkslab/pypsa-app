@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
 import { useArtifactHome, projectPath, type MemberCheck } from "@/lib/open"
-import { historyKey, projectLocation, resolvePage, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
+import { historyKey, projectLocation, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 /** Without a project's contents to check against, every location is let through. */
@@ -19,14 +19,12 @@ const ALWAYS: MemberCheck = () => "member"
  *
  * Store -> URL: the focused group's active tab is projected back to the address
  * bar. A change of history identity (tab, report mode, see historyKey) pushes.
- * A refinement of the same place (selection, run sub-tab) replaces. A location
+ * A refinement of the same place (selection, run section) replaces. A location
  * the store just absorbed is only canonicalized (replace), never pushed on top of.
  *
  * An unresolvable URL is left alone. The store keeps its groups, the editor area
- * shows "not found", and the bad URL stays visible until the user acts. A
- * workspace page route (resolvePage) is handled the same way but without the
- * not-found fallback. The focused group is deactivated so no stale tab reads
- * as current, while the page's own URL stays put instead of falling back to a tab.
+ * shows "not found", and the bad URL stays visible until the user acts. The
+ * focused group is deactivated so no stale tab reads as current.
  *
  * `member` is the project's membership test, and `home` is what the artifact's
  * own endpoint names as its project regardless of what this project's contents
@@ -56,7 +54,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   const lastNavigated = useRef<string | null>(null)
   /** The location the store last absorbed, so its projection replaces instead of pushing. */
   const absorbed = useRef<string | null>(null)
-  /** A location (unresolvable, or a workspace page) whose deactivate() call must not navigate away. */
+  /** An unresolvable location whose deactivate() call must not navigate away. */
   const swallowAt = useRef<string | null>(null)
   const prev = useRef<{ projected: string; hk: string } | null>(null)
 
@@ -80,14 +78,6 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       // without touching the store. The store->URL pass canonicalizes it
       // (replace) to the focused tab if tabs are open.
       absorbed.current = location
-      return
-    }
-    if (resolvePage(pathname)) {
-      // A workspace page is never a tab. Deactivate so a stale highlighted tab
-      // doesn't sit next to it, and swallow the resulting projection change so
-      // the page's own URL stays put instead of falling back to a tab.
-      swallowAt.current = location
-      useTabStore.getState().deactivate()
       return
     }
     const resolved = resolveTab(pathname, search)

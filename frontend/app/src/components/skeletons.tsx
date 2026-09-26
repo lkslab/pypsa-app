@@ -59,7 +59,7 @@ export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; column
   )
 }
 
-/** A detail header block over a large content block, the run page before it loads. */
+/** A detail header block over a large content block, the run tab before it loads. */
 export function DetailSkeleton() {
   return (
     <div className="flex h-full flex-col gap-4 p-6">

@@ -9,8 +9,8 @@ import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NetworkResponse, ReportResponse } from "@/lib/api/client"
-import { RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useTabStore } from "@/stores/tabs"
+import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { focusedGroup, useTabStore } from "@/stores/tabs"
 import { ReferenceChip } from "./ReferenceChip"
 
 let http: FetchStub
@@ -162,16 +162,20 @@ describe("ReferenceChip", () => {
     vi.useRealTimers()
   })
 
-  it("navigates to the run's own page on click, opening no tab", async () => {
+  it("opens a run of the project as a tab on click", async () => {
     http.route("/api/v1/runs/r1", {
       ...RUN,
       id: "r1",
       project_id: "p1",
       configfile: "config/test/config.validator.yaml",
     })
-    const openSpy = vi.spyOn(useTabStore.getState(), "open")
+    http.route("/api/v1/projects/p1/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [{ id: "r1", workflow: RUN.workflow, status: RUN.status, created_at: RUN.created_at }],
+    })
+    useTabStore.getState().setActiveProject("p1")
     render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/projects/p1"]}>
         <QueryClientProvider client={testQueryClient()}>
           <ReferenceChip kind="run" id="r1" />
           <LocationProbe />
@@ -180,10 +184,13 @@ describe("ReferenceChip", () => {
     )
 
     const link = await screen.findByRole("link")
-    await userEvent.click(link)
-
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/projects/p1/runs/r1"))
-    expect(openSpy).not.toHaveBeenCalled()
+    expect(link).toHaveAttribute("href", "/projects/p1/runs/r1")
+    // The membership check answers from the contents query, so wait for it.
+    await waitFor(async () => {
+      await userEvent.click(link)
+      expect(focusedGroup(useTabStore.getState()).activeKey).toBe("run:r1")
+    })
+    expect(screen.getByTestId("location").textContent).toBe("/projects/p1")
   })
 })
 

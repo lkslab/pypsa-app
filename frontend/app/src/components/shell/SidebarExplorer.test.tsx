@@ -1,23 +1,24 @@
 /**
- * The project explorer. A filter box with a sort menu, two foldable
- * categories (Networks, Reports) fed by a project's contents, both uncapped,
- * with hover-revealed category actions and highlighted filter matches. These
- * tests pin the fixed category set (no Overview row, no Runs category), the
- * sort orders, folding, filtering, the category actions, and focused-group
- * active-row highlighting.
+ * The project explorer. A filter box with a sort menu, three foldable
+ * categories (Networks and Reports fed by a project's contents, Runs by the
+ * project's runs list), all uncapped, with hover-revealed category actions and
+ * highlighted filter matches. These tests pin the fixed category set (no
+ * Overview row), the sort orders, folding, filtering, the category actions,
+ * the Runs badge, and focused-group active-row highlighting.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation } from "react-router"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
 import { NETWORK_IMPORT_KEY } from "@/lib/api/queries/networks"
+import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { EMPTY_CONTENTS, LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
 
 const PROJECTS = "/api/v1/projects/"
@@ -30,6 +31,7 @@ const projectSummary = (id: string, name: string, effective_role: "owner" | "edi
   is_personal: false,
   via_admin: false,
   path_missing: false,
+  name_is_default: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 })
@@ -56,6 +58,32 @@ const run = (id: string, configfile: string, created_at = "2026-01-01T00:00:00Z"
   created_at,
 })
 
+/** A runs-list row of project A. */
+const runRow = (
+  id: string,
+  configfile: string,
+  created_at = "2026-01-01T00:00:00Z",
+  status: (typeof RUN)["status"] = "COMPLETED",
+) => ({ ...RUN, id, project_id: "A", configfile, created_at, status })
+
+const AUTH: AuthState = {
+  mode: "authenticated",
+  deploymentMode: "server",
+  user: null,
+  version: null,
+  runsEnabled: true,
+  agent: "unavailable",
+  agentModels: [],
+  setupRequired: false,
+  registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null,
+  isAdmin: false,
+  canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
+}
+
 let fetchStub: FetchStub
 
 beforeEach(() => {
@@ -78,15 +106,23 @@ function Probe() {
 
 const path = () => screen.getByTestId("path").textContent
 
-function renderExplorer(initialPath = "/projects/A", expanded = true) {
+function renderExplorer(initialPath = "/projects/A", expanded = true, runsEnabled = false) {
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <QueryClientProvider client={testQueryClient()}>
-        <SidebarExplorer expanded={expanded} />
-        <Probe />
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <AuthContext.Provider value={{ ...AUTH, runsEnabled }}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <SidebarExplorer expanded={expanded} />
+          <Probe />
+        </QueryClientProvider>
+      </MemoryRouter>
+    </AuthContext.Provider>,
   )
+}
+
+/** The explorer with runs enabled and the given runs list for project A. */
+function renderWithRuns(runs: ReturnType<typeof runRow>[]) {
+  fetchStub.route("/api/v1/runs/", { data: runs, meta: { ...LIST_META, total: runs.length, count: runs.length } })
+  return renderExplorer("/projects/A", true, true)
 }
 
 /** The title attributes of a category's rows, in DOM order, so a sort order can be asserted. */
@@ -96,14 +132,20 @@ const titlesInOrder = (titles: string[]): string[] =>
     .filter((t) => titles.includes(t))
 
 describe("SidebarExplorer categories", () => {
-  it("renders exactly the Networks and Reports headings, no Overview row and no Runs heading, even with runs in contents", async () => {
+  it("renders the Networks, Reports and Runs headings in that order, no Overview row", async () => {
+    renderWithRuns([])
+
+    const headings = await screen.findAllByRole("button", { name: /^(Networks|Reports|Runs)$/ })
+    expect(headings.map((h) => h.textContent)).toEqual(["Networks", "Reports", "Runs"])
+    expect(screen.queryByRole("button", { name: "Overview" })).not.toBeInTheDocument()
+  })
+
+  it("renders no Runs heading with runs disabled, even with runs in contents", async () => {
     fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, runs: [run("j1", "config/test/config.validator.yaml")] })
     renderExplorer()
 
     await screen.findByText("Networks")
-    expect(screen.getByText("Reports")).toBeInTheDocument()
     expect(screen.queryByText("Runs")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Overview" })).not.toBeInTheDocument()
   })
 
   it("each category is a labelled group carrying aria-expanded", async () => {
@@ -532,5 +574,202 @@ describe("SidebarExplorer pending imports", () => {
 
     queryClient.getMutationCache().clear()
     queryClient.clear()
+  })
+})
+
+describe("SidebarExplorer runs", () => {
+  it("lists runs newest first by config basename with a relative time, ignoring the Name sort", async () => {
+    useWorkspaceLayout.setState({ explorerSort: "name" })
+    renderWithRuns([
+      runRow("r2", "config/zeta.yaml", "2026-03-01T00:00:00Z"),
+      runRow("r1", "config/alpha.yaml", "2026-01-01T00:00:00Z"),
+    ])
+
+    await screen.findByText("zeta.yaml")
+    expect(titlesInOrder(["zeta.yaml", "alpha.yaml"])).toEqual(["zeta.yaml", "alpha.yaml"])
+    const row = screen.getByRole("button", { name: /zeta\.yaml/ })
+    expect(row).toHaveTextContent(/ago/)
+    expect(screen.getAllByRole("img", { name: "Completed" })).toHaveLength(2)
+  })
+
+  it("asks the runs list for this project's runs only", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+    await screen.findByText("a.yaml")
+    const request = fetchStub.requests.find(
+      (r) => r.path === "/api/v1/runs/" && new URL(r.url).searchParams.get("limit") === "500",
+    )
+    const filter = request && new URL(request.url).searchParams.get("filter_q")
+    expect(filter).toContain('"project"')
+    expect(filter).toContain('"A"')
+  })
+
+  it("opens a run row as a run tab and marks it active", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+
+    await userEvent.click(await screen.findByText("a.yaml"))
+
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:r1"])
+    expect(screen.getByRole("button", { name: /a\.yaml/ })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("narrows runs by the filter and folds the category on zero matches", async () => {
+    renderWithRuns([runRow("r1", "config/alpha.yaml"), runRow("r2", "config/beta.yaml")])
+    await screen.findByText("alpha.yaml")
+
+    const filter = screen.getByRole("textbox", { name: "Filter project" })
+    await userEvent.type(filter, "bet")
+    await waitFor(() => expect(screen.queryByTitle("alpha.yaml")).not.toBeInTheDocument())
+    expect(screen.getByTitle("beta.yaml")).toBeInTheDocument()
+
+    await userEvent.clear(filter)
+    await userEvent.type(filter, "nomatch")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Runs" })).toHaveAttribute("aria-expanded", "false"))
+  })
+
+  it("badges the heading with the active count", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml", "2026-01-01T00:00:00Z", "RUNNING")])
+    expect(await screen.findByRole("status", { name: "1 active run(s)" })).toBeInTheDocument()
+  })
+
+  it("turns the badge red with a note when the newest run failed", async () => {
+    renderWithRuns([
+      runRow("r2", "config/b.yaml", "2026-02-01T00:00:00Z", "FAILED"),
+      runRow("r1", "config/a.yaml", "2026-01-01T00:00:00Z", "RUNNING"),
+    ])
+    const badge = await screen.findByRole("status", { name: "1 active run(s), latest run failed" })
+    expect(badge).toHaveAttribute("data-variant", "destructive")
+  })
+
+  it("shows no badge when every run finished cleanly", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+    await screen.findByText("a.yaml")
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("says the assistant starts runs when there are none", async () => {
+    renderWithRuns([])
+    expect(await screen.findByText("The assistant starts runs.")).toBeInTheDocument()
+  })
+})
+
+describe("SidebarExplorer row menus", () => {
+  beforeEach(() => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "owner"))
+  })
+
+  /** Open a row's actions menu by its hover button, once the role allows one. */
+  const openRowMenu = async (rowName: RegExp) => {
+    const row = await screen.findByRole("button", { name: rowName })
+    await userEvent.click(await within(row).findByRole("button", { name: "Row actions" }))
+  }
+
+  it("raises the network delete confirm from a network row's menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    await openRowMenu(/base case/i)
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteNetwork", id: "n1", label: "Base case" })
+  })
+
+  it("raises the report delete confirm from a report row's menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Findings")] })
+    renderExplorer()
+
+    await openRowMenu(/findings/i)
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteReport", id: "rep1", label: "Findings" })
+  })
+
+  it("offers Cancel and Delete on a live run, Cancel raising the cancel confirm", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml", "2026-01-01T00:00:00Z", "RUNNING")])
+
+    await openRowMenu(/a\.yaml/)
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((i) => i.textContent)).toEqual(["Cancel run", "Delete"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Cancel run" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "cancelRun", id: "r1", label: "a.yaml" })
+  })
+
+  it("offers only Delete on a finished run", async () => {
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+
+    await openRowMenu(/a\.yaml/)
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.map((i) => i.textContent)).toEqual(["Delete"])
+    await userEvent.click(items[0])
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteRun", id: "r1", label: "a.yaml" })
+  })
+
+  it("opens the same menu on right-click", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    const row = await screen.findByRole("button", { name: /base case/i })
+    await within(row).findByRole("button", { name: "Row actions" })
+    await userEvent.pointer({ keys: "[MouseRight]", target: row })
+
+    expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument()
+  })
+
+  it("gives a viewer no row actions", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [network("n1", "Base case")],
+      reports: [report("rep1", "Findings")],
+    })
+    renderWithRuns([runRow("r1", "config/a.yaml")])
+
+    await screen.findByText("a.yaml")
+    await screen.findByText("Base case")
+    expect(screen.queryByRole("button", { name: "Row actions" })).not.toBeInTheDocument()
+  })
+
+  it("opens the menu without opening the row's tab", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    renderExplorer()
+
+    await openRowMenu(/base case/i)
+    await screen.findByRole("menuitem", { name: "Delete" })
+
+    expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
+  })
+})
+
+describe("SidebarExplorer runs across a project switch", () => {
+  function NavigateTo({ to }: { to: string }) {
+    const navigate = useNavigate()
+    return <button type="button" onClick={() => navigate(to)}>go</button>
+  }
+
+  it("never shows the previous project's runs while the next project's load", async () => {
+    fetchStub.route("/api/v1/projects/B/contents", EMPTY_CONTENTS)
+    fetchStub.route("/api/v1/runs/", { data: [runRow("r1", "config/a.yaml")], meta: { ...LIST_META, total: 1, count: 1 } })
+    // B's runs never answer, so only a placeholder could fill its list.
+    const stubbed = globalThis.fetch
+    vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url
+      const filter = new URL(url, "http://x").searchParams.get("filter_q") ?? ""
+      return filter.includes('"B"') ? new Promise(() => {}) : stubbed(input, init)
+    })
+    render(
+      <AuthContext.Provider value={AUTH}>
+        <MemoryRouter initialEntries={["/projects/A"]}>
+          <QueryClientProvider client={testQueryClient()}>
+            <SidebarExplorer expanded />
+            <NavigateTo to="/projects/B" />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    )
+    await screen.findByText("a.yaml")
+
+    await userEvent.click(screen.getByRole("button", { name: "go" }))
+
+    await waitFor(() => expect(screen.queryByText("a.yaml")).not.toBeInTheDocument())
   })
 })

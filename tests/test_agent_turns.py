@@ -157,14 +157,20 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
 
 
 def seed_first_exchange_session(
-    db: Session, user_text: str = "What is the peak load?"
+    db: Session,
+    user_text: str = "What is the peak load?",
+    *,
+    project_name_is_default: bool = False,
+    member_role: ProjectRole = ProjectRole.OWNER,
 ) -> tuple[User, AgentSession, AgentMessage]:
     """A session shaped exactly like a fresh first exchange, one user message
     then a streaming assistant message, still under its app-set default
-    name."""
+    name. ``project_name_is_default`` opts the project into the same
+    still-default-named eligibility the session's own titling guard checks,
+    so a titling test can drive the project-naming branch too."""
     test_user = add_user(db)
-    project = Project(name="p")
-    project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
+    project = Project(name="p", name_is_default=project_name_is_default)
+    project.members.append(ProjectMember(user_id=test_user.id, role=member_role))
     db.add(project)
     db.flush()
     session = AgentSession(
@@ -1797,6 +1803,9 @@ async def test_double_cancel_does_not_abort_cleanup(
 async def test_run_turn_titles_the_session_after_a_completed_first_reply(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
+    """The project's `name_is_default` flag is clear by default here, so only
+    the session gets named: the `title` event's `project_name` is null and
+    the project itself is never written."""
     test_user, session, msg = seed_first_exchange_session(db)
     _ready_model(db, monkeypatch)
 
@@ -1824,11 +1833,276 @@ async def test_run_turn_titles_the_session_after_a_completed_first_reply(
             workdir=Path("/data/x"),
         )
     )
+    buffer = registry.get_buffer(msg.id)
     await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    events = [event async for event in buffer.subscribe()]
+    title_event = next(e for e in events if e.event == "title")
+    assert title_event.data == {
+        "session_title": "Peak load analysis",
+        "project_name": None,
+        "project_id": str(session.project_id),
+    }
 
     with new_session() as fresh:
         saved_session = fresh.get(AgentSession, session.id)
         assert saved_session.name == "Peak load analysis"
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "p"
+        assert fresh_project.name_is_default is False
+
+
+async def test_run_turn_titles_the_session_and_a_default_named_project(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A project still under its app-set default name gets named alongside
+    the session, both requests firing concurrently and both applied names
+    landing in the `title` event."""
+    test_user, session, msg = seed_first_exchange_session(
+        db, project_name_is_default=True
+    )
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        return "Peak load analysis" if payload["kind"] == "session" else "Load Study"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    buffer = registry.get_buffer(msg.id)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    events = [event async for event in buffer.subscribe()]
+    title_event = next(e for e in events if e.event == "title")
+    assert title_event.data == {
+        "session_title": "Peak load analysis",
+        "project_name": "Load Study",
+        "project_id": str(session.project_id),
+    }
+
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == "Peak load analysis"
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "Load Study"
+        assert fresh_project.name_is_default is False
+
+
+async def test_run_turn_names_the_project_for_a_non_owner_member(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """The write is a direct service call, with no route and no role check,
+    so an editor's (not the owner's) first exchange still names the
+    project."""
+    test_user, session, msg = seed_first_exchange_session(
+        db, project_name_is_default=True, member_role=ProjectRole.EDITOR
+    )
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        return "Peak load analysis" if payload["kind"] == "session" else "Load Study"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    with new_session() as fresh:
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "Load Study"
+        assert fresh_project.name_is_default is False
+
+
+async def test_run_turn_project_rename_wins_over_titling_in_flight(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """`apply_generated_project_name` re-reads the project's flag at write
+    time, so a rename (which clears the flag) committed while the project
+    title call is still in flight wins: the event's `project_name` is null
+    and the user's own name is intact, while the session still gets named."""
+    test_user, session, msg = seed_first_exchange_session(
+        db, project_name_is_default=True
+    )
+    _ready_model(db, monkeypatch)
+    renamed = asyncio.Event()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        if payload["kind"] == "project":
+            await renamed.wait()
+            return "Load Study"
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+
+    # Give the task time to reach the blocking await in the project branch,
+    # so the rename lands while that call is genuinely in flight.
+    await asyncio.sleep(0.01)
+    with new_session() as renaming:
+        renamed_project = renaming.get(Project, session.project_id)
+        renamed_project.name = "User's project"
+        renamed_project.name_is_default = False
+        renaming.commit()
+    renamed.set()
+
+    await asyncio.wait_for(task, 5)
+
+    events = [event async for event in buffer.subscribe()]
+    title_event = next(e for e in events if e.event == "title")
+    assert title_event.data == {
+        "session_title": "Peak load analysis",
+        "project_name": None,
+        "project_id": str(session.project_id),
+    }
+
+    with new_session() as fresh:
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "User's project"
+
+
+async def test_run_turn_failed_project_naming_retries_on_a_later_session(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A failing project-title call leaves `name_is_default` set, so the next
+    session's first exchange in the same project retries it."""
+    test_user, session, msg = seed_first_exchange_session(
+        db, project_name_is_default=True
+    )
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def failing_request_title(payload):
+        if payload["kind"] == "project":
+            raise AgentServiceError(503, "Agent service is unreachable")
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", failing_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    with new_session() as fresh:
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "p"
+        assert fresh_project.name_is_default is True
+
+    second_session = AgentSession(
+        user_id=test_user.id, name=DEFAULT_SESSION_NAME, project_id=session.project_id
+    )
+    db.add(second_session)
+    db.flush()
+    db.add(
+        AgentMessage(
+            session_id=second_session.id,
+            role="user",
+            parts={
+                "version": 1,
+                "parts": [{"type": "text", "text": "and next month?"}],
+            },
+        )
+    )
+    second_msg = AgentMessage(
+        session_id=second_session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(second_msg)
+    db.commit()
+
+    async def succeeding_request_title(payload):
+        return "Peak load analysis" if payload["kind"] == "session" else "Load Study"
+
+    monkeypatch.setattr(turns, "request_title", succeeding_request_title)
+
+    registry.start(
+        make_turn_spec(
+            session_id=second_session.id,
+            message_id=second_msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="and next month?",
+            project_id=second_session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[second_msg.id], 5)
+
+    with new_session() as fresh:
+        fresh_project = fresh.get(Project, session.project_id)
+        assert fresh_project.name == "Load Study"
+        assert fresh_project.name_is_default is False
 
 
 async def test_run_turn_emits_done_before_a_slow_title_call_finishes(
@@ -1887,6 +2161,50 @@ async def test_run_turn_emits_done_before_a_slow_title_call_finishes(
     proceed.set()
     await asyncio.wait_for(task, 5)
 
+    # Only the stream's close was delayed: the title event still lands, and
+    # a full replay now ends with it.
+    replayed = [event async for event in buffer.subscribe()]
+    assert [e.event for e in replayed] == ["text-delta", "done", "title"]
+
+
+async def test_reconnect_replay_ends_with_done_then_title(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A client reconnecting after the turn finished replays the buffer from
+    the start; `done` still precedes `title`."""
+    test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    buffer = registry.get_buffer(msg.id)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    replayed = [event async for event in buffer.subscribe()]
+    assert [e.event for e in replayed] == ["text-delta", "done", "title"]
+
 
 async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
@@ -1940,9 +2258,12 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
             workdir=Path("/data/x"),
         )
     )
+    buffer = registry.get_buffer(second_msg.id)
     await asyncio.wait_for(registry._tasks[second_msg.id], 5)
 
     assert calls == []
+    events = [event async for event in buffer.subscribe()]
+    assert [e.event for e in events] == ["text-delta", "done"]
     with new_session() as fresh:
         saved_session = fresh.get(AgentSession, session.id)
         assert saved_session.name == DEFAULT_SESSION_NAME

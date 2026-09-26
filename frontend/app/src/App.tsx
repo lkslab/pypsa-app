@@ -15,7 +15,6 @@ import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { queryClient } from "@/lib/api/query-client"
 
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
-const RunsListPage = lazy(() => import("@/features/runs/RunsListPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
@@ -69,7 +68,6 @@ export function AppRoutes() {
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<RootLayout />}>
         <Route index element={<Navigate to="/projects" replace />} />
-        <Route path="runs" element={<RunsListPage />} />
         <Route path="projects" element={<ProjectsListPage />} />
         <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
         <Route path="settings" element={<SettingsPage />} />

@@ -5,7 +5,7 @@ import type { ProjectContentsResponse } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
-import { memberOf, overviewPath, projectPath, runPath, runsPath, useOpenInProject } from "./open"
+import { memberOf, projectPath, runPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
   networks: [],
@@ -29,6 +29,12 @@ describe("memberOf", () => {
     expect(memberOf(contents({ networks: [] }), { kind: "network", networkId: "n1" })).toBe(false)
   })
 
+  it("says true for a run the project holds and false otherwise", () => {
+    const runs = [{ id: "r1" } as ProjectContentsResponse["runs"][number]]
+    expect(memberOf(contents({ runs }), { kind: "run", runId: "r1" })).toBe(true)
+    expect(memberOf(contents({ runs }), { kind: "run", runId: "r2" })).toBe(false)
+  })
+
   it("is undefined without contents", () => {
     expect(memberOf(undefined, { kind: "network", networkId: "n1" })).toBeUndefined()
   })
@@ -38,11 +44,9 @@ describe("projectPath", () => {
   it("addresses a report inside the project", () => {
     expect(projectPath("p1", { kind: "report", reportId: "r1" })).toBe("/projects/p1/reports/r1")
   })
-})
 
-describe("overviewPath", () => {
-  it("addresses the project's overview page", () => {
-    expect(overviewPath("p1")).toBe("/projects/p1/overview")
+  it("addresses a run inside the project", () => {
+    expect(projectPath("p1", { kind: "run", runId: "r1" })).toBe("/projects/p1/runs/r1")
   })
 })
 
@@ -59,16 +63,6 @@ describe("runPath", () => {
 
   it("omits empty opts", () => {
     expect(runPath("p1", "r1", {})).toBe("/projects/p1/runs/r1")
-  })
-})
-
-describe("runsPath", () => {
-  it("scopes the runs list to a project", () => {
-    expect(runsPath("p1")).toBe("/runs?project=p1")
-  })
-
-  it("addresses the unscoped runs list without an id", () => {
-    expect(runsPath()).toBe("/runs")
   })
 })
 

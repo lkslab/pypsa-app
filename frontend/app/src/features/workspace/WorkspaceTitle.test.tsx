@@ -6,7 +6,7 @@ import { act, render, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { WorkspaceTitle } from "./WorkspaceTitle"
@@ -17,6 +17,7 @@ const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({ key, desc, s
 
 const NETWORK_TAB = entry("network:n1", { kind: "network", networkId: "n1" })
 const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1" })
+const RUN_TAB = entry("run:run1", { kind: "run", runId: "run1" })
 
 const AUTH: AuthState = {
   mode: "authenticated",
@@ -54,6 +55,7 @@ beforeEach(() => {
     is_personal: false,
     via_admin: false,
     path_missing: false,
+    name_is_default: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   })
@@ -107,4 +109,10 @@ describe("WorkspaceTitle", () => {
     await waitFor(() => expect(document.title).toBe("Alpha · PyPSA App"))
   })
 
+  it("titles a focused run tab by its config basename over the project", async () => {
+    fetchStub.route("/api/v1/runs/run1", { ...RUN, id: "run1", configfile: "config/test/config.validator.yaml" })
+    seedTabs([RUN_TAB], "run:run1")
+    renderTitle()
+    await waitFor(() => expect(document.title).toBe("config.validator.yaml · Alpha · PyPSA App"))
+  })
 })

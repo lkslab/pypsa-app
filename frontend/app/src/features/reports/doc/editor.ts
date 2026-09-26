@@ -27,12 +27,12 @@ export function newReportEditor(opts: {
   })
 }
 
-// Matches a fenced code block (always ``` here, never ~~~) so the blank-line collapse below
+// Matches a fenced code block (``` or ~~~, closed by the same run) so the blank-line collapse below
 // skips it, since collapsing blank-line runs inside a fence would corrupt its content.
 // This runs on the final markdown string, not the AST, so a blank-line run of 3+ inside an
 // unrecognized directive's raw body still gets collapsed, a narrow crack in that node's
 // byte-identical contract.
-const FENCE_BLOCK = /^```[^\n]*\n[\s\S]*?\n```[ \t]*$/gm
+const FENCE_BLOCK = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\1[ \t]*$/gm
 
 function collapseBlankLines(text: string): string {
   let out = ""

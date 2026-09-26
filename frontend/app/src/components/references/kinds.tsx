@@ -5,7 +5,6 @@ import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
 import type { NetworkResponse, ReportResponse, RunResponse } from "@/lib/api/client"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
-import { runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import type { TabDescriptor } from "@/stores/tabs"
 import { NetworkCard, ReportCard, RunCard } from "./cards"
@@ -21,14 +20,8 @@ export function isRefKind(s: string): s is RefKind {
   return (REF_KINDS as readonly string[]).includes(s)
 }
 
-/**
- * Where a resolved reference opens. A tab target becomes a workspace tab in
- * the active project. A page target (a run) navigates straight to its own
- * address instead, since it isn't gated by project membership the way a tab is.
- */
-export type RefTarget =
-  | { kind: "tab"; descriptor(id: string): TabDescriptor }
-  | { kind: "page"; path(projectId: string, id: string): string }
+/** Where a resolved reference opens, a workspace tab in the active project. */
+export type RefTarget = { kind: "tab"; descriptor(id: string): TabDescriptor }
 
 /**
  * Everything a reference chip needs to resolve, label and render one kind of
@@ -51,7 +44,7 @@ const run: RefKindSpec<RunResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
   Icon: (r) => (r ? <RunStatusDot status={r.status} className="size-3" /> : <Play className="size-3" />),
-  target: { kind: "page", path: runPath },
+  target: { kind: "tab", descriptor: (id) => ({ kind: "run", runId: id }) },
   Card: RunCard,
 }
 

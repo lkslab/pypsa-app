@@ -47,7 +47,7 @@ function RoleSelect({
 }
 
 export function MembersPanel({ project }: { project: ProjectResponse }) {
-  const { sharing } = useAuth()
+  const { sharing, user } = useAuth()
   const isOwner = canOwn(project.effective_role)
   const { data, isLoading } = useProjectMembers(project.id)
   const addMember = useAddMember(project.id)
@@ -110,7 +110,14 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
                   {m.user.username.slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
-              <span className="flex-1 truncate text-sm font-medium">{m.user.username}</span>
+              <span className="flex-1 truncate text-sm font-medium">
+                {m.user.username}
+                {m.user.id === user?.id && (
+                  <Badge variant="outline" className="ml-2">
+                    You
+                  </Badge>
+                )}
+              </span>
               {isOwner ? (
                 <>
                   <RoleSelect
