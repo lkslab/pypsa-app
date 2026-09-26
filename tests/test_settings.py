@@ -67,6 +67,36 @@ def test_run_concurrency_rejects_non_integer() -> None:
         Settings(run_concurrency="many")
 
 
+# --- Run runtime ----------------------------------------------------------
+
+
+def test_run_runtime_defaults_to_disabled() -> None:
+    s = Settings()
+    assert s.run_runtime == "disabled"
+
+
+def test_run_runtime_rejects_unknown_literal() -> None:
+    with pytest.raises(ValidationError):
+        Settings(**_auth_kwargs(run_runtime="gvisor"))
+
+
+def test_resolved_run_runtime_pins_local_mode_to_unsafe_process() -> None:
+    s = Settings()
+    assert s.is_local is True
+    assert s.run_runtime == "disabled"
+    assert s.resolved_run_runtime == "unsafe-process"
+
+
+def test_resolved_run_runtime_uses_run_runtime_in_server_mode() -> None:
+    s = Settings(**_auth_kwargs(run_runtime="microvm"))
+    assert s.resolved_run_runtime == "microvm"
+
+
+def test_resolved_run_runtime_server_mode_defaults_to_disabled() -> None:
+    s = Settings(**_auth_kwargs())
+    assert s.resolved_run_runtime == "disabled"
+
+
 # --- OIDC ---------------------------------------------------------------
 
 

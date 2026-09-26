@@ -3,220 +3,104 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from snakedispatch.config import LauncherConfig, load_config
-
-
-class TestLoadConfigEnvOverridesYaml:
-    def test_env_wins_over_yaml(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("pixi_path: a\n")
-        monkeypatch.setenv("SNAKEDISPATCH_PIXI_PATH", "b")
-
-        config = load_config(str(config_path))
-
-        assert config.pixi_path == "b"
-
-    def test_yaml_used_when_env_unset(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("pixi_path: a\n")
-        monkeypatch.delenv("SNAKEDISPATCH_PIXI_PATH", raising=False)
-
-        config = load_config(str(config_path))
-
-        assert config.pixi_path == "a"
-
-    def test_missing_file_is_fine_when_env_carries_everything(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.setenv("SNAKEDISPATCH_PIXI_PATH", "b")
-
-        config = load_config(str(tmp_path / "does-not-exist.yaml"))
-
-        assert config.pixi_path == "b"
-
-    def test_defaults_apply_with_no_file_and_no_env(self, tmp_path, monkeypatch):
-        monkeypatch.delenv("SNAKEDISPATCH_PIXI_PATH", raising=False)
-
-        config = load_config(str(tmp_path / "does-not-exist.yaml"))
-
-        assert config.pixi_path == "pixi"
-        assert config.local_runtime == "disabled"
-
-    def test_unknown_key_fails(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("not_a_field: 1\n")
-
-        with pytest.raises(ValueError, match="Unknown"):
-            load_config(str(config_path))
-
-    def test_reads_config_path_from_env_var_by_default(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("pixi_path: from-yaml\n")
-        monkeypatch.setenv("SNAKEDISPATCH_CONFIG", str(config_path))
-        monkeypatch.delenv("SNAKEDISPATCH_PIXI_PATH", raising=False)
-
-        config = load_config()
-
-        assert config.pixi_path == "from-yaml"
+from snakedispatch.config import LauncherConfig
 
 
 class TestLocalRuntime:
-    def test_defaults_to_disabled(self, monkeypatch):
-        monkeypatch.delenv("SNAKEDISPATCH_LOCAL_RUNTIME", raising=False)
-
+    def test_defaults_to_disabled(self):
         config = LauncherConfig()
 
         assert config.local_runtime == "disabled"
 
-    def test_unsafe_process_is_accepted(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "unsafe-process")
-
-        config = LauncherConfig()
+    def test_unsafe_process_is_accepted(self):
+        config = LauncherConfig(local_runtime="unsafe-process")
 
         assert config.local_runtime == "unsafe-process"
 
-    def test_microvm_requires_image_and_pixi_cache_dir(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.delenv("SNAKEDISPATCH_IMAGE", raising=False)
-        monkeypatch.delenv("SNAKEDISPATCH_PIXI_CACHE_DIR", raising=False)
-
+    def test_microvm_requires_image_and_pixi_cache_dir(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(local_runtime="microvm")
 
-    def test_microvm_is_accepted_with_image_and_pixi_cache_dir(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.setenv("SNAKEDISPATCH_IMAGE", "ghcr.io/example/runner:latest")
-        monkeypatch.setenv("SNAKEDISPATCH_PIXI_CACHE_DIR", "/data/pixi-cache")
-
-        config = LauncherConfig()
+    def test_microvm_is_accepted_with_image_and_pixi_cache_dir(self):
+        config = LauncherConfig(
+            local_runtime="microvm",
+            image="ghcr.io/example/runner:latest",
+            pixi_cache_dir="/data/pixi-cache",
+        )
 
         assert config.local_runtime == "microvm"
 
-    def test_gvisor_is_rejected_as_an_unknown_literal(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "gvisor")
-
+    def test_gvisor_is_rejected_as_an_unknown_literal(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(local_runtime="gvisor")
 
-    def test_slurm_is_rejected_as_a_local_runtime(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "slurm")
-
+    def test_slurm_is_rejected_as_a_local_runtime(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
-
-
-class TestTransportKeyRejected:
-    def test_local_transport_value_fails_validation(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("transport: process\n")
-
-        with pytest.raises(ValueError, match="Unknown"):
-            load_config(str(config_path))
+            LauncherConfig(local_runtime="slurm")
 
 
 class TestCacheDir:
-    def test_from_yaml(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("cache_dir: /data/cache\n")
-        monkeypatch.delenv("SNAKEDISPATCH_CACHE_DIR", raising=False)
-
-        config = load_config(str(config_path))
-
-        assert config.cache_dir == "/data/cache"
-
-    def test_env_overrides_yaml(self, tmp_path, monkeypatch):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text("cache_dir: /data/cache\n")
-        monkeypatch.setenv("SNAKEDISPATCH_CACHE_DIR", "/other/cache")
-
-        config = load_config(str(config_path))
-
-        assert config.cache_dir == "/other/cache"
-
-    def test_unset_stays_none(self, tmp_path, monkeypatch):
-        monkeypatch.delenv("SNAKEDISPATCH_CACHE_DIR", raising=False)
-
-        config = load_config(str(tmp_path / "does-not-exist.yaml"))
+    def test_unset_stays_none(self):
+        config = LauncherConfig()
 
         assert config.cache_dir is None
 
-    def test_relative_value_fails_validation(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_CACHE_DIR", "relative/cache")
-
+    def test_relative_value_fails_validation(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(cache_dir="relative/cache")
+
+    def test_absolute_value_is_accepted(self):
+        config = LauncherConfig(cache_dir="/data/cache")
+
+        assert config.cache_dir == "/data/cache"
 
 
 class TestMicrovmRuntimeRequirements:
-    def test_microvm_alone_fails_naming_image(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.delenv("SNAKEDISPATCH_IMAGE", raising=False)
-
+    def test_microvm_alone_fails_naming_image(self):
         with pytest.raises(ValidationError, match="image is required"):
-            LauncherConfig()
+            LauncherConfig(local_runtime="microvm")
 
-    def test_microvm_with_image_but_no_pixi_cache_dir_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.setenv("SNAKEDISPATCH_IMAGE", "ghcr.io/example/runner:latest")
-        monkeypatch.delenv("SNAKEDISPATCH_PIXI_CACHE_DIR", raising=False)
-
+    def test_microvm_with_image_but_no_pixi_cache_dir_fails(self):
         with pytest.raises(ValidationError, match="pixi_cache_dir is required"):
-            LauncherConfig()
+            LauncherConfig(
+                local_runtime="microvm", image="ghcr.io/example/runner:latest"
+            )
 
-    def test_microvm_with_image_and_pixi_cache_dir_passes(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.setenv("SNAKEDISPATCH_IMAGE", "ghcr.io/example/runner:latest")
-        monkeypatch.setenv("SNAKEDISPATCH_PIXI_CACHE_DIR", "/data/pixi-cache")
-
-        config = LauncherConfig()
+    def test_microvm_with_image_and_pixi_cache_dir_passes(self):
+        config = LauncherConfig(
+            local_runtime="microvm",
+            image="ghcr.io/example/runner:latest",
+            pixi_cache_dir="/data/pixi-cache",
+        )
 
         assert config.image == "ghcr.io/example/runner:latest"
         assert config.pixi_cache_dir == "/data/pixi-cache"
 
-    def test_relative_pixi_cache_dir_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
-        monkeypatch.setenv("SNAKEDISPATCH_IMAGE", "ghcr.io/example/runner:latest")
-        monkeypatch.setenv("SNAKEDISPATCH_PIXI_CACHE_DIR", "relative/pixi-cache")
-
+    def test_relative_pixi_cache_dir_fails(self):
         with pytest.raises(ValidationError, match="pixi_cache_dir must be"):
-            LauncherConfig()
+            LauncherConfig(
+                local_runtime="microvm",
+                image="ghcr.io/example/runner:latest",
+                pixi_cache_dir="relative/pixi-cache",
+            )
 
-    def test_relative_download_cache_dir_fails(self, monkeypatch):
-        monkeypatch.setenv(
-            "SNAKEDISPATCH_DOWNLOAD_CACHE_DIR", "relative/download-cache"
-        )
-
+    def test_relative_download_cache_dir_fails(self):
         with pytest.raises(ValidationError, match="download_cache_dir must be"):
-            LauncherConfig()
+            LauncherConfig(download_cache_dir="relative/download-cache")
 
-    def test_vm_memory_mib_below_floor_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_VM_MEMORY_MIB", "512")
-
+    def test_vm_memory_mib_below_floor_fails(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(vm_memory_mib=512)
 
-    def test_vm_cpus_below_one_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_VM_CPUS", "0")
-
+    def test_vm_cpus_below_one_fails(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(vm_cpus=0)
 
-    def test_max_vms_below_one_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_MAX_VMS", "0")
-
+    def test_max_vms_below_one_fails(self):
         with pytest.raises(ValidationError):
-            LauncherConfig()
+            LauncherConfig(max_vms=0)
 
-    def test_vm_field_defaults(self, monkeypatch):
-        for var in (
-            "SNAKEDISPATCH_VM_CPUS",
-            "SNAKEDISPATCH_VM_MEMORY_MIB",
-            "SNAKEDISPATCH_IMAGE",
-            "SNAKEDISPATCH_PIXI_CACHE_DIR",
-            "SNAKEDISPATCH_DOWNLOAD_CACHE_DIR",
-        ):
-            monkeypatch.delenv(var, raising=False)
-
+    def test_vm_field_defaults(self):
         config = LauncherConfig()
 
         assert config.image is None

@@ -392,11 +392,87 @@ class Settings(BaseSettings):
         ge=1,
         description=(
             "Size of the 'run-vm-slots' Prefect global concurrency limit: how "
-            "many run VMs may exist on the launcher's host at once. Applies "
+            "many run VMs may exist on the worker's host at once. Applies "
             "only to backends reporting the microvm runtime."
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
+    run_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
+        default="disabled",
+        description=(
+            "The sandbox a run executes under on the worker: 'disabled' "
+            "refuses to launch runs at all, 'unsafe-process' runs them "
+            "unsandboxed on the worker's host, 'microvm' runs them in an "
+            "ephemeral microVM. Local mode always resolves to "
+            "'unsafe-process' (see resolved_run_runtime)."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_image: str | None = Field(
+        default=None,
+        description=(
+            "Run VM guest image, a tarball path or a registry reference. "
+            "Required when run_runtime is 'microvm'."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_cpus: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "vCPUs for a run VM. Unset resolves to the worker host's core "
+            "count minus one."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_memory_mib: int | None = Field(
+        default=None,
+        ge=1024,
+        description=(
+            "Memory in MiB for a run VM. Unset resolves to the worker "
+            "host's memory minus headroom for run_vm_slots concurrent VMs."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_rootfs_mib: int = Field(
+        default=8192,
+        description="Root filesystem size in MiB for a run VM's guest disk.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_workdir_quota_mib: int = Field(
+        default=204800,
+        description="Quota in MiB for a run VM's workdir bind mount.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_cache_quota_mib: int = Field(
+        default=512000,
+        description="Quota in MiB for a run VM's shared cache bind mount.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_pixi_cache_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to the pixi package cache shared across run VMs. "
+            "Required when run_runtime is 'microvm'."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_download_cache_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to Snakemake's shared download cache, mounted "
+            "into each run VM."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+
+    @property
+    def resolved_run_runtime(self) -> str:
+        """`run_runtime`, pinned to 'unsafe-process' in local mode."""
+        if self.is_local:
+            return "unsafe-process"
+        return self.run_runtime
+
     callback_url_allowed_domains: str = Field(
         default="",
         description=(

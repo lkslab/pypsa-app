@@ -334,17 +334,14 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 ### src/snakedispatch
 
-snakedispatch - FastAPI microservice for dispatching workflows.
+snakedispatch - a library for dispatching workflow runs.
 
 - `backend.py`: `ShellBackend`, the launcher's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
-- `config.py`: The launcher's one settings class, env over YAML, env always wins.
+- `config.py`: The launcher's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
-- `deps.py`: FastAPI dependency wiring for the launcher.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
-- `main.py`: The launcher's ASGI app, a small standalone FastAPI service.
 - `models.py`: Pydantic request/response schemas for the launcher's stateless API.
-- `routes.py`: The launcher's six routes and its one error-translation seam.
 - `transport.py`: The abstract execution boundary every launcher command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
