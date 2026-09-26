@@ -48,6 +48,9 @@ services:
     environment:
       AGENT_EXEC_RUNTIME: microvm
       RUN_RUNTIME: microvm
+      RUN_VM_IMAGE: /data/sandbox-images/runner.tar
+      RUN_PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
+      RUN_DOWNLOAD_CACHE_DIR: /data/snakedispatch/download-cache
     depends_on:
       agent:
         condition: service_healthy
