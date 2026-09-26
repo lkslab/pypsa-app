@@ -70,10 +70,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
 
     // Counts the browser's own reconnect attempts instead of recreating the source.
     let reconnects = 0
-    // Set on `done`: the server holds the stream open to run titling, so the
+    // Set on `done`. The server holds the stream open to run titling, so the
     // turn's end and the stream's end are separate events.
     let turnDone = false
-    // Set once an error or cancel ended the turn — no `title` follows those,
+    // Set once an error or cancel ended the turn. No `title` follows those,
     // so the terminal `done` can close at once.
     let failed = false
 
@@ -204,7 +204,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       // already closed or the reconnect cap is hit, then error at once.
       if (!e.data) {
         // After `done`, the server closing the stream is the normal end of a
-        // turn without a `title` event — end quietly instead of reconnecting.
+        // turn without a `title` event, so end quietly instead of reconnecting.
         if (turnDone) {
           source.close()
           return

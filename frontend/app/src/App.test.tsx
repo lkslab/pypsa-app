@@ -361,7 +361,7 @@ describe("AppRoutes bare project route", () => {
 
 describe("AppRoutes mis-filed artifacts", () => {
   // An empty editor on a project route never shows a bare "not found" on its
-  // own: the chat fills the whole frame there (AppRoutes bare project route
+  // own, the chat fills the whole frame there (AppRoutes bare project route
   // above). These tests preseed an open tab so the editor has something to
   // lose, which is what still surfaces the URL's own "not found". Isolated to
   // this block so it never bleeds into the run-tab tests below.

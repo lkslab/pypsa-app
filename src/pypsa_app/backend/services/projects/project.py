@@ -334,7 +334,7 @@ def _next_untitled_project_name(db: Session, owner: User) -> str:
         select(Project.name)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .where(ProjectMember.user_id == owner.id)
-        # A coarse SQL prefilter; the regex above stays the exact check.
+        # A coarse SQL prefilter, the regex above stays the exact check.
         .where(Project.name.like("Untitled project %"))
     ).all()
     used = {
@@ -487,11 +487,8 @@ def apply_generated_project_name(
     new_name = _clean_generated_project_name(name)
     if not new_name:
         return None
-    # Uses a Core update instead of attribute assignment. Setting updated_at
-    # to its own column value suppresses the column's `onupdate`, so the write
-    # bumps nothing else on the row (the same intent as `apply_generated_title`
-    # in `services/agent/session.py`), and the flag in the WHERE makes
-    # rename-wins hold atomically rather than by the read above.
+    # Setting updated_at to its own column value suppresses `onupdate`, and
+    # the flag in the WHERE makes rename-wins hold atomically.
     result = cast(
         "CursorResult[Any]",
         db.execute(

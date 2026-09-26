@@ -34,8 +34,7 @@ class ProjectResponse(BaseModel):
     # Whether a viewer role is open to every active user with no membership row.
     instance_visible: bool = False
     is_personal: bool = False
-    # Whether ``name`` is still an app-assigned "Untitled project N" placeholder,
-    # not yet replaced by the user or an auto-naming turn.
+    # Whether ``name`` is still the app-assigned placeholder.
     name_is_default: bool = False
     # The caller's own role on this project, and whether it came from the
     # admin capability rather than an explicit membership row.

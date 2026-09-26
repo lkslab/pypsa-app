@@ -35,7 +35,7 @@ export function EditorArea() {
 
   // No groups at all means no project is active yet, so the column has nothing
   // to lay out and says what it would hold instead. An empty editor on a
-  // project route is unreachable in practice: the chat fills the frame there.
+  // project route is unreachable in practice, the chat fills the frame there.
   if (groups.length === 0) return <EmptyEditor />
   if (groups.length === 1) {
     return <EditorGroup group={groups[0]} notFound={notFound} />

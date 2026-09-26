@@ -1267,7 +1267,7 @@ describe("ChatPane live titles", () => {
 
   const seedProjectCaches = (client: QueryClient) => {
     // The harness client garbage-collects unobserved entries at once
-    // (gcTime 0); these seeds have no component reading them, so pin them.
+    // (gcTime 0), and these seeds have no component reading them, so pin them.
     client.setQueryDefaults(keys.projectRoot(), { gcTime: Infinity })
     client.setQueryDefaults(keys.projects(), { gcTime: Infinity })
     client.setQueryData(keys.project("p1"), PROJECT_ROW)
@@ -1321,7 +1321,7 @@ describe("ChatPane live titles", () => {
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
     // The server closing the stream reaches the client as a payload-less
-    // error event; after `done` that is the normal end, not a reconnect.
+    // error event. After `done` that is the normal end, not a reconnect.
     act(() => ScriptedEventSource.instances[0].emit("error"))
 
     await act(async () => {

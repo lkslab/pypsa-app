@@ -458,10 +458,8 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     extra={"message_id": str(message_id)},
                 )
             await buffer.append(TurnEvent("done", {}))
-            # Titling runs after done but before close: done must never wait
-            # on a model round-trip, but the title event (when one lands)
-            # still has to reach the stream before it ends. Only the close is
-            # what titling can delay here, by at most TITLE_TIMEOUT.
+            # Titling may delay only the close, by at most TITLE_TIMEOUT,
+            # never `done`.
             if (
                 payload is not None
                 and acc.status == "complete"
