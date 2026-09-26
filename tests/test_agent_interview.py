@@ -57,7 +57,7 @@ def _full_request() -> TurnRequest:
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
-        knowledge=KnowledgeConfig(root="/nonexistent/knowledge", token=None),
+        knowledge=KnowledgeConfig(root="/nonexistent/knowledge"),
     )
 
 

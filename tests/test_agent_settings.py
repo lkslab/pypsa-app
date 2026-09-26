@@ -27,23 +27,43 @@ def test_agent_disabled_by_default() -> None:
 
 
 def test_agent_enabled_requires_url_and_secret() -> None:
-    assert server(agent_service_url="http://agent:8000").agent_enabled is False
+    assert (
+        server(
+            agent_service_url="http://agent:8000", agent_app_url="http://api:8000"
+        ).agent_enabled
+        is False
+    )
     assert server(agent_service_secret="x").agent_enabled is False
-    s = server(agent_service_url="http://agent:8000", agent_service_secret="x")
+    s = server(
+        agent_service_url="http://agent:8000",
+        agent_service_secret="x",
+        agent_app_url="http://api:8000",
+    )
     assert s.agent_enabled is True
     assert s.agent_llm_base_url == "https://openrouter.ai/api/v1"
     assert s.agent_turn_timeout == 600
 
 
-def test_agent_app_url_falls_back_to_base_url() -> None:
-    s = server(base_url="http://localhost:5173")
+def test_agent_app_url_required_when_agent_service_url_set() -> None:
+    with pytest.raises(ValueError, match="AGENT_APP_URL is required"):
+        server(agent_service_url="http://agent:8000")
+
+
+def test_agent_app_url_with_agent_service_url_constructs() -> None:
+    s = server(agent_service_url="http://agent:8000", agent_app_url="http://api:8000")
+    assert s.agent_app_url == "http://api:8000"
+
+
+def test_agent_app_url_unset_without_agent_service_url_is_fine() -> None:
+    s = server()
     assert s.agent_app_url is None
-    assert (s.agent_app_url or s.base_url) == "http://localhost:5173"
 
 
-def test_agent_app_url_overrides_base_url() -> None:
-    s = server(base_url="http://localhost:5173", agent_app_url="http://api:8000")
-    assert (s.agent_app_url or s.base_url) == "http://api:8000"
+def test_agent_app_url_local_mode_is_unaffected_by_the_server_rule() -> None:
+    """The AGENT_APP_URL requirement is a server-mode rule. Local mode's own
+    matrix already rejects agent_service_url regardless of agent_app_url."""
+    with pytest.raises(ValueError, match=r"AGENT_SERVICE_URL.*MODE=local"):
+        Settings(agent_service_url="http://agent:8000")
 
 
 def test_knowledge_path_is_the_bundled_tree() -> None:

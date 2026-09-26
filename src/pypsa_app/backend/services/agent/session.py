@@ -17,7 +17,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
-from pypsa_app.backend.services.agent.turns import derive_title
 
 if TYPE_CHECKING:
     import uuid
@@ -36,11 +35,21 @@ _SESSION_FIELD_MAP: FieldMap = {}
 # side).
 _MAX_DESCENDANT_DEPTH = 20
 
+TITLE_MAX_LENGTH = 80
+
 
 class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
+
+
+def derive_title(content: str) -> str:
+    """A one-line session title from the first message."""
+    title = " ".join(content.split())
+    if len(title) > TITLE_MAX_LENGTH:
+        title = title[: TITLE_MAX_LENGTH - 1] + "…"
+    return title
 
 
 @dataclass(frozen=True)
@@ -82,7 +91,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     Eligible means the session exists, is not a subagent child, has exactly
     one user message followed by one completed assistant message with
     non-empty text, and its name is still the app-set default or the
-    truncated title `open_turn` derived from that user message.
+    truncated title `derive_title` derived from that user message.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.parent_message_id is not None:

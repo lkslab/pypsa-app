@@ -315,6 +315,14 @@ def upgrade() -> None:
         ["session_id"],
         unique=False,
     )
+    op.create_index(
+        "uq_agent_messages_streaming",
+        "agent_messages",
+        ["session_id"],
+        unique=True,
+        sqlite_where=sa.text("status = 'streaming'"),
+        postgresql_where=sa.text("status = 'streaming'"),
+    )
     op.create_table(
         "agent_monitors",
         sa.Column("id", sa.Uuid(), nullable=False),

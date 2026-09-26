@@ -786,8 +786,8 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         message="watching the bundle run",
     )
 
-    calls: list[dict] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    calls: list[object] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
 
     asyncio.run(monitors_module.evaluate_monitors())
     deliveries = monitors_module.claim_deliveries()

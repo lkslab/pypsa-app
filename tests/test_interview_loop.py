@@ -246,7 +246,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     # evaluate_monitors/outcome_text never call turns.start themselves, but a
     # delivery that did would otherwise try to reach a real model. Stubbed
     # defensively.
-    monkeypatch.setattr(app.state.turns, "start", lambda **_kw: None)
+    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
