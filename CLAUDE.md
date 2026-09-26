@@ -27,6 +27,8 @@ uv sync --extra dev --extra server  # Install all extras (the unit suite needs t
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
+uv run pypsa-app --scenario all      # Serve every recorded scenario (scenarios/) from a fresh data dir; `make scenarios`
+python -m pypsa_app.scenarios record <project> <name>   # Freeze a running instance's project as a scenario
 uv run pytest                        # Run tests
 uv run pytest tests/test_foo.py::test_bar  # Run single test
 uv run ruff check src/               # Lint Python
@@ -136,6 +138,20 @@ concurrency limits (`services/runs/limits.py`) the run flow acquires before laun
 to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
 boot failure, not a silent overcommit.
 
+### Scenarios (frozen states for checking a change by eye)
+
+`scenarios/<name>/` holds a project recorded from a live local-mode instance at a state
+worth returning to (`scenarios/README.md`): the rows as `rows.json`, the project's
+`.pypsa-app/` tree and each uploaded network's record. `uv run pypsa-app --scenario <name>`
+restores it into a fresh data dir (replayed through the ORM after this build's migrations,
+ids verbatim, the restoring user as owner, record paths re-based, the recorded data dir
+rewritten in the stored parts and model history) and opens the browser on the scenario's
+`open` path; `--scenario all` restores every one as its own project. The state is the one
+before the step under test; the next turn runs live with the recorded history.
+`python -m pypsa_app.scenarios record <project> <name>` freezes a project while the server
+runs. Runless by design, provisioned projects only, `scenarios/local/` for private ones.
+The package is `src/pypsa_app/scenarios/` (`manifest`, `record`, `restore`).
+
 ### Test suites
 
 Four suites, only the first two of which `make check` runs:
@@ -237,8 +253,8 @@ Import direction is a mechanical gate, not just a stated rule: `[tool.importlint
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
 pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
 eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
-imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
-loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
+imports `agent.knowledge` at module scope so citations resolve through the same loaders as
+retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
 `is_known_skill`, `services/agent/handover.py` `STUDY_SKILL` and the session route `ToolSpec`, all
@@ -276,9 +292,12 @@ wired to topics: the scoper lists them on demand), `methods/`, `data_quality/<mo
 marker: a topic is listed for a model when it has a section for it, and everything outside
 `archive/` is usable.
 
-A session runs one of two agents, picked per turn by its persisted `active_skill`
+A session runs one of three agents, picked per turn by its persisted `active_skill`
 (`src/agent/bob.py`'s `agent_for`, the one selection point, used by `agent.loop` and the Context
-tab's inventory alike). With no skill it is Bob's, the main agent, working from the landing state
+tab's inventory alike): Bob with no skill, the consultant in the study, the playground agent
+(`src/agent/playground.py`, Bob's identity with the teaching method in
+`src/agent/playground_text.py`) in the playground; see the paragraph after the study for that
+one. With no skill it is Bob's, the main agent, working from the landing state
 both paths share: a network in the project, a `specs.yaml` as context (filled by the interview, or
 the empty scaffold `ensure_specs` writes at session creation) and the project's workdir. The turn
 carries that state as `ProjectDirInfo.networks` and `.specs` (`services/agent/landing.py`'s
@@ -290,16 +309,21 @@ the user's own network / no network yet). Bob's text is `BOB` (identity), `inter
 (the retrieval discipline both agents compose, next to the consultant-only `CONSULTANT_IDENTITY`
 and `STUDY_MANNER`) and `BOB_METHOD`; his toolsets are the scoper's dispatches, `analyse_results`
 alone out of `run_toolset` (filtered: the diagnostician prepares a fix Bob cannot submit), the
-network analyst's `plot_network`, `compile_report` (after a handover nobody else can write the
-report) and `src/agent/project_tools.py`'s floor both agents share (`list_networks`,
-`activate_skill`, the clone tools, `read_file`). On the handover resume he dispatches
+network analyst's `plot_network`, the Findings tools (`src/agent/findings_tools.py`, see the
+Findings paragraph below) and `src/agent/project_tools.py`'s floor both agents share
+(`list_networks`, `activate_skill`, the clone tools, `read_file`). On the handover resume he dispatches
 `analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
 in a session the user brought a network to he offers the basic network plots unless the first
 message asks for them. The study is the opt-in skill: the consultant, its interview and its
 toolsets load only while `active_skill` is `study`, set through the `/study` composer menu
-(`POST /agent/sessions/{id}/activate-skill`) or the model-called `activate_skill` tool after the
-user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`, `study_active`,
-`is_known_skill`, `skill_descriptions`). Activation is one-way for the user and takes effect from
+(`POST /agent/sessions/{id}/skill`, body `{skill}`) or the model-called `activate_skill` tool after
+the user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`, `PLAYGROUND_SKILL`,
+`study_active`, `playground_active`, `is_known_skill`, `skill_descriptions`) and the transition
+table (`TRANSITIONS`, `skill_targets`, `is_transition`: none -> study or playground, playground ->
+study or none, the study has no exits by request), which `services/agent/session.py`'s
+`transition_skill` enforces for the session route and the back channel (`POST /agent/skill`)
+alike (422 unknown, 409 forbidden; `AgentSessionResponse.skill_options` is what the composer's
+slash menu offers). Entering the study is one-way for the user and takes effect from
 the next turn; the study ends itself: when a bundle submission settles with every scenario passed
 and a solved network, `services/agent/handover.py` (`complete_study`, run when the run monitor
 armed on the submission fires, from `services/agent/monitors.py`'s fired-run text) promotes each
@@ -307,10 +331,35 @@ solved network into the project (`Network.source_run_id`), clears `active_skill`
 handover line to the delivery's event message, so the resumed turn is already Bob's. A pass on
 a `prepared` network only, or a promotion failure, leaves the study active with a line saying so.
 The stage stays post-oracle after a handover, so a re-run `/study` lands the consultant in its
-failure-only post-oracle block. `src/agent/interview.py` holds the consultant's whole instruction
+failure-only post-oracle block.
+
+The playground is the third mode, for a user who wants a concept explained or a small what-if
+tried rather than the project's networks read or a study built. It is entered three ways: the
+"PyPSA playground" landing tile (`study_type` `playground`, the one tile that is a mode: the
+create route opens the session with the skill already active), the `/playground` composer
+command, or Bob himself on a concept question (his `activate_skill("playground")` call flips the
+turn's own `deps.active_skill`, which unhides the toy toolset he carries behind a prepare gate and
+returns the playground method plus the toy index, so the first answer is already the
+playground's; the next turn runs the playground agent proper). Its tools are
+`src/agent/toymodel_tools.py` over the knowledge submodule's `toymodels/` shelf
+(`src/agent/knowledge.py`'s `toymodel_*` loaders, path-guarded like the cards): `list_toy_models`,
+`open_toy_model` (card plus `results.yaml` values), `read_toy_code`, `show_toy_figure` (a
+committed `figures/<id>.json` posted as a scriptless project figure bundle, a live `custom-figure`
+chip), `run_toy_script` (a rerun with changed knobs through `create_figure_impl`, regenerable;
+`figure_run.run_figure_script` takes the knowledge root as an extra read-only path for the
+microVM, the host runtime reads it as-is), the Findings tools (a toy chart that carries a point
+is filed with `add_finding`), plus `create_figure`/`regenerate_figure` and the floor's
+`list_networks`/`activate_skill`. The
+Context tab mirrors the prompt (`knowledge_docs.instructions_text`'s playground branch, with the
+index block) and serves `toymodels`, `toymodels/<slug>` and `toymodels/<slug>/model.py`. Leaving
+is by `/study` or `/analyse`, or by the model's `activate_skill` (`"study"` or `null`) after the
+user confirms, carrying `concepts`, `toy_models` and `suggested_topic`; `transition_skill`
+appends one `event` message built by `services/agent/playground.py` (`handover_note`:
+"Playground closed: ..." with the models used, recovered from the stored tool calls when the
+model gave none, and a `topic_id` suggested from the concept-to-topic map for the study), which
+the consultant's and Bob's texts read as prior context. `src/agent/interview.py` holds the consultant's whole instruction
 text as plain string constants, `CONSULTANT` its identity, `CHAT` the block of a session without
-a project (the only place `save_report` shows), `STUDY_CORE` the artifact contract of a project
-session, and `STUDY_STAGES` one block per referee stage (post-oracle is the failure path only: a
+a project (no Findings there), `STUDY_CORE` the artifact contract of a project session, and `STUDY_STAGES` one block per referee stage (post-oracle is the failure path only: a
 passed submission never reaches the consultant), so the wording that drives every turn lives in
 one place and a turn reads only the block for its stage. The backend computes the stage
 (`services/agent/stage.py`: post-oracle once a bundle run completed, pre-bundle once the specs'
@@ -339,19 +388,9 @@ key, and at scoping only when the user raises a policy), `diagnostician.py` (`di
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
 reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, has the app draw
 each of the four Results charts (or writes one as a `figure.json`) and stores it as a scriptless
-project figure bundle carrying its report anchor name, returning the numbers and each chart's
-`::figure` directive) and `report_writer.py` (`compile_report`: the only writer of `report.md`,
-dispatched when, and only when, the user asks for the report; it reads the project's networks
-over `GET /agent/networks`, `specs.yaml` where it holds keys and the bundles the session drew over
-`GET /agent/project-figures`, so a session the user brought a network to (an empty specs) reports
-from the networks and the dispatching agent's brief alone, with the Modelling Ansatz's facts
-taken off the network summaries and Policy Context a single bullet saying no policy frames the
-session when none does (the referee's Policy Context and policy-read minimums are one bullet for
-that reason); it pastes each slot's `::figure{id="..."}` line after its anchor (never a markdown
-image; the referee accepts only a directive line whose id names a bundle of the project), a chart
-whose slot is taken as its own line before the policy-read anchor, writes through the artifact
-back-channel and works down the referee's verdict, so the report contract lives in its
-instructions and nowhere the dispatching agent reads) `network_analyst.py` (`plot_network`, Bob's: charts one project network by id without the
+project figure bundle carrying its anchor name, returning the numbers, each chart's `::figure`
+directive and a `headline`/`gist` pair per figure the dispatching agent files in Findings as they
+are), `network_analyst.py` (`plot_network`, Bob's: charts one project network by id without the
 sandbox; it reads the network's summary over `GET /agent/networks` and has the app draw its
 standard figures through `POST /agent/networks/{id}/figures`, where
 `services/agent/network_charts.py` computes the payload off the record, `net-structure`
@@ -368,7 +407,26 @@ through the artifact back-channel, works down the referee's verdict and previews
 `GET /agent/bundle/preview`, so the bundle contract lives in its instructions and nowhere the
 consultant reads). The consultant's own artifact writes are `specs.yaml` only (its free-form
 `notes` key carries confirmed facts the runs must respect that no typed key holds), its self-check
-is `check_specs`, and `submit_bundle` gates on the specs and bundle checks, never on the report.
+is `check_specs`, and `submit_bundle` gates on the specs and bundle checks, never on Findings.
+
+Findings is the session's report (`AgentSession.report_id`, a `Report` row named "Findings",
+created by the first block added, `services/agent/session_report.py`): a plots-only best-of of
+the charts the chat produced, curated by whichever agent is active through the shared
+`findings_toolset` (`add_finding`, `replace_finding`, `remove_finding`, `list_findings`) over the
+findings back channel (`routes/agent/backchannel/findings.py`, `services/agent/findings.py`).
+The backend owns the markdown: one block per chart, `### <headline>`, a gist line, then
+`::figure{id="..." title="" subtitle="" caption="<note>"}` (the empty attributes keep the report
+editor's chart frame from repeating the bundle's own title under the headline); blocks are found
+by their figure id, a block's span reaches up to the heading directly above it, and everything
+outside a span is preserved verbatim, so the user writes around the blocks freely. The rule the
+tool docstrings and each agent's text carry: a significant new figure (an analyst's charts, a
+`plot_network` chart, a toy chart that carries a point) goes in the same turn unasked, said in one
+line; a nicer version of a chart already in Findings is offered as a swap and replaces the block
+on yes, never beside the old one (a redraw that kept its figure id already shows the new chart,
+so only the words change). Every mutation fires a `findings-updated` event that the turn stores
+as one `report-ref` part per report (`turns._take_ref_part` dedupes by report id) and the
+frontend uses to refresh an open report tab. There is no referee for Findings and no report
+artifact: `ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`.
 A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial
 configs, `run.name` the specs' scenario list, and `run.shared_resources.policy` decided by the
@@ -413,8 +471,7 @@ holding `figure.json`, `generate.py` and `meta.json`). A session's own figures â
 tool call drops into chat, `.png`/`.svg` only â€” live under its own session dir instead, distinct
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
-specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(specs.yaml, and the Findings report row) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

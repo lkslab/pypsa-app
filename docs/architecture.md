@@ -78,16 +78,16 @@ Endpoints the agent service calls with a turn token.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `bundle.py`: Agent bundle submission and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing for the report writer, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
+- `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Session figures: a static image a turn attaches, and the assumptions chart.
 - `files.py`: Agent session files: the sources of a bundle's `data` changes.
+- `findings.py`: The Findings back channel: the blocks of the session's plots-only report.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `network_analysis.py`: Agent statistics and figures over the project's networks.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
-- `reports.py`: Agent report creation.
 - `runs.py`: Agent run creation and status.
-- `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
+- `skills.py`: Model-proposed skill moves: opening the playground on a concept question, and, after the user confirms, entering the study or leaving the playground.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
 - `workspace.py`: Agent workspace creation and status.
 
@@ -138,7 +138,6 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `frame.py`: The frame check: a bundle's study-frame keys against the specs.
 - `methods.py`: Method cards' own execution entries, the layer the fold applies under a bundle's changes.
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
-- `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
 - `specs.py`: The specs contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 
@@ -147,12 +146,13 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, specs.yaml, bundle.yaml, and the session's authored files.
+- `artifacts.py`: Schemas for the agent artifact back-channel: specs.yaml, bundle.yaml, and the session's authored files.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
 - `common.py`: Common response schemas shared across routes
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
+- `findings.py`: Findings back-channel bodies: the blocks of the session's plots-only report.
 - `network.py`: Network response schemas
 - `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
@@ -178,7 +178,7 @@ Pydantic schemas for API request/response models.
 
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
-- `artifacts.py`: Artifact service: report.md (the session's report row), specs.yaml and bundle.yaml (both session-dir files).
+- `artifacts.py`: Artifact service: specs.yaml and bundle.yaml, both session-dir files.
 - `assumptions_figure.py`: The techno-economic sign-off figure: the costs the optimiser will be told.
 - `assumptions_plan.py`: What the assumptions chart shows for a study: the plan and its defaults.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
@@ -189,6 +189,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
 - `figures.py`: Figures a turn drops into chat.
+- `findings.py`: Findings: the session's plots-only report, curated block by block.
 - `handover.py`: The study's end: a passed submission imports its solved networks and hands the session to the main agent.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
@@ -199,11 +200,12 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
 - `network_figures.py`: Draw one of the app's standard network figures for a session.
 - `overlay.py`: The overlay: the files a submission stitches onto the workflow checkout.
+- `playground.py`: The playground's handover: the note a session leaves for its next agent when it moves out of the playground.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
-- `session_report.py`: A session's own report: one row, created lazily on first write.
+- `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
@@ -309,6 +311,15 @@ Background flows, their serving layer, and dispatch helpers.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
 
+### src/pypsa_app/scenarios
+
+Frozen development scenarios: a project's state recorded once and restored into a fresh data dir on start.
+
+- `__main__.py`: `python -m pypsa_app.scenarios`: record, list and restore scenarios.
+- `manifest.py`: A scenario's on-disk layout and the row codec both directions share.
+- `record.py`: Recording: one provisioned project's closure, written as a scenario.
+- `restore.py`: Restoring: a recorded scenario inserted into the current data dir.
+
 ## src/agent
 
 ### src/agent
@@ -319,6 +330,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `artifact_tools.py`: Tools over the artifact back-channel: the consultant's specs.yaml.
 - `assumptions_planner.py`: The assumptions planner: a nested agent that decides what the sign-off chart shows for this study.
 - `bob.py`: Bob, the main agent of a session outside the study.
+- `bob_text.py`: Bob's identity, the sentence both of his modes open with.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `check_tools.py`: The check_specs tool, a read-only self-check over specs.yaml.
 - `contract.py`: The one eager backend-to-agent import surface.
@@ -329,6 +341,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `figure_guide.py`: The chart figure guide, appended to the consultant's instructions.
 - `figure_run.py`: The figure-script runner: one script, one JSON output, shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `findings_tools.py`: The Findings tools: the floor every agent with a project shares.
 - `interview.py`: The assistant's instruction text, identity plus the interview method.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
 - `knowledge.py`: Resolver for the assistant's knowledge base.
@@ -339,14 +352,14 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `nested_agents.py`: The subagents an observer can inspect, by name.
 - `network_analyst.py`: The network analyst: a nested agent that charts one project network, or a set of them side by side.
 - `network_tools.py`: The main agent's plotting dispatch: chart one project network, or a set.
+- `playground.py`: The playground agent: Bob in a teaching mode, over the toy models.
+- `playground_text.py`: The playground's instruction text: Bob's teaching method over the toy models, and the guide for rerunning a toy with changed knobs.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workspace not ready" refusal every project-scoped tool shares.
 - `project_tools.py`: The project floor both agents share: networks, the workflow clone, files.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `report_tools.py`: The compile_report tool: the consultant's one way to get report.md written.
-- `report_writer.py`: The report writer: a nested agent that writes report.md from what the session has.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
 - `run_tools.py`: The consultant's two post-oracle dispatches: diagnose a run, analyse results.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
@@ -357,7 +370,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
 - `settings.py`: The agent service's own environment configuration.
-- `skills.py`: The skill registry, what is available beyond the always-on floor.
+- `skills.py`: The skill registry, what is available beyond the always-on floor, and the moves a session may make between skills.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a nested agent inside an outer turn's tool call.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
@@ -365,6 +378,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot session title generator. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls.
 - `tools.py`: The study consultant agent and its own tools.
+- `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.
 
 ## src/snakedispatch
