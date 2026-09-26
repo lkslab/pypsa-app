@@ -1,0 +1,127 @@
+/**
+ * Render-cost regression, separate from ChatPane.test.tsx's behavioural
+ * coverage: a message once rendered must not re-render again while a later
+ * reply streams. `ChatMessage` is mocked so each render can be counted per
+ * message id without caring what it draws.
+ */
+import { act, render, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { components } from "@/lib/api/schema"
+import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
+import type { ExtendedPart } from "./turn"
+
+const { renderCounts } = vi.hoisted(() => ({ renderCounts: new Map<string, number>() }))
+
+// Mirrors the real module's `memo(...)` wrapping: mocking away the component
+// but not the memoization would make the test pass on prop-identity alone,
+// which is exactly the behavior under test.
+vi.mock("./ChatMessage", async () => {
+  const { memo } = await import("react")
+  return {
+    ChatMessage: memo((props: { view: { id: string } }) => {
+      renderCounts.set(props.view.id, (renderCounts.get(props.view.id) ?? 0) + 1)
+      return null
+    }),
+  }
+})
+
+const { ChatPane } = await import("./ChatPane")
+
+type AgentMessage = components["schemas"]["AgentMessageResponse"]
+type AgentSession = components["schemas"]["AgentSessionResponse"]
+type TestMessage = Omit<AgentMessage, "parts"> & { parts: { version: 1; parts: ExtendedPart[] } }
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+  ScriptedEventSource.instances = []
+  ScriptedEventSource.script = []
+  vi.stubGlobal("EventSource", ScriptedEventSource)
+  renderCounts.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const SESSION_PATH = "/api/v1/agent/sessions/s1"
+const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+
+const session = (over: Partial<AgentSession> = {}): AgentSession => ({
+  id: "s1",
+  name: "chat",
+  model: null,
+  project_id: "p1",
+  created_at: "2026-08-17T09:00:00Z",
+  updated_at: "2026-08-17T09:00:00Z",
+  monitors: [],
+  live_message_id: "live-1",
+  ...over,
+})
+
+const userMessage = (id: string, text: string): TestMessage => ({
+  id,
+  role: "user",
+  parts: { version: 1, parts: [{ type: "text", text }] },
+  status: "complete",
+  created_at: "2026-08-17T09:29:00Z",
+})
+
+const assistantMessage = (id: string, text: string): TestMessage => ({
+  id,
+  role: "assistant",
+  parts: { version: 1, parts: [{ type: "text", text }] },
+  status: "complete",
+  created_at: "2026-08-17T09:30:00Z",
+})
+
+const setup = () => {
+  http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
+  http.route("/api/v1/auth/me", ME)
+  http.route(SESSION_PATH, session(), 200)
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+  http.route(MESSAGES_PATH, [userMessage("u1", "First question"), assistantMessage("a1", "First answer")], 200)
+
+  const client = testQueryClient()
+  const Wrapper = wrapper(client)
+  return render(
+    <Wrapper>
+      <ChatPane sessionId="s1" projectId="p1" />
+    </Wrapper>,
+  )
+}
+
+describe("ChatPane render cost", () => {
+  it("stops re-rendering persisted messages once a reply is streaming", async () => {
+    setup()
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    await waitFor(() => expect(renderCounts.get("u1")).toBeGreaterThan(0))
+    await waitFor(() => expect(renderCounts.get("a1")).toBeGreaterThan(0))
+    // Let any settling effects from mount (session/messages resolving) finish
+    // committing before the snapshot below.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    const before = { u1: renderCounts.get("u1"), a1: renderCounts.get("a1") }
+
+    const source = ScriptedEventSource.instances[0]
+    for (let i = 0; i < 5; i++) {
+      act(() => source.emit("text-delta", { delta: `chunk${i} ` }))
+      // One flush-timer tick (100ms) so the live turn actually re-renders.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 120))
+      })
+    }
+
+    // The live turn keeps re-rendering every flush - proof the test would
+    // have caught a memoization that silently stopped updating anything.
+    expect(renderCounts.get("live-1")).toBeGreaterThan(1)
+    // The persisted messages, untouched by the stream, must not have re-rendered.
+    expect(renderCounts.get("u1")).toBe(before.u1)
+    expect(renderCounts.get("a1")).toBe(before.a1)
+  })
+})

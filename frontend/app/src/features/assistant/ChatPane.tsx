@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
@@ -8,7 +8,7 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import { liveStatus, partsText, toTurnView } from "./turn"
+import { liveStatus, partsText, useCachedTurnViews } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -142,16 +142,23 @@ export function ChatPane({
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
+  // Keeps each persisted message's TurnView identity stable across the ~100ms
+  // stream flush ticks, so the memoized ChatMessage below only re-renders the
+  // live turn.
+  const views = useCachedTurnViews(persisted, sessionId, (m) => liveErrorsRef.current.get(m.id))
 
   /** Sends one message and arms the stream of the turn it starts. */
-  const startTurn = (content: string, onSent?: () => void) => {
-    send.mutate(content, {
-      onSuccess: (result) => {
-        onSent?.()
-        setLiveMessageId(result.message_id)
-      },
-    })
-  }
+  const startTurn = useCallback(
+    (content: string, onSent?: () => void) => {
+      send.mutate(content, {
+        onSuccess: (result) => {
+          onSent?.()
+          setLiveMessageId(result.message_id)
+        },
+      })
+    },
+    [send],
+  )
 
   // Only a send that lands clears the composer, so a rejected one keeps the text.
   const submit = (content: string) => startTurn(content, () => setInput(""))
@@ -166,9 +173,21 @@ export function ChatPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
 
-  /** Retry re-sends the message that produced the failed turn. It goes straight
-   * to the mutation, leaving whatever is in the composer alone. */
-  const retryFor = (index: number) => {
+  // Retry re-sends the message that produced the failed turn: an errored turn,
+  // or an interrupted one only when a user message sits directly before it. A
+  // resume turn is preceded by an event, not a user turn, and the resume
+  // machinery re-drives it once the row leaves "streaming", so a manual retry
+  // there would double up. Once a message becomes retryable its callback is
+  // cached forever by id, so ChatMessage - memoized on prop identity - never
+  // sees a fresh `onRetry` for a message that already had one.
+  const retryCacheRef = useRef<Map<string, () => void>>(new Map())
+  const getRetry = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
+    const retryable =
+      message.status === "error" ||
+      (message.status === "interrupted" && persisted[index - 1]?.role === "user")
+    if (!retryable) return undefined
+    const cached = retryCacheRef.current.get(message.id)
+    if (cached) return cached
     const prior = persisted
       .slice(0, index)
       .reverse()
@@ -177,18 +196,9 @@ export function ChatPane({
     // A failed turn with no user message before it cannot be re-sent. The error
     // line still shows, only the Retry button drops out.
     if (!content) return undefined
-    return () => startTurn(content)
-  }
-
-  // Retry an errored turn, or an interrupted one only when a user message sits
-  // directly before it. A resume turn is preceded by an event, not a user turn,
-  // and the resume machinery re-drives it once the row leaves "streaming", so a
-  // manual retry there would double up.
-  const retryHandler = (message: AgentMessageResponse, index: number) => {
-    if (message.status === "error") return retryFor(index)
-    if (message.status === "interrupted" && persisted[index - 1]?.role === "user")
-      return retryFor(index)
-    return undefined
+    const retry = () => startTurn(content)
+    retryCacheRef.current.set(message.id, retry)
+    return retry
   }
 
   const handleInputChange = (v: string) => {
@@ -280,8 +290,8 @@ export function ChatPane({
             {persisted.map((m, i) => (
               <ChatMessage
                 key={m.id}
-                view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
-                onRetry={retryHandler(m, i)}
+                view={views[i]}
+                onRetry={getRetry(m, i)}
                 isLast={!liveMessageId && i === persisted.length - 1}
               />
             ))}

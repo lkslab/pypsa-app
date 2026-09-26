@@ -8,7 +8,7 @@ import { useTick } from "@/lib/use-tick"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ChatMessage } from "./ChatMessage"
 import { useSubagentTurn } from "./subagent"
-import { liveStatus, toTurnView } from "./turn"
+import { liveStatus, useCachedTurnViews } from "./turn"
 
 /**
  * The read-only transcript of a dispatched child session, replacing the whole
@@ -34,6 +34,14 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
     if (child.isError || turn.messagesError) closeSubagent(projectId)
   }, [child.isError, turn.messagesError, projectId, closeSubagent])
 
+  const persisted = (turn.messages ?? []).filter((m) => m.id !== turn.liveMessageId)
+  // Keeps each persisted message's TurnView identity stable across the ~100ms
+  // stream flush ticks, so the memoized ChatMessage below only re-renders the
+  // live turn. Called unconditionally, ahead of the fetch-gate return below.
+  const views = useCachedTurnViews(persisted, sessionId, (_m, i) =>
+    i === persisted.length - 1 && turn.phase === "failed" ? (turn.envelope?.error ?? undefined) : undefined,
+  )
+
   // Gate on both fetches: between the session resolving and the messages
   // fetch answering, phase would read "finished" with no messages yet and
   // flash a 0 requests / 0 tokens line.
@@ -50,7 +58,6 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
   const requests = turn.envelope?.requests ?? 0
   const tokens = (turn.envelope?.input_tokens ?? 0) + (turn.envelope?.output_tokens ?? 0)
 
-  const persisted = (turn.messages ?? []).filter((m) => m.id !== turn.liveMessageId)
   const label = child.data.subagent_name ?? undefined
 
   return (
@@ -99,13 +106,7 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
           {persisted.map((m, i) => (
             <ChatMessage
               key={m.id}
-              view={toTurnView(
-                m,
-                sessionId,
-                i === persisted.length - 1 && turn.phase === "failed"
-                  ? (turn.envelope?.error ?? undefined)
-                  : undefined,
-              )}
+              view={views[i]}
               label={label}
               isLast={!turn.liveMessageId && i === persisted.length - 1}
             />
