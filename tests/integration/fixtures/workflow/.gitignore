@@ -1,4 +1,4 @@
-# Keeps a run's own artefacts out of `git status`, so snakedispatch does not see the
+# Keeps a run's own artefacts out of `git status`, so runbox does not see the
 # keyed workdir as dirty after the first run and later runs can still check out a ref.
 .pixi/
 .snakemake/

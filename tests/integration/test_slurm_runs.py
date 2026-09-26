@@ -1,7 +1,7 @@
 """The slurm-ssh backend end to end, against the fixture Slurm cluster.
 
-These drive the `slurm` snakedispatch backend (`SLURM_STACK=1`'s `slurm`
-service, `compose/compose.slurm.yaml`) rather than `launcher`, so a green run
+These drive the `slurm` compute backend (`SLURM_STACK=1`'s `slurm`
+service, `compose/compose.slurm.yaml`) rather than `local`, so a green run
 here proves the whole slurm-ssh chain: the workdir push over rsync, `sbatch`
 submission through the executor plugin, remote console/event tailing back
 over ssh, and `collect` pulling results home, including after a cancel.
@@ -80,7 +80,7 @@ def test_round_trip_and_rerun_are_both_clean(
     assert content.status_code == 200, content.text
     assert "fixture workflow ok" in content.text, content.text
 
-    # Two per_sample jobs COMPLETED proves the launcher's per-job events
+    # Two per_sample jobs COMPLETED proves the backend's per-job events
     # reached run_jobs over the remote console/event tail, not only the run's
     # own terminal status.
     jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")

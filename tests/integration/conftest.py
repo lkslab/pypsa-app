@@ -277,7 +277,7 @@ def local_backend_id(api: httpx.Client) -> str:
 
 @pytest.fixture(scope="session")
 def slurm_backend_id(api: httpx.Client) -> str:
-    """The id of the `slurm` snakedispatch backend, present only behind `SLURM_STACK=1`.
+    """The id of the `slurm` compute backend, present only behind `SLURM_STACK=1`.
 
     A no-op skip when the stack under test was booted without it (a plain
     `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says that
