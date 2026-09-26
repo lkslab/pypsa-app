@@ -1,8 +1,10 @@
 /**
- * The project switcher: the trigger reads the URL project or invites you to
- * open one, and its menu offers recents, all projects and a new one. These
- * tests pin the trigger's two states, the menu's marking and dropped-id
- * behavior, navigation, new-project creation and the collapsed tile.
+ * The project switcher: on a project route, a name button (opens the
+ * overview) plus a "Switch project" trigger; off one, a single "Open a
+ * project" trigger. Either opens a menu of recents, all projects and a new
+ * one. These tests pin the trigger's states, the menu's marking and
+ * dropped-id behavior, navigation, new-project creation and the collapsed
+ * tile.
  */
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -11,25 +13,26 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 
 const PROJECTS = "/api/v1/projects/"
 
-const projectList = (...names: [string, string][]) => ({
-  data: names.map(([id, name]) => ({
+const projectList = (...entries: [id: string, name: string, isPersonal?: boolean][]) => ({
+  data: entries.map(([id, name, isPersonal]) => ({
     id,
     name,
     effective_role: "owner" as const,
     instance_visible: false,
-    is_personal: false,
+    is_personal: isPersonal ?? false,
     via_admin: false,
     path_missing: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   })),
-  meta: { total: names.length, offset: 0, limit: 100, count: names.length },
+  meta: { total: entries.length, offset: 0, limit: 100, count: entries.length },
 })
 
 let fetchStub: FetchStub
@@ -37,6 +40,7 @@ let fetchStub: FetchStub
 beforeEach(() => {
   fetchStub = stubFetch()
   useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [] })
+  useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList(["A", "Alpha"], ["B", "Beta"], ["C", "Gamma"]))
 })
 
@@ -63,18 +67,36 @@ function renderSwitcher(expanded = true, initialPath = "/projects/A") {
 const path = () => screen.getByTestId("path").textContent
 
 describe("ProjectSwitcher on a project route", () => {
-  it("reads the project's name on the trigger", async () => {
+  it("renders nothing, including no separator, while the project lookup is pending", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderSwitcher()
+
+    expect(screen.queryByText("/")).not.toBeInTheDocument()
+
+    expect(await screen.findByRole("button", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByText("/")).toBeInTheDocument()
+  })
+
+  it("reads the project's name on the name button", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
     expect(await screen.findByRole("button", { name: "Alpha" })).toBeInTheDocument()
   })
 
-  it("marks the URL project and leaves others unmarked in the menu", async () => {
+  it("navigates to the overview when the name button is clicked", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    expect(path()).toBe("/projects/A/overview")
+  })
+
+  it("opens the menu from the Switch project trigger, marking the URL project", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderSwitcher()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
     const alpha = await screen.findByRole("menuitem", { name: "Alpha" })
     const beta = screen.getByRole("menuitem", { name: "Beta" })
     expect(alpha).toHaveAttribute("aria-current", "true")
@@ -85,7 +107,7 @@ describe("ProjectSwitcher on a project route", () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Beta" }))
     expect(path()).toBe("/projects/B")
   })
@@ -94,16 +116,45 @@ describe("ProjectSwitcher on a project route", () => {
     useWorkspaceLayout.setState({ currentProjectId: "Z", recentProjects: ["A", "Y"] })
     renderSwitcher()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
     await screen.findByRole("menuitem", { name: "Alpha" })
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Alpha", "All projects", "New project"])
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Alpha",
+      "Project settings…",
+      "All projects",
+      "New project",
+    ])
+  })
+
+  it("offers Project settings for the URL project, opening the edit dialog on its own default tab", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderSwitcher()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Project settings…" }))
+
+    // No tab forced: EditProjectTabs picks General for an owner, Members
+    // otherwise, so a non-owner never lands on a fully disabled General form.
+    expect(useDialogStore.getState().open).toEqual({ kind: "edit-project", projectId: "A" })
+  })
+
+  it("marks the personal project's row with a Personal badge", async () => {
+    fetchStub.route(PROJECTS, projectList(["A", "Alpha", true], ["B", "Beta"]))
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderSwitcher()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
+    const alpha = await screen.findByRole("menuitem", { name: /Alpha/ })
+    expect(within(alpha).getByText("Personal")).toBeInTheDocument()
+    const beta = screen.getByRole("menuitem", { name: "Beta" })
+    expect(within(beta).queryByText("Personal")).not.toBeInTheDocument()
   })
 
   it("navigates to all projects", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "All projects" }))
     expect(path()).toBe("/projects")
   })
@@ -127,7 +178,7 @@ describe("ProjectSwitcher new project", () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: [] })
     renderSwitcher()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
     fetchStub.reply({
       id: NEW_ID,
       name: "Untitled project 1",
@@ -144,6 +195,11 @@ describe("ProjectSwitcher new project", () => {
     await screen.findByText(`/projects/${NEW_ID}`)
     const post = fetchStub.requests.find((r) => r.method === "POST" && r.path === PROJECTS)
     expect(post?.body).toEqual({ name: "Untitled project 1" })
+    expect(useDialogStore.getState().open).toEqual({
+      kind: "edit-project",
+      projectId: NEW_ID,
+      tab: "general",
+    })
   })
 })
 

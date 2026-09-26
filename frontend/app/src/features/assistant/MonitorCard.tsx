@@ -1,11 +1,12 @@
 import { ChevronDown, ChevronRight, ListChecks, Loader2, Play, Workflow } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
+import { EmbedCard } from "@/components/embed-card"
 import { RunStatusBadge } from "@/components/run-status"
 import type { MonitorResponse } from "@/lib/api/client"
 import { useResolvedRun } from "@/lib/api/queries"
 import { formatClock } from "@/lib/format"
-import { projectPath } from "@/lib/open"
+import { runPath } from "@/lib/open"
 import { readString, writeString } from "@/lib/storage"
 import { useTick } from "@/lib/use-tick"
 import { useTabStore } from "@/stores/tabs"
@@ -48,7 +49,7 @@ export function MonitorCard({
   }
 
   return (
-    <div className="mx-auto mb-1.5 w-full max-w-3xl divide-y overflow-hidden rounded-lg border bg-card">
+    <EmbedCard className="mx-auto mb-1.5 w-full max-w-3xl divide-y overflow-hidden">
       {showHeader && (
         <button
           type="button"
@@ -71,7 +72,7 @@ export function MonitorCard({
           if (m.kind === "task") return <MonitorTaskRow key={m.id} monitor={m} />
           return <MonitorSubagentRow key={m.id} monitor={m} onSettled={onSubagentSettled} />
         })}
-    </div>
+    </EmbedCard>
   )
 }
 
@@ -106,7 +107,7 @@ function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
 
   return (
     <Link
-      to={projectPath(projectId, { kind: "run", runId: monitor.subject_id })}
+      to={runPath(projectId, monitor.subject_id)}
       className={`${ROW_CLASS} hover:bg-accent`}
     >
       {content}

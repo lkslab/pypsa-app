@@ -6,13 +6,15 @@
 import { useState } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FigureListItemResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { requestNewChat } from "@/features/assistant"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { FIGURE_NAME } from "./doc/figure-node"
 import { InsertFigureDialog } from "./InsertFigureDialog"
+
+vi.mock("@/features/assistant", () => ({ requestNewChat: vi.fn() }))
 
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
@@ -92,8 +94,9 @@ function renderHarness() {
 
 beforeEach(() => {
   http = stubFetch()
-  useWorkspaceLayout.setState({ chat: false })
 })
+
+afterEach(() => vi.clearAllMocks())
 
 describe("InsertFigureDialog", () => {
   it("renders bundles newest-updated first, with title, subtitle and a networks line", async () => {
@@ -155,7 +158,7 @@ describe("InsertFigureDialog", () => {
     await waitFor(() => expect(screen.getByTestId("live-markdown")).toHaveTextContent('::figure{id="f1"}'))
   })
 
-  it("shows the empty state with an Ask the assistant button that closes the dialog and shows chat", async () => {
+  it("shows the empty state with an Ask the assistant button that closes the dialog and requests a new chat", async () => {
     http.route(FIGURES_ROUTE, [])
     const { onOpenChange } = renderDialog()
 
@@ -166,6 +169,6 @@ describe("InsertFigureDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ask the assistant" }))
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(requestNewChat).toHaveBeenCalledWith(PROJECT_ID)
   })
 })

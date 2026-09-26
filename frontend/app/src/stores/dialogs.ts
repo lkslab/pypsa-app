@@ -18,7 +18,6 @@ export type DialogRequest =
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
-  | { kind: "cancelTask"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
   /**
    * Report-level: rewrite `network=` on every `::plot` directive at once.

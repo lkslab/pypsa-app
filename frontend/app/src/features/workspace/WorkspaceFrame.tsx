@@ -9,7 +9,6 @@
  */
 import { Suspense, useEffect, useState, type ReactNode } from "react"
 import { PanelRight } from "lucide-react"
-import { matchPath, useLocation } from "react-router"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -19,33 +18,12 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { useProjectContents } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
-import { cn } from "@/lib/utils"
-import { isEditorEmpty, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useChatFill } from "./use-chat-fill"
 
 /** The split's key in the layout store's per-surface sizes. */
 const SURFACE = "workspace-split"
-
-/** The four lists `useProjectContents` returns, all empty for an untouched project. */
-const CONTENT_LISTS = ["networks", "runs", "reports", "sessions"] as const
-
-/**
- * Whether the editor is empty and the active project has nothing in it yet.
- * Loading counts as untouched too, so a fresh project doesn't flash the
- * overview before settling back to empty. This is the one state where the
- * chat fills the whole frame and cannot be hidden, shared by the frame, the
- * split condition and the toggle so they never disagree.
- */
-function useChatFill(): boolean {
-  const editorEmpty = useTabStore(isEditorEmpty)
-  const { pathname } = useLocation()
-  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
-  const { data: contents, isLoading } = useProjectContents(projectId)
-  const untouched = isLoading || !contents || CONTENT_LISTS.every((key) => contents[key].length === 0)
-  return editorEmpty && untouched
-}
 
 /**
  * The one chat toggle, at home in the shell header. Renders nothing below
@@ -69,7 +47,7 @@ export function ChatToggle() {
         aria-pressed={true}
         aria-disabled={true}
         onClick={() => {}}
-        className="cursor-not-allowed self-center text-foreground opacity-60"
+        className="self-center"
       >
         <PanelRight className="size-4" />
       </IconButton>
@@ -84,7 +62,8 @@ export function ChatToggle() {
       side="bottom"
       aria-pressed={open}
       onClick={() => toggle("chat")}
-      className={cn("self-center", open ? "text-foreground" : "text-muted-foreground")}
+      variant={open ? "ghost" : "muted"}
+      className="self-center"
     >
       <PanelRight className="size-4" />
     </IconButton>

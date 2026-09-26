@@ -3,7 +3,7 @@
 `run_command` owns the policy every call site used to reimplement on its own:
 timeout, environment overrides layered over the inherited environment, and one
 error family. `run_git` layers git's fixed commit identity and terminal-prompt
-suppression on top of it, for the read-only diff machinery and the workspace
+suppression on top of it, for the read-only diff machinery and the workflow
 clone alike.
 
 `agent/knowledge.py` and `src/snakedispatch` are a deliberate exception: each

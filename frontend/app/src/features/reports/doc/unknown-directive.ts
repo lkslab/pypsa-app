@@ -6,11 +6,12 @@
  * `figureDirective`, or this fallback, so there is exactly one tokenizer for
  * the whole `::name{...}` grammar instead of three competing ones. The
  * container form (`:::name ... :::`) has its own dispatcher in `row-node.ts`,
- * for the same reason.
+ * for the same reason. The single-colon `:name{...}` grammar is a separate,
+ * inline-level sibling with its own tokenizer, `entity-ref-node.ts`.
  */
 import { Node, PasteRule } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
-import { parseAttrs } from "./directive-attrs"
+import { parseAttrs } from "@/lib/directive-attrs"
 import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 

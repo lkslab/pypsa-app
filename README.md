@@ -38,7 +38,18 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
 The stack ships a stateless Snakedispatch launcher (process transport, `compose/snakedispatch.config.yaml`),
-so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
+so the runs feature is enabled by default (`compose/backends.yaml`, mounted into the `api`
+container and named by `BACKENDS_FILE` in `compose/compose.yaml`).
+
+### Compute backends
+
+`BACKENDS_FILE` points at a YAML file with a top-level `backends` list declaring the
+clusters a deployment can run workflows on: a `launcher` entry (a remote Snakedispatch
+launcher reached over HTTP) or a `slurm-ssh` entry (a Slurm cluster's login node reached
+over the system `ssh`/`rsync` binaries). See [docs/backends.md](docs/backends.md) for the
+full field reference, boot sync semantics, `${VAR}` expansion, the sync excludes, and a
+compose example. `compose/backends.yaml` carries a commented `slurm-ssh` example with
+every field.
 
 By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
 `compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute

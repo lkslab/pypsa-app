@@ -6,7 +6,7 @@ import { act, render, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
-import { RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { WorkspaceTitle } from "./WorkspaceTitle"
@@ -17,7 +17,6 @@ const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({ key, desc, s
 
 const NETWORK_TAB = entry("network:n1", { kind: "network", networkId: "n1" })
 const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1" })
-const RUN_TAB = entry("run:j1", { kind: "run", runId: "j1" })
 
 const AUTH: AuthState = {
   mode: "authenticated",
@@ -76,12 +75,6 @@ beforeEach(() => {
     project_id: "A",
     effective_role: "editor",
   })
-  fetchStub.route("/api/v1/runs/j1", {
-    ...RUN,
-    id: "j1",
-    project_id: "A",
-    configfile: "config/test/config.validator.yaml",
-  })
   seedTabs([], null)
 })
 
@@ -114,22 +107,4 @@ describe("WorkspaceTitle", () => {
     await waitFor(() => expect(document.title).toBe("Alpha · PyPSA App"))
   })
 
-  it("names the changes tab, which has no artifact to load", async () => {
-    seedTabs([entry("changes", { kind: "changes" })], "changes")
-    renderTitle()
-    await waitFor(() => expect(document.title).toBe("Changes · Alpha · PyPSA App"))
-  })
-
-  it("names the run tab from its config file", async () => {
-    seedTabs([RUN_TAB], "run:j1")
-    renderTitle(true)
-    await waitFor(() => expect(document.title).toBe("config.validator.yaml · Alpha · PyPSA App"))
-  })
-
-  it("never fetches the run, and names the project alone, when runs are disabled", async () => {
-    seedTabs([RUN_TAB], "run:j1")
-    renderTitle(false)
-    await waitFor(() => expect(document.title).toBe("Alpha · PyPSA App"))
-    expect(fetchStub.requests.some((r) => r.path === "/api/v1/runs/j1")).toBe(false)
-  })
 })

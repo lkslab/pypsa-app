@@ -14,10 +14,7 @@ import { MapToolbar } from "./toolbar"
 
 const GEO: MapGeoResponse = {
   ...EMPTY_MAP_GEO,
-  carriers: [
-    { name: "AC", buses: 2, branches: 1 },
-    { name: "gas", buses: 1, branches: 0 },
-  ],
+  carriers: ["AC", "gas"],
 }
 
 const OFF: Record<Channel, ChannelResolution> = {
@@ -33,6 +30,9 @@ function encodingProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
     sources: undefined,
     resolutions: OFF,
     onChannel: vi.fn(),
+    flowAvailable: true,
+    flowOn: true,
+    onFlow: vi.fn(),
     pie: true,
     onPie: vi.fn(),
     split: false,
@@ -65,11 +65,23 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof MapToolbar
 }
 
 describe("MapToolbar", () => {
-  it("renders carrier options from the geo fixture", async () => {
+  it("renders carrier options by name only", async () => {
     renderToolbar()
     await userEvent.click(screen.getByRole("combobox"))
-    expect(await screen.findByRole("option", { name: /AC \(2 buses, 1 branches\)/ })).toBeInTheDocument()
-    expect(screen.getByRole("option", { name: /gas \(1 buses, 0 branches\)/ })).toBeInTheDocument()
+    expect(await screen.findByRole("option", { name: "AC" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "gas" })).toBeInTheDocument()
+  })
+
+  it("shows a single carrier as text, not a select", () => {
+    renderToolbar({ carriers: ["AC"], carrier: "AC" })
+    expect(screen.getByText("AC")).toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+  })
+
+  it("shows the resolved carrier on the trigger", () => {
+    renderToolbar({ carrier: "AC" })
+    expect(screen.getByRole("combobox")).toHaveTextContent("AC")
+    expect(screen.queryByText("Select carrier")).not.toBeInTheDocument()
   })
 
   it("picking a carrier calls onCarrier", async () => {
@@ -92,12 +104,17 @@ describe("MapToolbar", () => {
     expect(screen.queryByText(/No results yet/)).not.toBeInTheDocument()
   })
 
-  it("renders the Size, Width, Flow chips and the More button", () => {
+  it("renders the Size and Width chips, the Flow toggle and the More button", () => {
     renderToolbar()
     expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Width" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Flow" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /More/ })).toBeInTheDocument()
+  })
+
+  it("renders no Flow toggle when the network has no flows", () => {
+    renderToolbar({ flowAvailable: false })
+    expect(screen.queryByRole("button", { name: "Flow" })).not.toBeInTheDocument()
   })
 
   it("shows the selection badge and clears it", async () => {

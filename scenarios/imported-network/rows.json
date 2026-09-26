@@ -4,7 +4,6 @@
   "name": "Scenario: imported network",
   "description": "eur_mini.nc just imported, no chat yet",
   "workflow_url": null,
-  "workflow_ref": null,
   "created_at": "2026-09-25T14:03:54.345328",
   "updated_at": "2026-09-25T14:03:54.345333"
  },

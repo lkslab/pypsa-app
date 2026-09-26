@@ -5,7 +5,7 @@ import type { ProjectContentsResponse } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
-import { memberOf, projectPath, useOpenInProject } from "./open"
+import { memberOf, overviewPath, projectPath, runPath, runsPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
   networks: [],
@@ -16,33 +16,59 @@ const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsR
 })
 
 describe("memberOf", () => {
-  it("says true for a run the project holds", () => {
-    expect(memberOf(contents({ runs: [{ id: "r1" } as ProjectContentsResponse["runs"][number]] }), { kind: "run", runId: "r1" })).toBe(
-      true,
-    )
+  it("says true for a network the project holds", () => {
+    expect(
+      memberOf(contents({ networks: [{ id: "n1" } as ProjectContentsResponse["networks"][number]] }), {
+        kind: "network",
+        networkId: "n1",
+      }),
+    ).toBe(true)
   })
 
-  it("says false for a run the project does not hold", () => {
-    expect(memberOf(contents({ runs: [] }), { kind: "run", runId: "r1" })).toBe(false)
+  it("says false for a network the project does not hold", () => {
+    expect(memberOf(contents({ networks: [] }), { kind: "network", networkId: "n1" })).toBe(false)
   })
 
   it("is undefined without contents", () => {
-    expect(memberOf(undefined, { kind: "run", runId: "r1" })).toBeUndefined()
-  })
-
-  it("says true for any file path, with or without contents", () => {
-    expect(memberOf(undefined, { kind: "file", path: "docs/readme.md" })).toBe(true)
-    expect(memberOf(contents(), { kind: "file", path: "docs/readme.md" })).toBe(true)
+    expect(memberOf(undefined, { kind: "network", networkId: "n1" })).toBeUndefined()
   })
 })
 
 describe("projectPath", () => {
+  it("addresses a report inside the project", () => {
+    expect(projectPath("p1", { kind: "report", reportId: "r1" })).toBe("/projects/p1/reports/r1")
+  })
+})
+
+describe("overviewPath", () => {
+  it("addresses the project's overview page", () => {
+    expect(overviewPath("p1")).toBe("/projects/p1/overview")
+  })
+})
+
+describe("runPath", () => {
   it("addresses a run inside the project", () => {
-    expect(projectPath("p1", { kind: "run", runId: "r1" })).toBe("/projects/p1/runs/r1")
+    expect(runPath("p1", "r1")).toBe("/projects/p1/runs/r1")
   })
 
-  it("addresses a file inside the project, percent-encoding its segments", () => {
-    expect(projectPath("p1", { kind: "file", path: "docs/read me.md" })).toBe("/projects/p1/files/docs/read%20me.md")
+  it("carries section and job as query params", () => {
+    expect(runPath("p1", "r1", { section: "jobs", job: "3" })).toBe(
+      "/projects/p1/runs/r1?section=jobs&job=3",
+    )
+  })
+
+  it("omits empty opts", () => {
+    expect(runPath("p1", "r1", {})).toBe("/projects/p1/runs/r1")
+  })
+})
+
+describe("runsPath", () => {
+  it("scopes the runs list to a project", () => {
+    expect(runsPath("p1")).toBe("/runs?project=p1")
+  })
+
+  it("addresses the unscoped runs list without an id", () => {
+    expect(runsPath()).toBe("/runs")
   })
 })
 

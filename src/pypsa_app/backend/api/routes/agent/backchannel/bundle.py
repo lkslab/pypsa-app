@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.api.deps import get_backend_registry, get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
@@ -26,6 +26,7 @@ from pypsa_app.backend.services.agent.bundle import (
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def _shared_resources(submission: BundleSubmission) -> AgentSharedResources:
 async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch its one run.
 
@@ -64,7 +66,9 @@ async def create_agent_bundle_submit(
     session = context.turn.session
     project = context.project
 
-    submitted = await submit_bundle(db, user=user, session=session, project=project)
+    submitted = await submit_bundle(
+        db, user=user, session=session, project=project, registry=registry
+    )
     run, submission = submitted.run, submitted.submission
     name = f"bundle-s{submission.index}"
     # The run monitor is what wakes the session once the run settles, so

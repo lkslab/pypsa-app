@@ -22,7 +22,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function FoldedText({ trigger, text }: { trigger: string; text: string }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="h-6 px-1 text-xs" />}>
+      <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="px-1" />}>
         {trigger}
       </CollapsibleTrigger>
       <CollapsibleContent>
@@ -73,6 +73,16 @@ export function JobDrawer({
           <Row label="Status">
             <RunStatusBadge status={shown.status} />
           </Row>
+          <Row label="Cache">
+            {shown.cache === "HIT"
+              ? "hit"
+              : shown.cache === "STORED"
+                ? "stored"
+                : shown.status === "COMPLETED"
+                  ? "not cacheable"
+                  : "–"}
+          </Row>
+          <Row label="Reason">{shown.reason ?? "–"}</Row>
           <Row label="Duration">{formatSeconds(jobDurationNow(shown))}</Row>
           <Row label="Requested memory">{formatMb(requestedMb(shown))}</Row>
           <Row label="Peak memory">

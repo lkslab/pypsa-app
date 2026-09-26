@@ -23,7 +23,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import project_dir
 from snakedispatch.models import JobStatusResponse
@@ -62,10 +62,13 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
 
 
-def add_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url="http://local.invalid")
+def add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -88,7 +91,7 @@ def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
 def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     """Pin the project directly and drop a marker clone on disk.
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here: these
+    Only ``has_workflow``'s presence check needs satisfying here: these
     tests dispatch through a fake compute backend, which never touches
     the local tree.
     """
@@ -100,7 +103,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
 
 
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
-    add_backend(db)
+    add_backend(app, db)
     res = TestClient(app).post("/runs/", json={})
 
     assert res.status_code == 422
@@ -109,7 +112,7 @@ def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
 def test_unpinned_project_without_a_workspace_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -117,13 +120,13 @@ def test_unpinned_project_without_a_workspace_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; create a workspace first"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_pinned_project_without_a_clone_on_disk_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -135,13 +138,13 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project workspace is missing on disk"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -167,7 +170,7 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     """``workflow`` and ``git_ref`` are gone from ``RunCreate``: an older
     client's body still carrying them is ignored, and a pinned project
     dispatches its own pinned workflow regardless of what the body claims."""
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)

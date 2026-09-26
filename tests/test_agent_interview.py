@@ -187,3 +187,9 @@ async def test_each_stage_block_mentions_only_tools_visible_at_that_stage(
     )
     visible = await _registered_tool_names(stage)
     assert mentioned <= visible, mentioned - visible
+
+
+def test_consultant_names_the_reference_directives() -> None:
+    assert ':run{id="' in CONSULTANT
+    assert ':network{id="' in CONSULTANT
+    assert ':report{id="' in CONSULTANT

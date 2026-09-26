@@ -320,8 +320,8 @@ def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
 def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
     tmp_path: Path,
 ) -> None:
-    """No checkout yet (a provisioned project before its workspace clone):
-    the guest must not be able to pre-plant a .git for the clone to inherit."""
+    """No checkout yet (a provisioned project before its workflow clone).
+    The guest must not be able to pre-plant a .git for the clone to inherit."""
     cwd = tmp_path / "project"
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"

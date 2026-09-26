@@ -45,10 +45,9 @@ PyPSA App
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
-- `settings.py`: Agent LLM settings routes, scoped to the current user.
+- `settings.py`: The instance-wide assistant connection and its curated model catalogue.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
-- `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
 
 ### src/pypsa_app/backend/api/routes/admin
 
@@ -89,7 +88,7 @@ Endpoints the agent service calls with a turn token.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill moves: opening the playground on a concept question, and, after the user confirms, entering the study or leaving the playground.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
-- `workspace.py`: Agent workspace creation and status.
+- `workflow.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
 
@@ -158,7 +157,7 @@ Pydantic schemas for API request/response models.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
-- `settings.py`: Runtime settings request/response schemas.
+- `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `statistics.py`: Request and result shapes of the agent's per-network statistics batch.
 - `task.py`: Task response schemas
 - `version.py`: Version response schemas
@@ -170,8 +169,9 @@ Pydantic schemas for API request/response models.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -194,6 +194,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
+- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `network_charts.py`: Chart payloads for the app's standard network figures, read off a record.
@@ -215,7 +216,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 The map lens: what is lens-specific and nothing shared.
 
-- `catalog.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+- `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -247,7 +248,7 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workspace.
+Project lifecycle: creation, membership, registry, workdir and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
@@ -256,17 +257,18 @@ Project lifecycle: creation, membership, registry, workdir and workspace.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
-- `workspace.py`: Ground-truth pin for a project's workflow clone.
+- `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
 
 Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
 - `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
-- `limits.py`: The two Prefect global concurrency limits that meter run VMs.
+- `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
@@ -282,6 +284,8 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
+- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
 ### src/pypsa_app/backend/services/statistics
 
@@ -357,7 +361,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workspace not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `project_tools.py`: The project floor both agents share: networks, the workflow clone, files.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
@@ -410,24 +414,22 @@ Access to the standalone logger plugin's source, as package data.
 
 ### src/snakedispatch/transports
 
-Transport implementations, process execution exposed eagerly, SSH and microVM wired lazily behind their own optional dependency.
+Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
-- `ssh.py`: Transport that runs commands and touches files over a persistent SSH connection.
 
 ## frontend/app/src/features
 
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `assistant`: The assistant domain's public surface is the project workspace's chat panel, plus the naming of the knowledge documents its Context tab opens as tabs.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
-- `changes`: The changes domain's public surface is the tab, and the pieces other domains embed.
+- `changes`: The changes domain's public surface is the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting. The file chooser is shared with the networks dialog, which imports a file the same way a project imports a folder.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
-- `runs`: The runs domain's public surface is the runs list page, the chip other domains embed, and run-completion notices. The run tab is reached only through the workspace's own dynamic import (components/shell/editor-content.ts), and the shell's run confirms stay off this barrel too, reached only through the shell's own dynamic import() (AppDialogs.tsx), so those lazy chunks keep splitting.
-- `settings`: The settings domain's public surface is the one routed page.
+- `runs`: The runs domain's public surface is the runs list page, the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting.
+- `settings`: The settings domain's public surface, the one routed page plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
-- `tasks`: The tasks domain's public surface is the background-tasks tool the shell's popover opens.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.

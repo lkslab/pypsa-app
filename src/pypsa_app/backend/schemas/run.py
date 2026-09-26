@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import ProjectRole, RunJobStatus, RunStatus
+from pypsa_app.backend.models import ProjectRole, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
@@ -61,6 +61,14 @@ class RunCreate(BaseModel):
             "Required when more than one backend is active."
         ),
     )
+    pull: list[str] | None = Field(
+        default=None,
+        description=(
+            "rsync filter patterns, workdir-relative, selecting what a backend "
+            "that pulls outputs back to the hub brings back. None pulls "
+            "everything the backend allows."
+        ),
+    )
     callback_url: HttpUrl | None = Field(
         default=None,
         description=(
@@ -105,7 +113,6 @@ class RunSummary(BaseModel):
     completed_at: datetime | None = None
     workflow: str
     configfile: str | None = None
-    git_ref: str | None = None
     git_sha: str | None = None
     git_dirty: bool | None = None
     total_job_count: int | None = None
@@ -162,6 +169,8 @@ class RunJobResponse(BaseModel):
     cpu_seconds: float | None = None
     io_in_mb: float | None = None
     io_out_mb: float | None = None
+    cache: RunJobCache | None = None
+    reason: str | None = None
 
 
 class RuleAggregate(BaseModel):
@@ -176,6 +185,7 @@ class RuleAggregate(BaseModel):
     peak_rss_mb: float | None = None
     cpu_seconds: float | None = None
     mem_mb_requested_max: float | None = None
+    cached: int
 
 
 class RunJobsResponse(BaseModel):
@@ -191,12 +201,16 @@ class RunResponse(RunSummary):
 
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    pull: list[str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
     # The workflow-level failure message, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
+    # Workdir-relative paths a collect found already newer at the hub and left
+    # alone. Null until a collect has run, empty once one has and skipped none.
+    skipped_paths: list[str] | None = None
 
     @field_validator("callback_url", mode="before")
     @classmethod
@@ -216,7 +230,7 @@ class ConfigDeviation(BaseModel):
 
 
 class ConfigDeviationsResponse(BaseModel):
-    """Semantic config diff. Knobs the run or workspace changes vs stock defaults."""
+    """Semantic config diff. Knobs the run or the live checkout changes vs defaults."""
 
     base_sha: str
     configfile: str
@@ -229,7 +243,6 @@ class RunListMeta(ListMeta):
 
     statuses: list[str] | None = None
     workflows: list[str] | None = None
-    git_refs: list[str] | None = None
     configfiles: list[str] | None = None
     backends: list[BackendPublicResponse] | None = None
 

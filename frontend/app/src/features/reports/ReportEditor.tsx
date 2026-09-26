@@ -69,14 +69,18 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
 
 export default function ReportEditor({
   reportId,
+  groupId,
   unavailable,
 }: {
   reportId: string
+  /** The editor group holding this tab, so the same report open in both
+   *  split groups registers two distinct editors with chat's registry. */
+  groupId: string
   /** What to render when the report is gone, close the tab, or link back to the list. */
   unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
   const { report, editor, saveState, saveError, retry, rename, isLoading, error, refetch } =
-    useReportDoc(reportId)
+    useReportDoc(reportId, groupId)
   const { data: project } = useProject(report?.project_id)
 
   // The input's own text, decoupled from the committed name, a blank field

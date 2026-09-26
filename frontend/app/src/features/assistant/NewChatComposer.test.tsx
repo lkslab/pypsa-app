@@ -6,39 +6,70 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentSession, showApiError } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { NewChatComposer } from "./NewChatComposer"
 import { STUDY_TYPES } from "./study-types"
 
 let agentModels: string[] = ["model-a", "model-b"]
+let canAdminister = false
+let deploymentMode: "local" | "server" = "server"
 
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ agentModels }),
+  useAuth: () => ({ agentModels, canAdminister, deploymentMode }),
 }))
+
+const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
+  render(
+    <MemoryRouter>
+      <NewChatComposer {...props} />
+    </MemoryRouter>,
+  )
 
 vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
   showApiError: vi.fn(),
+  useReport: vi.fn(),
 }))
 
 const created = vi.mocked(createAgentSession)
 const errored = vi.mocked(showApiError)
+const reportQuery = vi.mocked(useReport)
 
 const PROJECT = "p1"
+const REPORT_ID = "r1"
 
 const session = { id: "s9", name: "New session", model: null, project_id: PROJECT }
 
+/** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
+function focusReportTab(reportId: string) {
+  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: {} }
+  useTabStore.setState({
+    activeProjectId: PROJECT,
+    projects: {
+      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+    },
+  })
+}
+
 beforeEach(() => {
   agentModels = ["model-a", "model-b"]
+  canAdminister = false
+  deploymentMode = "server"
   created.mockResolvedValue(session as never)
+  reportQuery.mockReturnValue({ data: undefined } as never)
 })
 
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+})
 
 describe("NewChatComposer", () => {
   it("renders the Direction A hero with no sparkle, subline or footer", () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByRole("heading", { name: "Where would you like to start?" })).toBeTruthy()
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
@@ -55,41 +86,41 @@ describe("NewChatComposer", () => {
 
   it("shows the default model as a plain label when only one is configured", () => {
     agentModels = ["only-model"]
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByText("only-model")).toBeTruthy()
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "only-model" })).toBeNull()
   })
 
   it("creates a default-model session and hands back the id and text on send", async () => {
     const onStarted = vi.fn()
-    render(<NewChatComposer projectId={PROJECT} onStarted={onStarted} />)
+    renderComposer({ projectId: PROJECT, onStarted })
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "First question")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, undefined))
     expect(onStarted).toHaveBeenCalledWith("s9", "First question")
   })
 
   it("passes a non-default model chosen before the first message", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
-    await userEvent.click(screen.getByRole("combobox"))
-    await userEvent.click(await screen.findByRole("option", { name: "model-b" }))
+    await userEvent.click(screen.getByRole("button", { name: "model-a" }))
+    await userEvent.click(await screen.findByRole("option", { name: /model-b/ }))
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null, undefined))
   })
 
   it("keeps the text and skips onStarted when the create fails", async () => {
     created.mockRejectedValueOnce(new Error("boom"))
     const onStarted = vi.fn()
-    render(<NewChatComposer projectId={PROJECT} onStarted={onStarted} />)
+    renderComposer({ projectId: PROJECT, onStarted })
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "Kept text")
@@ -101,7 +132,7 @@ describe("NewChatComposer", () => {
   })
 
   it("selects a tile, shows its chip in the toolbar and sends it with the session", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: "Capacity expansion" }))
 
@@ -115,11 +146,11 @@ describe("NewChatComposer", () => {
     await userEvent.type(screen.getByPlaceholderText(/ask/i), "Plan the mix")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, "capacity-expansion"))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, "capacity-expansion", undefined))
   })
 
   it("clicking the selected tile again deselects it", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: "Storage dispatch" }))
     await userEvent.click(screen.getByRole("button", { name: "Storage dispatch" }))
@@ -129,7 +160,7 @@ describe("NewChatComposer", () => {
   })
 
   it("the chip's clear button drops the selection without touching the text", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "Keep me")
@@ -139,5 +170,51 @@ describe("NewChatComposer", () => {
     expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
     expect(screen.getByRole("button", { name: "Import own network", pressed: false })).toBeTruthy()
     expect(box).toHaveValue("Keep me")
+  })
+
+  it("shows a chip naming the focused report and sends its id on create", async () => {
+    focusReportTab(REPORT_ID)
+    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    expect(screen.getByText("Q3 Overview")).toBeTruthy()
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Hello")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, REPORT_ID))
+  })
+
+  it("dismissing the chip creates the session without a report id", async () => {
+    focusReportTab(REPORT_ID)
+    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    await userEvent.click(screen.getByRole("button", { name: /unbind report/i }))
+    expect(screen.queryByText("Q3 Overview")).toBeNull()
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Hello")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, undefined))
+  })
+
+  it("shows no chip and sends no report id when no report tab is focused", () => {
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
+  })
+
+  it("shows the Manage models… footer only when canAdminister", async () => {
+    canAdminister = true
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    await userEvent.click(screen.getByRole("button", { name: "model-a" }))
+    expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
   })
 })

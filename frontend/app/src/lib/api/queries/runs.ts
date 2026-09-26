@@ -5,7 +5,6 @@
 import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { closeDeletedTab } from "@/stores/tabs"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
 import { showApiError } from "./shared"
@@ -40,6 +39,7 @@ export function useRun(id: string | undefined) {
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}", { params: { path: { run_id: id! } } })),
     enabled: !!id,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
     refetchInterval: (query) => (query.state.data && NON_TERMINAL.has(query.state.data.status) ? 5000 : false),
   })
 }
@@ -163,7 +163,11 @@ export function useDeleteRun() {
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
-      closeDeletedTab({ kind: "run", runId: id })
+      // A run page watching this id must not keep showing the deleted run.
+      // react-query keeps stale data on a failed refetch, so an invalidate
+      // alone would not do it. Dropping the cached detail and refetching lands
+      // the page on its own not-found state instead.
+      void qc.resetQueries({ queryKey: keys.run(id) })
     },
     onError: showApiError,
   })
@@ -194,11 +198,17 @@ export function useActiveRunSummaries(enabled = true) {
   return useRuns(SHELL_RUNS, enabled).data?.data
 }
 
-/** Shell activity: in-flight runs, and whether the newest one failed. Shares the viewlet's query. */
-export function useActiveRunCount({ enabled = true } = {}) {
+/**
+ * Shell activity: in-flight runs, and whether the newest one failed. Shares
+ * the viewlet's query. A `projectId` narrows both to that project's own runs,
+ * so the sidebar footer badge inside a project counts only that project's
+ * runs, within the shared 50-newest window.
+ */
+export function useActiveRunCount({ enabled = true, projectId }: { enabled?: boolean; projectId?: string } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []
+  const scoped = projectId ? runs.filter((r) => r.project_id === projectId) : runs
   return {
-    active: runs.filter((r) => NON_TERMINAL.has(r.status)).length,
-    failed: ["FAILED", "CRASHED"].includes(runs[0]?.status ?? ""),
+    active: scoped.filter((r) => NON_TERMINAL.has(r.status)).length,
+    failed: ["FAILED", "CRASHED"].includes(scoped[0]?.status ?? ""),
   }
 }

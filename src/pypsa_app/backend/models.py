@@ -15,6 +15,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -28,7 +29,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from sqlalchemy.sql import false, func
+from sqlalchemy.sql import false, func, text
 
 from pypsa_app.backend.database import Base
 
@@ -61,6 +62,20 @@ backend_allowlist = Table(
 )
 
 
+class BackendType(enum.StrEnum):
+    """A compute backend's dispatch kind, deciding which adapter runs it.
+
+    LOCAL is the single in-process sentinel row. LAUNCHER speaks the
+    Snakedispatch HTTP launcher. SLURM_SSH is accepted by the backends file
+    and synced like any other type, but `compute_backend_for` refuses to
+    dispatch it (#120 wires the adapter).
+    """
+
+    LOCAL = "local"
+    LAUNCHER = "launcher"
+    SLURM_SSH = "slurm-ssh"
+
+
 class SnakedispatchBackend(Base):
     """A registered Snakedispatch execution backend.
 
@@ -73,7 +88,13 @@ class SnakedispatchBackend(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    url: Mapped[str] = mapped_column(String(512), unique=True)
+    # Dispatch kind. Plain varchar rather than a native DB enum so adding a
+    # BackendType member needs no type migration. The vocabulary itself is
+    # BackendType, which sync_backends coerces every spec through.
+    type: Mapped[BackendType] = mapped_column(String(32))
+    # Null for every non-launcher type. Only a launcher backend is reached
+    # over HTTP at a URL.
+    url: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
@@ -254,18 +275,13 @@ class Project(Base):
     # Unique, so a directory can't be registered twice.
     path: Mapped[str | None] = mapped_column(Text, unique=True)
 
-    # Git URL the project's runs execute from, pinned on the first run.
+    # Git URL the project's runs execute from, read from origin/HEAD when the
+    # checkout lands or at registration.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
-    # Immutable ground-truth commit the diff story measures against. Pinned once,
-    # from the first run's git_sha or a lazy repair off the clone HEAD, never moved.
+    # Immutable ground-truth commit the diff story measures against, read
+    # from origin/HEAD when the checkout lands or at registration.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
-    # Ref the pin was resolved from, kept for display only.
-    workflow_ref: Mapped[str | None] = mapped_column(String(255))
-    # Why the last workspace clone failed, client-facing text. Set by the clone
-    # flow's failure path, cleared when a clone is requested again or lands, so
-    # a project reads "failed" instead of looking untouched after a bad clone.
-    workspace_error: Mapped[str | None] = mapped_column(Text)
 
     # When true, every active user without a membership row gets implicit
     # VIEWER access.
@@ -526,7 +542,7 @@ class AgentMonitor(Base):
     # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
     kind: Mapped[MonitorKind] = mapped_column(String(8))
-    # Display name, e.g. a run's configfile or `workspace clone`.
+    # Display name, e.g. a run's configfile or `workflow clone`.
     name: Mapped[str] = mapped_column(String(255))
     # What armed it, model-facing.
     message: Mapped[str] = mapped_column(Text)
@@ -566,6 +582,13 @@ class RunJobStatus(enum.StrEnum):
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+
+
+class RunJobCache(enum.StrEnum):
+    """Whether a completed job reused or populated Snakemake's job cache."""
+
+    HIT = "HIT"
+    STORED = "STORED"
 
 
 class RunJob(Base):
@@ -611,6 +634,10 @@ class RunJob(Base):
     cpu_seconds: Mapped[float | None] = mapped_column(Float)
     io_in_mb: Mapped[float | None] = mapped_column(Float)
     io_out_mb: Mapped[float | None] = mapped_column(Float)
+    cache: Mapped[RunJobCache | None] = mapped_column(
+        str_enum(RunJobCache, "run_job_cache"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Run(Base):
@@ -666,6 +693,10 @@ class Run(Base):
     configfile: Mapped[str | None] = mapped_column(String(512))
     snakemake_args: Mapped[Any | None] = mapped_column(JSON)
     extra_files: Mapped[Any | None] = mapped_column(JSON)
+    # rsync filter patterns, workdir-relative. None pulls everything the
+    # backend allows. Meaningful only to a backend that pulls outputs back to
+    # the hub on collect (see services/runs/compute). No-op elsewhere.
+    pull: Mapped[Any | None] = mapped_column(JSON)
     # The config file this run launched with. Deferred so list queries never
     # ship the text, and paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
@@ -674,7 +705,6 @@ class Run(Base):
     callback_url: Mapped[str | None] = mapped_column(String(512))
 
     # Job metadata (synced from Snakedispatch)
-    git_ref: Mapped[str | None] = mapped_column(String(255))
     git_sha: Mapped[str | None] = mapped_column(String(40))
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
@@ -700,6 +730,10 @@ class Run(Base):
     # The workflow-level failure message (a `error` event's `exception` or
     # `message`), distinct from a single job's own `error_message`.
     error: Mapped[str | None] = mapped_column(Text)
+    # Workdir-relative paths `collect` found already newer at the hub and left
+    # alone (hub-wins). Null until a collect has run, empty once one has and
+    # found nothing to skip.
+    skipped_paths: Mapped[Any | None] = mapped_column(JSON)
 
     networks: Mapped[list["Network"]] = relationship(
         foreign_keys="Network.source_run_id", viewonly=True
@@ -762,26 +796,30 @@ class RuntimeSetting(Base):
     )
 
 
-class UserSetting(Base):
-    """Per-user key-value settings, layered over the global RuntimeSetting store.
+class AgentModel(Base):
+    """One curated, enabled assistant model, id is the provider's own model id.
 
-    Lets each user set their own agent LLM config in server mode, where the
-    global store stays env-only. Resolution is per-user, then global, then env.
+    A disabled model has no row at all. Exactly one row is the default
+    whenever the table is non-empty, enforced by the partial unique index
+    below rather than in application code alone.
     """
 
-    __tablename__ = "user_settings"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    __tablename__ = "agent_models"
+    __table_args__ = (
+        # SQLite has no bare-boolean predicate and needs `is_default = 1`, while
+        # Postgres accepts the bare column, hence two dialect-specific where clauses.
+        Index(
+            "uq_agent_models_default",
+            "is_default",
+            unique=True,
+            sqlite_where=text("is_default = 1"),
+            postgresql_where=text("is_default"),
+        ),
     )
-    key: Mapped[str] = mapped_column(String(128), primary_key=True)
-    value: Mapped[str] = mapped_column(Text, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP,
-        default=utcnow,
-        onupdate=utcnow,
-        server_default=func.now(),
-        nullable=False,
+
+    id: Mapped[str] = mapped_column(String(512), primary_key=True)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
     )
 
 

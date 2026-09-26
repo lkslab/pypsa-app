@@ -73,6 +73,7 @@ from pypsa_app.backend.services.agent.session import (
     transition_skill,
     validate_study_type,
 )
+from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
 from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
@@ -92,8 +93,8 @@ def _own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession
     return session
 
 
-def _validated_model(db: Session, model: str | None, user_id: uuid.UUID) -> str | None:
-    if model is not None and model not in agent_capability(db, user_id).models:
+def _validated_model(db: Session, model: str | None) -> str | None:
+    if model is not None and model not in agent_capability(db).models:
         raise HTTPException(422, "Model is not in the allowed list")
     return model
 
@@ -149,19 +150,32 @@ def create_session(
 ) -> AgentSession:
     """Create a session in ``body.project_id``, the caller's personal project
     when omitted. Either way requires EDITOR there, a viewer of an explicit
-    project gets 403, a stranger's project id gets 404."""
+    project gets 403, a stranger's project id gets 404 -- both before
+    ``body.report_id`` is looked at, so a viewer never learns whether a
+    report id is valid.
+
+    A set ``report_id`` is validated against the resolved project and bound
+    to the new session; a report from another project or an unknown id both
+    get the same 404.
+    """
     project = resolve_owner_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
+    )
+    report_id = (
+        bound_report_id(db, project, body.report_id)
+        if body.report_id is not None
+        else None
     )
     session = AgentSession(
         user_id=user.id,
         name=body.name,
-        model=_validated_model(db, body.model, user.id),
+        model=_validated_model(db, body.model),
         project_id=project.id,
         instructions=body.instructions or None,
         study_type=validate_study_type(body.study_type),
         # The playground tile is the one tile that is a mode, not context.
         active_skill=PLAYGROUND_SKILL if body.study_type == PLAYGROUND_TILE else None,
+        report_id=report_id,
     )
     db.add(session)
     db.commit()
@@ -185,7 +199,7 @@ def update_session(
     # Presence, not the value. A null model resets to the default, but an
     # omitted one must survive a patch that only renames or edits instructions.
     if "model" in body.model_fields_set:
-        session.model = _validated_model(db, body.model, user.id)
+        session.model = _validated_model(db, body.model)
     # Presence, not the value, mirroring model. Omitted leaves it alone, null
     # or blank clears it.
     if "instructions" in body.model_fields_set:
@@ -410,7 +424,7 @@ async def post_message(
     # open_turn resolves the assistant's capability, which may fetch the
     # provider's model list; run_in_threadpool keeps that blocking call off the
     # event loop this async route runs on.
-    opened = await run_in_threadpool(open_turn, db, session, user, body.content)
+    opened = await run_in_threadpool(open_turn, db, session, body.content)
     turns.start(
         session_id=session.id,
         message_id=opened.message_id,

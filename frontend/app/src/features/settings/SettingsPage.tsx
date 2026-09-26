@@ -8,7 +8,7 @@ import { useChangePassword } from "@/lib/api/queries"
 import { humanize } from "@/lib/format"
 import { useAuth } from "@/stores/auth"
 import { useThemeStore, type Theme } from "@/stores/theme"
-import { AgentLLMSettings } from "./AgentLLMSettings"
+import { AgentModelsPanel } from "./AgentModelsPanel"
 import { SettingsSection } from "./SettingsSection"
 
 /** Only shown when a real session exists, since single-user mode has no password. */
@@ -89,7 +89,11 @@ export default function SettingsPage() {
       <div className="mx-auto flex max-w-4xl flex-col gap-2 px-6 py-10">
         <div className="flex flex-wrap items-end gap-4">
           <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="text-sm text-muted-foreground">Appearance, assistant, and account for this session.</p>
+          <p className="text-sm text-muted-foreground">
+            {deploymentMode === "local"
+              ? "Appearance, assistant, and account for this session."
+              : "Appearance and account for this session."}
+          </p>
         </div>
 
         <div className="flex flex-col">
@@ -98,7 +102,7 @@ export default function SettingsPage() {
               variant="outline"
               value={[theme]}
               onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-              className="justify-start rounded-md"
+              className="justify-start"
             >
               <ToggleGroupItem value="light">
                 <Sun className="size-4" />
@@ -115,7 +119,11 @@ export default function SettingsPage() {
             </ToggleGroup>
           </SettingsSection>
 
-          {(deploymentMode === "local" || mode === "authenticated") && <AgentLLMSettings />}
+          {deploymentMode === "local" && (
+            <SettingsSection title="Assistant model" description="Any OpenAI-compatible endpoint.">
+              <AgentModelsPanel />
+            </SettingsSection>
+          )}
           {mode === "authenticated" && <ChangePasswordSection />}
 
           <SettingsSection title="About" description="Build and session details.">

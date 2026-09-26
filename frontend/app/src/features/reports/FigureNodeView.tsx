@@ -88,17 +88,19 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
             widthValue={width}
             onWidth={(w) => updateAttributes({ width: w })}
             actions={{
-              kind: undefined,
-              paramValues: {},
-              onParamChange: () => {},
-              effectiveChart: null,
               chart,
               option,
               title: pillTitle,
-              onDelete: deleteNode,
-              regenerate: regenerable
-                ? { run: () => regenerate.mutate(), pending: regenerate.isPending }
-                : { run: () => {}, pending: false, disabled: true },
+              edit: {
+                kind: undefined,
+                paramValues: {},
+                onParamChange: () => {},
+                effectiveChart: null,
+                onDelete: deleteNode,
+                regenerate: regenerable
+                  ? { run: () => regenerate.mutate(), pending: regenerate.isPending }
+                  : { run: () => {}, pending: false, disabled: true },
+              },
             }}
           />
         )}

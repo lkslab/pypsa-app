@@ -5,7 +5,7 @@
  * The one journey that drives the whole execution chain from the browser, the
  * one-click project launcher, then snakedispatch, pixi and snakemake underneath,
  * watched as it reaches a terminal status on the run page. Provisioning the
- * workspace and submitting the run are agent-driven in the app now (no manual
+ * workflow and submitting the run are agent-driven in the app now (no manual
  * run form), so the test drives those two through the API and keeps the
  * browser for what it uniquely proves - a live run reaching a terminal status
  * on screen. Authenticated by the `setup` project's storageState, which the
@@ -28,8 +28,8 @@ const FAIL_CONFIGFILE = "config/fail.yaml"
  */
 const RUN_TIMEOUT_MS = 10 * 60_000
 
-/** How long the workspace clone (a small fixture, no solve) gets to land. */
-const WORKSPACE_TIMEOUT_MS = 2 * 60_000
+/** How long the workflow clone (a small fixture, no solve) gets to land. */
+const WORKFLOW_TIMEOUT_MS = 2 * 60_000
 
 /** Every label `RUN_STATUS_LABEL` can put in the badge (features/runs/status.tsx). */
 const RUN_STATUS = /^(Queued|Preparing|Running|Completed|Failed|Error|Cancelled)$/
@@ -37,19 +37,19 @@ const RUN_STATUS = /^(Queued|Preparing|Running|Completed|Failed|Error|Cancelled)
 /** How often the badge is re-read while the run works. */
 const POLL_INTERVAL_MS = 2_000
 
-// The workspace clone and then the run both dwarf the 60s default from
+// The workflow clone and then the run both dwarf the 60s default from
 // playwright.config.ts, so the test budget covers both waits plus overhead.
-test.setTimeout(WORKSPACE_TIMEOUT_MS + RUN_TIMEOUT_MS + 2 * 60_000)
+test.setTimeout(WORKFLOW_TIMEOUT_MS + RUN_TIMEOUT_MS + 2 * 60_000)
 
 /**
- * Make a project (the one-click launcher), provision its workspace and submit
+ * Make a project (the one-click launcher), clone its workflow and submit
  * a run against `configfile`, all through the API - the storageState cookie
  * authorizes both. Returns the project and run id so the caller can hand back
  * to the browser and watch the run itself, in its project's run tab.
  */
 async function launchRun(page: Page, configfile: string): Promise<{ projectId: string; runId: string }> {
   await page.goto("/projects")
-  // The one-click launcher makes a project (auto-named) with an empty workspace
+  // The one-click launcher makes a project (auto-named) with no workflow yet
   // and drops us in it. Two New project buttons exist while the list is empty
   // (the header one and the one in the empty state).
   await page.getByRole("button", { name: "New project" }).first().click()
@@ -58,42 +58,44 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1]
   expect(projectId).toBeTruthy()
 
-  // The launcher leaves the workspace empty, the assistant clones a workflow
+  // The launcher leaves the project with no workflow, the assistant clones one
   // into it on request now, so there is no manual run form to drive from the
-  // browser. Provision the workspace and submit the run through the API, then
+  // browser. Clone the workflow and submit the run through the API, then
   // hand back to the browser to watch the run itself. The Accept header keeps
   // the SPA catch-all from answering these API calls with HTML. An empty body
   // clones DEFAULT_WORKFLOW (the fixture, set in compose/compose.test.yaml).
   const json = { Accept: "application/json", "Content-Type": "application/json" }
-  const provision = await page.request.post(`/api/v1/projects/${projectId}/workspace`, {
+  const clone = await page.request.post(`/api/v1/projects/${projectId}/workflow`, {
     headers: json,
     data: {},
   })
-  expect(provision.ok(), await provision.text()).toBeTruthy()
+  expect(clone.ok(), await clone.text()).toBeTruthy()
 
-  // A provisioned project's clone is made by the workspace task, never by a run,
-  // and a run started before it lands fails with no workflow clone. Poll the
-  // workspace endpoint until it is ready.
+  // A provisioned project's checkout is made by the workflow task, never by a
+  // run, and a run started before it lands fails with no workflow clone. Poll
+  // the workflow endpoint until it is ready.
   await expect
     .poll(
       async () => {
-        const res = await page.request.get(`/api/v1/projects/${projectId}/workspace`)
+        const res = await page.request.get(`/api/v1/projects/${projectId}/workflow`)
         return res.ok() ? ((await res.json()).status as string) : "error"
       },
-      { timeout: WORKSPACE_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
+      { timeout: WORKFLOW_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
     )
     .toBe("ready")
 
-  // The test stack registers exactly one backend (SNAKEDISPATCH_BACKENDS in
-  // compose/compose.test.yaml). Resolve its id so the run names the backend the
-  // way the API expects.
+  // The test stack registers exactly one backend (compose/backends.yaml).
+  // Resolve its id so the run names the backend the way the API expects.
   const backendsRes = await page.request.get("/api/v1/runs/backends")
   expect(backendsRes.ok(), await backendsRes.text()).toBeTruthy()
   const backends = (await backendsRes.json()) as { id: string; name: string }[]
-  const localBackend = backends.find((b) => b.name === "local")
-  expect(localBackend, `no 'local' backend among ${backends.map((b) => b.name).join(", ")}`).toBeTruthy()
+  const localBackend = backends.find((b) => b.name === "launcher")
+  expect(
+    localBackend,
+    `no 'launcher' backend among ${backends.map((b) => b.name).join(", ")}`,
+  ).toBeTruthy()
 
-  // The workspace pins the workflow, so the run needs only its config and backend.
+  // The project already has its workflow, so the run needs only its config and backend.
   const runRes = await page.request.post("/api/v1/runs/", {
     headers: json,
     data: { project_id: projectId, configfile, backend_id: localBackend!.id },
@@ -108,17 +110,12 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
 test("a run launched from a new project reaches completed", async ({ page }) => {
   const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
-  // The sidebar's run row opens the same run tab a direct link would - drive
+  // The Overview's run row opens the same run page a direct link would - drive
   // it through the row once here, since the other test just proves the URL.
   await page.goto(`/projects/${projectId}`)
-  // `sidebar-inner` is the desktop branch only, same scoping as journey 3's
-  // workspace test - the header crumb publishes the same project name as a
-  // second element with role=link, so the row must be scoped to the rail.
-  const sidebar = page.locator('[data-slot="sidebar-inner"]')
-  await sidebar.getByRole("button", { name: "config.yaml" }).click()
+  await page.getByRole("main").last().getByRole("button", { name: "config.yaml" }).click()
 
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
-  await expect(page.getByRole("tab", { name: "config.yaml" })).toBeVisible()
 
   // A live run opens on Logs. Overview is the section that stays quiet, which
   // keeps the status badge below the only thing on screen reading as a status.

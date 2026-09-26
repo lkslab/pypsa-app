@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
-import { PromptInput } from "@/components/ai-elements/prompt-input"
+import { Conversation, ConversationContent } from "./ai-elements/conversation"
+import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
@@ -35,6 +35,10 @@ import { openTab } from "@/stores/tabs"
 // we poll for the streaming message for a bounded window then give up.
 const RESUME_POLL_INTERVAL_MS = 1500
 const RESUME_POLL_ATTEMPTS = 12
+
+// Tool calls that dispatch a run, so a settled call of one of these is what a
+// pending session springs from.
+const RUN_DISPATCH_TOOLS = new Set(["snakemake", "run_config", "ensure_baseline", "submit_bundle"])
 
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
@@ -85,7 +89,7 @@ export function ChatPane({
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
   const seenActiveRef = useRef<Set<string>>(new Set())
-  const runRefCountRef = useRef(0)
+  const runDispatchCountRef = useRef(0)
   const changeCardCountRef = useRef(0)
   const [awaitingResume, setAwaitingResume] = useState(false)
   const [input, setInput] = useState("")
@@ -129,7 +133,9 @@ export function ChatPane({
   // have flipped active_skill mid-turn and the slash control reads it off
   // this same list, and every report the turn touched (a Findings update),
   // so an open report tab refreshes even when the live event was lost to a
-  // reconnect.
+  // reconnect. The session's bound report is refreshed as well, the one
+  // its Findings land in.
+  const boundReportId = sessions?.find((s) => s.id === sessionId)?.report_id
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
@@ -140,8 +146,9 @@ export function ChatPane({
     for (const part of turnPartsRef.current) {
       if (part.type === "report-ref") qc.invalidateQueries({ queryKey: keys.report(part.report_id) })
     }
+    if (boundReportId) qc.invalidateQueries({ queryKey: keys.report(boundReportId) })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
-  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
+  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId, boundReportId])
 
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
@@ -199,13 +206,15 @@ export function ChatPane({
   // A run dispatched mid-turn should surface as a pending session at once, so the
   // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
-    runRefCountRef.current = 0
+    runDispatchCountRef.current = 0
     changeCardCountRef.current = 0
   }, [liveMessageId])
   useEffect(() => {
-    const count = turn.parts.filter((p) => p.type === "run-ref").length
-    if (count > runRefCountRef.current) {
-      runRefCountRef.current = count
+    const count = turn.parts.filter(
+      (p) => p.type === "tool-call" && RUN_DISPATCH_TOOLS.has(p.name) && p.summary !== "",
+    ).length
+    if (count > runDispatchCountRef.current) {
+      runDispatchCountRef.current = count
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
     }
   }, [turn.parts, qc])

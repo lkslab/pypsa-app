@@ -15,7 +15,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW` | Default model workflow for a new project workspace: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
 | `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
 | `PYPSA_EUR_WORKFLOW_TOKEN` | Read token for the pypsa-eur catalog repo only, never sent to any other repo. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
@@ -61,7 +61,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, workspace setup) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
+| `WORKER_CONCURRENCY` | How many background task flows (imports, workflow clones) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
 
 ## Runs
 
@@ -73,9 +73,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the launcher's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
-| `RUN_VM_PER_PROJECT` | Size of each project's 'run-vm-project-<id>' Prefect global concurrency limit: how many run VMs one project may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
-| `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
+| `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
 
 ## Runs/Snakedispatch
 
@@ -90,9 +89,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
 | `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - | server |
 | `AGENT_APP_URL` | URL the agent service uses to reach the app API. Falls back to base_url. | - | server |
-| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Left unset (or blank) with a non-default AGENT_LLM_BASE_URL, the list is discovered from the provider's /models endpoint instead. Planned to become an admin setting. | `z-ai/glm-5.3-flash` | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
-| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://openrouter.ai/api/v1` | server |
+| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unsandboxed on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
@@ -163,8 +161,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `SNAKEDISPATCH_TRANSPORT` | Where a run's commands actually execute: 'process' runs them as a subprocess of this launcher, 'ssh' runs them on a remote HPC head node over SSH (see `ssh`). | `process` | snakedispatch |
-| `SNAKEDISPATCH_LOCAL_RUNTIME` | The sandbox a 'process'-transport run executes under: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on this machine, 'microvm' (not yet available) would run them in an ephemeral microVM. Ignored when transport is 'ssh', where it must stay 'disabled'. | `disabled` | snakedispatch |
+| `SNAKEDISPATCH_LOCAL_RUNTIME` | The sandbox a run executes under: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on this machine, 'microvm' runs them in an ephemeral microVM. | `disabled` | snakedispatch |
 | `SNAKEDISPATCH_PIXI_PATH` | Path to the `pixi` binary. | `pixi` | snakedispatch |
 | `SNAKEDISPATCH_DEFAULT_SNAKEMAKE_ARGS` | Snakemake CLI args prepended to every run's own args. | `[]` | snakedispatch |
 | `SNAKEDISPATCH_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | snakedispatch |
@@ -178,8 +175,3 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `SNAKEDISPATCH_MAX_VMS` | Maximum number of run VMs this launcher may hold open at once. | `1` | snakedispatch |
 | `SNAKEDISPATCH_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across run VMs. Required when local_runtime is 'microvm'. | - | snakedispatch |
 | `SNAKEDISPATCH_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__HOST` | Hostname or IP of the HPC head node. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__USER` | SSH username on the HPC head node. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__KEY_PATH` | Path to the SSH private key. | `~/.ssh/id_rsa` | snakedispatch |
-| `SNAKEDISPATCH_SSH__PROXY_JUMP` | Optional `ssh -J` jump host. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__COMMAND_TIMEOUT` | Timeout in seconds for a single SSH command. | `120.0` | snakedispatch |

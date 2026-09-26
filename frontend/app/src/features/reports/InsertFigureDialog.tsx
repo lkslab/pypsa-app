@@ -18,10 +18,10 @@ import {
 } from "@/components/ui/dialog"
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
-import { Empty as ListEmpty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
+import { requestNewChat } from "@/features/assistant"
 import { useProjectFigures } from "@/lib/api/queries"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 function networksLabel(networks: string[] | "custom"): string {
   if (networks === "custom") return "custom"
@@ -64,7 +64,7 @@ export function InsertFigureDialog({
 
   const askAssistant = () => {
     onOpenChange(false)
-    useWorkspaceLayout.getState().show("chat")
+    requestNewChat(projectId)
   }
 
   return (
@@ -109,7 +109,7 @@ export function InsertFigureDialog({
                   onClick={() => pick(f.figure_id)}
                 />
               ))}
-              {filtered.length === 0 && <ListEmpty>No figures match.</ListEmpty>}
+              {filtered.length === 0 && <EmptyList>No figures match.</EmptyList>}
             </div>
           </div>
         )}

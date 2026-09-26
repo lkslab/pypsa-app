@@ -54,7 +54,7 @@ from pypsa_app.backend.services.agent.model_profile import effective_config
 from pypsa_app.backend.services.agent.renewable_profiles import capacity_factors
 from pypsa_app.backend.services.projects.workdir import (
     ensure_app_dir,
-    has_workflow_clone,
+    has_workflow,
     project_dir,
     session_dir,
 )
@@ -493,8 +493,8 @@ def _load_study(
     horizons: list[int] | None,
     fetch: Callable[[str], bytes] | None,
 ) -> _Study:
-    if not has_workflow_clone(project):
-        msg = "The project has no workflow checkout yet; create the workspace first"
+    if not has_workflow(project):
+        msg = "The project has no workflow checkout yet; clone the workflow first"
         raise AssumptionsError(msg)
     workdir = project_dir(project)
     cfg = effective_config(workdir, "")

@@ -40,7 +40,6 @@ class TestLoadConfigEnvOverridesYaml:
         config = load_config(str(tmp_path / "does-not-exist.yaml"))
 
         assert config.pixi_path == "pixi"
-        assert config.transport == "process"
         assert config.local_runtime == "disabled"
 
     def test_unknown_key_fails(self, tmp_path):
@@ -59,54 +58,6 @@ class TestLoadConfigEnvOverridesYaml:
         config = load_config()
 
         assert config.pixi_path == "from-yaml"
-
-
-class TestLauncherConfigSSHRequirement:
-    def test_transport_ssh_without_ssh_settings_fails(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
-        monkeypatch.delenv("SNAKEDISPATCH_SSH__HOST", raising=False)
-        monkeypatch.delenv("SNAKEDISPATCH_SSH__USER", raising=False)
-
-        with pytest.raises(ValidationError):
-            LauncherConfig()
-
-    def test_transport_ssh_with_nested_env_succeeds(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__HOST", "hpc.example.com")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__USER", "alice")
-
-        config = LauncherConfig()
-
-        assert config.ssh is not None
-        assert config.ssh.host == "hpc.example.com"
-        assert config.ssh.user == "alice"
-
-    def test_process_transport_default(self, monkeypatch):
-        monkeypatch.delenv("SNAKEDISPATCH_TRANSPORT", raising=False)
-
-        config = LauncherConfig()
-
-        assert config.transport == "process"
-        assert config.ssh is None
-
-    def test_ssh_transport_requires_local_runtime_disabled(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__HOST", "hpc.example.com")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__USER", "alice")
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "unsafe-process")
-
-        with pytest.raises(ValidationError, match="local_runtime must be 'disabled'"):
-            LauncherConfig()
-
-    def test_ssh_transport_with_local_runtime_disabled_passes(self, monkeypatch):
-        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__HOST", "hpc.example.com")
-        monkeypatch.setenv("SNAKEDISPATCH_SSH__USER", "alice")
-        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "disabled")
-
-        config = LauncherConfig()
-
-        assert config.local_runtime == "disabled"
 
 
 class TestLocalRuntime:
@@ -147,13 +98,19 @@ class TestLocalRuntime:
         with pytest.raises(ValidationError):
             LauncherConfig()
 
+    def test_slurm_is_rejected_as_a_local_runtime(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "slurm")
 
-class TestTransportLiteral:
+        with pytest.raises(ValidationError):
+            LauncherConfig()
+
+
+class TestTransportKeyRejected:
     def test_local_transport_value_fails_validation(self, tmp_path):
         config_path = tmp_path / "config.yaml"
-        config_path.write_text("transport: local\n")
+        config_path.write_text("transport: process\n")
 
-        with pytest.raises(ValueError, match="process"):
+        with pytest.raises(ValueError, match="Unknown"):
             load_config(str(config_path))
 
 

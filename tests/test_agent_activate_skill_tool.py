@@ -27,7 +27,7 @@ async def deps():
 async def test_activate_skill_tool_available_without_project_or_skill(
     deps: TurnDeps,
 ) -> None:
-    """Unlike create_workspace/list_workflow_configs/run_config, this reaches
+    """Unlike clone_workflow/list_workflow_configs/run_config, this reaches
     the back channel with no project dependency, so it is never hidden."""
     assert "activate_skill" in await tool_names(deps)
 

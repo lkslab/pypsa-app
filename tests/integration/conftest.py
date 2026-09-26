@@ -192,15 +192,15 @@ def project(api: httpx.Client) -> Iterator[dict[str, Any]]:
         pass
 
 
-def ensure_workspace(api: httpx.Client, project: dict[str, Any]) -> None:
-    """Create the project's workspace and poll until it is ready.
+def ensure_workflow(api: httpx.Client, project: dict[str, Any]) -> None:
+    """Clone the project's workflow and poll until it is ready.
 
-    A project needs a materialized workspace before its first run. The fixture
+    A project needs a workflow checkout before its first run. The fixture
     repo is served locally by the gitserver container, so the clone is fast
     even though the endpoint queues it as a background flow.
     """
     response = api.post(
-        f"/api/v1/projects/{project['id']}/workspace",
+        f"/api/v1/projects/{project['id']}/workflow",
         json={"workflow": FIXTURE_WORKFLOW_URL},
     )
     assert response.status_code == 202, response.text
@@ -208,17 +208,22 @@ def ensure_workspace(api: httpx.Client, project: dict[str, Any]) -> None:
     deadline = time.monotonic() + 60.0
     status = "<never fetched>"
     while time.monotonic() < deadline:
-        response = api.get(f"/api/v1/projects/{project['id']}/workspace")
+        response = api.get(f"/api/v1/projects/{project['id']}/workflow")
         if response.status_code != 200:
             pytest.fail(
-                f"GET /api/v1/projects/{project['id']}/workspace answered "
+                f"GET /api/v1/projects/{project['id']}/workflow answered "
                 f"{response.status_code}: {response.text[:500]}"
             )
-        status = response.json()["status"]
+        body = response.json()
+        status = body["status"]
         if status == "ready":
             return
+        if status == "failed":
+            pytest.fail(
+                f"project {project['id']} workflow clone failed: {body.get('error')}"
+            )
         time.sleep(POLL_INTERVAL)
-    pytest.fail(f"project {project['id']} workspace was still {status!r} after 60s")
+    pytest.fail(f"project {project['id']} workflow was still {status!r} after 60s")
 
 
 def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) -> str:
@@ -254,16 +259,39 @@ RUN_TIMEOUT = 600.0
 
 @pytest.fixture(scope="session")
 def local_backend_id(api: httpx.Client) -> str:
-    """The id of the `local` snakedispatch backend every run in the suite uses."""
+    """The id of the `launcher` snakedispatch backend every run in the suite uses."""
     response = api.get("/api/v1/runs/backends")
     assert response.status_code == 200, response.text
     backends = response.json()
-    local = next((b for b in backends if b["name"] == "local"), None)
+    local = next((b for b in backends if b["name"] == "launcher"), None)
     assert local is not None, (
-        f"no backend named 'local' among {[b['name'] for b in backends]}; "
-        "check SNAKEDISPATCH_BACKENDS in compose/compose.test.yaml"
+        f"no backend named 'launcher' among {[b['name'] for b in backends]}; "
+        "check compose/backends.yaml"
     )
     return str(local["id"])
+
+
+@pytest.fixture(scope="session")
+def slurm_backend_id(api: httpx.Client) -> str:
+    """The id of the `slurm` snakedispatch backend, present only behind `SLURM_STACK=1`.
+
+    A no-op skip when the stack under test was booted without it (a plain
+    `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says that
+    absence is itself a failure, mirroring `sandboxed_stack`'s shape and the
+    `Integration (KVM)` job's use of `PYPSA_APP_TEST_REQUIRE_SANDBOX`.
+    """
+    response = api.get("/api/v1/runs/backends")
+    assert response.status_code == 200, response.text
+    backends = response.json()
+    slurm = next((b for b in backends if b["name"] == "slurm"), None)
+    if slurm is None:
+        if os.environ.get("PYPSA_APP_TEST_REQUIRE_SLURM") == "1":
+            pytest.fail("stack has no slurm backend")
+        pytest.skip(
+            "stack has no slurm backend; "
+            "set PYPSA_APP_TEST_REQUIRE_SLURM=1 to require it"
+        )
+    return str(slurm["id"])
 
 
 def submit_run(
@@ -274,8 +302,8 @@ def submit_run(
 ) -> dict[str, Any]:
     """Submit a run of the fixture workflow and return the created run.
 
-    No `workflow` here, the project's workspace pins it, so `ensure_workspace`
-    must have run first.
+    No `workflow` here, the project's checkout already carries it, so
+    `ensure_workflow` must have run first.
     """
     response = api.post(
         "/api/v1/runs/",

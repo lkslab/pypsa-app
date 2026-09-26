@@ -20,7 +20,7 @@ const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const RUN_ID = "22222222-2222-2222-2222-222222222222"
 const WORKDIR = `/api/v1/projects/${PROJECT_ID}/workdir`
 const PROMOTE = `/api/v1/projects/${PROJECT_ID}/promote`
-const WORKSPACE = `/api/v1/projects/${PROJECT_ID}/workspace`
+const WORKFLOW = `/api/v1/projects/${PROJECT_ID}/workflow`
 
 let http: FetchStub
 
@@ -37,7 +37,7 @@ const dirRequests = (path: string) =>
   http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
 
 const mount = (
-  props: { live?: boolean; runId?: string; openDiff?: (path: string) => void; canPromote?: boolean } = {},
+  props: { live?: boolean; runId?: string; canPromote?: boolean } = {},
 ) => {
   const client = testQueryClient()
   const Wrapper = wrapper(client)
@@ -226,28 +226,6 @@ describe("WorkdirTree", () => {
     expect(screen.getByText("broken")).toBeInTheDocument()
   })
 
-  it("offers the diff action on listed files and fires openDiff with the path", async () => {
-    routeDirs({
-      "": [
-        { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
-        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
-      ],
-    })
-    const openDiff = vi.fn()
-    mount({ openDiff })
-    await screen.findByText("config.yaml")
-
-    const netRow = screen.getByTitle("base.nc")
-    await userEvent.click(within(netRow).getByRole("button", { name: /actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /open diff/i })).toBeInTheDocument()
-    await userEvent.keyboard("{Escape}")
-
-    const row = screen.getByTitle("config.yaml")
-    await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /open diff/i }))
-    expect(openDiff).toHaveBeenCalledWith("config.yaml")
-  })
-
   it("shows an empty state for a project with no files", async () => {
     routeDirs({ "": [] })
     mount()
@@ -276,7 +254,7 @@ describe("WorkdirTree", () => {
 
   it("names a failed clone, with its reason, instead of an empty tree", async () => {
     routeDirs({ "": [] })
-    http.route(WORKSPACE, {
+    http.route(WORKFLOW, {
       status: "failed",
       workflow_url: null,
       error: "fatal: could not read Username for 'https://github.com'",
@@ -288,9 +266,9 @@ describe("WorkdirTree", () => {
     expect(screen.queryByText(/no files yet/i)).not.toBeInTheDocument()
   })
 
-  it("says the workflow is being cloned while the workspace is pending", async () => {
+  it("says the workflow is being cloned while the clone is in flight", async () => {
     routeDirs({ "": [] })
-    http.route(WORKSPACE, { status: "pending", workflow_url: "https://example.com/wf.git" })
+    http.route(WORKFLOW, { status: "cloning", workflow_url: "https://example.com/wf.git" })
     mount()
     expect(await screen.findByText(/cloning the workflow/i)).toBeInTheDocument()
   })

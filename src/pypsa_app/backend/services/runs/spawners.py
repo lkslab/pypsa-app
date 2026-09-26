@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # agent package from the backend is not one of the two sanctioned exceptions
 # (see CLAUDE.md), so the app carries its own copy of this vocabulary, the
 # same way `Settings.agent_exec_runtime` already does.
-Runtime = Literal["microvm", "disabled", "unsafe-process"]
+Runtime = Literal["microvm", "disabled", "unsafe-process", "slurm"]
 
 __all__ = [
     "SpawnerHealth",
@@ -161,9 +161,10 @@ def verify_launcher_runtimes(settings: Settings, registry: "BackendRegistry") ->
     logging INFO/WARNING, immediately followed by this function's own probe
     for the capacity check — so this now owns both, probing each backend once.
 
-    No-op in local mode (there are no compute backends to ask) and when the
-    registry holds none. Unreachable only warns, the same deployment-fact
-    treatment `verify_agent_runtime` gives an agent that isn't up yet. Only a
+    No-op in local mode (local runs execute in-process, so there is no
+    capacity check to run there) and when the registry holds none.
+    Unreachable only warns, the same deployment-fact treatment
+    `verify_agent_runtime` gives an agent that isn't up yet. Only a
     `microvm` backend is checked for capacity; every other reported runtime
     only gets the reachability/status logging above.
     """

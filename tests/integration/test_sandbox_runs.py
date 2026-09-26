@@ -22,7 +22,7 @@ import httpx
 from tests.integration.conftest import (
     RUN_TIMEOUT,
     TERMINAL,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     submit_run,
 )
@@ -68,7 +68,7 @@ def test_network_probe_reaches_only_the_public_control(
     labelled URL, each writing exactly one `<label> reachable`/`<label>
     refused` line.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/network-probe.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -108,7 +108,7 @@ def test_cancel_right_after_launch_does_not_leak_a_run_vm(
     second run tries to launch, which would turn up here as that run failing
     to reach `COMPLETED`, not as an assertion on the launcher's internals.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
 
     cancelled = api.post(f"/api/v1/runs/{run['id']}/cancel")
@@ -145,8 +145,8 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
     Both runs clone the same fixture workflow, so they contend for the same
     pixi environment cache and the launcher's between-workflow output cache
     (`build_shared`'s `results/shared.txt`). Neither run should block, corrupt
-    the other's env, or duplicate the shared cache entry. Each run's own log
-    carries at least one of the two cache outcomes for that file.
+    the other's env, or duplicate the shared cache entry. Each run's own jobs
+    payload reports one of the two cache outcomes for that rule.
     """
     projects: list[dict[str, Any]] = []
     try:
@@ -159,19 +159,21 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
 
         runs = []
         for proj in projects:
-            ensure_workspace(api, proj)
+            ensure_workflow(api, proj)
             runs.append(submit_run(api, proj, local_backend_id, "config/config.yaml"))
 
         for proj, run in zip(projects, runs, strict=True):
             _assert_run_completed_with_matching_job_counts(api, run["id"])
 
-            logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
-            assert logs.status_code == 200, logs.text
-            has_symlink = (
-                "Symlinking output file results/shared.txt from cache." in logs.text
-            )
-            has_store = "Moving output file results/shared.txt to cache." in logs.text
-            assert has_symlink or has_store, logs.text[-2000:]
+            jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
+            assert jobs.status_code == 200, jobs.text
+            jobs_body = jobs.json()
+            build_shared_jobs = [
+                j for j in jobs_body["jobs"] if j["rule"] == "build_shared"
+            ]
+            assert build_shared_jobs, jobs_body
+            for job in build_shared_jobs:
+                assert job["cache"] in {"HIT", "STORED"}, jobs_body
 
             content = api.get(
                 f"/api/v1/projects/{proj['id']}/workdir/results/output.txt",

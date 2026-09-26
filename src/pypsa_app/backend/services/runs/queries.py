@@ -77,7 +77,6 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
         "completed_at": run.completed_at,
         "workflow": run.workflow,
         "configfile": run.configfile,
-        "git_ref": run.git_ref,
         "git_sha": run.git_sha,
         "git_dirty": run.git_dirty,
         "total_job_count": run.total_job_count,
@@ -108,12 +107,14 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         monitored=monitored,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
+        pull=run.pull,
         callback_url=run.callback_url,
         networks=[RunNetworkSummary.model_validate(n) for n in run.networks],
         error=run.error,
         failed_job=(
             RunJobFailure.model_validate(failed_job) if failed_job is not None else None
         ),
+        skipped_paths=run.skipped_paths,
     )
 
 
@@ -121,7 +122,6 @@ def _build_run_field_map(db: Session) -> FieldMap:
     return {
         "status": FieldSpec(Run.status, enum_coercer(RunStatus)),
         "workflow": FieldSpec(Run.workflow, str),
-        "git_ref": FieldSpec(Run.git_ref, str),
         "configfile": FieldSpec(Run.configfile, str),
         "backend": FieldSpec(
             Run.backend_id, name_to_id(db, SnakedispatchBackend, "name", "backend")
@@ -154,7 +154,6 @@ def _run_filter_options(
         # Declaration order, not alphabetical: it is the run lifecycle.
         "statuses": [s for s in RunStatus if s in present_statuses],
         "workflows": distinct(Run.workflow),
-        "git_refs": distinct(Run.git_ref),
         "configfiles": distinct(Run.configfile),
         "backends": (
             db.scalars(

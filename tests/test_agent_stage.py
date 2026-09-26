@@ -18,13 +18,15 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.referee.specs import specs_scaffold
-from pypsa_app.backend.services.agent import turns
+from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm, turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     submission_file_relpath,
 )
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_referee_specs import GOOD_SPECS
 
 
@@ -181,6 +183,10 @@ def test_build_payload_stage_follows_the_bundle_run(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    llm._discovery_cache.clear()
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
+    seed_agent_models(db, "default-model")
     user = _user(db)
     project, session = _session(db, user)
     _run(db, user, project, session)

@@ -25,20 +25,22 @@ import {
 import { useNetwork, useProjectFigure, useProjectFigureMeta } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
-import { chartHeight, type WidthClass } from "./chart-heights"
+import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
 
 /** The frame's error/empty slot, in either of its two tones, `error` for
  * something actually wrong (load failed), `muted` for the merely-not-there
  * 404 placeholder. Shared with `PlotChart`'s own render-error slot and
  * `FigureNodeView`'s id/project checks, which render the same tones for a
- * directive-level problem this component never sees. */
+ * directive-level problem this component never sees. `height: "aspect"` sizes
+ * off `CHART_ASPECT_CLASSES` instead of a pixel height, for a caller mounting
+ * with `sizing: "aspect"`. */
 export function Placeholder({
   height,
   tone,
   children,
 }: {
-  height: number
+  height: number | "aspect"
   tone: "error" | "muted"
   children: ReactNode
 }) {
@@ -49,8 +51,9 @@ export function Placeholder({
         tone === "error"
           ? "border border-destructive/30 bg-destructive/5 text-destructive"
           : "border border-dashed border-border bg-muted/30 text-muted-foreground",
+        height === "aspect" && CHART_ASPECT_CLASSES,
       )}
-      style={{ height }}
+      style={height === "aspect" ? undefined : { height }}
     >
       {children}
     </div>
@@ -65,6 +68,7 @@ export function FigureChart({
   stacked,
   selected,
   editable,
+  sizing,
   onFrameChange,
   onChart,
 }: {
@@ -75,6 +79,10 @@ export function FigureChart({
   stacked: boolean
   selected: boolean
   editable: boolean
+  /** `"aspect"` sizes the canvas and placeholders off `CHART_ASPECT_CLASSES`
+   * instead of `chartHeight(width, stacked)`, `width`/`stacked` are then
+   * ignored for height. */
+  sizing?: "aspect"
   onFrameChange?: (patch: Partial<ChartFrameAttrs>) => void
   onChart?: (chart: ECharts | null, option: EChartsOption | null, data: FigureSpec | undefined) => void
 }) {
@@ -115,11 +123,16 @@ export function FigureChart({
   }, [spec, style, slotWidth])
   // A bundle that declares its own height (every template figure does: a
   // sankey grows with its node count, a bar chart with its categories) draws
-  // at it, the way the chat's session figure card does; only a bundle without
-  // one takes the report's fixed height for its width class. Plus the rows the
-  // bottom legend wraps into either way.
+  // at it, plus the rows the bottom legend wraps into. Only a bundle without
+  // one takes the caller's sizing: the aspect box (the chat) or the report's
+  // fixed height for its width class.
   const ownHeight = typeof spec?.height === "number" ? spec.height : null
-  const height = (ownHeight ?? chartHeight(width, stacked)) + legendExtra
+  const height: number | "aspect" =
+    ownHeight !== null
+      ? ownHeight + legendExtra
+      : sizing === "aspect"
+        ? "aspect"
+        : chartHeight(width, stacked) + legendExtra
   // A non-404 meta.json failure is folded into the same slot figure.json's own failure uses,
   // rather than silently rendering with empty defaults, a 404 there is not one (a bundle
   // created before phase 3 wrote meta.json for real, same non-retried "definitive none" as
@@ -149,11 +162,20 @@ export function FigureChart({
       editable={editable}
       onFrameChange={(patch) => onFrameChange?.(patch)}
     >
-      {query.isPending && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
+      {query.isPending && (
+        <div
+          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && CHART_ASPECT_CLASSES)}
+          style={height === "aspect" ? undefined : { height }}
+        />
+      )}
       {notFound && <Placeholder height={height} tone="muted">This figure is unavailable.</Placeholder>}
       {loadFailed && <Placeholder height={height} tone="error">Could not load this figure.</Placeholder>}
       {!loadFailed && boundOption && (
-        <div ref={slotRef} style={{ height }}>
+        <div
+          ref={slotRef}
+          className={cn(height === "aspect" && CHART_ASPECT_CLASSES)}
+          style={height === "aspect" ? undefined : { height }}
+        >
           <EChart option={boundOption} onInit={setChart} />
         </div>
       )}

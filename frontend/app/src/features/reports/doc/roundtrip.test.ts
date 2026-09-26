@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
+import { ENTITY_REF_NAME } from "./entity-ref-node"
 import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
@@ -145,6 +146,92 @@ describe("figure directive", () => {
       "",
       `::figure{id="${"a".repeat(32)}" title="" subtitle="" caption="Winter week."}`,
     ].join("\n")
+    expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("entity references", () => {
+  const RUN_ID = "11111111-1111-4111-8111-111111111111"
+  const NETWORK_ID = "22222222-2222-4222-8222-222222222222"
+  const REPORT_ID = "33333333-3333-4333-8333-333333333333"
+
+  /** The `entityRef` nodes in a parsed document, for asserting a directive stayed literal
+   *  text instead of becoming a node. */
+  function entityRefNodes(md: string): unknown[] {
+    const editor = newReportEditor({ content: md, editable: true })
+    const nodes: unknown[] = []
+    editor.state.doc.descendants(node => {
+      if (node.type.name === ENTITY_REF_NAME) nodes.push(node)
+    })
+    editor.destroy()
+    return nodes
+  }
+
+  it("round trips a run reference inline", () => {
+    const md = `Capacities from :run{id="${RUN_ID}"} on the grid.`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a network reference inline", () => {
+    const md = `See :network{id="${NETWORK_ID}"} for details.`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a report reference inline", () => {
+    const md = `Based on :report{id="${REPORT_ID}"}.`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips two references in one paragraph", () => {
+    const md = `Compare :run{id="${RUN_ID}"} against :run{id="${NETWORK_ID}"}.`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a reference inside a bullet", () => {
+    const md = `- See :run{id="${RUN_ID}"} for the numbers.`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("leaves an id-less run reference as literal text", () => {
+    const md = ":run{}"
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("leaves an unrecognized single-colon directive as literal text", () => {
+    const md = ':task{id="x"}'
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("leaves an unquoted id attribute as literal text", () => {
+    const md = `:run{id=${RUN_ID}}`
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("leaves a reference carrying an extra attribute as literal text", () => {
+    const md = `:run{label="x" id="${RUN_ID}"}`
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("leaves a reference inside a code span literal", () => {
+    const md = '`:run{id="x"}`'
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("still parses a plot directive line, not swallowed by the inline tokenizer", () => {
+    const md = '::plot{kind="capacity" network="base"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  /** Regression: `renderMarkdown` must emit the id verbatim, not through `formatAttrs`,
+   *  whose escaping (meant for the brace-attrs directive grammar) would turn the literal
+   *  backslash into `\\` and break the round trip. */
+  it("round trips an id containing a literal backslash byte-identically", () => {
+    const md = ':run{id="a\\b"}'
     expect(roundtrip(md)).toBe(md)
   })
 })

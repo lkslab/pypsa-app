@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react"
-import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { useState, type FormEvent } from "react";
+import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -9,19 +9,22 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
-import { Dropzone } from "@/components/ui/dropzone"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useImportNetwork, useNetwork, useUpdateNetwork } from "@/lib/api/queries"
-import { useAuth } from "@/stores/auth"
-import { revealTasks } from "@/stores/shell"
-import { RegisterFromDisk } from "./RegisterFromDisk"
+} from "@/components/ui/dialog";
+import { Dropzone } from "@/components/ui/dropzone";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  useImportNetwork,
+  useNetwork,
+  useUpdateNetwork,
+} from "@/lib/api/queries";
+import { useAuth } from "@/stores/auth";
+import { RegisterFromDisk } from "./RegisterFromDisk";
 
 interface DialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
 /**
@@ -39,32 +42,31 @@ export function UploadNetworkDialog({
   initialFile,
   projectId,
 }: DialogProps & { initialFile?: File; projectId?: string }) {
-  const { deploymentMode } = useAuth()
-  const isLocal = deploymentMode === "local"
-  const [url, setUrl] = useState("")
-  const [file, setFile] = useState<File | null>(initialFile ?? null)
-  const importNetwork = useImportNetwork()
+  const { deploymentMode } = useAuth();
+  const isLocal = deploymentMode === "local";
+  const [url, setUrl] = useState("");
+  const [file, setFile] = useState<File | null>(initialFile ?? null);
+  const importNetwork = useImportNetwork();
 
   /**
-   * An import runs for minutes, so the dialog gets out of the way at once and
-   * the tasks tool carries the progress. The mutation's own callbacks report the
-   * outcome, so nothing is lost by unmounting here.
+   * An import runs for minutes, so the dialog gets out of the way at once. The
+   * mutation's own callbacks report the outcome, so nothing is lost by
+   * unmounting here.
    */
   const start = (source: { file: File } | { url: string }) => {
-    revealTasks()
-    importNetwork.mutate({ ...source, projectId })
-    onOpenChange(false)
-  }
+    importNetwork.mutate({ ...source, projectId });
+    onOpenChange(false);
+  };
 
   const submitFile = (e: FormEvent) => {
-    e.preventDefault()
-    if (file) start({ file })
-  }
+    e.preventDefault();
+    if (file) start({ file });
+  };
 
   const submitUrl = (e: FormEvent) => {
-    e.preventDefault()
-    if (url.trim()) start({ url: url.trim() })
-  }
+    e.preventDefault();
+    if (url.trim()) start({ url: url.trim() });
+  };
 
   const urlForm = (
     <form onSubmit={submitUrl} className="flex flex-col gap-3">
@@ -79,7 +81,11 @@ export function UploadNetworkDialog({
           onChange={(e) => setUrl(e.target.value)}
         />
         {/* Local mode has no sharing to speak of. */}
-        {!isLocal && <FieldDescription>Uploads are private until you share them.</FieldDescription>}
+        {!isLocal && (
+          <FieldDescription>
+            Uploads are private until you share them.
+          </FieldDescription>
+        )}
       </Field>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" className="min-w-24" />}>
@@ -90,7 +96,7 @@ export function UploadNetworkDialog({
         </Button>
       </DialogFooter>
     </form>
-  )
+  );
 
   const localTabs = (
     <Tabs defaultValue="disk" className="flex min-h-0 flex-1 flex-col">
@@ -106,30 +112,42 @@ export function UploadNetworkDialog({
       </TabsList>
       <TabsContent
         value="disk"
-        className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border"
+        className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        {/* Registration is synchronous and offline, so unlike an import the
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
+          {/* Registration is synchronous and offline, so unlike an import the
             tab waits for every file's answer before the dialog closes. */}
-        <RegisterFromDisk
-          projectId={projectId}
-          onClose={() => onOpenChange(false)}
-          cancel={
-            <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-          }
-        />
+          <RegisterFromDisk
+            projectId={projectId}
+            onClose={() => onOpenChange(false)}
+            cancel={
+              <DialogClose
+                render={
+                  <Button variant="outline" size="sm" className="min-w-24" />
+                }
+              >
+                Cancel
+              </DialogClose>
+            }
+          />
+        </div>
       </TabsContent>
       <TabsContent value="url" className="mt-4">
         {urlForm}
       </TabsContent>
     </Tabs>
-  )
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* The picker needs height to browse in; the upload form does not. */}
-      <DialogContent className={isLocal ? "md:max-w-2xl h-viewport-85 md:h-viewport-80 flex flex-col" : undefined}>
+      <DialogContent
+        className={
+          isLocal
+            ? "md:max-w-2xl h-viewport-85 md:h-viewport-80 flex flex-col"
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle>Import network</DialogTitle>
           <DialogDescription>
@@ -156,12 +174,21 @@ export function UploadNetworkDialog({
               <form onSubmit={submitFile} className="flex flex-col gap-3">
                 <Field>
                   <FieldLabel>Network file (.nc, .h5, .xlsx)</FieldLabel>
-                  <Dropzone accept=".nc,.h5,.xlsx" onFiles={(files) => setFile(files[0] ?? null)} />
-                  {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
+                  <Dropzone
+                    accept=".nc,.h5,.xlsx"
+                    onFiles={(files) => setFile(files[0] ?? null)}
+                  />
+                  {file && (
+                    <FieldDescription>Selected {file.name}.</FieldDescription>
+                  )}
+                  <FieldDescription>
+                    Uploads are private until you share them.
+                  </FieldDescription>
                 </Field>
                 <DialogFooter>
-                  <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+                  <DialogClose
+                    render={<Button variant="outline" className="min-w-24" />}
+                  >
                     Cancel
                   </DialogClose>
                   {/* Enabled with nothing chosen, the click used to be a silent
@@ -179,7 +206,7 @@ export function UploadNetworkDialog({
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -193,9 +220,9 @@ export function RenameNetworkDialog({
   open,
   onOpenChange,
 }: DialogProps & { id: string; name: string | null }) {
-  const [name, setName] = useState(initial ?? "")
-  const { data: network } = useNetwork(id)
-  const update = useUpdateNetwork()
+  const [name, setName] = useState(initial ?? "");
+  const { data: network } = useNetwork(id);
+  const update = useUpdateNetwork();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -205,12 +232,12 @@ export function RenameNetworkDialog({
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            e.preventDefault()
+            e.preventDefault();
             // The mutation owns the toast, so renaming from anywhere says the same thing.
             update.mutate(
               { id, name: name || null },
               { onSuccess: () => onOpenChange(false) },
-            )
+            );
           }}
           className="flex flex-col gap-4"
         >
@@ -223,13 +250,23 @@ export function RenameNetworkDialog({
               onChange={(e) => setName(e.target.value)}
               placeholder={network?.filename}
             />
-            {network && <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>}
+            {network && (
+              <FieldDescription>
+                Leave blank to show the filename, {network.filename}.
+              </FieldDescription>
+            )}
           </Field>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+            <DialogClose
+              render={<Button variant="outline" className="min-w-24" />}
+            >
               Cancel
             </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={update.isPending}>
+            <Button
+              type="submit"
+              className="min-w-24"
+              disabled={update.isPending}
+            >
               {update.isPending && <Loader2 className="size-4 animate-spin" />}
               Save
             </Button>
@@ -237,5 +274,5 @@ export function RenameNetworkDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

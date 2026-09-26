@@ -28,7 +28,6 @@ function ControlledTimeStrip({
         onChangeSpy(sel)
       }}
       onCommit={onCommitSpy}
-      locked={false}
     />
   )
 }
@@ -58,22 +57,13 @@ describe("TimeStrip", () => {
     vi.useRealTimers()
   })
 
-  it("locked renders the hint and no slider, even with axis null", () => {
-    render(
-      <TimeStrip axis={null} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} locked />,
-    )
-    expect(screen.getByText("Time needs a solve. The chosen source draws dispatch results.")).toBeInTheDocument()
-    expect(screen.queryByRole("slider")).not.toBeInTheDocument()
-  })
-
-  it("renders nothing when axis is null and not locked", () => {
+  it("renders nothing when axis is null", () => {
     const { container } = render(
       <TimeStrip
         axis={null}
         value={{ step: "D", index: 0 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(container.firstChild).toBeNull()
@@ -84,10 +74,10 @@ describe("TimeStrip", () => {
     Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 240 })
     try {
       const { container, rerender } = render(
-        <TimeStrip axis={null} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} locked={false} />,
+        <TimeStrip axis={null} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} />,
       )
       rerender(
-        <TimeStrip axis={axis} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} locked={false} />,
+        <TimeStrip axis={axis} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} />,
       )
       expect(container.querySelector('[data-slot="time-track"]')?.getAttribute("width")).toBe("240")
     } finally {
@@ -104,7 +94,6 @@ describe("TimeStrip", () => {
         value={{ step: "all", index: 0 }}
         onChange={onChange}
         onCommit={onCommit}
-        locked={false}
       />,
     )
     await userEvent.click(screen.getByRole("button", { name: "Day" }))
@@ -120,7 +109,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 0 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(container.querySelectorAll('[data-tick="bucket"]')).toHaveLength(10)
@@ -133,7 +121,6 @@ describe("TimeStrip", () => {
         value={{ step: "snapshot", index: 0 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(container.querySelector('[data-band="snapshot"]')).not.toBeNull()
@@ -146,7 +133,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 3 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(screen.getByText("4 Jan 2024")).toBeInTheDocument()
@@ -160,7 +146,6 @@ describe("TimeStrip", () => {
         value={{ step: "all", index: 0 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(screen.queryByText(/^1 \/ /)).not.toBeInTheDocument()
@@ -175,7 +160,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 3 }}
         onChange={onChange}
         onCommit={onCommit}
-        locked={false}
       />,
     )
     const input = screen.getByRole("slider")
@@ -195,7 +179,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 3 }}
         onChange={onChange}
         onCommit={onCommit}
-        locked={false}
       />,
     )
     const input = screen.getByRole("slider")
@@ -214,7 +197,6 @@ describe("TimeStrip", () => {
         value={{ step: "all", index: 0 }}
         onChange={vi.fn()}
         onCommit={vi.fn()}
-        locked={false}
       />,
     )
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled()
@@ -231,7 +213,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 8 }}
         onChange={onChange}
         onCommit={onCommit}
-        locked={false}
       />,
     )
 
@@ -288,7 +269,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 0 }}
         onChange={onChange}
         onCommit={onCommit}
-        locked={false}
       />,
     )
 
@@ -302,7 +282,6 @@ describe("TimeStrip", () => {
         value={{ step: "D", index: 0 }}
         onChange={(sel) => onChange(sel)}
         onCommit={(sel) => onCommit(sel)}
-        locked={false}
       />,
     )
 

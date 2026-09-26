@@ -6,7 +6,7 @@ restoring instance's own user takes the project), record paths become
 scenario-relative, a turn still `streaming` is written as `interrupted` (what
 `services.agent.resume` would do at the next boot), an `armed` monitor is
 left out (its flow run will not exist in the new process), and the workflow
-checkout is recorded as url, ref and sha rather than copied. Row ids another
+checkout is recorded as url and sha rather than copied. Row ids another
 scenario already holds (one built by restoring that scenario and driving it
 on) are written as new ones, since a restore replaces the project of the same
 id and the rest would collide, so the two could never be served side by side.
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 # Columns that describe where a project sits on this machine or who owns it,
 # both decided again at restore.
 PROJECT_EXCLUDED = frozenset(
-    {"path", "workflow_sha", "workspace_error", "is_personal", "instance_visible"}
+    {"path", "workflow_sha", "is_personal", "instance_visible"}
 )
 PROJECT_NAME_PREFIX = "Scenario: "
 NETWORK_EXCLUDED = frozenset({"source_run_id"})

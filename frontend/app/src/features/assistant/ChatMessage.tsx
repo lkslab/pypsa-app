@@ -1,26 +1,39 @@
 import { format } from "date-fns"
-import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
+import {
+  Bot,
+  Check,
+  CircleStop,
+  Copy,
+  Download,
+  ExternalLink,
+  Info,
+  RotateCw,
+  TriangleAlert,
+  Unplug,
+  Workflow,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router"
-import { Message, MessageContent } from "@/components/ai-elements/message"
-import { Reasoning } from "@/components/ai-elements/reasoning"
-import { Response } from "@/components/ai-elements/response"
-import { Shimmer } from "@/components/ai-elements/shimmer"
-import { ToolsUsed, type ToolCallView, type ToolState } from "@/components/ai-elements/tool"
+import { Message, MessageContent } from "./ai-elements/message"
+import { Reasoning } from "./ai-elements/reasoning"
+import { Response } from "./ai-elements/response"
+import { Shimmer } from "./ai-elements/shimmer"
+import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
-import { projectPath } from "@/lib/open"
+import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { ChartPartCard } from "./ChartPartCard"
+import { ChatChart } from "./ChatChart"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { FigureCard } from "./FigureCard"
 import { FieldLines, OutputCard } from "./OutputCard"
@@ -87,6 +100,7 @@ function AssistantMessage({
   const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view, activeProjectId, openSubagent)
+  const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
 
   return (
     <Message from="assistant">
@@ -113,7 +127,14 @@ function AssistantMessage({
             return (
               <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
             )
-          return <PartView key={i} part={part} sessionId={view.sessionId} />
+          return (
+            <PartView
+              key={i}
+              part={part}
+              sessionId={view.sessionId}
+              hideTrailing={view.status === "streaming" && i === lastTextIndex}
+            />
+          )
         })}
         {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
@@ -300,9 +321,9 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
         <IconButton
           label={copied ? "Copied" : "Copy"}
           type="button"
+          variant="muted"
           size="icon-xs"
           onClick={copy}
-          className="text-muted-foreground"
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>
@@ -330,79 +351,82 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   )
 }
 
-/** Text, report links, run chips and figures. Tool calls are grouped a level up. */
+/** Text, change cards and figures. Tool calls are grouped a level up. */
 function PartView({
   part,
   sessionId,
+  hideTrailing,
 }: {
   part: Exclude<MessagePart, { type: "tool-call" }>
   sessionId: string
+  /** While the turn is still streaming, hides a trailing fragment of the last text part
+   * that could still turn into a reference chip once more tokens arrive. */
+  hideTrailing?: boolean
 }) {
-  // Chat only renders inside a workspace, which is also the only place a report
-  // opens. Without a project there is nowhere to send the reader, so the name
-  // stands on its own rather than as a link that goes nowhere.
-  const projectId = useTabStore((s) => s.activeProjectId)
   switch (part.type) {
     case "text":
-      return <Response>{part.text}</Response>
-    case "run-ref":
-      return <RunChip runId={part.run_id} name={part.name} />
+      return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
     case "change-card":
       return <ChangeCard part={part} />
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
     case "plot":
     case "custom-figure":
-      return <ChartPartCard part={part} />
+      return <ChatChart part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
-    case "report-ref":
-      if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
-      return (
-        <Link
-          to={projectPath(projectId, { kind: "report", reportId: part.report_id })}
-          className="w-fit text-sm hover:underline"
-        >
-          {part.name}
-        </Link>
-      )
     default:
       return null
   }
 }
 
-/** A session figure a tool attached to the turn, a static `.png`/`.svg` file,
- * rendered inline, image media types only. A chat bubble can render one too
- * narrow to read, so it also links out to the full-size figure in a new tab. */
+/** A session figure a tool attached to the turn. A figure.json renders through `FigureCard`;
+ * any other file renders in the same `ChartFrame` chrome a report chart gets, an image as an
+ * `<img>`, anything else in a sandboxed iframe. A chat bubble
+ * can render one too narrow to read, so a hover pill styled like `ChartPill` also links out to
+ * the full-size figure and offers a download, both plain `IconButton`s since there is no
+ * ECharts instance backing this to drive `ChartPill` itself. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   if (part.media_type === "application/json") return <FigureCard sessionId={sessionId} part={part} />
 
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
   return (
-    <div className="flex flex-col gap-1">
-      {part.media_type.startsWith("image/") ? (
-        <a href={src} target="_blank" rel="noreferrer">
-          <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
-        </a>
-      ) : (
-        <iframe
-          src={src}
-          title={part.name}
-          sandbox="allow-scripts"
-          className="h-96 w-full rounded-md border border-border"
-        />
-      )}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {part.caption && <span>{part.caption}</span>}
-        <a
-          href={src}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-foreground"
+    <div className="group/chart relative">
+      <div
+        className={cn(CHART_PILL_ROOT_CLASSES, CHART_PILL_HOVER_REVEAL_CLASSES)}
+      >
+        <IconButton
+          label="Open"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full"
+          render={<a href={src} target="_blank" rel="noreferrer" />}
         >
-          Open
-        </a>
+          <ExternalLink />
+        </IconButton>
+        <IconButton
+          label="Download"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full"
+          render={<a href={src} download />}
+        >
+          <Download />
+        </IconButton>
       </div>
+      <ChartFrame
+        frame={{}}
+        defaults={{ title: part.name, caption: part.caption }}
+        selected={false}
+        editable={false}
+        onFrameChange={() => {}}
+      >
+        {part.media_type.startsWith("image/") ? (
+          <img src={src} alt={part.name} className="max-w-full" />
+        ) : (
+          <iframe src={src} title={part.name} sandbox="allow-scripts" className="h-96 w-full" />
+        )}
+      </ChartFrame>
     </div>
   )
 }

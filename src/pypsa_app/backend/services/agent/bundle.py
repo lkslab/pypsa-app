@@ -105,7 +105,10 @@ from pypsa_app.backend.services.projects.workdir import (
     submission_dir,
     submission_file_relpath,
 )
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.backend_registry import (
+    BackendRegistry,
+    is_local_backend,
+)
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -546,6 +549,7 @@ async def submit_bundle(
     user: User,
     session: AgentSession,
     project: Project,
+    registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
 ) -> SubmittedBundle:
     """Gate the session's bundle, stitch its overlay onto the checkout,
@@ -554,7 +558,7 @@ async def submit_bundle(
 
     The backend and workflow resolve like every other run
     (`resolve_run_target`: a registered project runs in place, a provisioned
-    one runs its pinned workflow), then the local-backend restriction bundle
+    one runs its cloned workflow), then the local-backend restriction bundle
     runs carry applies. The overlay is applied while no other run of the
     project is live (taking the previous submission's files off under a
     running snakemake would corrupt it) and, like the files, before the
@@ -563,7 +567,12 @@ async def submit_bundle(
     The git work runs off the event loop.
     """
     backend, workflow = resolve_run_target(
-        db, user=user, project=project, backend_id=backend_id, extra_files=None
+        db,
+        user=user,
+        project=project,
+        backend_id=backend_id,
+        extra_files=None,
+        registry=registry,
     )
     if not is_local_backend(backend):
         msg = "Bundle runs execute on the local backend only"

@@ -86,6 +86,41 @@ describe("EditProjectDialog", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("selects the name field's text on mount, so typing replaces it", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Untitled project 1" })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    const input = await screen.findByLabelText("Name")
+    await waitFor(() => expect(input).toHaveFocus())
+    await userEvent.keyboard("Nordics 2040")
+
+    expect(input).toHaveValue("Nordics 2040")
+  })
+
+  it("does not re-select the name field's text on a later focus, only the first", async () => {
+    const selectSpy = vi.spyOn(HTMLInputElement.prototype, "select")
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Nordics" })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    const input = await screen.findByLabelText("Name")
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(selectSpy).toHaveBeenCalledTimes(1)
+
+    // Tabbing to Description and back refocuses the name field - a naive
+    // select-on-every-focus would re-select the whole field here, so a stray
+    // keystroke would wipe it instead of inserting at the caret.
+    await userEvent.tab()
+    await userEvent.tab({ shift: true })
+    expect(input).toHaveFocus()
+    expect(selectSpy).toHaveBeenCalledTimes(1)
+
+    selectSpy.mockRestore()
+  })
+
   it("disables rename for a personal project", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)

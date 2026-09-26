@@ -4,7 +4,6 @@
   "name": "Scenario: Bob with figures",
   "description": "eur_mini imported, a long exchange with Bob, figures drawn, report not yet written",
   "workflow_url": null,
-  "workflow_ref": null,
   "created_at": "2026-09-25T14:04:21.188550",
   "updated_at": "2026-09-25T14:04:21.188557"
  },

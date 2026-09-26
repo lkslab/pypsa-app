@@ -31,7 +31,13 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
+from pypsa_app.backend.models import (
+    AgentModel,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+)
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX
 
@@ -156,7 +162,8 @@ def project(
     base_url, api_key, model = eval_model_env
     runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, base_url)
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, api_key)
-    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, model)
+    db.add(AgentModel(id=model, is_default=True))
+    db.commit()
 
     owner = db.scalar(select(User).where(User.username == "system"))
     assert owner is not None, "app_factory always seeds the 'system' admin"

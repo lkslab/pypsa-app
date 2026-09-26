@@ -6,7 +6,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
-import { Empty, ErrorState, InfoRow, Row } from "./list-rows"
+import { EmptyList, ErrorState, InfoRow, Row } from "./list-rows"
 
 describe("Row", () => {
   it("renders label, icon and trailing content", () => {
@@ -64,9 +64,9 @@ describe("ErrorState", () => {
   })
 })
 
-describe("Empty and InfoRow", () => {
+describe("EmptyList and InfoRow", () => {
   it("renders the empty message", () => {
-    render(<Empty>No networks yet.</Empty>)
+    render(<EmptyList>No networks yet.</EmptyList>)
     expect(screen.getByText("No networks yet.")).toBeInTheDocument()
   })
 

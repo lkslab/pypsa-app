@@ -83,7 +83,7 @@ export function Row({
   )
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
+export function EmptyList({ children }: { children: React.ReactNode }) {
   return <div className="px-5 py-2 text-panel text-muted-foreground">{children}</div>
 }
 
@@ -110,8 +110,7 @@ export function ErrorState({
           strands the view until the tab is closed and reopened. */}
       {onRetry && (
         <AlertDescription className="mt-1.5">
-          {/* Retrying is not destructive, so it opts out of the alert's red descendants. */}
-          <Button variant="outline" size="sm" className="text-foreground" onClick={onRetry}>
+          <Button variant="outline" size="sm" onClick={onRetry}>
             Try again
           </Button>
         </AlertDescription>

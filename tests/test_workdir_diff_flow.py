@@ -1,10 +1,11 @@
-"""Ground-truth pinning and lazy repair, end to end.
+"""Ground-truth pinning, end to end.
 
-The pin fills from the first run's git_sha and never moves, a run always
-executes whatever the project is pinned to (per-run ref switching was
-removed along with ``git_ref`` on ``RunCreate``), and ensure_ground_truth
-repairs a missing pin off the clone HEAD. The full lifecycle runs through the
-real run flow with the ComputeBackend faked so no real snakemake executes.
+The pin (``workflow_sha``) fills from ``clone_workflow`` when the checkout
+lands, or from the first run's git_sha for a checkout that appeared some
+other way. A run always executes whatever the project's checkout sits at
+(per-run ref switching was removed along with ``git_ref`` on ``RunCreate``).
+The full lifecycle runs through the real run flow with the ComputeBackend
+faked so no real snakemake executes.
 """
 
 from __future__ import annotations
@@ -21,20 +22,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.projects.workspace import (
-    WorkspaceRequestError,
-    clone_workspace,
-    ensure_ground_truth,
+from pypsa_app.backend.services.projects.workflow import (
+    WorkflowRequestError,
+    clone_workflow,
 )
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.compute import (
@@ -62,7 +61,7 @@ JSON = {"Accept": "application/json"}
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
-# --- workspace requirement and payload, against a fake compute backend ----
+# --- workflow requirement and payload, against a fake compute backend ----
 
 
 @pytest.fixture
@@ -70,10 +69,13 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
 
 
-def add_backend(db) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url="http://local.invalid")
+def add_backend(app: FastAPI, db) -> SnakedispatchBackend:
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
+    )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -93,32 +95,31 @@ def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
     )
 
 
-def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
+def _pin_project(project_id: str, sha: str) -> None:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         project.workflow_sha = sha
-        project.workflow_ref = ref
         db.commit()
 
 
-def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
+def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Per-run ref switching was removed along with ``git_ref`` on
-    ``RunCreate``: a run always executes whatever the project is pinned to.
-    A ``workflow_sha``/``workflow_ref`` pin alone (no ``workflow_url``, the
-    shape a repaired-but-never-cloned project can be in) still fails the
-    resolver's workspace check, same as an entirely unpinned project."""
-    add_backend(db)
+    ``RunCreate``. A run always executes whatever the project's checkout
+    sits at. A ``workflow_sha`` pin alone (no ``workflow_url``, the shape a
+    run-pinned-but-never-cloned project can be in) still fails the
+    resolver's workflow check, same as an entirely unpinned project."""
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
+    _pin_project(project_id, "abc123")
 
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409, res.text
-    assert res.json()["detail"] == "project has no workflow; create a workspace first"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
@@ -127,11 +128,11 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     """``git_ref`` is gone from ``RunCreate``: a body still carrying one (an
     older client, or one naming a ref that would have conflicted with the
     pin under the old guard) is ignored outright."""
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
+    _pin_project(project_id, "abc123")
     with new_session() as db_session:
         project = db_session.get(Project, uuid.UUID(project_id))
         project.workflow_url = WORKFLOW
@@ -148,66 +149,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
-# --- ensure_ground_truth, against a stubbed clone ------------------------
-
-
-def test_ensure_ground_truth_returns_existing_pin(app: FastAPI, db) -> None:
-    project = Project(name="p", workflow_sha="pinned")
-    db.add(project)
-    db.commit()
-
-    assert ensure_ground_truth(db, project) == "pinned"
-
-
-def test_ensure_ground_truth_repairs_from_clone_head(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A clone always implies a pinned URL, so the retroactive repair sets sha only.
-    project = Project(name="p", workflow_url=WORKFLOW)
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
-
-    assert ensure_ground_truth(db, project) == "headsha"
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha == "headsha"
-
-
-def test_ensure_ground_truth_none_when_url_unset_mid_clone(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A fresh workspace mid-creation. The clone dir exists but the atomic
-    # url+ref+sha pin has not committed yet. Repairing sha alone here would
-    # publish a sha with a None url, so it must write nothing and return None.
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
-
-    assert ensure_ground_truth(db, project) is None
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha is None
-
-
-def test_ensure_ground_truth_none_without_clone(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: False)
-
-    assert ensure_ground_truth(db, project) is None
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha is None
-
-
-# --- clone_workspace, against a real local git repo ----------------------
+# --- clone_workflow, against a real local git repo -----------------------
 
 
 def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
@@ -231,14 +173,14 @@ def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
     return str(repo)
 
 
-def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> None:
+def test_clone_workflow_sets_url_and_sha(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
 
-    sha = clone_workspace(project_id, repo, "master")
+    sha = clone_workflow(project_id, repo, "master")
 
     assert re.fullmatch(r"[0-9a-f]{40}", sha)
     assert sha != "master"
@@ -246,20 +188,19 @@ def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> Non
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
         assert pinned.workflow_url == repo
-        assert pinned.workflow_ref == "master"
         assert pinned.workflow_sha == sha
 
 
-def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
+def test_clone_workflow_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
 
-    first = clone_workspace(project_id, repo, "master")
-    # A second attempt, even with a divergent url, never moves the first pin.
-    again = clone_workspace(project_id, "https://example.com/other", None)
+    first = clone_workflow(project_id, repo, "master")
+    # A second attempt, even with a divergent url, reads the existing clone.
+    again = clone_workflow(project_id, "https://example.com/other", None)
 
     assert again == first
     with new_session() as fresh:
@@ -268,17 +209,20 @@ def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
         assert pinned.workflow_sha == first
 
 
-def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
+def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
     app: FastAPI, db, tmp_path
 ) -> None:
     """A concurrent writer's `.git` dir must never be reclone'd into.
 
-    Simulates the race the review flagged: another clone_workspace call already
-    cloned into the workdir (complete, in this test) before this one runs. A
-    second `git clone` into that non-empty directory would fail with git's own
-    stderr naming the absolute destination path, breaching the
-    detail-never-a-path rule. Reading the existing clone's state instead avoids
-    that entirely.
+    Simulates a checkout that appeared some other way than `clone_workflow`
+    (a plain `git clone`, outside the app's own lock) before this call runs.
+    A second `git clone` into that non-empty directory would fail with git's
+    own stderr naming the absolute destination path, breaching the
+    detail-never-a-path rule. Reading the existing clone's state instead
+    avoids that entirely, and since the row had no sha recorded yet, this
+    call repairs it (the self-heal path `workflow_status`'s `ready` gate
+    needs: a `.git` dir with no sha would otherwise poll as `cloning`/`absent`
+    forever).
     """
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
@@ -297,15 +241,16 @@ def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
         text=True,
     ).stdout.strip()
 
-    sha = clone_workspace(project_id, repo, "master")
+    sha = clone_workflow(project_id, repo, "master")
 
     assert sha == head_sha
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
-        assert pinned.workflow_sha == sha
+        assert pinned.workflow_sha == head_sha
+        assert pinned.workflow_url == repo
 
 
-def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
+def test_clone_workflow_non_git_non_empty_target_error_has_no_path(
     app: FastAPI, db, tmp_path
 ) -> None:
     """The refusal names the rule, never the server's internal workdir path."""
@@ -319,14 +264,14 @@ def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
     dest.mkdir(parents=True)
     (dest / "leftover.txt").write_text("not a clone")
 
-    with pytest.raises(WorkspaceRequestError) as exc_info:
-        clone_workspace(project_id, repo, "master")
+    with pytest.raises(WorkflowRequestError) as exc_info:
+        clone_workflow(project_id, repo, "master")
 
     assert str(dest) not in str(exc_info.value)
     assert str(dest.parent) not in str(exc_info.value)
 
 
-# --- workspace routes, against a stubbed clone ---------------------------
+# --- workflow routes, against a stubbed clone ----------------------------
 
 
 @pytest.fixture
@@ -371,23 +316,23 @@ def _wait_ready(client: TestClient, project_id: str) -> dict:
     # load it may queue briefly behind another test's task before running.
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        res = client.get(f"/projects/{project_id}/workspace")
+        res = client.get(f"/projects/{project_id}/workflow")
         assert res.status_code == 200, res.text
         body = res.json()
         if body["status"] == "ready" and body["workflow_sha"]:
             return body
         time.sleep(0.05)
-    raise AssertionError("workspace never became ready")
+    raise AssertionError("workflow never became ready")
 
 
-def test_create_workspace_clones_pins_and_reports_ready(
+def test_clone_workflow_clones_and_reports_ready(
     app: FastAPI, clone_stub: None
 ) -> None:
     client = TestClient(app)
     project_id = create_project(client)
 
     res = client.post(
-        f"/projects/{project_id}/workspace",
+        f"/projects/{project_id}/workflow",
         json={"workflow": WORKFLOW, "ref": "main"},
     )
     assert res.status_code == 202, res.text
@@ -395,17 +340,14 @@ def test_create_workspace_clones_pins_and_reports_ready(
 
     status = _wait_ready(client, project_id)
     assert status["workflow_url"] == WORKFLOW
-    assert status["workflow_ref"] == "main"
     assert re.fullmatch(r"[0-9a-f]{40}", status["workflow_sha"])
 
 
-def test_materialized_workspace_is_the_checkout_with_an_app_dir(
-    app: FastAPI, clone_stub: None
-) -> None:
+def test_workflow_checkout_carries_an_app_dir(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
 
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     # The checkout is the project dir itself, no workflow/ level anywhere.
@@ -418,12 +360,10 @@ def test_materialized_workspace_is_the_checkout_with_an_app_dir(
     assert listing.json()["entries"] == []
 
 
-def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
-    app: FastAPI, clone_stub: None
-) -> None:
+def test_checkout_edit_shows_up_in_the_listing(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     res = client.post(
@@ -437,54 +377,33 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
         f"/projects/{project_id}/workdir", params={"path": "results"}
     ).json()
     assert [e["path"] for e in listing["entries"]] == ["results/output.txt"]
-    body = client.get(f"/projects/{project_id}/diff").json()
-    assert [f["path"] for f in body["files"]] == ["results/output.txt"]
 
 
-def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
+def test_second_clone_workflow_is_409(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
-    res = client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    res = client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     assert res.status_code == 409, res.text
 
 
-def test_create_workspace_conflicting_url_is_409(app: FastAPI, db) -> None:
-    client = TestClient(app)
-    project_id = create_project(client)
-    _pin_project(project_id, "abc123")
-    with new_session() as fresh:
-        fresh.get(Project, uuid.UUID(project_id)).workflow_url = WORKFLOW
-        fresh.commit()
-    # workflow_sha is set by _pin_project, so clear it to isolate the url conflict.
-    with new_session() as fresh:
-        fresh.get(Project, uuid.UUID(project_id)).workflow_sha = None
-        fresh.commit()
-
-    res = client.post(
-        f"/projects/{project_id}/workspace",
-        json={"workflow": "https://github.com/other/repo"},
-    )
-    assert res.status_code == 409, res.text
-
-
-def test_create_workspace_non_url_is_422(app: FastAPI) -> None:
+def test_clone_workflow_non_url_is_422(app: FastAPI) -> None:
     client = TestClient(app)
     project_id = create_project(client)
 
     res = client.post(
-        f"/projects/{project_id}/workspace", json={"workflow": "not-a-url"}
+        f"/projects/{project_id}/workflow", json={"workflow": "not-a-url"}
     )
     assert res.status_code == 422, res.text
 
 
-def test_get_workspace_absent_when_never_materialized(app: FastAPI) -> None:
+def test_get_workflow_absent_when_never_cloned(app: FastAPI) -> None:
     client = TestClient(app)
     project_id = create_project(client)
 
-    res = client.get(f"/projects/{project_id}/workspace")
+    res = client.get(f"/projects/{project_id}/workflow")
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["status"] == "absent"
@@ -492,18 +411,18 @@ def test_get_workspace_absent_when_never_materialized(app: FastAPI) -> None:
     assert body["workflow_sha"] is None
 
 
-def test_run_creation_succeeds_after_workspace_created(
+def test_run_creation_succeeds_after_workflow_cloned(
     app: FastAPI, db, clone_stub: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Agent-first flow. Materialize the workspace, then a run needs no workflow."""
-    add_backend(db)
+    """Agent-first flow. Clone the workflow, then a run needs no workflow body."""
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
-    # No workflow in the body. The earlier workspace pin is the only source.
+    # No workflow in the body. The earlier clone is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
     wait_for_create_calls(fake, 1)
@@ -521,193 +440,28 @@ def _project_row(project_id) -> Project:
         return row
 
 
-def _git_wt(project_id, *args: str) -> str:
-    """Run a git command in the project's working tree."""
-    return subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-        cwd=provisioned_dir(project_id),
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-
-
-def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
+def _cloned_project(db, tmp_path) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(name="p", instance_visible=instance_visible)
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
     repo = _make_local_repo(tmp_path)
-    clone_workspace(project_id, repo, "master")
+    clone_workflow(project_id, repo, "master")
     return project_id
 
 
-def test_diff_clean_workspace_is_empty(app: FastAPI, db, tmp_path) -> None:
+def test_project_diff_routes_are_gone(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
     client = TestClient(app)
 
-    res = client.get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["files"] == []
-    # A clean tree snapshots to the pinned tree, so the two SHAs are equal.
-    assert body["from_tree"] == body["to_tree"]
-
-
-def test_diff_tracked_edit_is_modified_with_counts(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    snakefile = provisioned_dir(project_id) / "Snakefile"
-    snakefile.write_text("rule all:\n    input: []\n    output: []\n")
-    client = TestClient(app)
-
-    res = client.get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "modified"
-    assert entry["additions"] == 1
-    assert entry["deletions"] == 0
-
-    patch = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "Snakefile", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert patch.status_code == 200, patch.text
-    assert "output: []" in patch.text
-    assert patch.headers["content-type"].startswith("text/plain")
-
-
-def test_diff_untracked_file_is_added(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-    client = TestClient(app)
-
-    res = client.get(f"/projects/{project_id}/diff")
-    body = res.json()
-    entry = next(f for f in body["files"] if f["path"] == "new.txt")
-    assert entry["status"] == "added"
-
-    patch = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "new.txt", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert patch.status_code == 200, patch.text
-    assert "new file mode" in patch.text
-    assert "+hello" in patch.text
-
-
-def test_diff_deletion_is_deleted(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "Snakefile").unlink()
-    client = TestClient(app)
-
-    body = client.get(f"/projects/{project_id}/diff").json()
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "deleted"
-
-
-def test_diff_omits_ignored_files_and_the_app_dir(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    wd = provisioned_dir(project_id)
-    (wd / ".gitignore").write_text("ignored/\n")
-    (wd / "ignored").mkdir()
-    (wd / "ignored" / "out.csv").write_text("x\n")
-    # Control files and app state live in the git-excluded app dir.
-    control = provisioned_dir(project_id) / ".pypsa-app"
-    control.mkdir(exist_ok=True)
-    (control / ".pid").write_text("123\n")
-    (wd / "keep.txt").write_text("k\n")
-    client = TestClient(app)
-
-    body = client.get(f"/projects/{project_id}/diff").json()
-    paths = {f["path"] for f in body["files"]}
-    assert "keep.txt" in paths
-    assert "ignored/out.csv" not in paths
-    assert not any(path.startswith(".pypsa-app/") for path in paths)
-
-
-def test_diff_explicit_from_to_replays_historical_delta(
-    app: FastAPI, db, tmp_path
-) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    snakefile = provisioned_dir(project_id) / "Snakefile"
-    snakefile.write_text("rule all:\n    input: [1]\n")
-    tree1 = workdir_git.snapshot_tree(_project_row(project_id))
-    snakefile.write_text("rule all:\n    input: [1, 2]\n")
-    tree2 = workdir_git.snapshot_tree(_project_row(project_id))
-    client = TestClient(app)
-
+    assert client.get(f"/projects/{project_id}/diff").status_code == 404
+    assert client.get(f"/projects/{project_id}/diff/file").status_code == 404
     res = client.get(
-        f"/projects/{project_id}/diff", params={"from": tree1, "to": tree2}
+        f"/projects/{project_id}/config/deviations",
+        params={"configfile": "config/config.yaml"},
     )
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["from_tree"] == tree1
-    assert body["to_tree"] == tree2
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "modified"
-
-
-def test_diff_file_404s_on_untouched_path(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-    client = TestClient(app)
-    body = client.get(f"/projects/{project_id}/diff").json()
-
-    res = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "Snakefile", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_diff_invalid_sha_is_422(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/diff", params={"from": "deadbeef", "to": "HEAD"}
-    )
-    assert res.status_code == 422, res.text
-
-
-def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    client = TestClient(app)
-
-    assert client.get(f"/projects/{project.id}/diff").status_code == 404
-    file_res = client.get(
-        f"/projects/{project.id}/diff/file",
-        params={"path": "x", "from": "a", "to": "b"},
-    )
-    assert file_res.status_code == 404
-
-
-def test_diff_readable_by_stranger_on_public_project(
-    app: FastAPI, db, tmp_path
-) -> None:
-    from pypsa_app.backend.models import User, UserRole, UserStatus
-
-    project_id = _cloned_project(db, tmp_path, instance_visible=True)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-
-    stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-    db.add(stranger)
-    db.commit()
-    stranger_id = stranger.id
-
-    async def _override() -> User:
-        with new_session() as s:
-            return s.get(User, stranger_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
-
-    res = TestClient(app).get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    assert any(f["path"] == "new.txt" for f in res.json()["files"])
+    assert res.status_code == 404
 
 
 # --- semantic config deviations, against a real clone -------------------
@@ -765,7 +519,7 @@ def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.U
     db.commit()
     project_id = project.id
     repo = _make_config_repo(tmp_path, with_default=with_default)
-    clone_workspace(project_id, repo, "master")
+    clone_workflow(project_id, repo, "master")
     return project_id
 
 
@@ -850,89 +604,6 @@ def test_run_deviations_404_when_default_absent_at_pin(
     assert res.status_code == 404, res.text
 
 
-def test_workspace_deviations_reflect_live_edit(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    mine = provisioned_dir(project_id) / "config" / "mine.yaml"
-    mine.write_text(_GLPK_SNAPSHOT)
-    client = TestClient(app)
-
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    ).json()
-    assert body["deviations"] == [_GLPK_DEVIATION]
-
-    # A live edit changes the answer, since the workspace side is the live file.
-    mine.write_text("solving:\n  solver:\n    name: cplex\n")
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    ).json()
-    assert body["deviations"][0]["current"] == "cplex"
-
-
-def test_workspace_deviations_baseline_stays_at_pin(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    default = provisioned_dir(project_id) / "config" / "config.default.yaml"
-    client = TestClient(app)
-
-    # The working-tree default equals the pin, so diffing it against itself is empty.
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/config.default.yaml"},
-    ).json()
-    assert body["deviations"] == []
-
-    # Editing the working-tree default must not move the baseline. It still
-    # reads from the pin, so the live edit now shows up as a deviation.
-    default.write_text(_GLPK_SNAPSHOT)
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/config.default.yaml"},
-    ).json()
-    assert body["deviations"] == [_GLPK_DEVIATION]
-
-
-def test_workspace_deviations_404_without_clone(app: FastAPI, db) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project.id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_workspace_deviations_404_when_default_absent(
-    app: FastAPI, db, tmp_path
-) -> None:
-    project_id = _cloned_config_project(db, tmp_path, with_default=False)
-    (provisioned_dir(project_id) / "mine.yaml").write_text("a: 1\n")
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "mine.yaml"},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_workspace_deviations_404_when_configfile_missing(
-    app: FastAPI, db, tmp_path
-) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/nope.yaml"},
-    )
-    assert res.status_code == 404, res.text
-
-
 # --- full lifecycle: run-first pinning -----------------------------------
 
 
@@ -962,7 +633,7 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
 
 def _submit(client: TestClient, project_id: str) -> str:
     """Pin the project's URL to a fresh local git remote and clone it into the
-    workdir directly, standing in for the workspace endpoint this suite
+    workdir directly, standing in for the workflow endpoint this suite
     doesn't exercise, then submit. ``workflow_sha`` is deliberately left
     unset, since pinning it is exactly what the run flow's completion is
     supposed to do, and the lifecycle tests below check that it did.

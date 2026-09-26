@@ -9,10 +9,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useDirtyStore } from "@/stores/dirty"
-import { clearStash, peekStash } from "@/stores/report-drafts"
+import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"
-import { keys } from "@/lib/api/queries/keys"
 import { useReportDoc } from "./use-report-doc"
 
 Range.prototype.getClientRects = () =>
@@ -39,20 +38,7 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
 
 function setup(reportId = "r1") {
   const client = testQueryClient()
-  return { ...renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) }), client }
-}
-
-const gets = () => http.requests.filter((r) => r.method === "GET")
-
-/** The server now holds a newer copy, and something (the assistant's stream,
- *  a turn ending) invalidated the report query. */
-const arrives = async (client: ReturnType<typeof testQueryClient>, next: ReportResponse) => {
-  const before = gets().length
-  http.route("/api/v1/reports/r1", next)
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: keys.report("r1") })
-  })
-  await waitFor(() => expect(gets().length).toBeGreaterThan(before))
+  return renderHook(() => useReportDoc(reportId, "solo"), { wrapper: wrapper(client) })
 }
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")
@@ -329,95 +315,62 @@ describe("useReportDoc", () => {
     expect(peekStash("r1")?.report.markdown).toContain("Second.")
   })
 
-  it("adopts the server's newer copy into the live editor when nothing is unsaved", async () => {
+  it("ignores an interleaved refetch while a save is pending, then still 409s to the existing conflict path", async () => {
     http.route("/api/v1/reports/r1", report())
-    const { result, client } = setup()
+    const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
-    await arrives(client, report({ markdown: "### Headline\n\nGist.", updated_at: "2026-08-04T11:00:00" }))
-
-    await waitFor(() => expect(result.current.editor?.getText()).toContain("Headline"))
-    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T11:00:00"))
-    // Adoption is not an edit: no save follows and the tab stays clean.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000)
-    })
-    expect(puts()).toHaveLength(0)
-    expect(isDirty()).toBe(false)
-  })
-
-  it("keeps the caret in place, clamped to the new document, after adopting", async () => {
-    http.route("/api/v1/reports/r1", report({ markdown: "A longer body to start from." }))
-    const { result, client } = setup()
-    await waitFor(() => expect(result.current.editor).toBeTruthy())
-    act(() => {
-      result.current.editor!.commands.setTextSelection(3)
-    })
-
-    await arrives(client, report({ markdown: "Short.", updated_at: "2026-08-04T11:00:00" }))
-
-    await waitFor(() => expect(result.current.editor?.getText()).toBe("Short."))
-    expect(result.current.editor?.state.selection.from).toBe(3)
-  })
-
-  it("leaves a pending edit alone and lets the next save's conflict adopt instead", async () => {
-    http.route("/api/v1/reports/r1", report())
-    const { result, client } = setup()
-    await waitFor(() => expect(result.current.editor).toBeTruthy())
-
+    // A save is queued (debounced, not yet sent) when a refetch — the
+    // assistant saving elsewhere — lands with genuinely newer content.
     type(result, " Mine.")
-    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
-    await arrives(client, theirs)
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere.", updated_at: "2026-08-04T10:30:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
 
-    // The debounce is armed, so the newer copy waits.
+    // The pending save takes priority: the refetch is ignored entirely.
     expect(result.current.editor?.getText()).toContain("Mine.")
-    expect(result.current.editor?.getText()).not.toContain("Theirs.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere.")
+    expect(result.current.report?.updated_at).toBe("2026-08-04T10:00:00")
 
+    // The pending save then flushes, based on the pre-refetch token, and 409s —
+    // a co-author (not the assistant) actually saved first.
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     http.reply({ detail: { message: "changed", report: theirs } }, 409)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })
 
-    await waitFor(() => expect(result.current.editor?.getText()).toContain("Theirs."))
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+    expect(result.current.editor?.getText()).toContain("Theirs.")
+    expect(result.current.editor?.getText()).not.toContain("Mine.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere.")
     expect(peekStash("r1")?.report.markdown).toContain("Mine.")
+    expect(peekStash("r1")?.report.markdown).not.toContain("From elsewhere.")
   })
 
-  it("does not mistake its own save's cache write for someone else's edit", async () => {
+  it("treats a report's own save response as a no-op — it does not re-set the editor a second time", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
+    const setContent = vi.spyOn(result.current.editor!.commands, "setContent")
     type(result, " Mine.")
-    http.reply(report({ updated_at: "2026-08-04T10:00:01" }))
+    http.reply(report({ markdown: " Mine.\nBody.", updated_at: "2026-08-04T10:05:00" }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })
-    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T10:00:01"))
+    await waitFor(() => expect(result.current.saveState).toBe("saved"))
+    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T10:05:00"))
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000)
-    })
-    expect(puts()).toHaveLength(1)
-    expect(result.current.editor?.getText()).toContain("Mine.")
-  })
-
-  it("does not adopt while a failed save still holds unsaved work", async () => {
-    http.route("/api/v1/reports/r1", report())
-    const { result, client } = setup()
-    await waitFor(() => expect(result.current.editor).toBeTruthy())
-
-    type(result, " Mine.")
-    http.reply({ detail: "boom" }, 500)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(900)
-    })
-    await waitFor(() => expect(result.current.saveState).toBe("error"))
-
-    await arrives(client, report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" }))
-
-    expect(result.current.editor?.getText()).toContain("Mine.")
-    expect(result.current.editor?.getText()).not.toContain("Theirs.")
-    expect(result.current.saveState).toBe("error")
+    // The success path's own `useSaveReport.onSuccess` (`setQueryData`) hands
+    // `useReport` a refetch carrying the exact token `apply` just set. The
+    // idle-adoption effect must read that as a no-op, not call `setContent` a
+    // second time.
+    expect(setContent).not.toHaveBeenCalled()
   })
 
   it("flushes a pending save when the tab closes", async () => {
@@ -567,6 +520,109 @@ describe("useReportDoc", () => {
     window.dispatchEvent(event)
 
     expect(event.defaultPrevented).toBe(true)
+  })
+
+  it("adopts a refetch's newer content while idle and arms no save", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From the assistant.", updated_at: "2026-08-04T12:00:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() => expect(result.current.editor?.getText()).toContain("From the assistant."))
+    expect(result.current.report?.updated_at).toBe("2026-08-04T12:00:00")
+    expect(result.current.saveState).toBe("saved")
+
+    // No further debounce beat should fire a save — adoption must arm none.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(puts()).toHaveLength(0)
+  })
+
+  it("keeps a just-restored stash over an idle adoption racing it on the same mount", async () => {
+    // A stash from an earlier lost-conflict edit, carrying an older token
+    // (T0). The GET this mount issues returns a strictly newer token (T2) —
+    // the assistant saved again while the tab was closed. The seed effect
+    // restores the stash and sets `handledFetch` to this exact `fetched`
+    // object, which is what stops the idle-adoption effect running in the
+    // same pass from clobbering the just-restored content with the fresher
+    // fetch.
+    stashDraft("r1", {
+      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" }),
+      error: "This report changed elsewhere. Your edit was not saved.",
+    })
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }),
+    )
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // Adoption must be skipped: the stash wins over the fresher fetch.
+    expect(result.current.editor?.getText()).toContain("Mine, unsaved.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere, twice.")
+    expect(result.current.saveState).toBe("error")
+
+    // A retry sends the stash's own (now stale) token, so it 409s against
+    // what the server actually holds — the existing conflict path, not a
+    // silent overwrite, is what must resolve this.
+    http.reply(
+      { detail: { message: "changed", report: report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }) } },
+      409,
+    )
+    await act(async () => {
+      result.current.retry()
+      await vi.advanceTimersByTimeAsync(100)
+    })
+
+    await waitFor(() => expect(result.current.report?.markdown).toBe("From elsewhere, twice."))
+    expect(result.current.editor?.getText()).toContain("From elsewhere, twice.")
+    expect(result.current.editor?.getText()).not.toContain("Mine, unsaved.")
+  })
+
+  it("adopts a later refetch that arrives after a resolved conflict", async () => {
+    // A conflict resolves (stash written, saveError cleared, editor holding
+    // the server's copy) and the tab stays mounted. The stash survives the
+    // resolution — it is only cleared by a later successful save, an
+    // explicit discard, or deletion — so a subsequent assistant push must
+    // still be adopted, not blocked by the mere presence of that stash.
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " Mine.")
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+    expect(result.current.saveState).toBe("saved")
+    expect(peekStash("r1")).toBeTruthy()
+
+    // A later assistant push lands with a newer token while the stash from
+    // the resolved conflict is still sitting there.
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From the assistant, later.", updated_at: "2026-08-04T13:00:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() =>
+      expect(result.current.editor?.getText()).toContain("From the assistant, later."),
+    )
+    expect(result.current.editor?.getText()).not.toContain("Theirs.")
+    expect(result.current.report?.updated_at).toBe("2026-08-04T13:00:00")
   })
 
   it("renames through the same debounced save", async () => {

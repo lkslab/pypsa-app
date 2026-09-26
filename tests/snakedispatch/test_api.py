@@ -1,8 +1,8 @@
 """ASGI tests for the launcher's six-route HTTP contract.
 
-Every test drives `create_app(LauncherConfig(transport="process",
-local_runtime="unsafe-process", ...))` over a temporary git checkout, through
-an `httpx.ASGITransport` client, with only `pixi` faked (`write_fake_pixi`).
+Every test drives `create_app(LauncherConfig(local_runtime="unsafe-process",
+...))` over a temporary git checkout, through an `httpx.ASGITransport`
+client, with only `pixi` faked (`write_fake_pixi`).
 `ASGITransport` does not send lifespan events on its own, so
 `_launcher_client` runs `app.router.lifespan_context` by hand around the
 client's lifetime.
@@ -373,7 +373,7 @@ class TestLifespan:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config_path = tmp_path / "config.yaml"
-        config_path.write_text("transport: process\npixi_path: pixi\n")
+        config_path.write_text("pixi_path: pixi\n")
         monkeypatch.setenv(CONFIG_PATH_ENV_VAR, str(config_path))
 
         app = create_app(None)

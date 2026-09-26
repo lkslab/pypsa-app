@@ -53,7 +53,7 @@ from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import (
     app_dir,
-    has_workflow_clone,
+    has_workflow,
     project_dir,
     session_file_path,
 )
@@ -358,7 +358,7 @@ def stage_overlay(
     a fail rather than skipping it, so the Runner learns at write time.
     """
     verdict = Verdict(checker=CHECKER)
-    if not has_workflow_clone(project):
+    if not has_workflow(project):
         verdict.skip("no-model-checkout", "overlay not staged -- no workflow checkout")
         return empty_overlay(""), verdict
     try:
@@ -452,8 +452,8 @@ def _require_writable(project: Project) -> Path:
     if project.path is not None:
         msg = "overlays are never applied to a registered directory"
         raise OverlayError(msg)
-    if not has_workflow_clone(project):
-        msg = "workspace not ready"
+    if not has_workflow(project):
+        msg = "workflow not ready"
         raise OverlayError(msg)
     return project_dir(project)
 

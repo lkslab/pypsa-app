@@ -29,7 +29,7 @@ export function StudyTypeChip({ id, onClear }: { id: string; onClear?: () => voi
           size="icon-xs"
           variant="ghost"
           aria-label="Clear study type"
-          className="mr-0.5 rounded-sm"
+          className="mr-0.5"
           onClick={onClear}
         >
           <X />

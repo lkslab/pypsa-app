@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe("useAgentTurn", () => {
-  it("folds deltas, tool calls and reports into ordered parts", () => {
+  it("folds deltas and tool calls into ordered parts", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
     const source = MockEventSource.last()
@@ -109,20 +109,6 @@ describe("useAgentTurn", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.reports() })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectContents("p1") })
     invalidateSpy.mockRestore()
-  })
-
-  it("folds a run-created event into a run-ref part", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("run-created", { run_id: "run-1", name: "cfg.yaml" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([{ type: "run-ref", run_id: "run-1", name: "cfg.yaml" }])
   })
 
   it("folds a change-card event into a change-card part", () => {
@@ -279,6 +265,23 @@ describe("useAgentTurn", () => {
       { type: "custom-figure", figure_id: "fig1", project_id: "p1", title: "Final", directive: "::figure{id=fig1 project=p1}" },
     ])
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
+    invalidateSpy.mockRestore()
+  })
+
+  it("does not invalidate the report cache for an unrelated tool call", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
+      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
     invalidateSpy.mockRestore()
   })
 

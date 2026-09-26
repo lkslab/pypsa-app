@@ -11,7 +11,6 @@ import type {
   MessagePart,
   PlotPart,
   ReportRefPart,
-  RunRefPart,
   ToolCallPart,
 } from "./client"
 import { keys } from "./queries/keys"
@@ -130,7 +129,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("tool-result", (e) => {
-      const data = parse<{ id: string; summary: string }>(e, "tool-result")
+      const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
       if (!data) return
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
@@ -155,15 +154,6 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       if (data.project_id) {
         void queryClient.invalidateQueries({ queryKey: keys.projectContents(data.project_id) })
       }
-      dirty = true
-    })
-    source.addEventListener("run-created", (e) => {
-      const data = parse<Omit<RunRefPart, "type">>(e, "run-created")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "run-ref", run_id: data.run_id, name: data.name },
-      ]
       dirty = true
     })
     source.addEventListener("change-card", (e) => {

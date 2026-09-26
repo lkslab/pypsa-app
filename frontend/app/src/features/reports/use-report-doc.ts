@@ -41,6 +41,7 @@ import { clearDirty, markDirty } from "@/stores/dirty"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabKey } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
+import { registerReportEditor, touchReportEditors } from "./report-editors"
 
 const SAVE_DEBOUNCE_MS = 800
 const PLACEHOLDER = "Write, press / for blocks, or ask the assistant"
@@ -62,7 +63,10 @@ export interface ReportDoc {
   refetch: () => void
 }
 
-export function useReportDoc(reportId: string | undefined): ReportDoc {
+/** `groupId` identifies which editor group holds this hook's tab, so the same
+ *  report open in both split groups registers two distinct editors (see
+ *  `report-editors.ts`). */
+export function useReportDoc(reportId: string | undefined, groupId: string): ReportDoc {
   const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const save = useSaveReport()
   const navigate = useNavigate()
@@ -77,6 +81,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // The metadata as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(null)
   const editorRef = useRef<Editor | null>(null)
+  // Torn down in the destroy effect below, before editor.destroy(), so the registry never holds a dead editor.
+  const unregisterRef = useRef<(() => void) | null>(null)
   // Bumped every time a conflict adopts the server's copy. A save queued in
   // `chain` behind the one that conflicted captured its markdown before that
   // adoption, but by the time its turn comes up `current.current.updated_at`
@@ -281,6 +287,11 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // lives in the next effect instead, which depends on nothing and so only
   // ever runs once, on the real unmount.
   const seeded = useRef<string | null>(null)
+  // The exact `fetched` reference the seed effect (or a prior idle adoption)
+  // has already consumed, so the idle-adoption effect below only ever acts
+  // on a genuine *later* refetch, never on the object the seed pass itself
+  // just handled.
+  const handledFetch = useRef<ReportResponse | null>(null)
   useEffect(() => {
     if (!fetched || seeded.current === fetched.id) return
     seeded.current = fetched.id
@@ -290,6 +301,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     const stashed = peekStash(fetched.id)
     const source = stashed?.report ?? fetched
     apply(source)
+    handledFetch.current = fetched
     if (stashed) setSaveError(stashed.error)
 
     const created = newReportEditor({
@@ -297,9 +309,11 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       editable: canEdit(source.effective_role),
       placeholder: PLACEHOLDER,
       slashMenu: true,
+      atPicker: { projectId: source.project_id },
       onUpdate: () => schedule(),
     })
     editorRef.current = created
+    unregisterRef.current = registerReportEditor(source.id, groupId, created)
     setEditor(created)
     // ProseMirror measures the DOM, which jsdom does not do, so tests drive
     // edits through the editor's own transaction API instead of simulated
@@ -311,20 +325,54 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetched])
 
-  // A fresher server copy (the assistant added a finding, the stream
-  // invalidated the query) is adopted into the live editor when nothing
-  // here is unsaved. An own save's cache write carries the token `send`
-  // already applied, so it is a no-op here; with a debounce armed, a save
-  // in flight or a failed save waiting, the local work stays and the next
-  // save's conflict path decides.
+  // Adopt a newer server copy that arrives idle — an assistant save invalidates
+  // this report's query and the refetch lands here. Quieter than the conflict
+  // path in `send`: no toast, no stash, no `conflictGen` bump, since nothing of
+  // the user's was at risk. `emitUpdate: false` means `setContent` fires no
+  // `onUpdate`, so this arms no save, exactly the "adoption arms no save"
+  // requirement.
+  //
+  // Compared by "newer than", not merely "different from": `send`'s conflict
+  // branch adopts the server's copy straight into `current.current` without
+  // touching the `useReport` query cache, so right after a conflict `fetched`
+  // (the cache, still holding what was on screen before the conflict) is
+  // *older* than `current.current`, not equal to it. A plain inequality check
+  // would read that as a fresher copy and clobber the just-adopted content
+  // with what the conflict already superseded, the moment `save.isPending`
+  // flips (it, not `fetched`, is what changed on this hook's own commit).
+  // `updated_at` is an ISO-8601 timestamp, so lexicographic order is
+  // chronological order.
+  //
+  // Any save in progress or standing in error takes priority: the fetch is
+  // simply ignored and the next save goes through the existing 409 path in
+  // `send`, which stashes the user's edit and adopts the server copy with a
+  // toast. The guard also makes this effect loop-safe: `apply(fetched)` sets
+  // `current.current.updated_at` to the token just adopted, so the identical
+  // condition is false on the re-run this effect's own `apply` triggers.
+  //
+  // `handledFetch` (not a stash check) is what skips the seed pass: a mount
+  // that restores a stash runs this effect in the same flush as the seed
+  // effect, before `setSaveError` has taken effect, so `saveError` here would
+  // still read the stale, pre-restore `null` and this effect would clobber
+  // the just-restored content. `handledFetch` catches that case directly —
+  // the seed effect already set it to this exact `fetched` reference — without
+  // also catching the case a stash merely *survives* a resolved conflict
+  // (`send`'s 409 branch clears `saveError` but leaves the stash in place
+  // until a later successful save, an explicit discard, or deletion): a
+  // *later* refetch is a new `fetched` object, so it is not `handledFetch`,
+  // and `saveError` being null correctly lets it through.
   useEffect(() => {
-    const known = current.current
-    if (!fetched || !known || seeded.current !== fetched.id) return
-    if (fetched.updated_at === known.updated_at) return
-    if (pending.current || inFlight.current || saveError) return
+    if (!fetched || seeded.current !== fetched.id) return
+    if (fetched === handledFetch.current) return
+    if (!(fetched.updated_at > (current.current?.updated_at ?? ""))) return
+    if (pending.current || save.isPending || saveError) return
     apply(fetched)
-    replaceContent(fetched.markdown)
-  }, [fetched, saveError, apply, replaceContent])
+    handledFetch.current = fetched
+    const liveEditor = editorRef.current
+    if (liveEditor && !liveEditor.isDestroyed) {
+      liveEditor.commands.setContent(fetched.markdown, { contentType: "markdown", emitUpdate: false })
+    }
+  }, [fetched, save.isPending, saveError, apply])
 
   // The role can only be read once the report has loaded, keep the live
   // editor in step if a stale role were ever replaced by a fresher fetch.
@@ -333,9 +381,13 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // which arms a save through the exact same `onUpdate` a keystroke does,
   // and since every successful save's own `apply()` changes `meta`, that
   // save would re-run this effect, which would emit again, forever. A viewer
-  // would 403 in the same loop, permanently stuck dirty.
+  // would 403 in the same loop, permanently stuck dirty. `touchReportEditors`
+  // notifies chat's registry directly, since `setEditable`'s silence would
+  // otherwise leave the Add to report button stale.
   useEffect(() => {
-    if (meta) editorRef.current?.setEditable(canEdit(meta.effective_role), false)
+    if (!meta) return
+    editorRef.current?.setEditable(canEdit(meta.effective_role), false)
+    touchReportEditors()
   }, [meta])
 
   // Closing the tab right after an edit must not drop the debounced save.
@@ -351,6 +403,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   useEffect(
     () => () => {
+      unregisterRef.current?.()
+      unregisterRef.current = null
       editorRef.current?.destroy()
       editorRef.current = null
       if (import.meta.env.MODE === "test") {

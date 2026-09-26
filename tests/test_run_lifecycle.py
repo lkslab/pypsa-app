@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
+from pypsa_app.backend.models import (
+    BackendType,
+    Project,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+)
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
@@ -30,7 +36,9 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    b = SnakedispatchBackend(
+        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
+    )
     db.add(b)
     db.commit()
     return b
@@ -39,7 +47,7 @@ def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
 def add_pinned_project(db: Session, workflow_url: str) -> Project:
     """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    Only ``has_workflow``'s presence check needs satisfying here, not a
     real git repository: the mocked client never touches the local tree.
     """
     project = Project(name="p", workflow_url=workflow_url)
@@ -113,6 +121,7 @@ def test_create_submits_through_the_mocked_client(
     only lands on the row once the flow itself submits, in the background,
     through ``compute_backend_for`` rather than the route."""
     backend = add_backend(db)
+    app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
     client = Mock()
     client.create.return_value = JobStatusResponse(

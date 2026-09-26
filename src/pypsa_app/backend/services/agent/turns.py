@@ -30,7 +30,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     Network,
     Project,
-    User,
     utcnow,
 )
 from pypsa_app.backend.referee.verdict import Stage
@@ -44,18 +43,19 @@ from pypsa_app.backend.services.agent.client import (
 from pypsa_app.backend.services.agent.errors import SubagentSessionError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.landing import landing_state
+from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
 from pypsa_app.backend.services.projects.git import (
     anchor_ref,
     commit_tree_of,
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.projects.workdir import has_workflow_clone
-from pypsa_app.backend.services.projects.workspace import (
+from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.projects.workflow import (
+    WorkflowStatusInfo,
     default_workflow_url,
-    workspace_status,
+    workflow_status,
 )
-from pypsa_app.backend.services.runtime_settings import agent_llm_config
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -178,24 +178,21 @@ class TurnRegistry:
         return self._tasks.get(message_id)
 
 
-def _model_block(
-    model: str | None, db: Session | None, user_id: uuid.UUID | None = None
-) -> dict[str, Any]:
-    """Model and provider fields, per-user config layered over the env default."""
-    config = agent_llm_config(db, user_id) if db is not None else None
-    if config is not None:
-        allowed, api_key, base_url = config.models, config.api_key, config.base_url
-    else:
-        allowed = settings.resolved_agent_models
-        api_key = settings.agent_llm_api_key
-        base_url = settings.agent_llm_base_url
-    if not allowed:
+def _model_block(model: str | None, db: Session | None) -> dict[str, Any]:
+    """Model and provider fields, from the instance-wide assistant connection."""
+    connection = resolve_connection(db) if db is not None else None
+    allowed = allowed_models(db) if db is not None else []
+    if connection is None or not allowed:
         raise AgentServiceError(
-            503, "No assistant model is configured. Set a model list in Settings."
+            503, "No assistant model is configured. Ask an admin to enable one."
         )
     # A stale session choice degrades to the default rather than erroring.
     resolved_model = model if model in allowed else allowed[0]
-    return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
+    return {
+        "model": resolved_model,
+        "api_key": connection.api_key,
+        "base_url": connection.base_url,
+    }
 
 
 def exec_payload() -> dict[str, Any] | None:
@@ -249,6 +246,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     monitors: dict[str, Any] | None = None,
     app_url: str | None = None,
     subagent: dict[str, Any] | None = None,
+    workflow: WorkflowStatusInfo | None = None,
 ) -> dict[str, Any]:
     # Both URL settings are server-only, so local mode dials the address the
     # browser reached the app on.
@@ -270,10 +268,10 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "workflow_url": workflow_url,
         "workdir": str(workdir),
         "stage": _stage(db, project_id, session_id),
-        # Read here rather than passed in, so a resumed turn sees the clone as
-        # it stands now, not as it stood when the turn was started.
-        "workspace_status": workspace_status(project) if project else "absent",
-        "workspace_error": project.workspace_error if project else None,
+        # Read when the turn runs rather than when it was started, so a
+        # resumed turn sees the clone as it stands now.
+        "workflow_status": workflow.status if workflow else "absent",
+        "workflow_error": workflow.error if workflow else None,
         "networks": landing.networks if landing else [],
         "specs": landing.specs if landing else None,
     }
@@ -287,7 +285,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "active_skill": active_skill,
         "study_type": study_type,
         "monitors": monitors,
-        "model": _model_block(model, db, user_id),
+        "model": _model_block(model, db),
         "app": {
             "base_url": app_base_url,
             "turn_token": mint_turn_token(user_id, message_id),
@@ -320,7 +318,6 @@ def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> 
 # all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "findings-updated": ("report-ref", ("report_id", "name")),
-    "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
     "plot": ("plot", ("kind", "network_id", "params", "directive")),
     "custom-figure": (
@@ -426,6 +423,33 @@ class _PartsAccumulator:
         self.parts.append(part)
 
 
+async def _workflow_state(project_id: uuid.UUID) -> WorkflowStatusInfo | None:
+    """The project's workflow status for the turn payload, None without a row.
+
+    Async where `_build_payload` is not: a checkout that has not landed is
+    read off the latest clone flow run, which only Prefect's client knows.
+    Best effort, a failed read leaves the turn reading `absent` rather than
+    failing it.
+    """
+
+    def _load() -> Project | None:
+        with new_session() as db:
+            return db.get(Project, project_id)
+
+    project = await asyncio.to_thread(_load)
+    if project is None:
+        return None
+    try:
+        return await workflow_status(project)
+    except Exception:
+        logger.warning(
+            "Could not read the workflow status for a turn",
+            exc_info=True,
+            extra={"project_id": str(project_id)},
+        )
+        return None
+
+
 async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload
     *,
     session_id: uuid.UUID,
@@ -471,8 +495,10 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     monitors=monitors,
                     app_url=app_url,
                     subagent=subagent,
+                    workflow=workflow,
                 )
 
+        workflow = await _workflow_state(project_id)
         payload = await asyncio.to_thread(_resolve_payload)
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
@@ -581,7 +607,7 @@ def snapshot_turn(
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         project = session.project if session is not None else None
-        if project is None or not has_workflow_clone(project):
+        if project is None or not has_workflow(project):
             return None
 
         to_tree = snapshot_tree(project)
@@ -727,7 +753,9 @@ def derive_title(content: str) -> str:
 
 
 def open_turn(
-    db: Session, session: AgentSession, user: User, content: str
+    db: Session,
+    session: AgentSession,
+    content: str,
 ) -> OpenedTurn:
     """The sync block of posting a message: validate, persist, and hand back
     what `TurnRegistry.start` needs.
@@ -752,8 +780,11 @@ def open_turn(
     if session.subagent_name is not None:
         msg = "This session belongs to a subagent and is read-only."
         raise SubagentSessionError(msg)
-    if agent_capability(db, user.id).state != "ready":
-        msg = "The assistant is not configured. Set an LLM provider in Settings."
+    if agent_capability(db).state != "ready":
+        msg = (
+            "The assistant is not configured. Ask an admin to enable one in "
+            "Admin > Models."
+        )
         raise AssistantUnavailableError(msg)
     if any(m.status == "streaming" for m in session.messages):
         msg = "A turn is already running in this session"

@@ -7,7 +7,6 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  GitCompareArrows,
   Map as MapIcon,
   MessageSquare,
   Monitor,
@@ -40,7 +39,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath } from "@/lib/open"
+import { projectPath, runPath, runsPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -137,11 +136,12 @@ export const commands: Command[] = [
 
   {
     id: "nav.runs",
-    label: "All runs",
+    label: "Runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
-    run: (c) => c.navigate("/runs"),
+    run: (c) =>
+      c.navigate(inWorkspace(c) ? runsPath(useTabStore.getState().activeProjectId ?? undefined) : runsPath()),
   },
   {
     id: "nav.projects",
@@ -160,17 +160,6 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/admin/users"),
   },
 
-  {
-    id: "view.changes",
-    label: "Open changes",
-    group: "View",
-    icon: GitCompareArrows,
-    // The changes view belongs to a project, so there is nothing to open outside one.
-    enabled: inWorkspace,
-    run: () => {
-      if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
-    },
-  },
   {
     id: "view.figures",
     label: "Open figure gallery",
@@ -290,7 +279,6 @@ export const commands: Command[] = [
     enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
     run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
-
   {
     id: "theme.toggle",
     label: "Toggle dark mode",
@@ -354,7 +342,7 @@ export function runCommands(
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
+    run: (c) => c.navigate(runPath(r.project_id, r.id)),
   }))
 }
 

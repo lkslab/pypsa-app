@@ -18,8 +18,11 @@ import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import delete
+
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentModel,
     AgentMonitor,
     AgentSession,
     Network,
@@ -31,7 +34,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.projects.workdir import app_dir, ensure_app_dir
-from pypsa_app.backend.services.projects.workspace import clone_workspace
+from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.services.record import record_size
 from pypsa_app.backend.settings import settings
 from pypsa_app.scenarios.manifest import (
@@ -93,7 +96,6 @@ def restore_scenario(
     project.is_personal = False
     project.instance_visible = False
     project.workflow_sha = None
-    project.workspace_error = None
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -141,7 +143,9 @@ def restore_scenario(
     db.commit()
 
     if provision and project.workflow_url is not None:
-        clone_workspace(project.id, project.workflow_url, project.workflow_ref)
+        # The recorded HEAD, so a provisioned restore checks out what the
+        # scenario was recorded against.
+        clone_workflow(project.id, project.workflow_url, meta.workflow_sha)
         db.refresh(project)
 
     return RestoredScenario(
@@ -211,52 +215,73 @@ def _open_path(
     return meta.open.format_map(ids)
 
 
-LLM_SETTING_KEYS = (
-    runtime_settings.KEY_MODELS,
-    runtime_settings.KEY_API_KEY,
-    runtime_settings.KEY_BASE_URL,
-)
+LLM_SETTING_KEYS = (runtime_settings.KEY_API_KEY, runtime_settings.KEY_BASE_URL)
+# Before the instance-wide model table, the enabled models were a
+# comma-separated setting, per user or global; a data dir not yet recreated
+# still carries it.
+LEGACY_MODELS_KEY = "agent_llm_models"
 DB_FILENAME = "pypsa-app.db"
 
 
-def carry_llm_settings(db: Session, owner: User, source_data_dir: Path) -> bool:
-    """Copy the assistant's model, key and base URL overrides from another
-    data dir's database into this one, so a fresh scenario dir chats with
-    the model the developer already configured in the app's Settings.
+def _rows(con: sqlite3.Connection, query: str) -> list[tuple[Any, ...]]:
+    """`query`'s rows, none when the table does not exist in this schema."""
+    try:
+        return con.execute(query).fetchall()
+    except sqlite3.OperationalError:
+        return []
+
+
+def carry_llm_settings(db: Session, source_data_dir: Path) -> bool:
+    """Copy the assistant's connection and curated models from another data
+    dir's database into this one, so a fresh scenario dir chats with the
+    model the developer already configured in the app.
 
     Reads the other SQLite file directly and read-only (it may be served by
-    a running instance); the global rows come across as they are, the
-    source's `system` user's rows land on `owner`. True when anything was
-    copied. A missing or identical source is a no-op.
+    a running instance). The base URL and key come across as instance
+    settings, the enabled models with their default as `agent_models` rows.
+    A source from before the model table (its models a comma-separated
+    setting, per user or global) is read the old way, its first model the
+    default. True when anything was copied. A missing or identical source is
+    a no-op.
     """
     source = source_data_dir / DB_FILENAME
     target = settings.data_dir_path / DB_FILENAME
     if not source.is_file() or source.resolve() == target.resolve():
         return False
-    con = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     try:
-        global_rows = [
-            (key, value)
-            for key, value in con.execute("SELECT key, value FROM runtime_settings")
-            if key in LLM_SETTING_KEYS
-        ]
-        user_rows = [
-            (key, value)
-            for key, value in con.execute(
-                "SELECT s.key, s.value FROM user_settings s "
-                "JOIN users u ON u.id = s.user_id WHERE u.username = 'system'"
-            )
-            if key in LLM_SETTING_KEYS
-        ]
+        con = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     except sqlite3.Error:
         return False
+    try:
+        wanted = (*LLM_SETTING_KEYS, LEGACY_MODELS_KEY)
+        # Per-user rows first, so an instance-wide row wins over them.
+        rows = _rows(
+            con,
+            "SELECT s.key, s.value FROM user_settings s "
+            "JOIN users u ON u.id = s.user_id WHERE u.username = 'system'",
+        ) + _rows(con, "SELECT key, value FROM runtime_settings")
+        values: dict[str, str] = {
+            key: value for key, value in rows if key in wanted and value
+        }
+        models = [
+            (str(model_id), bool(is_default))
+            for model_id, is_default in _rows(
+                con, "SELECT id, is_default FROM agent_models"
+            )
+        ]
     finally:
         con.close()
-    for key, value in global_rows:
-        runtime_settings.set_value(db, key, value)
-    for key, value in user_rows:
-        runtime_settings.set_value(db, key, value, owner.id)
-    return bool(global_rows or user_rows)
+    if not models and values.get(LEGACY_MODELS_KEY):
+        ids = [m.strip() for m in values[LEGACY_MODELS_KEY].split(",") if m.strip()]
+        models = [(model_id, i == 0) for i, model_id in enumerate(ids)]
+    for key in LLM_SETTING_KEYS:
+        if key in values:
+            runtime_settings.set_value(db, key, values[key])
+    if models:
+        db.execute(delete(AgentModel))
+        db.add_all(AgentModel(id=i, is_default=d) for i, d in models)
+        db.commit()
+    return bool(models) or any(key in values for key in LLM_SETTING_KEYS)
 
 
 def restore_into_current_data_dir(
@@ -297,7 +322,7 @@ def restore_into_current_data_dir(
     with new_session() as db:
         owner = ensure_system_user(db)
         if llm_settings_from is not None:
-            carry_llm_settings(db, owner, llm_settings_from)
+            carry_llm_settings(db, llm_settings_from)
         restored.extend(
             restore_scenario(
                 db, path, owner, registry=BackendRegistry(), provision=provision

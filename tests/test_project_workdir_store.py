@@ -27,7 +27,7 @@ from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.projects.workdir import (
     SNAKEMAKE_CACHE_DIR,
     WorkdirEntry,
-    WorkspaceNotReadyError,
+    WorkflowNotReadyError,
     app_dir,
     create_session_dir,
     delete_project_dir,
@@ -54,7 +54,7 @@ from tests.helpers.xattr import plant_guest_stat
 
 @pytest.fixture
 def store_env(app_factory):
-    """An app, its admin user, and a project whose workspace is materialized."""
+    """An app, its admin user, and a project whose workflow is materialized."""
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
@@ -740,7 +740,7 @@ def test_submission_dir_refuses_a_checkout_less_provisioned_project(
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
+        with pytest.raises(WorkflowNotReadyError):
             submission_dir(project, uuid.uuid4(), 1)
 
 
@@ -884,7 +884,7 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
+        with pytest.raises(WorkflowNotReadyError):
             write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
 
         # Nothing was created, so a later clone still finds an empty target.

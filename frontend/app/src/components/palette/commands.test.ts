@@ -59,8 +59,8 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("nav.runs")
   })
 
-  it("labels the runs navigation All runs", () => {
-    expect(commands.find((c) => c.id === "nav.runs")?.label).toBe("All runs")
+  it("labels the runs navigation Runs", () => {
+    expect(commands.find((c) => c.id === "nav.runs")?.label).toBe("Runs")
   })
 
   it("offers no manual run creation — the assistant starts runs", () => {
@@ -103,6 +103,10 @@ describe("groupedCommands", () => {
     expect(commands.some((c) => c.label === "Toggle explorer")).toBe(false)
   })
 
+  it("offers no runs pane toggle", () => {
+    expect(commands.find((c) => c.id === "panel.runs")).toBeUndefined()
+  })
+
   it("names the panel toggles after the columns the frame has", () => {
     useTabStore.getState().setActiveProject("p1")
     useTabStore.getState().open({ kind: "network", networkId: "n1" })
@@ -134,6 +138,34 @@ describe("groupedCommands", () => {
     const dynamic = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc", project_id: "p1" }])
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
+  })
+})
+
+describe("nav.runs", () => {
+  const nav = commands.find((c) => c.id === "nav.runs")!
+
+  afterEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("navigates to the active project's runs from inside a workspace", () => {
+    useTabStore.getState().setActiveProject("p1")
+    const routes: string[] = []
+    nav.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/runs?project=p1"])
+  })
+
+  it("navigates to the unscoped runs list outside a workspace", () => {
+    useTabStore.getState().setActiveProject("p1")
+    const routes: string[] = []
+    nav.run({ ...FULL, inWorkspace: false, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/runs"])
+  })
+
+  it("navigates to the unscoped runs list inside a workspace with no active project", () => {
+    const routes: string[] = []
+    nav.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/runs"])
   })
 })
 

@@ -34,11 +34,6 @@ def test_parts_roundtrip() -> None:
                 "args": {},
                 "summary": "2 networks",
             },
-            {
-                "type": "report-ref",
-                "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "name": "My report",
-            },
         ],
     }
     parsed = AgentMessageParts.model_validate(raw)
@@ -311,7 +306,7 @@ def test_task_ref_part_roundtrip() -> None:
             {
                 "type": "task-ref",
                 "task_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "name": "workspace clone",
+                "name": "workflow clone",
                 "status": "failed",
                 "error": "boom",
                 "started_at": "2026-01-01T00:00:00",
@@ -323,7 +318,7 @@ def test_task_ref_part_roundtrip() -> None:
     part = parsed.parts[0]
     assert part.type == "task-ref"
     assert str(part.task_id) == "8a3a2e6e-0000-0000-0000-000000000000"
-    assert part.name == "workspace clone"
+    assert part.name == "workflow clone"
     assert part.status == "failed"
     assert part.error == "boom"
     assert part.finished_at is not None

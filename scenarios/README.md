@@ -61,7 +61,7 @@ what the next step should do, for the verify skill; it is never recorded, and `-
 keeps it.
 
 Left out on purpose: runs and their jobs (scenarios are runless), armed monitors, the LLM
-key, the Prefect state, and the workflow checkout (its url and ref are kept; `--provision`
+key, the Prefect state, and the workflow checkout (its url and recorded HEAD are kept; `--provision`
 clones it). A registered project (`pypsa-app ~/my-study`) cannot be recorded, only a
 provisioned one.
 

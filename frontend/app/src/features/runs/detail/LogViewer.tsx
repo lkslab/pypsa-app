@@ -31,7 +31,7 @@ export function LogViewer({ runId }: { runId: string }) {
   }, [shown, autoscroll])
 
   // Reading back through a live log should not fight the tail. Scrolling away
-  // pauses autoscroll; returning to the bottom re-arms it.
+  // pauses autoscroll, returning to the bottom re-arms it.
   const onScroll = () => {
     const el = scrollRef.current
     if (!el) return
@@ -44,45 +44,44 @@ export function LogViewer({ runId }: { runId: string }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
-        <span>
-          {STREAM_LABEL[status]}
-          {" · "}
-          {query.trim() ? `${shown.length} of ${lines.length} lines` : `${lines.length} lines`}
-        </span>
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter lines…"
-          aria-label="Filter log lines"
-          className="h-6 w-44 text-xs"
-        />
-        <label className="flex items-center gap-1.5">
-          Wrap
-          <Switch checked={wrap} onCheckedChange={setWrap} />
-        </label>
-        <label className="ml-auto flex items-center gap-1.5">
-          Autoscroll
-          <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
-        </label>
-        <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copyAll}>
-          <Copy className="size-3" />
-          Copy
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-6 text-xs"
-          render={<a href={`/api/v1/runs/${runId}/logs?format=text`} download={`run-${runId}.log`} />}
-        >
-          <ArrowDownToLine className="size-3" />
-          Download
-        </Button>
-      </div>
+          <span>
+            {STREAM_LABEL[status]}
+            {" · "}
+            {query.trim() ? `${shown.length} of ${lines.length} lines` : `${lines.length} lines`}
+          </span>
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter lines…"
+            aria-label="Filter log lines"
+            className="h-6 w-44 text-xs"
+          />
+          <label className="flex items-center gap-1.5">
+            Wrap
+            <Switch checked={wrap} onCheckedChange={setWrap} />
+          </label>
+          <label className="ml-auto flex items-center gap-1.5">
+            Autoscroll
+            <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
+          </label>
+          <Button variant="outline" size="xs" onClick={copyAll}>
+            <Copy className="size-3" />
+            Copy
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            render={<a href={`/api/v1/runs/${runId}/logs?format=text`} download={`run-${runId}.log`} />}
+          >
+            <ArrowDownToLine className="size-3" />
+            Download
+          </Button>
+        </div>
 
       {status === "error" && (
         <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
           <span>The log stream stopped. Output since then is missing.</span>
-          <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={reconnect}>
+          <Button variant="outline" size="xs" className="ml-auto" onClick={reconnect}>
             <RefreshCw className="size-3" />
             Reconnect
           </Button>
@@ -98,8 +97,8 @@ export function LogViewer({ runId }: { runId: string }) {
           // The head of a Snakemake log is where the failure usually is, so a
           // silently shortened buffer would be worse than an unread one.
           <div className="mb-2 border-b pb-2 text-muted-foreground">
-            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
-            the full output.
+            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for the
+            full output.
           </div>
         )}
         {lines.length === 0 ? (

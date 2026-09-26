@@ -1,0 +1,24 @@
+backends:
+- name: launcher
+  type: launcher
+  url: http://snakedispatch:8000
+
+# The Slurm fixture cluster (tests/integration/fixtures/slurm/), reached over
+# ssh with the client keypair scripts/build_slurm_fixture.sh generates into
+# data/slurm-fixture/. The key and known_hosts arrive through the api/worker
+# containers' existing ../data:/data mount; the entrypoint's /data chown makes
+# the 600 key readable by appuser.
+- name: slurm
+  type: slurm-ssh
+  host: slurm
+  user: ${SLURM_FIXTURE_USER}
+  key_path: /data/slurm-fixture/id_ed25519
+  known_hosts: /data/slurm-fixture/known_hosts
+  remote_root: /scratch/pypsa-app
+  pixi_path: /usr/local/bin/pixi
+  partition: main
+  # --slurm-init-seconds-before-status-checks keeps CI fast: the fixture's
+  # jobs finish in well under the executor plugin's default 40s first check
+  # (snakemake-executor-plugin-slurm >=1,<2, pinned via
+  # tests/integration/fixtures/workflow/pixi.lock, supports the flag).
+  snakemake_args: ["--executor", "slurm", "--jobs", "4", "--slurm-init-seconds-before-status-checks", "1"]

@@ -570,6 +570,11 @@
       "title": "Overlay Files",
       "type": "array"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -616,7 +621,8 @@
      "targets",
      "shared_resources",
      "manifest_path",
-     "monitor_id"
+     "monitor_id",
+     "ref"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -1072,17 +1078,6 @@
    },
    "AgentLLMSettingsResponse": {
     "properties": {
-     "api_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Api Key"
-     },
      "base_url": {
       "title": "Base Url",
       "type": "string"
@@ -1091,18 +1086,14 @@
       "title": "Configured",
       "type": "boolean"
      },
-     "models": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Models",
-      "type": "array"
+     "has_api_key": {
+      "title": "Has Api Key",
+      "type": "boolean"
      }
     },
     "required": [
-     "models",
-     "api_key",
      "base_url",
+     "has_api_key",
      "configured"
     ],
     "title": "AgentLLMSettingsResponse",
@@ -1131,20 +1122,6 @@
        }
       ],
       "title": "Base Url"
-     },
-     "models": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Models"
      }
     },
     "title": "AgentLLMSettingsUpdate",
@@ -1339,6 +1316,109 @@
      "created_at"
     ],
     "title": "AgentMessageResponse",
+    "type": "object"
+   },
+   "AgentModelEntry": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "context_length": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context Length"
+     },
+     "default": {
+      "title": "Default",
+      "type": "boolean"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "context_length",
+     "enabled",
+     "default",
+     "available"
+    ],
+    "title": "AgentModelEntry",
+    "type": "object"
+   },
+   "AgentModelUpdate": {
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "AgentModelUpdate",
+    "type": "object"
+   },
+   "AgentModelsResponse": {
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/AgentModelEntry"
+      },
+      "title": "Models",
+      "type": "array"
+     }
+    },
+    "required": [
+     "models",
+     "error"
+    ],
+    "title": "AgentModelsResponse",
     "type": "object"
    },
    "AgentMonitorArm": {
@@ -1736,6 +1816,11 @@
       ],
       "title": "Record Path"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "snapshots": {
       "anyOf": [
        {
@@ -1766,7 +1851,8 @@
     "required": [
      "id",
      "name",
-     "solved"
+     "solved",
+     "ref"
     ],
     "title": "AgentNetworkListed",
     "type": "object"
@@ -1781,11 +1867,17 @@
       "format": "uuid",
       "title": "Network Id",
       "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
      }
     },
     "required": [
      "network_id",
-     "name"
+     "name",
+     "ref"
     ],
     "title": "AgentNetworkPromotedResponse",
     "type": "object"
@@ -2043,6 +2135,20 @@
       "title": "Configfile",
       "type": "string"
      },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pull"
+     },
      "snakemake_args": {
       "anyOf": [
        {
@@ -2089,6 +2195,11 @@
       "title": "Name",
       "type": "string"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -2103,7 +2214,8 @@
      "run_id",
      "status",
      "name",
-     "monitor_id"
+     "monitor_id",
+     "ref"
     ],
     "title": "AgentRunCreatedResponse",
     "type": "object"
@@ -2252,6 +2364,11 @@
       "title": "Overlay Files",
       "type": "array"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -2337,7 +2454,8 @@
     "required": [
      "run_id",
      "status",
-     "kind"
+     "kind",
+     "ref"
     ],
     "title": "AgentRunStatusResponse",
     "type": "object"
@@ -2387,7 +2505,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.",
+    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the session's Findings land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -2431,6 +2549,18 @@
        }
       ],
       "title": "Project Id"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
      },
      "study_type": {
       "anyOf": [
@@ -2878,25 +3008,8 @@
     "title": "AgentVerifyPath",
     "type": "object"
    },
-   "AgentWorkflowConfigsResponse": {
-    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
-    "properties": {
-     "configs": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Configs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "configs"
-    ],
-    "title": "AgentWorkflowConfigsResponse",
-    "type": "object"
-   },
-   "AgentWorkspaceCreate": {
-    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the project's pinned\nworkflow, or the app's default workflow when the project has no pin yet.",
+   "AgentWorkflowClone": {
+    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -2921,10 +3034,10 @@
       "title": "Workflow"
      }
     },
-    "title": "AgentWorkspaceCreate",
+    "title": "AgentWorkflowClone",
     "type": "object"
    },
-   "AgentWorkspaceCreatedResponse": {
+   "AgentWorkflowClonedResponse": {
     "properties": {
      "monitor_id": {
       "format": "uuid",
@@ -2946,7 +3059,24 @@
      "task_id",
      "monitor_id"
     ],
-    "title": "AgentWorkspaceCreatedResponse",
+    "title": "AgentWorkflowClonedResponse",
+    "type": "object"
+   },
+   "AgentWorkflowConfigsResponse": {
+    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
+    "properties": {
+     "configs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Configs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "configs"
+    ],
+    "title": "AgentWorkflowConfigsResponse",
     "type": "object"
    },
    "ArtifactContent": {
@@ -3155,8 +3285,15 @@
       "title": "Updated At"
      },
      "url": {
-      "title": "Url",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
      }
     },
     "required": [
@@ -3498,7 +3635,7 @@
     "type": "object"
    },
    "ConfigDeviationsResponse": {
-    "description": "Semantic config diff. Knobs the run or workspace changes vs stock defaults.",
+    "description": "Semantic config diff. Knobs the run or the live checkout changes vs defaults.",
     "properties": {
      "base_sha": {
       "title": "Base Sha",
@@ -3563,98 +3700,6 @@
      "directive"
     ],
     "title": "CustomFigurePart",
-    "type": "object"
-   },
-   "DiffFileEntry": {
-    "description": "One changed file in a workflow diff, with its rename origin and counts.",
-    "properties": {
-     "additions": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Additions"
-     },
-     "deletions": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Deletions"
-     },
-     "old_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Old Path"
-     },
-     "path": {
-      "title": "Path",
-      "type": "string"
-     },
-     "status": {
-      "enum": [
-       "added",
-       "modified",
-       "deleted",
-       "renamed"
-      ],
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "status",
-     "additions",
-     "deletions"
-    ],
-    "title": "DiffFileEntry",
-    "type": "object"
-   },
-   "DiffSummaryResponse": {
-    "description": "The workflow diff between two trees, anchored to the ground-truth pin.",
-    "properties": {
-     "base_sha": {
-      "title": "Base Sha",
-      "type": "string"
-     },
-     "files": {
-      "items": {
-       "$ref": "#/components/schemas/DiffFileEntry"
-      },
-      "title": "Files",
-      "type": "array"
-     },
-     "from_tree": {
-      "title": "From Tree",
-      "type": "string"
-     },
-     "to_tree": {
-      "title": "To Tree",
-      "type": "string"
-     }
-    },
-    "required": [
-     "base_sha",
-     "from_tree",
-     "to_tree",
-     "files"
-    ],
-    "title": "DiffSummaryResponse",
     "type": "object"
    },
    "DimensionInfo": {
@@ -4542,29 +4587,6 @@
     "title": "MapBusMetrics",
     "type": "object"
    },
-   "MapCarrier": {
-    "properties": {
-     "branches": {
-      "title": "Branches",
-      "type": "integer"
-     },
-     "buses": {
-      "title": "Buses",
-      "type": "integer"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "buses",
-     "branches"
-    ],
-    "title": "MapCarrier",
-    "type": "object"
-   },
    "MapConversion": {
     "properties": {
      "capacity": {
@@ -4971,7 +4993,7 @@
      },
      "carriers": {
       "items": {
-       "$ref": "#/components/schemas/MapCarrier"
+       "type": "string"
       },
       "title": "Carriers",
       "type": "array"
@@ -5196,21 +5218,17 @@
     "type": "object"
    },
    "MapSourcesResponse": {
-    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
+    "description": "The whole map source catalog for one network: statistics plus attributes.\n\nSee `services.map.catalog.network_map_sources`.",
     "properties": {
-     "columns": {
+     "attributes": {
       "additionalProperties": {
        "items": {
         "$ref": "#/components/schemas/SourceEntry"
        },
        "type": "array"
       },
-      "title": "Columns",
+      "title": "Attributes",
       "type": "object"
-     },
-     "has_results": {
-      "title": "Has Results",
-      "type": "boolean"
      },
      "statistics": {
       "additionalProperties": {
@@ -5224,9 +5242,8 @@
      }
     },
     "required": [
-     "has_results",
      "statistics",
-     "columns"
+     "attributes"
     ],
     "title": "MapSourcesResponse",
     "type": "object"
@@ -6342,6 +6359,18 @@
    },
    "ProjectNetworkRef": {
     "properties": {
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6366,34 +6395,12 @@
     "type": "object"
    },
    "ProjectRegisterRequest": {
-    "description": "Register the checkout at ``path``, cloning ``workflow`` into it first.\n\nWithout ``workflow`` the directory must already be a checkout and is adopted\nsynchronously. With one, ``path`` must be empty or absent and the clone runs\nas a background task.",
+    "description": "Adopt the checkout at ``path`` as a project. Synchronous, the\ndirectory must already be a git checkout.",
     "properties": {
      "path": {
       "minLength": 1,
       "title": "Path",
       "type": "string"
-     },
-     "ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Ref"
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow"
      }
     },
     "required": [
@@ -6404,6 +6411,11 @@
    },
    "ProjectReportRef": {
     "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6412,11 +6424,18 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
      }
     },
     "required": [
      "id",
-     "name"
+     "name",
+     "created_at",
+     "updated_at"
     ],
     "title": "ProjectReportRef",
     "type": "object"
@@ -6488,17 +6507,6 @@
       "title": "Via Admin",
       "type": "boolean"
      },
-     "workflow_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow Ref"
-     },
      "workflow_sha": {
       "anyOf": [
        {
@@ -6555,6 +6563,11 @@
       ],
       "title": "Configfile"
      },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6571,7 +6584,8 @@
     "required": [
      "id",
      "workflow",
-     "status"
+     "status",
+     "created_at"
     ],
     "title": "ProjectRunRef",
     "type": "object"
@@ -6798,6 +6812,7 @@
     "type": "object"
    },
    "ReportRefPart": {
+    "description": "The link to the session's Findings report a turn updated, one per\nreport however many blocks it added.",
     "properties": {
      "name": {
       "title": "Name",
@@ -6909,6 +6924,10 @@
    "RuleAggregate": {
     "description": "Per-rule roll-up of a run's job rows.",
     "properties": {
+     "cached": {
+      "title": "Cached",
+      "type": "integer"
+     },
      "completed": {
       "title": "Completed",
       "type": "integer"
@@ -6985,7 +7004,8 @@
      "rule",
      "jobs",
      "completed",
-     "failed"
+     "failed",
+     "cached"
     ],
     "title": "RuleAggregate",
     "type": "object"
@@ -7054,6 +7074,21 @@
       "title": "Project Id",
       "type": "string"
      },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "rsync filter patterns, workdir-relative, selecting what a backend that pulls outputs back to the hub brings back. None pulls everything the backend allows.",
+      "title": "Pull"
+     },
      "snakemake_args": {
       "anyOf": [
        {
@@ -7075,6 +7110,15 @@
     ],
     "title": "RunCreate",
     "type": "object"
+   },
+   "RunJobCache": {
+    "description": "Whether a completed job reused or populated Snakemake's job cache.",
+    "enum": [
+     "HIT",
+     "STORED"
+    ],
+    "title": "RunJobCache",
+    "type": "string"
    },
    "RunJobFailure": {
     "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``Run.failed_job``'s return type), field-for-field the same names as\n``RunJobResponse``.",
@@ -7154,6 +7198,16 @@
       ],
       "title": "Benchmark Path"
      },
+     "cache": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCache"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "cpu_seconds": {
       "anyOf": [
        {
@@ -7231,6 +7285,17 @@
        }
       ],
       "title": "Max Rss Mb"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
      },
      "resources": {
       "anyOf": [
@@ -7411,20 +7476,6 @@
      "count": {
       "title": "Count",
       "type": "integer"
-     },
-     "git_refs": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Refs"
      },
      "limit": {
       "title": "Limit",
@@ -7680,17 +7731,6 @@
       ],
       "title": "Git Dirty"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
-     },
      "git_sha": {
       "anyOf": [
        {
@@ -7749,6 +7789,34 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "pull": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pull"
+     },
+     "skipped_paths": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skipped Paths"
      },
      "snakemake_args": {
       "anyOf": [
@@ -7901,17 +7969,6 @@
        }
       ],
       "title": "Git Dirty"
-     },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
      },
      "git_sha": {
       "anyOf": [
@@ -8226,10 +8283,6 @@
       "title": "Name",
       "type": "string"
      },
-     "needs_results": {
-      "title": "Needs Results",
-      "type": "boolean"
-     },
      "signed": {
       "title": "Signed",
       "type": "boolean"
@@ -8258,8 +8311,7 @@
      "dtype",
      "signed",
      "time_varying",
-     "aggregation",
-     "needs_results"
+     "aggregation"
     ],
     "title": "SourceEntry",
     "type": "object"
@@ -9438,64 +9490,8 @@
     "title": "WorkdirListingResponse",
     "type": "object"
    },
-   "WorkflowCatalogEntryResponse": {
-    "description": "One curated workflow, as the model dropdown shows it.\n\nNever carries a token value, only the ``private`` flag.",
-    "properties": {
-     "display_name": {
-      "title": "Display Name",
-      "type": "string"
-     },
-     "model": {
-      "title": "Model",
-      "type": "string"
-     },
-     "pinned_ref": {
-      "title": "Pinned Ref",
-      "type": "string"
-     },
-     "private": {
-      "title": "Private",
-      "type": "boolean"
-     },
-     "repo_url": {
-      "title": "Repo Url",
-      "type": "string"
-     }
-    },
-    "required": [
-     "model",
-     "display_name",
-     "repo_url",
-     "pinned_ref",
-     "private"
-    ],
-    "title": "WorkflowCatalogEntryResponse",
-    "type": "object"
-   },
-   "WorkflowCatalogResponse": {
-    "description": "The curated catalog plus the instance's default workflow.",
-    "properties": {
-     "default": {
-      "title": "Default",
-      "type": "string"
-     },
-     "entries": {
-      "items": {
-       "$ref": "#/components/schemas/WorkflowCatalogEntryResponse"
-      },
-      "title": "Entries",
-      "type": "array"
-     }
-    },
-    "required": [
-     "entries",
-     "default"
-    ],
-    "title": "WorkflowCatalogResponse",
-    "type": "object"
-   },
-   "WorkspaceCreateRequest": {
-    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow on an unpinned project.",
+   "WorkflowCloneRequest": {
+    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -9520,12 +9516,23 @@
       "title": "Workflow"
      }
     },
-    "title": "WorkspaceCreateRequest",
+    "title": "WorkflowCloneRequest",
     "type": "object"
    },
-   "WorkspaceStatusResponse": {
-    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n`pending` while a workflow is pinned but its clone has not landed yet.\n`failed` reports the last clone attempt's error text, and a retry (same\nurl, or none) clears it back to `pending` until the clone lands.",
+   "WorkflowStatusResponse": {
+    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
     "properties": {
+     "branch": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Branch"
+     },
      "error": {
       "anyOf": [
        {
@@ -9540,23 +9547,12 @@
      "status": {
       "enum": [
        "absent",
-       "pending",
+       "cloning",
        "ready",
        "failed"
       ],
       "title": "Status",
       "type": "string"
-     },
-     "workflow_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow Ref"
      },
      "workflow_sha": {
       "anyOf": [
@@ -9584,7 +9580,7 @@
     "required": [
      "status"
     ],
-    "title": "WorkspaceStatusResponse",
+    "title": "WorkflowStatusResponse",
     "type": "object"
    }
   }
@@ -12460,7 +12456,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its pinned workflow's workspace clone in\nplace. A registered project runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -12638,7 +12634,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404.",
+    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404 -- both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session; a report from another project or an unknown id both\nget the same 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -13635,6 +13631,100 @@
     ]
    }
   },
+  "/api/v1/agent/workflow": {
+   "get": {
+    "description": "Report the session project's workflow status.",
+    "operationId": "get_agent_workflow_api_v1_agent_workflow_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowStatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Workflow",
+    "tags": [
+     "agent"
+    ]
+   },
+   "post": {
+    "description": "Clone the session project's workflow into its workdir in the background.",
+    "operationId": "create_agent_workflow_clone_api_v1_agent_workflow_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentWorkflowClone"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentWorkflowClonedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Workflow Clone",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/workflow-configs": {
    "get": {
     "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, never the knowledge base's shipped baseline\nfixtures, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
@@ -13673,100 +13763,6 @@
      }
     },
     "summary": "Get Agent Workflow Configs",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/workspace": {
-   "get": {
-    "description": "Report the session project's workspace status, repairing the pin lazily.",
-    "operationId": "get_agent_workspace_api_v1_agent_workspace_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/WorkspaceStatusResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Workspace",
-    "tags": [
-     "agent"
-    ]
-   },
-   "post": {
-    "description": "Clone and pin the session project's workflow in the background. Once only.",
-    "operationId": "create_agent_workspace_api_v1_agent_workspace_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentWorkspaceCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentWorkspaceCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Workspace",
     "tags": [
      "agent"
     ]
@@ -15306,7 +15302,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way the caller ends up an owner, so\nthe response's access can be a plain OWNER role.",
+    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -15328,16 +15324,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Clone queued"
      },
      "422": {
       "content": {
@@ -15500,66 +15486,9 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/config/deviations": {
-   "get": {
-    "description": "How a live working-tree config deviates from the workflow's stock default.\n\nThe user side is the live file in the checkout, the default side is read from\nthe pinned commit, so editing the default in the tree never moves the baseline.",
-    "operationId": "get_project_config_deviations_api_v1_projects__project_id__config_deviations_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Workflow-relative config path",
-      "in": "query",
-      "name": "configfile",
-      "required": true,
-      "schema": {
-       "description": "Workflow-relative config path",
-       "title": "Configfile",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ConfigDeviationsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Config Deviations",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
   "/api/v1/projects/{project_id}/contents": {
    "get": {
-    "description": "Everything the project holds, as the delete dialog and outline need it.",
+    "description": "Everything the project holds, as the delete dialog and outline need it.\n\nSubagent child sessions are hidden here, since they aren't a chat a user\npicks from. Only the cascade (``include_subagents`` default) needs to see them.",
     "operationId": "get_project_contents_api_v1_projects__project_id__contents_get",
     "parameters": [
      {
@@ -15598,159 +15527,6 @@
      }
     },
     "summary": "Get Project Contents",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/diff": {
-   "get": {
-    "description": "Summarize the workflow diff against the pin, or an explicit tree pair.\n\nDefaults compare the ground-truth pin against a fresh snapshot of the live\nworking tree. Explicit from/to (commit or tree SHAs) replay a past delta.\nbase_sha always echoes the pin, or the clone HEAD when no pin exists yet.",
-    "operationId": "get_project_diff_api_v1_projects__project_id__diff_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "from",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "From"
-      }
-     },
-     {
-      "in": "query",
-      "name": "to",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "To"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/DiffSummaryResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Diff",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/diff/file": {
-   "get": {
-    "description": "The unified patch for one path between two trees the summary reported.\n\nfrom/to are required so a patch describes the same snapshot as its summary.\nA path unchanged between the two trees is a 404.",
-    "operationId": "get_project_diff_file_api_v1_projects__project_id__diff_file_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Workflow-relative file path",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "Workflow-relative file path",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "from",
-      "required": true,
-      "schema": {
-       "title": "From",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "to",
-      "required": true,
-      "schema": {
-       "title": "To",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "text/plain": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Diff File",
     "tags": [
      "projects"
     ]
@@ -16352,7 +16128,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/files": {
    "post": {
-    "description": "Upload a file to a workdir-relative path. Needs a materialized workspace.",
+    "description": "Upload a file to a workdir-relative path. Needs a workflow checkout.",
     "operationId": "upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "parameters": [
      {
@@ -16480,10 +16256,10 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/workspace": {
+  "/api/v1/projects/{project_id}/workflow": {
    "get": {
-    "description": "Report the workspace status, repairing a missing pin off the clone first.",
-    "operationId": "get_project_workspace_api_v1_projects__project_id__workspace_get",
+    "description": "Report the project's workflow status.",
+    "operationId": "get_project_workflow_api_v1_projects__project_id__workflow_get",
     "parameters": [
      {
       "description": "Project UUID",
@@ -16503,7 +16279,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/WorkspaceStatusResponse"
+         "$ref": "#/components/schemas/WorkflowStatusResponse"
         }
        }
       },
@@ -16520,14 +16296,14 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Get Project Workspace",
+    "summary": "Get Project Workflow",
     "tags": [
      "projects"
     ]
    },
    "post": {
-    "description": "Clone and pin the project's workflow in the background. Once per project.",
-    "operationId": "create_project_workspace_api_v1_projects__project_id__workspace_post",
+    "description": "Clone the project's workflow into its workdir in the background.",
+    "operationId": "clone_project_workflow_api_v1_projects__project_id__workflow_post",
     "parameters": [
      {
       "description": "Project UUID",
@@ -16546,7 +16322,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/WorkspaceCreateRequest"
+        "$ref": "#/components/schemas/WorkflowCloneRequest"
        }
       }
      },
@@ -16574,7 +16350,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Create Project Workspace",
+    "summary": "Clone Project Workflow",
     "tags": [
      "projects"
     ]
@@ -17408,7 +17184,7 @@
   },
   "/api/v1/settings/agent-llm": {
    "get": {
-    "description": "The resolved agent LLM settings for this user, with plaintext key for the UI.",
+    "description": "The resolved connection. Never returns the key, only whether one is set.",
     "operationId": "get_agent_llm_settings_api_v1_settings_agent_llm_get",
     "responses": {
      "200": {
@@ -17428,7 +17204,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to the default.",
+    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {
@@ -17463,6 +17239,90 @@
      }
     },
     "summary": "Update Agent Llm Settings",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/agent-models": {
+   "get": {
+    "description": "The endpoint's catalogue merged with the curated rows.",
+    "operationId": "get_agent_models_api_v1_settings_agent_models_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "refresh",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Refresh",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentModelsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Models",
+    "tags": [
+     "settings"
+    ]
+   },
+   "patch": {
+    "description": "Enable, disable or star one model.",
+    "operationId": "patch_agent_model_api_v1_settings_agent_models_patch",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentModelUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentModelsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Agent Model",
     "tags": [
      "settings"
     ]
@@ -17597,28 +17457,6 @@
     "summary": "Get Version",
     "tags": [
      "version"
-    ]
-   }
-  },
-  "/api/v1/workflows/": {
-   "get": {
-    "description": "The curated catalog plus the instance's default workflow.",
-    "operationId": "list_workflows_api_v1_workflows__get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/WorkflowCatalogResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Workflows",
-    "tags": [
-     "workflows"
     ]
    }
   },

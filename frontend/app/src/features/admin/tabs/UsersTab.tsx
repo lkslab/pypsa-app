@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import type { BadgeVariant } from "@/components/ui/badge-variants"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,10 +40,10 @@ import {
 } from "@/lib/api/queries"
 
 /** Badge tint per lifecycle state, so pending/disabled read as distinct from active at a glance. */
-const STATUS_STYLES: Record<UserStatus, string> = {
-  pending: "bg-secondary text-secondary-foreground",
-  active: "bg-success/10 text-success",
-  disabled: "bg-destructive/10 text-destructive",
+const STATUS_VARIANT: Record<UserStatus, BadgeVariant> = {
+  pending: "secondary",
+  active: "success",
+  disabled: "destructive",
 }
 
 /** A right-aligned toolbar above an admin table, for its one create action. */
@@ -88,7 +89,7 @@ export function UsersTab() {
         header: "Status",
         cell: ({ row }) => {
           const status = row.original.status as UserStatus
-          return <Badge className={STATUS_STYLES[status]}>{humanize(status)}</Badge>
+          return <Badge variant={STATUS_VARIANT[status]}>{humanize(status)}</Badge>
         },
       },
       {

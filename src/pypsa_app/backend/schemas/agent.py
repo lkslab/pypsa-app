@@ -4,7 +4,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from agent.contract import skill_targets
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
@@ -18,6 +25,7 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_BATCH_SPECS,
 )
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
+from pypsa_app.backend.services.refs import network_ref, run_ref
 from pypsa_app.backend.utils.allowlists import StatisticName
 
 
@@ -58,6 +66,9 @@ class ToolCallDetail(BaseModel):
 
 
 class ReportRefPart(BaseModel):
+    """The link to the session's Findings report a turn updated, one per
+    report however many blocks it added."""
+
     type: Literal["report-ref"]
     report_id: UUID
     name: str
@@ -253,7 +264,8 @@ class AgentSessionResponse(BaseModel):
     subagent_name: str | None = None
     parent_message_id: UUID | None = None
     parent_session_id: UUID | None = None
-    # The session's Findings report, created by the first finding added.
+    # The session's Findings report: bound at creation (the report tab open
+    # when the chat started), or created by the first finding added.
     report_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
@@ -282,6 +294,9 @@ class AgentSessionCreate(BaseModel):
     ``study_type`` is the landing tile the chat was opened from, validated
     against the registry (`is_known_study_type`) and fixed for the session's
     life: there is no field for it on ``AgentSessionUpdate``.
+
+    A set ``report_id`` must name a report already in that project; it binds
+    the new session to it so the session's Findings land there.
     """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
@@ -289,6 +304,7 @@ class AgentSessionCreate(BaseModel):
     project_id: UUID | None = None
     instructions: str | None = Field(default=None, max_length=64_000)
     study_type: str | None = Field(default=None, max_length=64)
+    report_id: UUID | None = None
 
 
 class AgentSessionUpdate(BaseModel):
@@ -379,6 +395,7 @@ class AgentRunCreate(BaseModel):
     targets: list[str] | None = None
     snakemake_args: list[str] | None = None
     backend_id: UUID | None = None
+    pull: list[str] | None = None
 
 
 class AgentRunCreatedResponse(BaseModel):
@@ -387,6 +404,11 @@ class AgentRunCreatedResponse(BaseModel):
     status: str
     name: str
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
 
 
 class AgentSharedResources(BaseModel):
@@ -459,10 +481,20 @@ class AgentRunStatusResponse(BaseModel):
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
+
 
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.network_id)
 
 
 class AgentNetworkSnapshots(BaseModel):
@@ -489,6 +521,11 @@ class AgentNetworkListed(BaseModel):
     # agent-facing surface: a sandboxed figure script needs it. None once the
     # record has gone from disk.
     record_path: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.id)
 
 
 class AgentStatisticSpec(BaseModel):
@@ -606,19 +643,19 @@ class AgentNetworkQueryResponse(BaseModel):
     views: list[str]
 
 
-class AgentWorkspaceCreate(BaseModel):
-    """Create the session project's workspace, cloning ``workflow`` at ``ref``.
+class AgentWorkflowClone(BaseModel):
+    """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
-    since a URL has a scheme). A null value falls back to the project's pinned
-    workflow, or the app's default workflow when the project has no pin yet.
+    since a URL has a scheme). A null value falls back to the app's default
+    workflow.
     """
 
     workflow: str | None = None
     ref: str | None = None
 
 
-class AgentWorkspaceCreatedResponse(BaseModel):
+class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
     monitor_id: UUID
@@ -824,6 +861,11 @@ class AgentBundleSubmitResponse(BaseModel):
     overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
     # The run monitor armed on the dispatched run, which wakes the session.
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
 
 
 class AgentVerifyPath(BaseModel):

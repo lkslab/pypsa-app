@@ -34,8 +34,12 @@ services:
     ports: !override []
     # Image already carries src; one shared data volume replaces the ../data and
     # ../data/projects binds (same volume across services = shared in place).
+    # The backends file mount survives the override (same as snakedispatch's
+    # config mount below), or preview stacks would boot with no backends and
+    # runs would silently switch off.
     volumes: !override
     - preview_data:/data
+    - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     networks:
     - default
     - traefik
@@ -51,8 +55,12 @@ services:
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     command: ["python", "-m", "pypsa_app.worker"]
+    # The backends file mount survives the override, same as api's above and
+    # snakedispatch's config mount below, or the worker would run the flow
+    # with no backends declared.
     volumes: !override
     - preview_data:/data
+    - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
   snakedispatch:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}

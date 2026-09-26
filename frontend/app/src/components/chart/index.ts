@@ -13,4 +13,5 @@ export {
 export { DEFAULT_FIGURE_WIDTH, layoutBottomLegends, legendRows } from "./legend-layout"
 export { useContainerWidth } from "./use-container-width"
 export { downloadEChartPng } from "./export"
+export { layoutOption } from "./layout"
 export type { ECharts } from "echarts"

@@ -35,16 +35,6 @@ def test_agent_enabled_requires_url_and_secret() -> None:
     assert s.agent_turn_timeout == 600
 
 
-def test_agent_models_parse_with_first_as_default() -> None:
-    s = server(agent_llm_models=" claude-sonnet-4-5, claude-haiku-4-5 ,,gpt-5.2 ")
-    assert s.resolved_agent_models == [
-        "claude-sonnet-4-5",
-        "claude-haiku-4-5",
-        "gpt-5.2",
-    ]
-    assert Settings().resolved_agent_models == ["z-ai/glm-5.3-flash"]
-
-
 def test_agent_app_url_falls_back_to_base_url() -> None:
     s = server(base_url="http://localhost:5173")
     assert s.agent_app_url is None
@@ -69,25 +59,9 @@ def test_knowledge_dir_overrides_the_bundled_tree(tmp_path: Path) -> None:
     assert s.knowledge_path == tmp_path.resolve()
 
 
-def test_empty_agent_llm_models_env_falls_back_to_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_LLM_MODELS", "")
-    s = server(_env_file=None)
-    assert s.resolved_agent_models == ["z-ai/glm-5.3-flash"]
-
-
 def test_empty_agent_llm_api_key_env_falls_back_to_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGENT_LLM_API_KEY", "")
     s = server(_env_file=None)
     assert s.agent_llm_api_key is None
-
-
-def test_non_empty_agent_llm_models_env_still_overrides(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_LLM_MODELS", "a,b")
-    s = server(_env_file=None)
-    assert s.resolved_agent_models == ["a", "b"]

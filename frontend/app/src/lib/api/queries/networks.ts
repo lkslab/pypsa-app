@@ -1,7 +1,7 @@
 /**
  * Networks, their components, and the map lens geometry.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { closeDeletedTab, openTab, useTabStore } from "@/stores/tabs"
@@ -100,6 +100,15 @@ export function useDeleteNetwork() {
 /** What an import task reports back. The id is what lets us open the network. */
 type ImportResult = { data?: { network_id?: string } } | null
 
+/** What `useImportNetwork` takes, a file or a URL, both optionally scoped to a project. */
+export type ImportSource = { file: File; projectId?: string } | { url: string; projectId?: string }
+
+/**
+ * Groups every `useImportNetwork` call under one key, so `usePendingImports`
+ * can read them back from mutation state rather than a query.
+ */
+export const NETWORK_IMPORT_KEY = ["networks", "import"] as const
+
 /**
  * Open a landed network's tab, the map lens by default, when its project is the
  * workspace on screen. Straight through `openTab`: the membership check
@@ -122,7 +131,8 @@ export function useImportNetwork() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (source: { file: File; projectId?: string } | { url: string; projectId?: string }) => {
+    mutationKey: NETWORK_IMPORT_KEY,
+    mutationFn: async (source: ImportSource) => {
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
@@ -178,6 +188,35 @@ export function useImportNetwork() {
     },
     onError: showApiError,
   })
+}
+
+/** A pending import's file name, or a URL's last non-empty path segment. Any
+ *  query string or fragment (e.g. a signed URL's `?token=…`) is stripped
+ *  first, so it never leaks into the sidebar row. */
+function importLabel(source: ImportSource): string {
+  if ("file" in source) return source.file.name
+  const bare = source.url.split(/[?#]/)[0]
+  const trimmed = bare.replace(/\/+$/, "")
+  const idx = trimmed.lastIndexOf("/")
+  return idx === -1 ? trimmed : trimmed.slice(idx + 1)
+}
+
+/**
+ * In-flight imports for one project, read from mutation state rather than a
+ * query result, so a started-but-not-yet-invalidated import still shows as a
+ * row. Backs the sidebar explorer's pending Networks rows.
+ */
+export function usePendingImports(projectId: string | undefined): { key: string; label: string }[] {
+  const pending = useMutationState({
+    filters: { mutationKey: NETWORK_IMPORT_KEY, status: "pending" },
+    select: (mutation) => ({
+      id: mutation.mutationId,
+      variables: mutation.state.variables as ImportSource | undefined,
+    }),
+  })
+  return pending
+    .filter((m): m is { id: number; variables: ImportSource } => !!m.variables && m.variables.projectId === projectId)
+    .map((m) => ({ key: `import-${m.id}`, label: importLabel(m.variables) }))
 }
 
 export type RegisterFile = { path: string; name: string }

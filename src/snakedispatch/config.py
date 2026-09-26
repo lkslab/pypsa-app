@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -32,22 +32,6 @@ if TYPE_CHECKING:
 
 CONFIG_PATH_ENV_VAR = "SNAKEDISPATCH_CONFIG"
 DEFAULT_CONFIG_PATH = "./config.yaml"
-
-
-class SSHSettings(BaseModel):
-    """Connection parameters for the SSH transport."""
-
-    host: str = Field(description="Hostname or IP of the HPC head node.")
-    user: str = Field(description="SSH username on the HPC head node.")
-    key_path: str = Field(
-        default="~/.ssh/id_rsa", description="Path to the SSH private key."
-    )
-    proxy_jump: str | None = Field(
-        default=None, description="Optional `ssh -J` jump host."
-    )
-    command_timeout: float = Field(
-        default=120.0, description="Timeout in seconds for a single SSH command."
-    )
 
 
 class _YamlSettingsSource(PydanticBaseSettingsSource):
@@ -80,22 +64,12 @@ class LauncherConfig(BaseSettings):
         env_nested_delimiter="__",
     )
 
-    transport: Literal["process", "ssh"] = Field(
-        default="process",
-        description=(
-            "Where a run's commands actually execute: 'process' runs them as a "
-            "subprocess of this launcher, 'ssh' runs them on a remote HPC head "
-            "node over SSH (see `ssh`)."
-        ),
-    )
     local_runtime: Runtime = Field(
         default="disabled",
         description=(
-            "The sandbox a 'process'-transport run executes under: 'disabled' "
-            "refuses to launch runs at all, 'unsafe-process' runs them "
-            "unsandboxed on this machine, 'microvm' (not yet available) would "
-            "run them in an ephemeral microVM. Ignored when transport is 'ssh', "
-            "where it must stay 'disabled'."
+            "The sandbox a run executes under: 'disabled' refuses to launch "
+            "runs at all, 'unsafe-process' runs them unsandboxed on this "
+            "machine, 'microvm' runs them in an ephemeral microVM."
         ),
     )
     pixi_path: str = Field(default="pixi", description="Path to the `pixi` binary.")
@@ -106,10 +80,6 @@ class LauncherConfig(BaseSettings):
     launch_timeout: float = Field(
         default=10.0,
         description="Seconds to wait for a launched run's pid file to appear.",
-    )
-    ssh: SSHSettings | None = Field(
-        default=None,
-        description="Connection parameters, required when transport is 'ssh'.",
     )
     cache_dir: str | None = Field(
         default=None,
@@ -181,16 +151,12 @@ class LauncherConfig(BaseSettings):
     _yaml_data: ClassVar[dict[str, Any]] = {}
 
     @model_validator(mode="after")
-    def _require_ssh_for_ssh_transport(self) -> LauncherConfig:
-        if self.transport == "ssh" and self.ssh is None:
-            msg = "ssh settings are required when transport is 'ssh'"
-            raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
-    def _require_disabled_runtime_for_ssh_transport(self) -> LauncherConfig:
-        if self.transport == "ssh" and self.local_runtime != "disabled":
-            msg = "local_runtime must be 'disabled' when transport is 'ssh'"
+    def _reject_slurm_as_local_runtime(self) -> LauncherConfig:
+        if self.local_runtime == "slurm":
+            msg = (
+                "local_runtime cannot be 'slurm': slurm-ssh is a compute "
+                "backend, not a launcher runtime"
+            )
             raise ValueError(msg)
         return self
 

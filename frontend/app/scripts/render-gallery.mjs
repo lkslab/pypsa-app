@@ -23,6 +23,7 @@ import "echarts/theme/dark.js"
 
 import { bindFigure } from "../src/components/chart/figure-spec.ts"
 import { HOUSE_DEFAULTS } from "../src/components/chart/house-style.ts"
+import { layoutOption } from "../src/components/chart/layout.ts"
 import { hashColor, staticStyle } from "../src/lib/registry/style.ts"
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -68,7 +69,7 @@ function renderSvg(bound, theme) {
     height: bound.height,
   })
   try {
-    chart.setOption({ ...HOUSE_DEFAULTS, animation: false, ...bound.option }, true)
+    chart.setOption({ ...HOUSE_DEFAULTS, animation: false, ...layoutOption(bound.option) }, true)
     return chart.renderToSVGString()
   } finally {
     chart.dispose()

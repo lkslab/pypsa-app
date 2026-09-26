@@ -46,7 +46,7 @@ class LaunchError(RuntimeError):
 
 
 class LocalRunsDisabledError(RuntimeError):
-    """`transport` is `process` but `local_runtime` is `disabled`.
+    """`local_runtime` is `disabled`.
 
     Runs are refused outright rather than launched unsandboxed.
     """
@@ -108,10 +108,7 @@ class ShellBackend:
         Idempotent on `job_id`. A control directory that already exists is
         never touched again, so a retried request is safe.
         """
-        if (
-            self._config.transport == "process"
-            and self._config.local_runtime == "disabled"
-        ):
+        if self._config.local_runtime == "disabled":
             msg = "Local runs are disabled on this launcher"
             raise LocalRunsDisabledError(msg)
 
@@ -352,11 +349,11 @@ class ShellBackend:
         await self._transport.remove_tree(str(control.control_dir(workdir, job_id)))
 
     async def start(self) -> None:
-        """Delegate to the transport's own startup (a no-op for process/SSH)."""
+        """Delegate to the transport's own startup (a no-op for `ProcessTransport`)."""
         await self._transport.start()
 
     async def stop(self) -> None:
-        """Delegate to the transport's own teardown (a no-op for process/SSH)."""
+        """Delegate to the transport's own teardown (a no-op for `ProcessTransport`)."""
         await self._transport.stop()
 
     @property
@@ -364,9 +361,9 @@ class ShellBackend:
         """The transport's resolved guest image digest, set by `start()`.
 
         `None` for every transport but the microVM one. A cheap attribute
-        read, unlike `health()`, which also probes the transport itself
-        (an SSH round trip for the SSH transport). Callers that only want
-        the digest (the boot log) should read this instead.
+        read, unlike `health()`, which also probes the transport itself.
+        Callers that only want the digest (the boot log) should read this
+        instead.
         """
         return self._transport.image_digest
 
@@ -394,30 +391,17 @@ class ShellBackend:
 
 
 def build_backend(config: LauncherConfig) -> ShellBackend:
-    """Build the `ShellBackend` for `config.transport`."""
+    """Build the `ShellBackend` for `config.local_runtime`."""
     transport: Transport
-    if config.transport == "process":
-        if config.local_runtime == "microvm":
-            try:
-                from snakedispatch.transports.microvm import (  # noqa: PLC0415
-                    MicroVMTransport,
-                )
-            except ModuleNotFoundError as exc:
-                msg = "microsandbox is not installed, install the sandbox extra"
-                raise LaunchError(msg) from exc
-            transport = MicroVMTransport(config)
-        else:
-            transport = ProcessTransport()
+    if config.local_runtime == "microvm":
+        try:
+            from snakedispatch.transports.microvm import (  # noqa: PLC0415
+                MicroVMTransport,
+            )
+        except ModuleNotFoundError as exc:
+            msg = "microsandbox is not installed, install the sandbox extra"
+            raise LaunchError(msg) from exc
+        transport = MicroVMTransport(config)
     else:
-        # Deferred, transports.ssh (and the asyncssh it needs) is imported
-        # only once the ssh transport is actually selected.
-        from snakedispatch.transport import SSHConfig  # noqa: PLC0415
-        from snakedispatch.transports import ssh_transport  # noqa: PLC0415
-
-        if config.ssh is None:
-            # Unreachable, LauncherConfig's model validator requires ssh
-            # settings whenever transport == "ssh".
-            msg = "ssh transport selected without ssh settings"
-            raise LaunchError(msg)
-        transport = ssh_transport(SSHConfig(**config.ssh.model_dump()))
+        transport = ProcessTransport()
     return ShellBackend(transport, config)

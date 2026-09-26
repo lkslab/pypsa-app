@@ -21,7 +21,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     runs,
     skills,
     subagents,
-    workspace,
+    workflow,
 )
 
 router = APIRouter()
@@ -31,7 +31,7 @@ router.include_router(figure_bundles.router)
 router.include_router(networks.router)
 router.include_router(network_analysis.router)
 router.include_router(plots.router)
-router.include_router(workspace.router)
+router.include_router(workflow.router)
 router.include_router(runs.router)
 router.include_router(artifacts.router)
 router.include_router(bundle.router)

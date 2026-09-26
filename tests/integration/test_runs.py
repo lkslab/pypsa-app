@@ -15,7 +15,7 @@ from tests.integration.conftest import (
     FIXTURE_WORKFLOW_URL,
     RUN_TIMEOUT,
     TERMINAL,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     submit_run,
 )
@@ -25,7 +25,7 @@ def test_successful_run_produces_logs_and_outputs(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
     """The happy path: the fixture workflow completes and leaves its output behind."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
     # Creation returns as soon as the run flow is submitted and its row
     # inserted, before the worker has picked it up: always QUEUED, never a
@@ -101,7 +101,7 @@ def test_failing_run_reaches_a_failed_status(
     CRASHED) is reserved for a job it could not run at all; any non-zero exit
     code maps to FAILED instead.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/fail.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -140,10 +140,10 @@ def test_failing_run_reaches_a_failed_status(
         assert job["status"] == "COMPLETED", job
 
 
-def test_run_without_a_workspace_is_rejected(
+def test_run_without_a_workflow_is_rejected(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
-    """A fresh project has no workspace yet, so `POST /runs/` refuses the run."""
+    """A fresh project has no workflow yet, so `POST /runs/` refuses the run."""
     response = api.post(
         "/api/v1/runs/",
         json={
@@ -153,28 +153,40 @@ def test_run_without_a_workspace_is_rejected(
         },
     )
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == (
-        "project has no workflow; create a workspace first"
-    )
+    assert response.json()["detail"] == ("project has no workflow; clone one first")
 
 
-def test_second_workspace_creation_is_a_conflict(
+def test_second_workflow_clone_is_a_conflict(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """A project's workspace, once created, cannot be replaced by a second POST.
+    """A project's workflow, once cloned, cannot be replaced by a second POST.
 
     The endpoint's readiness check fires before it would compare the new
-    workflow URL against the pinned one, so even an unrelated workflow gets
-    the same "already has a workspace" detail rather than a pin-conflict one.
+    workflow URL against the cloned one, so even an unrelated workflow gets
+    the same "already has a workflow" detail rather than a pin-conflict one.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
 
     conflicting = api.post(
-        f"/api/v1/projects/{project['id']}/workspace",
+        f"/api/v1/projects/{project['id']}/workflow",
         json={"workflow": "https://example.invalid/other-workflow.git"},
     )
     assert conflicting.status_code == 409, conflicting.text
-    assert conflicting.json()["detail"] == "project already has a workspace"
+    assert conflicting.json()["detail"] == "project already has a workflow"
+
+
+def _cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
+    matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
+    assert matching, jobs_body
+    outcomes = {job["cache"] for job in matching}
+    assert len(outcomes) == 1, jobs_body
+    return next(iter(outcomes))
+
+
+def _rule_cached_count(jobs_body: dict[str, Any], rule: str) -> int:
+    matching = [r for r in jobs_body["rules"] if r["rule"] == rule]
+    assert matching, jobs_body
+    return matching[0]["cached"]
 
 
 def test_second_project_run_obtains_the_shared_step_from_the_cache(
@@ -183,51 +195,64 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     """A second, unrelated project's `build_shared` job is a between-workflow cache hit.
 
     `build_shared` has no inputs and no params, so its provenance hash is the
-    same for every project that clones this workflow. The first run (on the
-    fixture `project`) populates the shared cache. The second project's run of
-    the same rule then only needs to symlink the cached file back, proving the
-    launcher's `cache_dir` is shared across projects rather than per-project.
-
-    Snakemake 9.26.1 only prints something cache-related to a real (non-dry)
-    run's log from `OutputFileCache` itself, at INFO level, from `symlink()`.
-    That line reads "Symlinking output file <path> from cache." A store (a
-    miss) logs "Moving output file <path> to cache." first, then the same
-    symlink line, because storing also restores the output via a symlink. A
-    hit skips straight to the symlink line. So the store line's absence is
-    what turns the symlink line into proof of a hit rather than a store. (The
-    literal "obtained from global between-workflow cache" wording exists in
-    this version, but only in the dry-run reporter, never in a real run's
-    log.)
-
-    Only the second run's own log is asserted. On a warm stack the first run
-    may already be a hit itself, so its log says nothing about which project
-    populated the cache.
+    same for every project that clones this workflow, and the launcher's
+    `cache_dir` is a host-persisted, never-reset directory shared by every
+    project and every test in this suite. So the first run below only proves
+    that `build_shared` is cache-classified at all (`cache` is `"STORED"` the
+    very first time anything ever populates the shared cache, `"HIT"`
+    thereafter, including here whenever an earlier test in this file already
+    warmed it). The second project's run is the one with a guaranteed
+    outcome. By the time it starts, the first run above has already left
+    `build_shared` cached one way or another, so it always symlinks the file
+    back rather than rebuilding it, reporting `cache == "HIT"`, which proves
+    the launcher's `cache_dir` is shared across projects rather than
+    per-project. `build_shared_run` covers the `run:` job case, where the
+    cache hit itself must create `results/shared-run/nested/`, a parent
+    directory nothing else makes in the fresh workdir. `per_sample` is not a
+    cached rule, so its rows carry `cache is None` in both runs, and every job
+    row carries the logger plugin's own `reason` text.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
     first_status = poll_run(api, first_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert first_status == "COMPLETED"
+
+    first_jobs = api.get(f"/api/v1/runs/{first_run['id']}/jobs")
+    assert first_jobs.status_code == 200, first_jobs.text
+    first_jobs_body = first_jobs.json()
+    first_outcome = _cache_outcome(first_jobs_body, "build_shared")
+    assert first_outcome in {"STORED", "HIT"}, first_jobs_body
+    for job in first_jobs_body["jobs"]:
+        assert job["reason"], job
+        if job["rule"] == "per_sample":
+            assert job["cache"] is None, job
+    expected_first_cached = 1 if first_outcome == "HIT" else 0
+    assert (
+        _rule_cached_count(first_jobs_body, "build_shared") == expected_first_cached
+    ), first_jobs_body
 
     response = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})
     assert response.status_code == 201, response.text
     second_project = response.json()
     try:
-        ensure_workspace(api, second_project)
+        ensure_workflow(api, second_project)
         second_run = submit_run(
             api, second_project, local_backend_id, "config/config.yaml"
         )
         status = poll_run(api, second_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
         assert status == "COMPLETED"
 
-        logs = api.get(
-            f"/api/v1/runs/{second_run['id']}/logs", params={"format": "text"}
-        )
-        assert logs.status_code == 200, logs.text
-        assert "Symlinking output file results/shared.txt from cache." in logs.text, (
-            logs.text[-2000:]
-        )
-        assert "Moving output file results/shared.txt to cache." not in logs.text, (
-            logs.text[-2000:]
+        second_jobs = api.get(f"/api/v1/runs/{second_run['id']}/jobs")
+        assert second_jobs.status_code == 200, second_jobs.text
+        second_jobs_body = second_jobs.json()
+        for rule in ("build_shared", "build_shared_run"):
+            assert _cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
+        for job in second_jobs_body["jobs"]:
+            assert job["reason"], job
+            if job["rule"] == "per_sample":
+                assert job["cache"] is None, job
+        assert _rule_cached_count(second_jobs_body, "build_shared") == 1, (
+            second_jobs_body
         )
 
         listing = api.get(
@@ -244,6 +269,14 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         )
         assert content.status_code == 200, content.text
         assert "fixture workflow: shared step" in content.text, content.text
+
+        # A run: job's cache hit must create the missing parent directory.
+        content = api.get(
+            f"/api/v1/projects/{second_project['id']}/workdir/results/shared-run/nested/shared.txt",
+            params={"format": "text"},
+        )
+        assert content.status_code == 200, content.text
+        assert "fixture workflow: shared run step" in content.text, content.text
     finally:
         try:
             api.delete(f"/api/v1/projects/{second_project['id']}")

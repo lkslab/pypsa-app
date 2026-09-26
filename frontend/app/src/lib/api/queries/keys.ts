@@ -67,7 +67,6 @@ export const keys = {
   /** Every per-project query, across every id — the assign menu's blast radius. */
   projectRoot: () => ["project"],
   projectContents: (id: string | undefined) => ["project", id, "contents"],
-  projectWorkspace: (id: string | undefined) => ["project", id, "workspace"],
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
@@ -77,19 +76,6 @@ export const keys = {
     projectId,
     "workdir-file",
     path,
-  ],
-  projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
-  projectDiffFile: (
-    projectId: string | undefined,
-    path: string | undefined,
-    from: string | undefined,
-    to: string | undefined,
-  ) => ["project", projectId, "diff-file", path, from, to],
-  projectConfigDeviations: (projectId: string | undefined, configfile: string | undefined) => [
-    "project",
-    projectId,
-    "config-deviations",
-    configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
   /** A project's whole figure list, the Figure slash item's picker. Distinct from
@@ -117,6 +103,9 @@ export const keys = {
   reports: () => ["reports"],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
+  /** Every open report's own query, across every id — a save_report tool call
+   * can rename whichever report the session owns without saying which. */
+  reportRoot: () => ["report"],
 
   /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
    * its params fully determine a plot's option, so this is the whole key. */
@@ -131,8 +120,6 @@ export const keys = {
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
   backends: () => ["backends"],
-
-  tasks: () => ["tasks"],
 
   adminNetworks: () => ["admin", "networks"],
   adminNetworksList: (params: NetworkListParams) => ["admin", "networks", params],
@@ -169,8 +156,9 @@ export const keys = {
   ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
+  agentModels: () => ["settings", "agent-models"],
 
-  workflowCatalog: () => ["workflow-catalog"],
+  workflowStatus: (projectId: string) => ["projects", projectId, "workflow"],
 }
 
 /**

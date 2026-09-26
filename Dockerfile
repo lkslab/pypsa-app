@@ -54,7 +54,8 @@ FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae
 
 WORKDIR /app
 
-# Install minimal runtime libraries
+# openssh-client and rsync are the binaries the slurm-ssh compute backend
+# (services/runs/compute/slurm_ssh.py, ssh.py) shells out to.
 RUN apt-get update && apt-get install -y \
     curl \
     git \
@@ -62,6 +63,8 @@ RUN apt-get update && apt-get install -y \
     tini \
     libhdf5-310 \
     libnetcdf22 \
+    openssh-client \
+    rsync \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user for running the application

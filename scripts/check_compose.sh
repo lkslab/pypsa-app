@@ -38,6 +38,14 @@ KVM_GID=0 \
   -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.sandbox.yaml" \
   --env-file "$compose_dir/.env.local"
 
+# The overlay's build context needs no rendering here (`config` never builds
+# an image). backends.slurm.yaml is a bind-mounted file compose never reads,
+# so its ${SLURM_FIXTURE_USER} needs nothing exported for the render.
+check slurm \
+  -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
+  -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.slurm.yaml" \
+  --env-file "$compose_dir/.env.local"
+
 # Distinct project name so this never collides with a running dev/test stack.
 labels_file=$(mktemp)
 trap 'rm -f "$labels_file"' EXIT

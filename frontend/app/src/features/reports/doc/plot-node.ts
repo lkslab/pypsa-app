@@ -16,7 +16,7 @@
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { PlotNodeView } from "../PlotNodeView"
-import { formatAttrs } from "./directive-attrs"
+import { formatAttrs } from "@/lib/directive-attrs"
 
 export const PLOT_NAME = "plotDirective"
 

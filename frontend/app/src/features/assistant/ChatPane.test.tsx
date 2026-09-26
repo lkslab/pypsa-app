@@ -6,7 +6,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Confirmation } from "@/components/ai-elements/confirmation"
+import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -88,6 +88,7 @@ interface SetupOptions {
   projectId?: string
   initialMessage?: string
   onInitialSent?: () => void
+  permissions?: string[]
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -109,9 +110,10 @@ const setup = ({
   projectId = "p1",
   initialMessage,
   onInitialSent,
+  permissions,
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
-  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   http.route(MESSAGES_PATH, messages, 200)
@@ -381,25 +383,6 @@ describe("ChatPane tool calls", () => {
     expect(screen.queryByText(/"limit": 5/)).toBeNull()
   })
 
-  it("links a report part by name without dressing it up", async () => {
-    // A report opens only inside a workspace, so the link addresses the project's.
-    useTabStore.getState().setActiveProject("p1")
-    setup({
-      messages: [
-        assistantMessage({
-          parts: {
-            version: 1,
-            parts: [{ type: "report-ref", report_id: "r7", name: "Capacity report" }],
-          },
-        }),
-      ],
-    })
-
-    const link = await screen.findByRole("link", { name: "Capacity report" })
-    expect(link.getAttribute("href")).toBe("/projects/p1/reports/r7")
-    expect(link.querySelector("svg")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull()
-  })
 })
 
 /** A message left mid-stream is resumed on mount, which is the cheapest way to
@@ -458,6 +441,21 @@ describe("ChatPane live turn", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+  })
+
+  it("invalidates sessions once a dispatch tool call gains a summary", async () => {
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "snakemake", args: {} }]]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await screen.findByText("Tools used (1)")
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "queued run-1" }),
+    )
+
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
   })
 })
 
@@ -977,7 +975,7 @@ describe("ChatPane model selector", () => {
 
     const label = await screen.findByText("claude-sonnet-4-5")
     expect(composer()?.contains(label)).toBe(true)
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "claude-sonnet-4-5" })).toBeNull()
 
     await userEvent.click(label)
     expect(screen.queryAllByRole("option")).toHaveLength(0)
@@ -986,11 +984,11 @@ describe("ChatPane model selector", () => {
   it("patches the session's model when one of several is picked", async () => {
     setup({ agentModels: ["model-a", "model-b"] })
 
-    const trigger = await screen.findByRole("combobox")
+    const trigger = await screen.findByRole("button", { name: "model-a" })
     expect(composer()?.contains(trigger)).toBe(true)
 
     await userEvent.click(trigger)
-    await userEvent.click(await screen.findByRole("option", { name: "model-b" }))
+    await userEvent.click(await screen.findByRole("option", { name: /model-b/ }))
 
     await waitFor(() => {
       const patch = http.requests.find(
@@ -1003,10 +1001,28 @@ describe("ChatPane model selector", () => {
   it("renders no model bar above the conversation", async () => {
     setup({ agentModels: ["model-a", "model-b"] })
 
-    const trigger = await screen.findByRole("combobox")
+    const trigger = await screen.findByRole("button", { name: "model-a" })
     const log = screen.getByRole("log")
     // The conversation comes first, the selector sits below it with the composer.
     expect(log.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("shows the Manage models… footer for an admin", async () => {
+    setup({ agentModels: ["model-a", "model-b"], permissions: ["users:manage"] })
+
+    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
+    expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
+  })
+
+  it("hides the Manage models… footer for a member", async () => {
+    setup({ agentModels: ["model-a", "model-b"] })
+
+    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
+    await screen.findByRole("option", { name: /model-b/ })
+    expect(screen.queryByRole("link", { name: "Manage models…" })).not.toBeInTheDocument()
   })
 })
 
@@ -1182,6 +1198,34 @@ describe("ChatPane waiting on monitors", () => {
       expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
+  })
+})
+
+describe("ChatPane report binding", () => {
+  it("invalidates the bound report's query when a turn on a bound session settles", async () => {
+    const { client } = setup({
+      messages: [streamingMessage],
+      sessions: [session({ report_id: "r7" })],
+    })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    const invalidated = recordInvalidations(client)
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+
+    await waitFor(() => {
+      expect(invalidated.some((k) => k[0] === "report" && k[1] === "r7")).toBe(true)
+    })
+  })
+
+  it("invalidates no report query when the session carries no bound report", async () => {
+    const { client } = setup({ messages: [streamingMessage], sessions: [session()] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    const invalidated = recordInvalidations(client)
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+
+    await waitFor(() => expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true))
+    expect(invalidated.some((k) => k[0] === "report")).toBe(false)
   })
 })
 

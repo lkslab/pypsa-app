@@ -27,6 +27,7 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    BackendType,
     MonitorKind,
     MonitorState,
     Project,
@@ -64,7 +65,6 @@ from pypsa_app.backend.services.projects.workdir import (
     submission_dir,
     submission_file_relpath,
 )
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo
@@ -339,11 +339,13 @@ def add_user(
 
 
 def _add_backend(
-    db: Session, name: str = "local", url: str = LOCAL_BACKEND_URL
+    app: FastAPI, db: Session, name: str = "local", url: str | None = None
 ) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, url=url, is_active=True)
+    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
+    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
     db.add(backend)
     db.commit()
+    app.state.backend_registry.register(backend)
     return backend
 
 
@@ -894,9 +896,15 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
             ]
         ),
     )
-    _add_backend(db)
+    _add_backend(app, db)
 
-    submitted = await submit_bundle(db, user=user, session=session, project=project)
+    submitted = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+    )
 
     run, submission = submitted.run, submitted.submission
     assert submission.index == 1
@@ -944,7 +952,13 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
         "scenarios.yaml",
     ]
 
-    second = await submit_bundle(db, user=user, session=session, project=project)
+    second = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+    )
     assert second.submission.index == 2
     assert second.run.configfile == (
         f".pypsa-app/sessions/{session.id}/runs/2/config.yaml"
@@ -963,10 +977,16 @@ async def test_submit_bundle_stitches_the_overlay_and_a_later_one_replaces_it(
     _write_passing_session(
         sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
-    _add_backend(db)
+    _add_backend(app, db)
     workdir = project_dir(project)
 
-    submitted = await submit_bundle(db, user=user, session=session, project=project)
+    submitted = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+    )
 
     assert (workdir / "rules" / "patched.smk").is_file()
     assert 'include: "rules/patched.smk"' in (workdir / "Snakefile").read_text()
@@ -992,11 +1012,23 @@ async def test_submit_bundle_stitches_the_overlay_and_a_later_one_replaces_it(
     submitted.run.status = RunStatus.RUNNING
     db.commit()
     with pytest.raises(BundleError, match="project-busy"):
-        await submit_bundle(db, user=user, session=other, project=project)
+        await submit_bundle(
+            db,
+            user=user,
+            session=other,
+            project=project,
+            registry=app.state.backend_registry,
+        )
 
     submitted.run.status = RunStatus.COMPLETED
     db.commit()
-    await submit_bundle(db, user=user, session=other, project=project)
+    await submit_bundle(
+        db,
+        user=user,
+        session=other,
+        project=project,
+        registry=app.state.backend_registry,
+    )
 
     assert not (workdir / "rules").exists()
     assert (workdir / "Snakefile").read_text() == MODEL_SNAKEFILE
@@ -1013,8 +1045,14 @@ async def test_submit_bundle_refuses_to_revert_a_hand_edited_stitched_file(
     _write_passing_session(
         sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
-    _add_backend(db)
-    submitted = await submit_bundle(db, user=user, session=session, project=project)
+    _add_backend(app, db)
+    submitted = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+    )
     submitted.run.status = RunStatus.FAILED
     db.commit()
     workdir = project_dir(project)
@@ -1026,7 +1064,13 @@ async def test_submit_bundle_refuses_to_revert_a_hand_edited_stitched_file(
     _write_passing_session(create_session_dir(project, other.id), _bundle_text())
 
     with pytest.raises(BundleError, match="overlay-tree-modified"):
-        await submit_bundle(db, user=user, session=other, project=project)
+        await submit_bundle(
+            db,
+            user=user,
+            session=other,
+            project=project,
+            registry=app.state.backend_registry,
+        )
     assert (workdir / "rules" / "patched.smk").read_text().endswith("'x'\n")
 
 
@@ -1034,10 +1078,16 @@ async def test_submit_bundle_on_hpc_backend_raises(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    _add_backend(db, name="remote", url="http://remote.invalid")
+    _add_backend(app, db, name="remote", url="http://remote.invalid")
 
     with pytest.raises(DomainError, match="local backend"):
-        await submit_bundle(db, user=user, session=session, project=project)
+        await submit_bundle(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            registry=app.state.backend_registry,
+        )
 
 
 @pytest.mark.prefect
@@ -1050,7 +1100,7 @@ def test_route_submits_and_returns_the_one_run(
     token, session = _mint_turn(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    _add_backend(db)
+    _add_backend(client.app, db)
 
     r = client.post(
         f"{AGENT_PREFIX}/bundle/submit",
@@ -1072,6 +1122,7 @@ def test_route_submits_and_returns_the_one_run(
     assert RENDERED_TARGET in body["targets"]
     assert body["shared_resources"]["policy"] == "base"
     assert uuid.UUID(body["run_id"])
+    assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
 
 
 def test_preview_route_reports_the_gate_and_the_fold(
@@ -1166,7 +1217,7 @@ def test_route_no_bundle_yet_is_422(
     token, session = _mint_turn(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
-    _add_backend(db)
+    _add_backend(client.app, db)
 
     r = client.post(
         f"{AGENT_PREFIX}/bundle/submit",
@@ -1186,7 +1237,7 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     token, session = _mint_turn(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    _add_backend(db, name="remote", url="http://remote.invalid")
+    _add_backend(client.app, db, name="remote", url="http://remote.invalid")
 
     r = client.post(
         f"{AGENT_PREFIX}/bundle/submit",

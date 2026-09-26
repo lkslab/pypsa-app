@@ -39,7 +39,6 @@ def _parse_args() -> argparse.Namespace:
 async def _main() -> None:
     args = _parse_args()
     config = LauncherConfig(
-        transport="process",
         local_runtime="microvm",
         image=args.image,
         pixi_path=f"{args.workdir}/pixi",

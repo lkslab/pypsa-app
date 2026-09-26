@@ -34,8 +34,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
-from pypsa_app.backend.services.projects.workdir import has_workflow_clone
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.runs.backend_registry import (
+    BackendRegistry,
+    is_local_backend,
+)
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 
@@ -66,6 +69,7 @@ class RunCreateParams:
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    pull: list[str] | None = None
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
     kind: RunKind = "study"
@@ -114,14 +118,15 @@ def resolve_run_target(
     project: Project,
     backend_id: uuid.UUID | None,
     extra_files: dict[str, str] | None,
+    registry: BackendRegistry,
 ) -> tuple[SnakedispatchBackend, str]:
     """Resolve the backend and workflow string a run executes with.
 
     One resolver for both creation routes (human and agent), so backend
-    selection and workspace-readiness rules apply identically everywhere,
+    selection and workflow-readiness rules apply identically everywhere,
     down to the error details. Returns the workflow as ``project.path`` for a
     registered project (its own checkout, run in place) or
-    ``project.workflow_url`` for a provisioned one (its pinned workspace).
+    ``project.workflow_url`` for a provisioned one (its cloned workflow).
     """
     available = get_user_backends(user, db)
     if not available:
@@ -134,16 +139,28 @@ def resolve_run_target(
     elif len(available) == 1:
         backend = available[0]
     else:
-        raise RunRequestError(
-            400, "backend_id is required when multiple backends are available"
-        )
+        # The assistant's run tool never sends a backend_id, so more than one
+        # available backend must not always 400. When the local sentinel is
+        # among them it is the unambiguous default, and only a choice among
+        # multiple non-local backends is genuinely ambiguous.
+        local = next((b for b in available if is_local_backend(b)), None)
+        if local is None:
+            raise RunRequestError(
+                400, "backend_id is required when multiple backends are available"
+            )
+        backend = local
+
+    # An active row with no registered adapter (e.g. slurm-ssh, #120) still
+    # lists and selects, so this must refuse it before any project check or
+    # row insert, not leave it to fail later inside the flow.
+    registry.require_backend(backend.id)
 
     if project.path is not None:
         if not is_local_backend(backend):
             raise RunRequestError(
                 422, "registered projects can only run on the local backend"
             )
-        if not has_workflow_clone(project):
+        if not has_workflow(project):
             raise RunRequestError(409, f"project directory unavailable: {project.path}")
         if extra_files is not None:
             raise RunRequestError(
@@ -153,10 +170,8 @@ def resolve_run_target(
             )
         return backend, project.path
 
-    if project.workflow_url is None:
-        raise RunRequestError(409, "project has no workflow; create a workspace first")
-    if not has_workflow_clone(project):
-        raise RunRequestError(409, "project workspace is missing on disk")
+    if project.workflow_url is None or not has_workflow(project):
+        raise RunRequestError(409, "project has no workflow; clone one first")
     return backend, project.workflow_url
 
 
@@ -183,6 +198,7 @@ def _insert_run(
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
         extra_files=params.extra_files,
+        pull=params.pull,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
@@ -213,7 +229,7 @@ async def dispatch_run(
         project,
         params.workflow,
         params.configfile,
-        project.workflow_ref,
+        project.workflow_sha,
     )
 
     try:

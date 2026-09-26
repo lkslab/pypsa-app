@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest"
 import { bindPlotOption } from "./bind-option"
 
 describe("bindPlotOption", () => {
-  it("strips a title key", () => {
-    const bound = bindPlotOption({ title: { text: "Ignored" }, series: [] }, () => "#fff")
-    expect(bound).not.toHaveProperty("title")
-  })
-
   it("colours a series by name when it carries no colour of its own", () => {
     const bound = bindPlotOption(
       { series: [{ type: "bar", name: "Gas" }] },
@@ -109,14 +104,4 @@ describe("bindPlotOption", () => {
     expect((bound.series as { data: unknown[] }[])[0].data).toEqual([5, 8])
   })
 
-  it("sets a tighter default grid when the option carries none", () => {
-    const bound = bindPlotOption({ series: [] }, () => "#000000")
-    expect(bound.grid).toEqual({ top: 28, right: 16, bottom: 28, left: 40, containLabel: true })
-  })
-
-  it("leaves an option's own grid untouched", () => {
-    const grid = { top: 4 }
-    const bound = bindPlotOption({ series: [], grid }, () => "#000000")
-    expect(bound.grid).toEqual(grid)
-  })
 })

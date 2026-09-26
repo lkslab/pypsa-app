@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 import secrets
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
@@ -37,7 +37,6 @@ from pypsa_app.backend.api.routes import (
     runs,
     tasks,
     version,
-    workflows,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth import session
@@ -56,9 +55,14 @@ from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     sync_backends,
-    sync_local_backend,
 )
-from pypsa_app.backend.services.runs.limits import ensure_run_vm_limits
+from pypsa_app.backend.services.runs.backends_file import (
+    BackendsFileError,
+    BackendSpec,
+    LocalBackendSpec,
+    load_backends_file,
+)
+from pypsa_app.backend.services.runs.limits import ensure_run_limits
 from pypsa_app.backend.services.runs.spawners import (
     verify_agent_runtime,
     verify_launcher_runtimes,
@@ -149,32 +153,34 @@ def _start_auth(settings: Settings) -> None:
 async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    Local mode's sentinel and server mode's configured backends are mutually
-    exclusive, so this is the one branch point between them. A server
-    deployment with no backends configured has nothing to sync and leaves
-    the registry empty.
+    Local mode registers its sentinel ahead of the file-configured backends.
+    Server mode registers the file's entries alone. A `BackendsFileError` (a
+    malformed backends file, or an explicitly configured one that does not
+    exist) propagates and fails boot, the same treatment a bad setting gets
+    elsewhere. A server deployment with an empty file still syncs, so stale
+    rows deactivate instead of lingering active.
     """
+    if settings.backends_file and not settings.backends_file_path.exists():
+        msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
+        raise BackendsFileError(msg)
+    file_specs = load_backends_file(settings.backends_file_path)
+
+    specs: Sequence[BackendSpec]
     if settings.is_local:
         # Server mode never serves flows from the API process. The worker
         # container does (python -m pypsa_app.worker).
         app.state.local_prefect.start()
-        db = new_session()
-        try:
-            app.state.backend_registry.load([sync_local_backend(db)])
-        finally:
-            db.close()
+        specs = [LocalBackendSpec(), *file_specs]
         logger.info("Local runs enabled, executing as Prefect flows")
-        return
-
-    if not settings.resolved_backends:
-        logger.info("No Snakedispatch backends configured")
-        return
+    else:
+        specs = file_specs
+        if not specs:
+            logger.info("No compute backends configured")
 
     # Backends must exist in the DB before the registry can map ids.
-    configured = {b.name: b.url for b in settings.resolved_backends}
     db = new_session()
     try:
-        app.state.backend_registry.load(sync_backends(db, configured))
+        app.state.backend_registry.load(sync_backends(db, specs))
     finally:
         db.close()
     # The startup health probe itself runs later, in `verify_launcher_runtimes`
@@ -227,12 +233,12 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
-        # hold_run_vm_slot's strict=True only enforces the limit once it
+        # hold_run_slots' strict=True only enforces the limit once it
         # exists, so an unreachable Prefect API must fail boot here instead of
         # letting every microvm run through uncounted.
         if not settings.is_local and settings.runs_enabled:
             try:
-                await ensure_run_vm_limits(slots=settings.run_vm_slots)
+                await ensure_run_limits(slots=settings.run_vm_slots)
             except Exception as exc:
                 msg = (
                     "Prefect API unreachable, cannot create the run VM "
@@ -354,11 +360,9 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )
-    api.include_router(
-        workflows.router, prefix=f"{API_V1_PREFIX}/workflows", tags=["workflows"]
-    )
     api.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
-    # Scoped to the current user, so it serves both server (per-user) and local.
+    # Instance-wide, admin-gated (SYSTEM_MANAGE). Local mode reaches it through
+    # its synthetic admin, so it always mounts rather than gating on mode.
     api.include_router(
         settings_routes.router,
         prefix=f"{API_V1_PREFIX}/settings",

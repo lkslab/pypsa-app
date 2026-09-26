@@ -3,7 +3,7 @@
 import logging
 import urllib.parse
 from pathlib import Path
-from typing import Literal, NamedTuple, Self
+from typing import Literal, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
@@ -29,13 +29,6 @@ DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
 DB_POOL_TIMEOUT = 30
 DB_POOL_RECYCLE = 3600
-
-
-class BackendConfig(NamedTuple):
-    """One Snakedispatch backend, as configured in the environment."""
-
-    name: str
-    url: str
 
 
 class Settings(BaseSettings):
@@ -101,7 +94,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Default model workflow for a new project workspace: a catalog "
+            "Workflow the agent clones when a project has none: a catalog "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -310,10 +303,17 @@ class Settings(BaseSettings):
 
     @property
     def runs_enabled(self) -> bool:
-        """Local mode always runs on the vendored deps, server needs a backend."""
+        """Local mode always runs on the vendored deps, server needs a backend.
+
+        Existence only, not a full parse, so `Settings` stays free of the
+        `services` layer (`load_backends_file` lives there and does the real
+        parse and validation). This only gates router mounting and the
+        boot-time checks below it, both of which tolerate a backends file
+        that declares zero live backends.
+        """
         if self.is_local:
             return True
-        return bool(self.resolved_backends)
+        return self.backends_file_path.exists()
 
     @property
     def ratelimit_active(self) -> bool:
@@ -347,7 +347,7 @@ class Settings(BaseSettings):
         default=2,
         ge=1,
         description=(
-            "How many background task flows (imports, workspace setup) one "
+            "How many background task flows (imports, workflow clones) one "
             "serve loop executes at once. Plots are served synchronously, "
             "not queued as flows."
         ),
@@ -409,16 +409,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    run_vm_per_project: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "Size of each project's 'run-vm-project-<id>' Prefect global "
-            "concurrency limit: how many run VMs one project may hold at once. "
-            "Applies only to backends reporting the microvm runtime."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(
@@ -439,13 +429,13 @@ class Settings(BaseSettings):
             d.strip() for d in self.callback_url_allowed_domains.split(",") if d.strip()
         ]
 
-    snakedispatch_backends: str | None = Field(
+    backends_file: str | None = Field(
         default=None,
         description=(
-            "Comma-separated list of Snakedispatch backends in name=url format "
-            "(e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000)"
+            "Path to a YAML file declaring compute backends. Defaults to "
+            "backends.yaml under data_dir."
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"category": "Runs"},
     )
     workflow_default_config: str = Field(
         default="config/config.default.yaml",
@@ -457,24 +447,11 @@ class Settings(BaseSettings):
     )
 
     @property
-    def resolved_backends(self) -> list[BackendConfig]:
-        """Parse SNAKEDISPATCH_BACKENDS into name/url pairs."""
-        if not self.snakedispatch_backends:
-            return []
-        backends: list[BackendConfig] = []
-        for raw_entry in self.snakedispatch_backends.split(","):
-            entry = raw_entry.strip()
-            if not entry:
-                continue
-            if "=" not in entry:
-                msg = (
-                    f"Invalid SNAKEDISPATCH_BACKENDS entry '{entry}'. "
-                    "Expected format: name=url"
-                )
-                raise ValueError(msg)
-            name, url = entry.split("=", 1)
-            backends.append(BackendConfig(name.strip(), url.strip()))
-        return backends
+    def backends_file_path(self) -> Path:
+        """The explicit backends_file value, or backends.yaml under data_dir."""
+        if self.backends_file:
+            return Path(self.backends_file)
+        return self.data_dir_path / "backends.yaml"
 
     # Agent
     agent_service_url: str | None = Field(
@@ -505,21 +482,6 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-    agent_llm_models: str = Field(
-        default="z-ai/glm-5.3-flash",
-        description=(
-            "Comma-separated model names users may pick for the assistant. "
-            "The first entry is the default. Left unset (or blank) with a "
-            "non-default AGENT_LLM_BASE_URL, the list is discovered from the "
-            "provider's /models endpoint instead. Planned to become an admin "
-            "setting."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
@@ -534,9 +496,7 @@ class Settings(BaseSettings):
         description=(
             "OpenAI-compatible API base URL. OpenRouter by default, which "
             "reaches every provider through one key. "
-            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. "
-            "A non-default value with no configured model list makes the "
-            "assistant discover its models from this endpoint's /models."
+            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
         json_schema_extra={
             "server_only": True,
@@ -629,15 +589,6 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-
-    @property
-    def resolved_agent_models(self) -> list[str]:
-        """Allowed assistant models. The first entry is the default.
-
-        The single consumption point for the allowlist, so a future admin
-        setting only has to replace this property.
-        """
-        return [m.strip() for m in self.agent_llm_models.split(",") if m.strip()]
 
     @property
     def agent_enabled(self) -> bool:

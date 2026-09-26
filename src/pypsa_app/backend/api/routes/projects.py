@@ -5,9 +5,9 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-import contextlib
 import logging
 import posixpath
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -15,8 +15,6 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
-    JSONResponse,
-    PlainTextResponse,
     StreamingResponse,
 )
 from sqlalchemy.orm import Session
@@ -37,13 +35,10 @@ from pypsa_app.backend.api.utils.streaming import (
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
-    DiffFileEntry,
-    DiffSummaryResponse,
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
@@ -54,10 +49,9 @@ from pypsa_app.backend.schemas.project import (
     PromoteRequest,
     WorkdirEntryResponse,
     WorkdirListingResponse,
-    WorkspaceCreateRequest,
-    WorkspaceStatusResponse,
+    WorkflowCloneRequest,
+    WorkflowStatusResponse,
 )
-from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import (
     FigureBundleError,
@@ -66,15 +60,6 @@ from pypsa_app.backend.services.figure_bundles import (
 )
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
-from pypsa_app.backend.services.projects.config_deviations import compute_deviations
-from pypsa_app.backend.services.projects.git import (
-    commit_tree_of,
-    diff_summary,
-    file_patch,
-    head_sha,
-    show_file,
-    snapshot_tree,
-)
 from pypsa_app.backend.services.projects.project import (
     PersonalProjectError,
     create_project,
@@ -89,31 +74,26 @@ from pypsa_app.backend.services.projects.registry import (
     register_project_dir,
 )
 from pypsa_app.backend.services.projects.workdir import (
-    has_workflow_clone,
     list_workdir,
     project_figure_file_path,
     project_figure_json_path,
     promote_network,
-    read_workdir_text,
     resolve_workdir_file,
     write_workdir_file,
 )
-from pypsa_app.backend.services.projects.workspace import (
-    begin_workspace_attempt,
-    ensure_ground_truth,
-    pin_workspace_workflow,
-    record_workspace_failure,
-    workspace_status,
+from pypsa_app.backend.services.projects.workflow import (
+    WORKFLOW_CLONE_TAG,
+    prepare_workflow_clone,
+    project_tag,
+    workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
-    create_workspace_flow,
+    clone_workflow_flow,
     queue_task,
     regenerate_figure_flow,
-    register_cloned_workflow_flow,
 )
-from pypsa_app.backend.utils.errors import sanitize_task_error
 
 router = APIRouter()
 local_router = APIRouter()
@@ -164,8 +144,12 @@ def get_project_contents(
     auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
-    """Everything the project holds, as the delete dialog and outline need it."""
-    contents = project_contents(db, auth.model)
+    """Everything the project holds, as the delete dialog and outline need it.
+
+    Subagent child sessions are hidden here, since they aren't a chat a user
+    picks from. Only the cascade (``include_subagents`` default) needs to see them.
+    """
+    contents = project_contents(db, auth.model, include_subagents=False)
     return ProjectContentsResponse.model_validate(contents, from_attributes=True)
 
 
@@ -224,37 +208,17 @@ def delete_project(
     )
 
 
-@local_router.post(
-    "/register",
-    response_model=ProjectResponse,
-    status_code=201,
-    responses={202: {"model": TaskQueuedResponse, "description": "Clone queued"}},
-)
+@local_router.post("/register", status_code=201)
 async def register_project(
     body: ProjectRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
-) -> ProjectResponse | JSONResponse:
-    """Adopt a local directory as a project, cloning a workflow into it first.
-
-    Without a workflow this is synchronous, the directory is already a
-    checkout. With one, the clone runs as a background task and the response
-    is the usual queued envelope. Either way the caller ends up an owner, so
-    the response's access can be a plain OWNER role.
+) -> ProjectResponse:
+    """Adopt a local directory as a project. Synchronous, the directory must
+    already be a checkout. The caller ends up an owner, so the response's
+    access can be a plain OWNER role.
     """
-    if body.workflow is not None:
-        queued = await queue_task(
-            register_cloned_workflow_flow,
-            owner=user,
-            db=db,
-            label=f"Clone into {body.path}",
-            path=body.path,
-            workflow_url=body.workflow,
-            ref=body.ref,
-            user_id=str(user.id),
-        )
-        return JSONResponse(status_code=202, content=queued.model_dump())
     project = await run_in_threadpool(
         register_project_dir, db, Path(body.path), user, registry
     )
@@ -279,143 +243,34 @@ def browse_directories(
     return browse_directory(path)
 
 
-@router.post("/{project_id}/workspace", status_code=202)
-async def create_project_workspace(
-    body: WorkspaceCreateRequest,
+@router.post("/{project_id}/workflow", status_code=202)
+async def clone_project_workflow(
+    body: WorkflowCloneRequest,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
-    """Clone and pin the project's workflow in the background. Once per project."""
+    """Clone the project's workflow into its workdir in the background."""
     project = auth.model
-    if workspace_status(project) == "ready" or project.workflow_sha is not None:
-        raise HTTPException(409, "project already has a workspace")
-    workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
-    begin_workspace_attempt(db, project)
-    try:
-        return await queue_task(
-            create_workspace_flow,
-            owner=auth.user,
-            db=db,
-            label="Workspace clone",
-            project_id=str(project.id),
-            workflow_url=workflow_url,
-            ref=ref,
-        )
-    except Exception as exc:
-        # The pin already committed above, so if it never even made it onto a
-        # queue, nothing else will ever run the flow's own failure path.
-        record_workspace_failure(project.id, sanitize_task_error(exc))
-        raise
-
-
-@router.get("/{project_id}/workspace")
-def get_project_workspace(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-) -> WorkspaceStatusResponse:
-    """Report the workspace status, repairing a missing pin off the clone first."""
-    project = auth.model
-    # A clone still materializing has no resolvable HEAD yet. The pin fills
-    # in once it lands. Report the status we can rather than 500 a poll.
-    with contextlib.suppress(GitError):
-        ensure_ground_truth(db, project)
-    return WorkspaceStatusResponse(
-        status=workspace_status(project),
-        error=project.workspace_error,
-        workflow_url=project.workflow_url,
-        workflow_ref=project.workflow_ref,
-        workflow_sha=project.workflow_sha,
+    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
+    return await queue_task(
+        clone_workflow_flow,
+        owner=auth.user,
+        db=db,
+        label="Workflow clone",
+        tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)],
+        project_id=str(project.id),
+        url=url,
+        ref=ref,
     )
 
 
-@router.get("/{project_id}/diff")
-def get_project_diff(
+@router.get("/{project_id}/workflow")
+async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-    from_: Annotated[str | None, Query(alias="from")] = None,
-    to: Annotated[str | None, Query()] = None,
-) -> DiffSummaryResponse:
-    """Summarize the workflow diff against the pin, or an explicit tree pair.
-
-    Defaults compare the ground-truth pin against a fresh snapshot of the live
-    working tree. Explicit from/to (commit or tree SHAs) replay a past delta.
-    base_sha always echoes the pin, or the clone HEAD when no pin exists yet.
-    """
-    project = auth.model
-    if not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    pin = ensure_ground_truth(db, project)
-    base_sha = pin if pin is not None else head_sha(project)
-    if base_sha is None:
-        raise HTTPException(404, "project workspace has no commits")
-    from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
-    to_tree = commit_tree_of(project, to) if to is not None else snapshot_tree(project)
-    files = [
-        DiffFileEntry(
-            path=change.path,
-            status=change.status,
-            additions=change.additions,
-            deletions=change.deletions,
-            old_path=change.old_path,
-        )
-        for change in diff_summary(project, from_tree, to_tree)
-    ]
-    return DiffSummaryResponse(
-        base_sha=base_sha, from_tree=from_tree, to_tree=to_tree, files=files
-    )
-
-
-@router.get("/{project_id}/diff/file", response_class=PlainTextResponse)
-def get_project_diff_file(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    path: Annotated[str, Query(description="Workflow-relative file path")],
-    from_: Annotated[str, Query(alias="from")],
-    to: Annotated[str, Query()],
-) -> PlainTextResponse:
-    """The unified patch for one path between two trees the summary reported.
-
-    from/to are required so a patch describes the same snapshot as its summary.
-    A path unchanged between the two trees is a 404.
-    """
-    project = auth.model
-    if not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    from_tree = commit_tree_of(project, from_)
-    to_tree = commit_tree_of(project, to)
-    patch = file_patch(project, from_tree, to_tree, path)
-    if not patch:
-        raise HTTPException(404, "path not changed in this diff")
-    return PlainTextResponse(patch)
-
-
-@router.get("/{project_id}/config/deviations")
-def get_project_config_deviations(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-    configfile: Annotated[str, Query(description="Workflow-relative config path")],
-) -> ConfigDeviationsResponse:
-    """How a live working-tree config deviates from the workflow's stock default.
-
-    The user side is the live file in the checkout, the default side is read from
-    the pinned commit, so editing the default in the tree never moves the baseline.
-    """
-    project = auth.model
-    pin = ensure_ground_truth(db, project)
-    if pin is None or not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    default_yaml = show_file(project, pin, settings.workflow_default_config)
-    if default_yaml is None:
-        raise HTTPException(404, "default config is absent at the pinned commit")
-    user_yaml = read_workdir_text(
-        project, configfile, missing_detail="configfile not found in the workspace"
-    )
-    deviations = compute_deviations(default_yaml, user_yaml)
-    return ConfigDeviationsResponse(
-        base_sha=pin,
-        configfile=configfile,
-        default_config_path=settings.workflow_default_config,
-        deviations=deviations,
-    )
+) -> WorkflowStatusResponse:
+    """Report the project's workflow status."""
+    info = await workflow_status(auth.model)
+    return WorkflowStatusResponse(**asdict(info))
 
 
 @router.get("/{project_id}/workdir")
@@ -458,7 +313,7 @@ def upload_project_workdir_file(
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
 ) -> WorkdirEntryResponse:
-    """Upload a file to a workdir-relative path. Needs a materialized workspace."""
+    """Upload a file to a workdir-relative path. Needs a workflow checkout."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(

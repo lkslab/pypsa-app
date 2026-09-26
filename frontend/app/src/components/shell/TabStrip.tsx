@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, GitCompareArrows, Play, X } from "lucide-react"
+import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -14,11 +14,8 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { useNetwork, useReport, useRun } from "@/lib/api/queries"
-import { useAuth } from "@/stores/auth"
-import { RunStatusDot } from "@/components/run-status"
-import { basename, formatDate } from "@/lib/format"
-import { runLabel } from "@/lib/run-label"
+import { useNetwork, useReport } from "@/lib/api/queries"
+import { basename } from "@/lib/format"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   focusedGroupIdOf,
@@ -44,27 +41,6 @@ function ReportName({ reportId }: { reportId: string }) {
   return <>{report ? report.name : "…"}</>
 }
 
-/** The run tab's icon and name, a status dot once loaded, a muted glyph before. */
-function RunLabel({ runId }: { runId: string }) {
-  const { runsEnabled } = useAuth()
-  const { data: run } = useRun(runsEnabled ? runId : undefined)
-  return (
-    <>
-      {run ? (
-        <RunStatusDot status={run.status} className="shrink-0" />
-      ) : (
-        <Play className="size-3.5 shrink-0 text-muted-foreground opacity-60" />
-      )}
-      <span
-        className="truncate"
-        title={run ? (run.started_at ? `Started ${formatDate(run.started_at)}` : "Not started") : undefined}
-      >
-        {run ? runLabel(run.configfile, run.workflow) : "…"}
-      </span>
-    </>
-  )
-}
-
 /** A tab's icon and name, one shape per descriptor kind. */
 function TabLabel({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network")
@@ -76,16 +52,6 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         </span>
       </>
     )
-  if (desc.kind === "report")
-    return (
-      <>
-        <FileText className="size-3.5 shrink-0 opacity-60" />
-        <span className="truncate">
-          <ReportName reportId={desc.reportId} />
-        </span>
-      </>
-    )
-  if (desc.kind === "run") return <RunLabel runId={desc.runId} />
   if (desc.kind === "file")
     return (
       <>
@@ -118,8 +84,10 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
     )
   return (
     <>
-      <GitCompareArrows className="size-3.5 shrink-0 opacity-60" />
-      <span className="truncate">Changes</span>
+      <FileText className="size-3.5 shrink-0 opacity-60" />
+      <span className="truncate">
+        <ReportName reportId={desc.reportId} />
+      </span>
     </>
   )
 }
@@ -202,20 +170,18 @@ function Tab({
             />
           )}
           <TabLabel desc={entry.desc} />
-          <IconButton
-            label="Close tab"
-            size="icon-xs"
-            onClick={(e) => {
-              e.stopPropagation()
-              closeTab()
-            }}
-            className={cn(
-              "ml-1",
-              active ? "opacity-60 hover:opacity-100" : "opacity-0 group-hover:opacity-60 hover:!opacity-100",
-            )}
-          >
-            <X className="size-3.5" />
-          </IconButton>
+          <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
+            <IconButton
+              label="Close tab"
+              size="icon-xs"
+              onClick={(e) => {
+                e.stopPropagation()
+                closeTab()
+              }}
+            >
+              <X className="size-3.5" />
+            </IconButton>
+          </span>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>

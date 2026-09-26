@@ -13,6 +13,7 @@ build no longer has) name their cause.
 from __future__ import annotations
 
 import json
+import sqlite3
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentModel,
     AgentMonitor,
     AgentSession,
     MonitorKind,
@@ -35,7 +37,6 @@ from pypsa_app.backend.models import (
     RuntimeSetting,
     User,
     UserRole,
-    UserSetting,
     UserStatus,
 )
 from pypsa_app.backend.services import runtime_settings
@@ -374,50 +375,64 @@ def test_the_assistant_settings_are_carried_from_the_previous_data_dir(
 ) -> None:
     previous = tmp_path / "previous"
     _point_at(previous, monkeypatch)
-    configured = _system_user()
     with new_session() as db:
         db.add(RuntimeSetting(key=runtime_settings.KEY_BASE_URL, value="http://llm/v1"))
-        db.add(
-            UserSetting(
-                user_id=configured.id, key=runtime_settings.KEY_MODELS, value="m1,m2"
-            )
-        )
-        db.add(
-            UserSetting(
-                user_id=configured.id, key=runtime_settings.KEY_API_KEY, value="k"
-            )
-        )
+        db.add(RuntimeSetting(key=runtime_settings.KEY_API_KEY, value="k"))
         db.add(
             RuntimeSetting(
                 key=runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, value="true"
             )
         )
+        db.add_all([AgentModel(id="m1"), AgentModel(id="m2", is_default=True)])
         db.commit()
 
     fresh = tmp_path / "fresh"
     _point_at(fresh, monkeypatch)
-    owner = _system_user()
     with new_session() as db:
-        assert carry_llm_settings(db, owner, previous) is True
+        assert carry_llm_settings(db, previous) is True
         assert (
             runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL)
             == "http://llm/v1"
         )
-        assert (
-            runtime_settings.get_value(db, runtime_settings.KEY_MODELS, owner.id)
-            == "m1,m2"
-        )
-        assert (
-            runtime_settings.get_value(db, runtime_settings.KEY_API_KEY, owner.id)
-            == "k"
-        )
-        # Only the assistant's keys travel, and never from the dir itself.
+        assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) == "k"
+        models = {m.id: m.is_default for m in db.scalars(select(AgentModel))}
+        assert models == {"m1": False, "m2": True}
+        # Only the assistant's settings travel, and never from the dir itself.
         assert (
             runtime_settings.get_value(db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE)
             is None
         )
-        assert carry_llm_settings(db, owner, fresh) is False
-        assert carry_llm_settings(db, owner, tmp_path / "nowhere") is False
+        assert carry_llm_settings(db, fresh) is False
+        assert carry_llm_settings(db, tmp_path / "nowhere") is False
+
+
+def test_a_data_dir_from_before_the_model_table_carries_its_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-user comma list of an older schema becomes model rows, the
+    first one the default, next to its per-user connection."""
+    previous = tmp_path / "previous"
+    previous.mkdir()
+    con = sqlite3.connect(previous / "pypsa-app.db")
+    con.executescript(
+        """
+        CREATE TABLE users (id TEXT, username TEXT);
+        CREATE TABLE user_settings (user_id TEXT, key TEXT, value TEXT);
+        CREATE TABLE runtime_settings (key TEXT, value TEXT);
+        INSERT INTO users VALUES ('u1', 'system');
+        INSERT INTO user_settings VALUES ('u1', 'agent_llm_models', 'm1, m2');
+        INSERT INTO user_settings VALUES ('u1', 'agent_llm_api_key', 'k');
+        """
+    )
+    con.commit()
+    con.close()
+
+    _point_at(tmp_path / "fresh", monkeypatch)
+    with new_session() as db:
+        assert carry_llm_settings(db, previous) is True
+        assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) == "k"
+        models = {m.id: m.is_default for m in db.scalars(select(AgentModel))}
+        assert models == {"m1": True, "m2": False}
 
 
 def test_a_re_record_keeps_the_hand_written_verify_check(

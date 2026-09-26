@@ -85,7 +85,9 @@ const setup = (messages: AgentMessage[], reportId: string | null = null) => {
   // The Findings report is one of the project's own, so it opens as a tab.
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
     ...EMPTY_CONTENTS,
-    reports: reportId ? [{ id: reportId, name: "Findings" }] : [],
+    reports: reportId
+      ? [{ id: reportId, name: "Findings", created_at: "2026-09-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z" }]
+      : [],
   })
   const Wrapper = wrapper(testQueryClient())
   render(

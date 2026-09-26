@@ -171,7 +171,7 @@ def test_country_is_listed_as_categorical_static_without_a_unit(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    country = next(e for e in sources["columns"]["Bus"] if e["name"] == "country")
+    country = next(e for e in sources["attributes"]["Bus"] if e["name"] == "country")
 
     assert country["location"] == "static"
     assert country["dtype"] == "categorical"
@@ -182,7 +182,7 @@ def test_a_static_column_with_no_negative_default_or_value_is_unsigned(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    v_nom = next(e for e in sources["columns"]["Bus"] if e["name"] == "v_nom")
+    v_nom = next(e for e in sources["attributes"]["Bus"] if e["name"] == "v_nom")
 
     assert v_nom["dtype"] == "numeric"
     assert v_nom["signed"] is False
@@ -192,7 +192,7 @@ def test_the_bus_topology_attribute_never_appears_as_a_column(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    names = {entry["name"] for entry in sources["columns"]["Line"]}
+    names = {entry["name"] for entry in sources["attributes"]["Line"]}
 
     assert "bus" not in names
 
@@ -200,31 +200,26 @@ def test_the_bus_topology_attribute_never_appears_as_a_column(
 def test_an_unsolved_record_reports_no_output_columns(record_path: Path) -> None:
     sources = network_map_sources(record_path)
 
-    assert sources["has_results"] is False
-    for entries in sources["columns"].values():
+    for entries in sources["attributes"].values():
         assert all(entry["location"] != "output" for entry in entries)
 
 
-def test_an_unsolved_record_keeps_the_statistics_needs_results_flags(
+def test_an_unsolved_record_lists_only_the_input_statistics(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    bus_stats = {e["name"]: e for e in sources["statistics"]["bus"]}
-    branch_stats = {e["name"]: e for e in sources["statistics"]["branch"]}
 
-    assert bus_stats["installed_capacity"]["needs_results"] is False
-    assert bus_stats["optimal_capacity"]["needs_results"] is True
-    assert bus_stats["expanded_capacity"]["needs_results"] is True
-    assert bus_stats["capex"]["needs_results"] is True
-    assert bus_stats["energy_balance"]["needs_results"] is True
-    assert branch_stats["nominal_capacity"]["needs_results"] is False
-    assert branch_stats["optimal_capacity"]["needs_results"] is True
-    assert branch_stats["expanded_capacity"]["needs_results"] is True
-    assert branch_stats["flow"]["needs_results"] is True
+    assert [e["name"] for e in sources["statistics"]["bus"]] == ["installed_capacity"]
+    assert [e["name"] for e in sources["statistics"]["branch"]] == ["nominal_capacity"]
+    assert set(sources) == {"statistics", "attributes"}
+    for entries in [*sources["statistics"].values(), *sources["attributes"].values()]:
+        assert all("needs_results" not in entry for entry in entries)
 
 
-def test_statistics_are_listed_in_a_fixed_order(record_path: Path) -> None:
-    sources = network_map_sources(record_path)
+def test_a_solved_record_lists_every_statistic_in_a_fixed_order(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path)
 
     assert [e["name"] for e in sources["statistics"]["bus"]] == [
         "installed_capacity",
@@ -243,7 +238,7 @@ def test_statistics_are_listed_in_a_fixed_order(record_path: Path) -> None:
 
 def test_columns_are_sorted_by_name(record_path: Path) -> None:
     sources = network_map_sources(record_path)
-    names = [e["name"] for e in sources["columns"]["Bus"]]
+    names = [e["name"] for e in sources["attributes"]["Bus"]]
 
     assert names == sorted(names)
 
@@ -260,7 +255,7 @@ def test_a_timestamp_static_column_is_categorical_not_numeric(tmp_path: Path) ->
 
     sources = network_map_sources(path)
 
-    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "commissioned")
+    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "commissioned")
     assert entry["dtype"] == "categorical"
     assert entry["signed"] is False
 
@@ -280,9 +275,9 @@ def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
 
     sources = network_map_sources(path)  # must not raise
 
-    names = {e["name"] for e in sources["columns"]["Bus"]}
+    names = {e["name"] for e in sources["attributes"]["Bus"]}
     assert {"bus type", "order"} <= names
-    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "bus type")
+    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "bus type")
     # The quoted MIN scan still catches a genuine negative value.
     assert entry["signed"] is True
 
@@ -307,7 +302,7 @@ def test_a_static_column_name_carrying_a_sql_payload_is_inert(
         untouched = sql.query(f"SELECT COUNT(*) AS n FROM {sql.static('Bus')}")
         assert untouched["n"].iloc[0] == 2
 
-    names = {e["name"] for e in sources["columns"]["Bus"]}
+    names = {e["name"] for e in sources["attributes"]["Bus"]}
     assert payload in names
 
 
@@ -370,20 +365,21 @@ def test_marginal_price_is_a_mean_time_varying_output_source(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "marginal_price")
+    entry = next(
+        e for e in sources["attributes"]["Bus"] if e["name"] == "marginal_price"
+    )
 
     assert entry["location"] == "output"
     assert entry["unit"] == "currency/MWh"
     assert entry["aggregation"] == "mean"
     assert entry["time_varying"] is True
-    assert entry["needs_results"] is True
 
 
 def test_negative_dispatch_marks_the_bus_power_output_signed(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "p")
+    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "p")
 
     assert entry["signed"] is True
 
@@ -392,7 +388,7 @@ def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(e for e in sources["columns"]["Link"] if e["name"] == "p_min_pu")
+    entry = next(e for e in sources["attributes"]["Link"] if e["name"] == "p_min_pu")
 
     assert entry["signed"] is True
 
@@ -406,7 +402,7 @@ def test_non_numeric_output_attributes_never_appear_even_when_the_record_holds_t
         # genuinely in the record's outputs, just not numeric.
         assert {"control", "generator", "sub_network"} <= sql.outputs
 
-    names = {entry["name"] for entry in sources["columns"]["Bus"]}
+    names = {entry["name"] for entry in sources["attributes"]["Bus"]}
     assert not ({"control", "generator", "sub_network"} & names)
 
 

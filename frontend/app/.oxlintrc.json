@@ -5,8 +5,7 @@
   "ignorePatterns": ["design-lint-fixtures"],
   "settings": {
     "shadcn": {
-      "ui": "@/components/ui",
-      "ignoreImports": ["/icon-button(/|$)"]
+      "ui": "@/components/ui"
     }
   },
   "rules": {
@@ -56,9 +55,8 @@
 
     // @shadcn/lint, the AST-based design-system gate, all six rules at error.
     // no-restyle allows everything globally so structural primitives compose
-    // freely, and only the four variant-bearing components are policed, by
-    // contracts that deny colour and font-weight overrides so their identity
-    // comes from a variant. The stricter deny and its variants wait for #99.
+    // freely, and polices Button (IconButton included), Badge, Tabs and Toggle,
+    // whose look must come from a variant.
     "shadcn/no-raw-colors": ["error", { "allow": ["fill-none"] }],
     "shadcn/no-arbitrary-values": "error",
     "shadcn/no-inline-styles": "error",
@@ -69,10 +67,10 @@
       {
         "allow": ["*"],
         "contracts": [
-          { "pattern": "^Button$", "deny": ["color", "font-*"] },
-          { "pattern": "^Badge$", "deny": ["color", "font-*"] },
-          { "pattern": "^Tabs", "deny": ["color", "font-*"] },
-          { "pattern": "^Toggle", "deny": ["color", "font-*"] }
+          { "pattern": "^Button$", "deny": ["color", "typography", "shape", "effects", "motion"] },
+          { "pattern": "^Badge$", "deny": ["color", "typography", "shape", "effects", "motion"] },
+          { "pattern": "^Tabs", "deny": ["color", "typography", "shape", "effects", "motion"] },
+          { "pattern": "^Toggle", "deny": ["color", "typography", "shape", "effects", "motion"] }
         ]
       }
     ]
@@ -98,7 +96,6 @@
         "src/App.tsx",
         "src/components/shell/AppDialogs.tsx",
         "src/components/shell/EditorArea.tsx",
-        "src/components/shell/TasksPopover.tsx",
         "src/components/shell/editor-content.ts",
         "src/features/networks/NetworkLens.tsx",
         "src/features/workspace/WorkspaceShell.tsx"
@@ -114,7 +111,7 @@
       "files": [
         "src/components/ui/**",
         "src/components/niko-table/**",
-        "src/components/ai-elements/**"
+        "src/features/assistant/ai-elements/**"
       ],
       "rules": {
         "shadcn/no-raw-colors": "off",
@@ -146,32 +143,14 @@
       }
     },
     {
-      // Grandfathered pending #99. Legitimately dynamic classNames the linter
-      // cannot read (status-to-style lookup tables, forwarded style props, the
-      // shared PINNED_CELL const). require-static still guards new dynamic
-      // classes everywhere else.
+      // PINNED_CELL, per-column cell classes and a forwarded inputClassName are
+      // dynamic by design on structural components.
       "files": [
-        "src/components/run-status.tsx",
         "src/components/list-controls.tsx",
-        "src/features/admin/tabs/UsersTab.tsx",
         "src/features/tables/TablesView.tsx"
       ],
       "rules": {
         "shadcn/require-static-classes": "off"
-      }
-    },
-    {
-      // Grandfathered pending #99. Existing colour/font overrides on the four
-      // with no fitting variant yet (an outline badge tinted destructive, a
-      // button opting out of an Alert's red, a muted trigger). no-restyle still
-      // polices these components everywhere else.
-      "files": [
-        "src/features/runs/RunTab.tsx",
-        "src/features/map/editor.tsx",
-        "src/components/list-rows.tsx"
-      ],
-      "rules": {
-        "shadcn/no-restyle": "off"
       }
     }
   ]

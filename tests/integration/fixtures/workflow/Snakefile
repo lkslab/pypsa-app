@@ -14,6 +14,7 @@ rule all:
         config.get("target", "results/output.txt"),
         expand("results/samples/{sample}.txt", sample=["a", "b"]),
         "results/shared.txt",
+        "results/shared-run/nested/shared.txt",
 
 
 rule write_output:
@@ -79,6 +80,30 @@ rule build_shared:
         """
         echo "fixture workflow: shared step" > {output}
         """
+
+
+# Same cache proof for a run: job writing into a directory no other rule
+# creates. Snakemake prepares run: jobs only after a cache miss, so a hit in a
+# fresh workdir needs the fetch itself to create results/shared-run/nested/.
+rule build_shared_run:
+    cache: True
+    output:
+        "results/shared-run/nested/shared.txt",
+    run:
+        with open(output[0], "w") as f:
+            f.write("fixture workflow: shared run step\n")
+
+
+# Slow target (config/slow.yaml), for a cancel test: results/output.txt is a
+# separate input so it is always built before the sleep, giving the test a
+# definite pre-cancellation output while slow_step is still mid-sleep.
+rule slow_step:
+    input:
+        "results/output.txt",
+    output:
+        "results/slow.txt",
+    shell:
+        "sleep 600 && touch {output}"
 
 
 # Adversarial network probe (config/network-probe.yaml), not in `rule all`'s

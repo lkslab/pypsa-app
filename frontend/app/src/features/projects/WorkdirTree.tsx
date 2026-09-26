@@ -14,7 +14,6 @@ import {
   FileCode2,
   FileText,
   Folder,
-  GitCompareArrows,
   MoreHorizontal,
   Sparkles,
 } from "lucide-react"
@@ -27,11 +26,11 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
 import { Spinner } from "@/components/ui/spinner"
-import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
-import { useProjectWorkspace, usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
+import { usePromoteNetwork, useWorkdirDir, useWorkflowStatus } from "@/lib/api/queries"
 
 interface WorkdirEntry {
   name: string
@@ -43,8 +42,6 @@ interface WorkdirEntry {
 /** The per-file actions the tree threads down to its rows. */
 interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
-  /** Open the workflow diff at a file. The workdir is the checkout itself. */
-  openDiff?: (path: string) => void
   /** Open a file read-only in the editor. */
   openFile?: (path: string) => void
   /** A viewer's promote call only 403s, so the action hides rather than firing it. */
@@ -66,7 +63,7 @@ function FileRow({
   actions: TreeActions
 }) {
   const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openDiff, openFile, canPromote } = actions
+  const { promote, openFile, canPromote } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -95,12 +92,6 @@ function FileRow({
                 >
                   <Sparkles className="size-4" />
                   Promote to network
-                </DropdownMenuItem>
-              )}
-              {openDiff && (
-                <DropdownMenuItem onClick={() => openDiff(file.path)}>
-                  <GitCompareArrows className="size-4" />
-                  Open diff
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem render={<a href={downloadHref(projectId, file.path)} download />}>
@@ -175,9 +166,9 @@ function DirNode({
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
     return path === "" ? (
-      <WorkspaceEmpty projectId={projectId} onReady={() => void refetch()} />
+      <WorkflowEmpty projectId={projectId} onReady={() => void refetch()} />
     ) : (
-      <PanelEmpty>Empty</PanelEmpty>
+      <EmptyList>Empty</EmptyList>
     )
 
   return (
@@ -202,25 +193,25 @@ function DirNode({
 }
 
 /**
- * The root's empty state, worded from the workspace status: a clone still in
+ * The root's empty state, worded from the workflow status: a clone still in
  * flight or one that failed is not "no files yet". The status query polls while
- * pending, and the listing is refetched once the clone lands.
+ * cloning, and the listing is refetched once the clone lands.
  */
-function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: () => void }) {
-  const { data } = useProjectWorkspace(projectId)
+function WorkflowEmpty({ projectId, onReady }: { projectId: string; onReady: () => void }) {
+  const { data } = useWorkflowStatus(projectId)
   const status = data?.status
   useEffect(() => {
     if (status === "ready") onReady()
   }, [status, onReady])
 
-  if (status === "pending")
+  if (status === "cloning")
     return (
-      <PanelEmpty>
+      <EmptyList>
         <span className="inline-flex items-center gap-2">
           <Spinner className="size-3" />
           Cloning the workflow…
         </span>
-      </PanelEmpty>
+      </EmptyList>
     )
   if (status === "failed")
     return (
@@ -228,22 +219,19 @@ function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: ()
         Workflow clone failed{data?.error ? `: ${data.error}` : "."}
       </div>
     )
-  return <PanelEmpty>No files yet.</PanelEmpty>
+  return <EmptyList>No files yet.</EmptyList>
 }
 
 export function WorkdirTree({
   projectId,
   live = false,
   runId,
-  openDiff,
   openFile,
   canPromote = true,
 }: {
   projectId: string | undefined
   live?: boolean
   runId?: string
-  /** When set, workflow files offer to open the diff. Wired from the workspace. */
-  openDiff?: (path: string) => void
   /** When set, files offer to open in a read-only editor tab. Wired from the workspace. */
   openFile?: (path: string) => void
   /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
@@ -251,8 +239,8 @@ export function WorkdirTree({
 }) {
   const promote = usePromoteNetwork(projectId ?? "")
   const actions = useMemo<TreeActions>(
-    () => ({ promote, openDiff, openFile, canPromote }),
-    [promote, openDiff, openFile, canPromote],
+    () => ({ promote, openFile, canPromote }),
+    [promote, openFile, canPromote],
   )
   const [openPaths, setOpenPaths] = useState<string[]>([])
   const expansion = useMemo<Expansion>(
@@ -264,7 +252,7 @@ export function WorkdirTree({
     [openPaths],
   )
 
-  if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
+  if (!projectId) return <EmptyList>No files yet.</EmptyList>
 
   return (
     <div className="flex flex-col">

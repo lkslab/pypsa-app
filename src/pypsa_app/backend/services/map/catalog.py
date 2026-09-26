@@ -1,9 +1,9 @@
-"""The map lens' source catalog: which columns a component type can be sized/colored by.
+"""The map lens' source catalog: the attributes a component type can be drawn by.
 
 Pure metadata, built from the record's manifest (`RecordSQL.attribute_specs`,
 `RecordSQL.static_columns`) and pypsa's own component-attrs registry, reached
 through `statistics/sources.py`'s component-agnostic resolution and value
-machinery. A "source" is one column a map layer can bind to: a fixed
+machinery. A "source" is one attribute a map layer can bind to: a fixed
 capacity/flow statistic (still served by `statistics.metrics`/`statistics.frames`), a
 static or manifest-declared input attribute, or a numeric output attribute
 the record actually holds.
@@ -70,15 +70,13 @@ class SourceEntry(TypedDict):
     signed: bool
     time_varying: bool
     aggregation: Literal["sum", "mean"] | None
-    needs_results: bool
 
 
 class MapSources(TypedDict):
-    """The whole catalog for one record: fixed statistics plus per-type columns."""
+    """The whole catalog for one record: statistics plus per-type attributes."""
 
-    has_results: bool
     statistics: dict[str, list[SourceEntry]]
-    columns: dict[str, list[SourceEntry]]
+    attributes: dict[str, list[SourceEntry]]
 
 
 def _is_negative(value: Any) -> bool:
@@ -138,7 +136,6 @@ def _stat_entry(
     signed: bool,
     time_varying: bool,
     aggregation: Literal["sum", "mean"] | None,
-    needs_results: bool,
 ) -> SourceEntry:
     return SourceEntry(
         name=name,
@@ -149,11 +146,15 @@ def _stat_entry(
         signed=signed,
         time_varying=time_varying,
         aggregation=aggregation,
-        needs_results=needs_results,
     )
 
 
 # Fixed, record-independent. Order is the catalog's own display order.
+# Statistics in `_RESULT_STATISTICS` only list on a solved record.
+_RESULT_STATISTICS = frozenset(
+    {"optimal_capacity", "expanded_capacity", "capex", "energy_balance", "flow"}
+)
+
 _BUS_STATISTICS: list[SourceEntry] = [
     _stat_entry(
         "installed_capacity",
@@ -161,7 +162,6 @@ _BUS_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=False,
     ),
     _stat_entry(
         "optimal_capacity",
@@ -169,7 +169,6 @@ _BUS_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=True,
     ),
     _stat_entry(
         "expanded_capacity",
@@ -177,7 +176,6 @@ _BUS_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=True,
     ),
     _stat_entry(
         "capex",
@@ -185,7 +183,6 @@ _BUS_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=True,
     ),
     _stat_entry(
         "energy_balance",
@@ -193,7 +190,6 @@ _BUS_STATISTICS: list[SourceEntry] = [
         signed=True,
         time_varying=True,
         aggregation="sum",
-        needs_results=True,
     ),
 ]
 
@@ -204,7 +200,6 @@ _BRANCH_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=False,
     ),
     _stat_entry(
         "optimal_capacity",
@@ -212,7 +207,6 @@ _BRANCH_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=True,
     ),
     _stat_entry(
         "expanded_capacity",
@@ -220,7 +214,6 @@ _BRANCH_STATISTICS: list[SourceEntry] = [
         signed=False,
         time_varying=False,
         aggregation=None,
-        needs_results=True,
     ),
     _stat_entry(
         "flow",
@@ -228,7 +221,6 @@ _BRANCH_STATISTICS: list[SourceEntry] = [
         signed=True,
         time_varying=True,
         aggregation="mean",
-        needs_results=True,
     ),
 ]
 
@@ -255,7 +247,6 @@ def _static_entry(
         signed=signed,
         time_varying=False,
         aggregation=None,
-        needs_results=False,
     )
 
 
@@ -270,7 +261,6 @@ def _input_entry(name: str, spec: SourceSpec, min_value: float | None) -> Source
         signed=signed,
         time_varying=True,
         aggregation=source_aggregation(spec["unit"]),
-        needs_results=False,
     )
 
 
@@ -287,12 +277,11 @@ def _output_entry(
         signed=signed,
         time_varying=attr.varying,
         aggregation=source_aggregation(attr.unit) if attr.varying else None,
-        needs_results=True,
     )
 
 
-def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
-    """Every selectable column source for `component`, sorted by name.
+def _component_attributes(sql: RecordSQL, component: str) -> list[SourceEntry]:
+    """Every selectable attribute source for `component`, sorted by name.
 
     Unions three sets: the manifest's own static and time-varying input
     attributes (the topology `bus` column dropped; a non-numeric time-varying
@@ -365,22 +354,31 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
 def network_map_sources(record_path: Path) -> MapSources:
     """The map source catalog for the record at `record_path`.
 
-    Statistics are fixed metadata, always present. Columns list one key per
-    `MAP_COMPONENTS` type the record actually holds, each a sorted list of
-    every static/input/output source that type carries.
+    Statistics are fixed metadata, the result ones dropped on an unsolved
+    record. Attributes list one key per `MAP_COMPONENTS` type the record
+    actually holds, each a sorted list of every static/input/output source
+    that type carries.
     """
     with record_sql(record_path) as sql:
-        has_results = bool(sql.outputs & RESULT_OUTPUTS)
-        columns = {
-            component: _component_columns(sql, component)
+        solved = bool(sql.outputs & RESULT_OUTPUTS)
+        attributes = {
+            component: _component_attributes(sql, component)
             for component in MAP_COMPONENTS
             if component in sql.components
         }
         return MapSources(
-            has_results=has_results,
-            statistics={"bus": _BUS_STATISTICS, "branch": _BRANCH_STATISTICS},
-            columns=columns,
+            statistics={
+                "bus": _statistics(_BUS_STATISTICS, solved=solved),
+                "branch": _statistics(_BRANCH_STATISTICS, solved=solved),
+            },
+            attributes=attributes,
         )
+
+
+def _statistics(entries: list[SourceEntry], *, solved: bool) -> list[SourceEntry]:
+    if solved:
+        return entries
+    return [entry for entry in entries if entry["name"] not in _RESULT_STATISTICS]
 
 
 # --- values service ----------------------------------------------------

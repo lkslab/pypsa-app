@@ -14,10 +14,12 @@ export function newReportEditor(opts: {
   placeholder?: string
   /** Opts into the `/` block menu, see `reportExtensions` for why it's off by default. */
   slashMenu?: boolean
+  /** Opts into the `@` reference picker, see `reportExtensions` for why it's off by default. */
+  atPicker?: { projectId: string }
 }): Editor {
-  const { content, editable, onUpdate, placeholder, slashMenu } = opts
+  const { content, editable, onUpdate, placeholder, slashMenu, atPicker } = opts
   return new Editor({
-    extensions: reportExtensions({ placeholder, slashMenu }),
+    extensions: reportExtensions({ placeholder, slashMenu, atPicker }),
     content,
     contentType: "markdown",
     editable,

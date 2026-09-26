@@ -5,7 +5,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation, useNavigationType } from "react-router"
-import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { keys } from "@/lib/api/queries"
@@ -31,7 +30,7 @@ import { AppRoutes } from "./App"
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
-import "@/features/runs/RunTab"
+import "@/features/runs/RunPage"
 import "@/features/projects/ProjectOverview"
 
 // The logs tab opens an EventSource, which jsdom does not implement.
@@ -102,6 +101,13 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
+  http.route("/api/v1/projects/p1/workflow", {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: "0123456789abcdef",
+    branch: "main",
+  })
   extra?.(http)
 
   const client = testQueryClient()
@@ -177,9 +183,9 @@ describe("AppRoutes", () => {
     expect(location()).toBe("/runs/j1")
   })
 
-  it("titles the runs list All runs", async () => {
+  it("titles the runs list Runs", async () => {
     setup("/runs")
-    await waitFor(() => expect(document.title).toBe("All runs · PyPSA App"), { timeout: 5000 })
+    await waitFor(() => expect(document.title).toBe("Runs · PyPSA App"), { timeout: 5000 })
   })
 })
 
@@ -205,27 +211,27 @@ const sidebarInner = () =>
   })
 
 describe("AppRoutes sidebar", () => {
-  it("shows the switcher naming the project and the four category headings on a network route", async () => {
+  it("shows the switcher naming the project and the two category headings on a network route", async () => {
     setup("/projects/p1/networks/n1", (h) => {
       h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Acme" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
   })
 
-  it("reads Open a project off a project route, with no category heading and the All runs row still there", async () => {
+  it("reads Open a project off a project route, with no category heading and the Runs row still there", async () => {
     setup("/settings", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    expect(within(sidebar).getByRole("link", { name: "Runs" })).toBeInTheDocument()
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
   })
@@ -237,7 +243,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
     expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
@@ -254,7 +260,6 @@ const OVERVIEW_PROJECT = {
   via_admin: false,
   path_missing: false,
   workflow_url: "https://github.com/PyPSA/pypsa-eur",
-  workflow_ref: "v2026.1.0",
   workflow_sha: "0123456789abcdef",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -262,19 +267,24 @@ const OVERVIEW_PROJECT = {
 
 const OVERVIEW_CONTENTS = {
   networks: [{ id: "n1", name: "Base network" }],
-  runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", status: "QUEUED" as const, configfile: null }],
-  reports: [{ id: "r1", name: "Findings" }],
-  sessions: [],
-}
-
-const OVERVIEW_DIFF = {
-  base_sha: "abc",
-  from_tree: "abc",
-  to_tree: "def",
-  files: [
-    { path: "a.yaml", status: "modified" as const, additions: 1, deletions: 1 },
-    { path: "b.yaml", status: "added" as const, additions: 3, deletions: 0 },
+  runs: [
+    {
+      id: "j1",
+      workflow: "https://github.com/PyPSA/pypsa-eur",
+      status: "QUEUED" as const,
+      configfile: null,
+      created_at: "2026-01-01T00:00:00Z",
+    },
   ],
+  reports: [
+    {
+      id: "r1",
+      name: "Findings",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  sessions: [],
 }
 
 describe("AppRoutes project overview", () => {
@@ -291,42 +301,17 @@ describe("AppRoutes project overview", () => {
   beforeEach(resetStores)
   afterEach(resetStores)
 
-  /** The bare project route, seeded with a pinned workflow, one of each content kind, and a two-file diff. */
+  /** The bare project route, seeded with a pinned workflow and one of each content kind. */
   const setupOverview = (effectiveRole: "owner" | "editor" | "viewer" = "owner") =>
     setup("/projects/p1", (h) => {
       h.route("/api/v1/projects/p1", { ...OVERVIEW_PROJECT, effective_role: effectiveRole })
       h.route("/api/v1/projects/p1/contents", OVERVIEW_CONTENTS)
-      h.route("/api/v1/projects/p1/diff", OVERVIEW_DIFF)
     })
 
   it("shows the overview on the bare project route", async () => {
     setupOverview()
     expect(await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
-    expect(await screen.findByText("2 files changed")).toBeInTheDocument()
-  })
-
-  it("opens the network row as a tab and lands the URL on it", async () => {
-    setupOverview()
-    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
-    // The sidebar's Networks category mirrors the same row once a project tab
-    // opens (both draw on the same contents query), so the row is scoped to
-    // the routed content area (AppShell's own <main>, the innermost of the two
-    // nested `main` landmarks the shell renders) to pick the overview's own copy.
-    const [, main] = await screen.findAllByRole("main")
-    await userEvent.click(within(main).getByRole("button", { name: "Base network" }))
-
-    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1"), { timeout: 5000 })
-    expect(
-      within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
-    ).toBeInTheDocument()
-  })
-
-  it("opens the changes tab from Open changes", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Open changes" }, { timeout: 4000 }))
-
-    expect(await screen.findByRole("tab", { name: /changes/i })).toBeInTheDocument()
   })
 
   it("raises the visible upload dialog from Import network", async () => {
@@ -343,20 +328,12 @@ describe("AppRoutes project overview", () => {
     expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
   })
 
-  it("calls the mocked toast for Launch run", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }, { timeout: 4000 }))
-
-    expect(toast).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
-  })
-
-  it("renders none of the three actions for a viewer", async () => {
+  it("renders neither action for a viewer", async () => {
     setupOverview("viewer")
     await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
 
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
   })
 
   it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {
@@ -440,13 +417,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
-    await waitFor(
-      () =>
-        expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /pypsa-eur/ }),
-        ).toBeInTheDocument(),
-      { timeout: 5000 },
-    )
+    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
   })
 
   it("keeps the URL and shows not found for a network that answers 404", async () => {
@@ -459,8 +430,8 @@ describe("AppRoutes mis-filed artifacts", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }],
-              activeKey: "changes",
+              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1" }, state: {} }],
+              activeKey: "report:r1",
             },
           ],
           focusedGroupId: "g1",
@@ -495,31 +466,21 @@ const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | 
   workflow: RUN.workflow,
   status: RUN.status,
   configfile: null,
+  created_at: RUN.created_at,
   ...over,
 })
 
-describe("AppRoutes run tabs", () => {
-  // The store is module-level and persisted, so a run tab's section state would
-  // otherwise carry from one test into the next.
-  beforeEach(() => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-  })
-  afterEach(() => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-  })
-
-  it("shows a run's identity bar inside a tab strip", async () => {
+describe("AppRoutes run page", () => {
+  it("shows a run's identity bar and its section tabs", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    // The run's own label renders both in the workspace tab strip and the
-    // identity bar, so more than one match is expected here.
-    expect(await screen.findAllByText("pypsa-eur")).not.toHaveLength(0)
-    // The workspace's own tab strip and the run's section tabs both render.
-    expect(screen.getAllByRole("tablist")).toHaveLength(2)
+    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
+    expect(screen.getByRole("tablist")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
     expect(location()).toBe(`/projects/p1/runs/${RUN_ID}`)
   })
 
@@ -544,8 +505,10 @@ describe("AppRoutes run tabs", () => {
         ...EMPTY_CONTENTS,
         runs: [runRef({ status: "COMPLETED" })],
       })
+      // The Outputs section's workdir tree fetches this on mount.
+      h.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
     })
-    await screen.findAllByText("pypsa-eur")
+    await screen.findByText(RUN.workflow)
 
     const { default: userEvent } = await import("@testing-library/user-event")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
@@ -570,7 +533,7 @@ describe("AppRoutes run tabs", () => {
     expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
   })
 
-  it("holds exactly two breadcrumb items for a run tab, Projects and the project name", async () => {
+  it("holds the four breadcrumb items a run page carries: Projects, the project, Runs and the run label", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
@@ -588,11 +551,14 @@ describe("AppRoutes run tabs", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findAllByText("pypsa-eur")
+    await screen.findByText(RUN.workflow)
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
-    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(2))
+    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(4))
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
-    expect(within(nav).getByText("Acme")).toBeInTheDocument()
+    expect(within(nav).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/projects/p1")
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=p1")
+    // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
+    expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
   })
 
   it("titles the tab from the run's config basename", async () => {

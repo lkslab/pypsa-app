@@ -73,7 +73,7 @@ class JobCreate(BaseModel):
         return v
 
 
-Runtime = Literal["microvm", "disabled", "unsafe-process"]
+Runtime = Literal["microvm", "disabled", "unsafe-process", "slurm"]
 
 JobState = Literal["queued", "running", "exited"]
 

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
 from pypsa_app.backend.services.projects.workdir import (
-    has_workflow_clone,
+    has_workflow,
     project_dir,
 )
 from pypsa_app.backend.settings import settings
@@ -58,9 +58,21 @@ class ChangedFile(NamedTuple):
 
 def head_sha(project: Project) -> str | None:
     """HEAD commit SHA of the clone, or None when there is no clone."""
-    if not has_workflow_clone(project):
+    if not has_workflow(project):
         return None
     return _git(project, "rev-parse", "HEAD").stdout.strip()
+
+
+def current_branch(project: Project) -> str | None:
+    """The clone's current branch name, or None when detached or absent.
+
+    `--abbrev-ref HEAD` reads back the literal `HEAD` on a detached checkout,
+    which is not a branch name, so that value maps to None too.
+    """
+    if not has_workflow(project):
+        return None
+    branch = _git(project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    return branch if branch and branch != "HEAD" else None
 
 
 def commit_tree_of(project: Project, committish: str) -> str:
@@ -118,14 +130,6 @@ def diff_summary(project: Project, from_tree: str, to_tree: str) -> list[Changed
         additions, deletions = counts.get(path, (0, 0))
         changes.append(ChangedFile(path, status, additions, deletions, old_path))
     return sorted(changes, key=lambda change: change.path)
-
-
-def file_patch(project: Project, from_tree: str, to_tree: str, path: str) -> str:
-    """Unified git patch for one path, with diff --git/---/+++ headers.
-
-    Empty string when the path is unchanged between the two trees.
-    """
-    return _git(project, "diff", from_tree, to_tree, "--", path).stdout
 
 
 def show_file(project: Project, committish: str, path: str) -> str | None:

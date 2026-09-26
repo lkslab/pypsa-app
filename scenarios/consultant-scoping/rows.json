@@ -4,7 +4,6 @@
   "name": "Scenario: Consultant scoping",
   "description": "Capacity-expansion tile, study skill active, two turns in: question scoped, PyPSA-Eur confirmed, geography question pending",
   "workflow_url": null,
-  "workflow_ref": null,
   "created_at": "2026-09-25T14:03:54.290811",
   "updated_at": "2026-09-25T14:03:54.290818"
  },

@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react"
 import { Link } from "react-router"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
@@ -9,9 +10,10 @@ import { FailureBanner } from "./FailureBanner"
 import { StatTiles } from "./StatTiles"
 
 /**
- * The landing section. The failure reason when failed, the run's headline
- * stats and imported networks, so a finished run explains itself before the
- * viewer goes hunting through the other sections.
+ * The landing section. A collect notice when paths were skipped, the failure
+ * reason when failed, the run's headline stats and imported networks, so a
+ * finished run explains itself before the viewer goes hunting through the
+ * other sections.
  */
 export function OverviewTab({
   run,
@@ -33,6 +35,18 @@ export function OverviewTab({
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
+        {run.skipped_paths && run.skipped_paths.length > 0 && (
+          <div>
+            <div className="mb-2 text-sm font-medium">Kept the project&apos;s newer copy</div>
+            <div className="flex flex-wrap gap-1.5">
+              {run.skipped_paths.map((path) => (
+                <Badge key={path} variant="outline">
+                  <span className="font-mono">{path}</span>
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
         {failed && (
           <FailureBanner
             run={run}

@@ -6,11 +6,10 @@
 import { Clock } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { formatSourceRef, type PickerGroup, type SourceRef } from "./encoding"
-import { LockedHint } from "./lock-hint"
 
 function rowClassName(selected: boolean) {
   return cn(
-    "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
+    "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent",
     selected && "bg-accent",
   )
 }
@@ -40,14 +39,12 @@ export function SourcePicker(props: {
                 type="button"
                 role="option"
                 aria-selected={selected}
-                disabled={item.locked}
                 onClick={() => onChange(item.ref)}
                 className={rowClassName(selected)}
               >
                 <span>{item.label}</span>
                 {item.unit !== null && <span className="text-xs text-muted-foreground">{item.unit}</span>}
                 {item.timeVarying && <Clock className="size-3 text-muted-foreground" aria-label="time-varying" />}
-                {item.locked && <LockedHint />}
               </button>
             )
           })}

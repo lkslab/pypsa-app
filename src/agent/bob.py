@@ -30,7 +30,7 @@ from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.bob_text import BOB
 from agent.deps import TurnDeps
 from agent.findings_tools import findings_toolset
-from agent.interview import KNOWLEDGE_RULES
+from agent.interview import CITE_REFS, KNOWLEDGE_RULES
 from agent.network_tools import network_toolset
 from agent.playground import playground_agent
 from agent.project_tools import project_toolset
@@ -117,7 +117,7 @@ answer in this same turn as its returned method says. An event beginning
 """
 
 INSTRUCTIONS = (
-    f"{BOB}\n{KNOWLEDGE_RULES}\n{BOB_METHOD}"
+    f"{BOB}\n{CITE_REFS}\n{KNOWLEDGE_RULES}\n{BOB_METHOD}"
     "\nSkills the user can activate:\n" + skill_descriptions()
 )
 

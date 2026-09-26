@@ -13,6 +13,7 @@ import httpx
 import pytest
 import respx
 
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.spawners import (
     SpawnerHealth,
@@ -53,7 +54,13 @@ def _registry_with(
         lambda _row: FakeComputeBackend(health_response=health),
     )
     registry = BackendRegistry()
-    registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+    row = SnakedispatchBackend(
+        id=uuid.uuid4(),
+        name=name,
+        type=BackendType.LAUNCHER,
+        url=f"http://{name}.invalid",
+    )
+    registry.register(row)
     return registry
 
 

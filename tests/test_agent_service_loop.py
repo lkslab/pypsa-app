@@ -538,7 +538,7 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
                     id="mon-2",
                     kind="task",
                     subject_id="task-1",
-                    name="workspace clone",
+                    name="workflow clone",
                     started_at="2026-01-01T00:05:00",
                     deadline="2026-01-01T00:35:00",
                 ),
@@ -558,7 +558,7 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
     # a task monitor is never read as a run.
     assert "run a.yaml, id run-1, monitor mon-1" in instructions
     assert "armed 2026-01-01T00:00:00, deadline none" in instructions
-    assert "task workspace clone, id task-1, monitor mon-2" in instructions
+    assert "task workflow clone, id task-1, monitor mon-2" in instructions
     assert "armed 2026-01-01T00:05:00, deadline 2026-01-01T00:35:00" in instructions
     assert "Since your last turn:" in instructions
     assert "Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED." in instructions
@@ -636,19 +636,18 @@ def _submitted(run_id: str, scenario: str) -> dict:
 
 
 @respx.mock
-async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
-    ref_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    tight_id = "8a3a2e6e-0000-0000-0000-000000000001"
+async def test_submit_bundle_emits_no_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
         return_value=httpx.Response(
             201,
             json={
                 "submission": 1,
                 "model": "pypsa-eur",
-                "runs": [
-                    _submitted(ref_id, "reference"),
-                    _submitted(tight_id, "tight"),
-                ],
+                "run_id": run_id,
+                "name": "bundle-s1",
+                "status": "queued",
+                "monitor_id": "mon-1",
             },
         )
     )
@@ -662,35 +661,10 @@ async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
-    created = [d for n, d in events if n == "run-created"]
-    assert [(d["run_id"], d["name"]) for d in created] == [
-        (ref_id, "bundle-s1-reference"),
-        (tight_id, "bundle-s1-tight"),
-    ]
-    assert created[0]["scenario"] == "reference"
-
-
-@respx.mock
-async def test_submit_bundle_with_no_runs_emits_no_chip() -> None:
-    respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
-        return_value=httpx.Response(
-            201, json={"submission": 1, "model": "pypsa-eur", "runs": []}
-        )
-    )
-    respx.get("http://app:8000/api/v1/agent/workspace").mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            yield {0: DeltaToolCall(name="submit_bundle", json_args="{}")}
-        else:
-            yield "Nothing dispatched."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
-
-    assert "run-created" not in [n for n, _ in events]
+    result = next(d for n, d in events if n == "tool-result")
+    assert run_id in result["summary"]
+    names = [n for n, _ in events]
+    assert "run-created" not in names
 
 
 def _diagnose_project(tmp_path: Path) -> ProjectDirInfo:
