@@ -3,7 +3,7 @@
  * else sees a read-only list. The add row itself has two shapes, since it must
  * still work with the substring lookup switched off instance-wide.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ProjectResponse, UserPublicResponse } from "@/lib/api/client"
@@ -25,6 +25,7 @@ const PROJECT: ProjectResponse = {
   is_personal: false,
   via_admin: false,
   path_missing: false,
+  name_is_default: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 }
@@ -82,6 +83,16 @@ describe("MembersPanel roles", () => {
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /remove/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument()
+  })
+
+  it("marks the viewer's own row with a You badge, beside their role", async () => {
+    // ME is alice (u1), whose row carries the owner role.
+    renderPanel({ ...PROJECT, effective_role: "viewer" })
+    const alice = (await screen.findByText("alice")).closest("li")!
+    const bob = screen.getByText("bob").closest("li")!
+    expect(within(alice).getByText("You")).toBeInTheDocument()
+    expect(within(alice).getByText("Owner")).toBeInTheDocument()
+    expect(within(bob).queryByText("You")).not.toBeInTheDocument()
   })
 
   it("changes a role via PATCH and removes a member via DELETE", async () => {

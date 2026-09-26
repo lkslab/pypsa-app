@@ -1673,6 +1673,8 @@ export interface paths {
         /**
          * Create Project Endpoint
          * @description Create a project owned by the caller.
+         *
+         *     An absent or null ``name`` assigns the next free "Untitled project N".
          */
         post: operations["create_project_endpoint_api_v1_projects__post"];
         delete?: never;
@@ -4152,12 +4154,15 @@ export interface components {
             /** Sessions */
             sessions: components["schemas"]["ProjectSessionRef"][];
         };
-        /** ProjectCreate */
+        /**
+         * ProjectCreate
+         * @description ``name`` absent (or ``None``) assigns the next free "Untitled project N".
+         */
         ProjectCreate: {
             /** Description */
             description?: string | null;
             /** Name */
-            name: string;
+            name?: string | null;
         };
         /**
          * ProjectListMeta
@@ -4292,6 +4297,11 @@ export interface components {
             is_personal: boolean;
             /** Name */
             name: string;
+            /**
+             * Name Is Default
+             * @default false
+             */
+            name_is_default: boolean;
             /** Path */
             path?: string | null;
             /**

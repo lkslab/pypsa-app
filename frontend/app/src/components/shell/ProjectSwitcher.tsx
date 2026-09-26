@@ -1,9 +1,8 @@
 /**
  * The sidebar header's project switcher: the name/trigger part of the row,
- * the logo living beside it in Sidebar.tsx. On a project route the trigger is
- * two parts, a text button carrying the project name that opens the overview,
- * and a separate chevron button ("Switch project") that opens the menu; off
- * one, a single "Open a project" trigger opens the same menu. Collapsed, both
+ * the logo living beside it in Sidebar.tsx. On a project route the name and
+ * chevron form one trigger ("Switch project") that opens the menu; off one, a
+ * single "Open a project" trigger opens the same menu. Collapsed, both
  * collapse into the initials tile alone. The menu lists the URL project plus
  * recents, up to five (recent-projects.ts). Each item navigates on click,
  * the URL one marked and the personal one badged. On a project route the
@@ -23,7 +22,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useNewProject } from "@/features/projects"
-import { overviewPath } from "@/lib/open"
 import { showDialog } from "@/stores/dialogs"
 import { initials, useRecentProjects } from "./recent-projects"
 
@@ -134,22 +132,18 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
     )
   }
 
-  // On a project: the name navigates to the overview, a separate chevron
-  // trigger opens the switcher menu.
+  // On a project: the name and the chevron are one trigger for the menu.
   return (
     <>
       <Separator />
-      <Button
-        variant="ghost"
-        size="sm"
-        className="min-w-0 justify-start"
-        onClick={() => navigate(overviewPath(current.id))}
-      >
-        <span className="truncate">{current.name}</span>
-      </Button>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Switch project" />}>
-          <ChevronsUpDown className="size-4" />
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="sm" aria-label="Switch project" className="min-w-0 justify-start gap-1" />
+          }
+        >
+          <span className="truncate">{current.name}</span>
+          <ChevronsUpDown className="size-4 shrink-0" />
         </DropdownMenuTrigger>
         {menu}
       </DropdownMenu>

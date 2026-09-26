@@ -103,9 +103,6 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   return `${base}/reports/${desc.reportId}`
 }
 
-/** The address a project's overview page opens at. */
-export const overviewPath = (projectId: string): string => `/projects/${projectId}/overview`
-
 /** The address the runs list opens at, scoped to a project when one is given. */
 export const runsPath = (projectId?: string): string => (projectId ? `/runs?project=${projectId}` : "/runs")
 

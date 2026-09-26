@@ -110,10 +110,9 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
 test("a run launched from a new project reaches completed", async ({ page }) => {
   const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
-  // The Overview's run row opens the same run page a direct link would - drive
-  // it through the row once here, since the other test just proves the URL.
-  await page.goto(`/projects/${projectId}`)
-  await page.getByRole("main").last().getByRole("button", { name: "config.yaml" }).click()
+  // The bare project route is the full-width chat now (the overview page is
+  // gone), so the run page is reached by its own URL.
+  await page.goto(`/projects/${projectId}/runs/${runId}`)
 
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
 

@@ -146,14 +146,10 @@ export function tabPath(projectId: string, entry: TabEntry): string {
  * PageRoute, not WorkspacePage, so it does not collide with the
  * WorkspacePage component (features/workspace/WorkspacePage.tsx).
  */
-export type PageRoute = { kind: "overview" } | { kind: "run"; runId: string }
+export type PageRoute = { kind: "run"; runId: string }
 
 /** Resolve a location to the workspace page it addresses, or null for a tab route. */
 export function resolvePage(pathname: string): { projectId: string; page: PageRoute } | null {
-  const overview = matchPath("/projects/:projectId/overview", pathname)
-  if (overview?.params.projectId) {
-    return { projectId: overview.params.projectId, page: { kind: "overview" } }
-  }
   const run = matchPath("/projects/:projectId/runs/:id", pathname)
   if (run?.params.projectId && run.params.id) {
     return { projectId: run.params.projectId, page: { kind: "run", runId: run.params.id } }

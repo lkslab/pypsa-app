@@ -1,6 +1,12 @@
-"""One-shot session title generator. User text plus assistant text in,
-a short title out, no tools and no conversation state carried across calls.
+"""One-shot title generator, for both a session and a project. User text plus
+assistant text in, a short title out, no tools and no conversation state
+carried across calls. `TitleRequest.kind` picks the instruction and the
+module-level `Agent` `generate_title` dispatches to: `"session"` (the
+default, `title_agent`/`interview.TITLE`) or `"project"`
+(`project_title_agent`/`interview.PROJECT_TITLE`).
 """
+
+from typing import Literal
 
 from pydantic import BaseModel
 from pydantic_ai import Agent
@@ -17,10 +23,14 @@ _TRAILING_PUNCTUATION = ".!?…:"
 _QUOTE_CHARS = "\"'\u2018\u2019\u201c\u201d`"
 
 
+TitleKind = Literal["session", "project"]
+
+
 class TitleRequest(BaseModel):
     model: ModelConfig
     user_text: str
     assistant_text: str
+    kind: TitleKind = "session"
 
 
 class TitleResponse(BaseModel):
@@ -28,6 +38,12 @@ class TitleResponse(BaseModel):
 
 
 title_agent: Agent[None, str] = Agent(instructions=interview.TITLE)
+project_title_agent: Agent[None, str] = Agent(instructions=interview.PROJECT_TITLE)
+
+_AGENTS_BY_KIND: dict[TitleKind, Agent[None, str]] = {
+    "session": title_agent,
+    "project": project_title_agent,
+}
 
 
 def clean_title(raw: str) -> str:
@@ -43,5 +59,6 @@ async def generate_title(request: TitleRequest) -> str:
     user_text = request.user_text[:TITLE_INPUT_BUDGET]
     assistant_text = request.assistant_text[:TITLE_INPUT_BUDGET]
     prompt = f"User: {user_text}\n\nAssistant: {assistant_text}"
-    result = await title_agent.run(prompt, model=model)
+    agent = _AGENTS_BY_KIND[request.kind]
+    result = await agent.run(prompt, model=model)
     return clean_title(result.output)
