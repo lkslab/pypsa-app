@@ -10,6 +10,8 @@ extra isn't installed, since `agent.sandbox` imports microsandbox at module
 level.
 """
 
+import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -629,3 +631,84 @@ async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_ca
     mirror = HostPermissions.MIRROR
     assert volumes[pixi_cache_dir].bind == pixi_cache_dir
     assert volumes[pixi_cache_dir].host_permissions == mirror
+
+
+# The two tests below drive the event pump and the deadline-expiry drain
+# directly, with a fake decoded-line iterator standing in for
+# `agent.sandbox._stream_events` - no sandbox, no handle iteration, no VM.
+# They cover the pieces of `MicroVMExecutor.stream`'s bounded-queue plumbing
+# that don't need a real exec to exercise: everything else in that path is
+# `kvm`-marked in test_agent_sandbox_executor.py.
+
+
+async def test_drain_after_deadline_trusts_the_exited_flag_not_the_queue() -> None:
+    """A burst of lines that fills the bounded queue can leave the pump
+    blocked on `put` for the item right behind the terminal event - `exited`
+    is set the moment that event is read, ahead of the block, so the
+    deadline-expiry drain must trust the flag instead of concluding "still
+    running" from an empty `get_nowait`."""
+    outcome = sandbox_module._StreamOutcome()
+
+    async def fake_events() -> AsyncIterator[str]:
+        yield "a"
+        yield "b"
+        yield "c"
+        outcome.exited = True
+        outcome.exit_code = 0
+        yield "final"
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=3)
+    pump = asyncio.create_task(
+        sandbox_module._pump_events(fake_events(), queue, outcome, "sbx-test")
+    )
+    for _ in range(50):
+        if queue.qsize() >= 3:
+            break
+        await asyncio.sleep(0)
+    assert queue.qsize() == 3
+    assert outcome.exited  # read off the fake stream already, behind the block
+
+    handle = _FakeExecHandle([])
+    items = [
+        item
+        async for item in sandbox_module._drain_events_after_deadline(
+            queue, handle, outcome, "sbx-test"
+        )
+    ]
+
+    assert items == ["a", "b", "c", "final"]
+    assert not outcome.timed_out
+    assert outcome.exit_code == 0
+    await pump
+
+
+async def test_pump_exception_surfaces_to_the_stream_consumer() -> None:
+    """A non-timeout exception out of the event iteration must reach the
+    caller of `_stream_events_bounded`, not vanish with the pump task or
+    leave the consumer hanging until its own deadline."""
+    outcome = sandbox_module._StreamOutcome()
+
+    async def fake_events() -> AsyncIterator[str]:
+        yield "a"
+        msg = "transport blew up"
+        raise RuntimeError(msg)
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=8)
+    pump = asyncio.create_task(
+        sandbox_module._pump_events(fake_events(), queue, outcome, "sbx-test")
+    )
+    handle = _FakeExecHandle([])
+    items: list[str] = []
+
+    async def _drain() -> None:
+        async for item in sandbox_module._stream_events_bounded(
+            queue, handle, outcome, timeout=5, sandbox_name="sbx-test"
+        ):
+            items.append(item)  # noqa: PERF401 the partial result before the raise is the point
+
+    with pytest.raises(RuntimeError, match="transport blew up"):
+        await _drain()
+
+    assert items == ["a"]
+    assert outcome.pump_error is not None
+    await pump

@@ -330,15 +330,34 @@ async def _drain_events(
     return -1
 
 
+# Bounds the event pump's queue, so a chatty exec streaming faster than its
+# consumer drains can't grow host-process memory without limit; an
+# EXITED/FAILED event stuck behind a full queue is still safe to observe via
+# `_StreamOutcome.exited`, set the instant it's read off the stream.
+_EVENT_QUEUE_MAXSIZE = 256
+
+
 @dataclass
 class _StreamOutcome:
-    """Out-parameter `_stream_events` (and `_stream_events_bounded` around
-    it) fill in, since an async generator can't also return a value the way
-    `_drain_events` does."""
+    """Out-parameter `_stream_events`, `_pump_events` and
+    `_stream_events_bounded` (together with `_drain_events_after_deadline`,
+    which it calls) fill in, since an async generator can't also return a
+    value the way `_drain_events` does."""
 
     exit_code: int = -1
     truncated: bool = False
     timed_out: bool = False
+    # Set the instant `_stream_events` reads the terminal event off the
+    # stream, ahead of yielding or queuing anything - so the deadline-expiry
+    # check below can tell a finished exec from a running one even when the
+    # corresponding queue item (or the sentinel behind it) is stuck behind a
+    # full, bounded queue.
+    exited: bool = False
+    # Set when `_pump_events`'s own iteration raises anything other than the
+    # exec's timeout; re-raised by the consumer once it sees the sentinel, the
+    # same way an exception used to propagate straight out of the pre-queue
+    # direct-`anext` read.
+    pump_error: Exception | None = None
 
 
 async def _stream_events(
@@ -379,11 +398,13 @@ async def _stream_events(
                 stderr_buf.extend(event.data)
         elif event.event_type == ExecEventType.EXITED:
             outcome.exit_code = event.code if event.code is not None else -1
+            outcome.exited = True
             break
         elif event.event_type == ExecEventType.FAILED:
             if event.data:
                 stderr_buf.extend(event.data)
             outcome.exit_code = -1
+            outcome.exited = True
             break
     if stdout_carry:
         yield bytes(stdout_carry).decode(errors="replace")
@@ -393,6 +414,7 @@ async def _pump_events(
     events: AsyncIterator[str],
     queue: asyncio.Queue[str | None],
     outcome: _StreamOutcome,
+    sandbox_name: str,
 ) -> None:
     """Drive `_stream_events` into `queue`, `None` marking the stream's end.
 
@@ -404,14 +426,36 @@ async def _pump_events(
     deadline) can raise `ExecTimeoutError` out of the event iteration; that's
     as authoritative a "still running" signal as this stream gets, so it sets
     `outcome.timed_out` directly rather than leaving it to the consumer to
-    infer from an empty queue.
+    infer from an empty queue. Any other exception out of the iteration - a
+    transport failure, say - would otherwise end this task silently, leaving
+    the consumer blocked until its own deadline; instead it's recorded on
+    `outcome.pump_error` for the consumer to re-raise once it reaches the
+    sentinel below. Either way the `finally` puts that sentinel: `queue` is
+    bounded, so this can block, but the consumer always either drains it or
+    cancels this task in its own `finally`, so blocking here is safe.
     """
     try:
         async for line in events:
             await queue.put(line)
     except ExecTimeoutError:
         outcome.timed_out = True
-    await queue.put(None)
+    except Exception as e:
+        logger.warning(
+            "sandbox exec event pump failed",
+            exc_info=True,
+            extra={"sandbox": sandbox_name},
+        )
+        outcome.pump_error = e
+    finally:
+        await queue.put(None)
+
+
+def _raise_pump_error(outcome: _StreamOutcome) -> None:
+    """Re-raise `_pump_events`'s recorded transport failure, if any, once the
+    consumer reaches the sentinel behind it - the same way such a failure
+    used to propagate straight out of the pre-queue direct-`anext` read."""
+    if outcome.pump_error is not None:
+        raise outcome.pump_error
 
 
 async def _drain_events_after_deadline(
@@ -420,37 +464,47 @@ async def _drain_events_after_deadline(
     outcome: _StreamOutcome,
     sandbox_name: str,
 ) -> AsyncIterator[str]:
-    """Once the deadline has passed, first drain whatever the pump has
-    already queued, non-blocking: an EXITED/FAILED event (and any trailing
-    stdout) queued ahead of the deadline is still a normal finish, so
-    `outcome.timed_out` stays false and the caller's terminal result reads
-    `outcome.exit_code`.
+    """Once the deadline has passed, decide whether the exec is genuinely
+    still running from `outcome.exited` - set by `_stream_events` the instant
+    it reads the terminal event off the stream, not by whether that event (or
+    the sentinel behind it) has made it through the bounded queue yet, so a
+    slow-draining queue can't be mistaken for a still-running exec.
 
-    Only once that leaves nothing marking the run as finished is it
-    genuinely still running past the deadline: `outcome.timed_out` is set,
-    the exec is killed best-effort, and one absolute `_DRAIN_TIMEOUT` bound -
-    not a fresh window per read, so a process still emitting output at least
-    that often can't hold this open forever - flushes anything left in
-    flight before the caller's terminal result forces `exit_code=-1`.
+    `outcome.exited` true means an EXITED/FAILED event was already read ahead
+    of the deadline, a normal finish, so `outcome.timed_out` stays false and
+    the caller's terminal result reads `outcome.exit_code`. Otherwise the exec
+    is genuinely still running: `outcome.timed_out` is set and it is killed
+    best-effort immediately, before anything is flushed, so a chatty process
+    is silenced up front rather than while the drain below is still running.
+
+    Two flushes follow, both bounded so this can't be held open indefinitely:
+    first exactly what was already queued at the moment the deadline hit -
+    `queue.qsize()` snapshotted once, so a consumer pacing its reads can't
+    have new puts race the drain and extend it - then, for anything still in
+    flight, one absolute `_DRAIN_TIMEOUT` bound, not a fresh window per read,
+    so a process still emitting output at least that often can't hold this
+    open forever.
     """
-    while True:
+    outcome.timed_out = not outcome.exited
+    if outcome.timed_out:
+        try:
+            await handle.kill()
+        except MicrosandboxError:
+            logger.warning(
+                "failed to kill timed-out sandbox exec",
+                exc_info=True,
+                extra={"sandbox": sandbox_name},
+            )
+
+    for _ in range(queue.qsize()):
         try:
             item = queue.get_nowait()
         except asyncio.QueueEmpty:
             break
         if item is None:
+            _raise_pump_error(outcome)
             return
         yield item
-
-    outcome.timed_out = True
-    try:
-        await handle.kill()
-    except MicrosandboxError:
-        logger.warning(
-            "failed to kill timed-out sandbox exec",
-            exc_info=True,
-            extra={"sandbox": sandbox_name},
-        )
 
     loop = asyncio.get_running_loop()
     drain_deadline = loop.time() + _DRAIN_TIMEOUT
@@ -463,6 +517,7 @@ async def _drain_events_after_deadline(
         except TimeoutError:
             return
         if item is None:
+            _raise_pump_error(outcome)
             return
         yield item
 
@@ -485,7 +540,9 @@ async def _stream_events_bounded(
     it is killed immediately and `timed_out` is true iff it had not already
     finished; either way, whatever it had already produced is flushed next
     (`_drain_events_after_deadline`), under its own short absolute bound,
-    before the caller yields the terminal result.
+    before the caller yields the terminal result. On the sentinel, whether
+    seen here or from that drain, a transport failure the pump recorded on
+    `outcome.pump_error` is re-raised rather than silently ending the stream.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -506,19 +563,27 @@ async def _stream_events_bounded(
                 yield line
             return
         if item is None:
+            _raise_pump_error(outcome)
             return
         yield item
 
 
 async def _cancel_pump(pump: asyncio.Task[None], sandbox_name: str) -> None:
     """Cancel and await the event pump task, best-effort, in the caller's
-    cleanup path alongside the sandbox destroy it precedes."""
+    cleanup path alongside the sandbox destroy it precedes.
+
+    Swallows any exception the pump raises, not just `MicrosandboxError`:
+    `_pump_events` already records a transport failure on `outcome.pump_error`
+    and logs it there, so letting one instead propagate from here would skip
+    `sandbox.destroy` and the shadow rmtree that follow in the same
+    `finally`.
+    """
     pump.cancel()
     try:
         await pump
     except asyncio.CancelledError:
         pass
-    except MicrosandboxError:
+    except Exception:
         logger.warning(
             "sandbox exec event pump failed",
             exc_info=True,
@@ -819,8 +884,12 @@ class MicroVMExecutor:
                 )
             else:
                 events = _stream_events(handle, output_cap, stderr_buf, outcome)
-                queue: asyncio.Queue[str | None] = asyncio.Queue()
-                pump = asyncio.create_task(_pump_events(events, queue, outcome))
+                queue: asyncio.Queue[str | None] = asyncio.Queue(
+                    maxsize=_EVENT_QUEUE_MAXSIZE
+                )
+                pump = asyncio.create_task(
+                    _pump_events(events, queue, outcome, sandbox_name)
+                )
                 async for line in _stream_events_bounded(
                     queue, handle, outcome, timeout, sandbox_name
                 ):
@@ -834,7 +903,8 @@ class MicroVMExecutor:
                         await handle.kill()
                     except MicrosandboxError:
                         logger.warning(
-                            "failed to kill timed-out sandbox exec",
+                            "failed to kill sandbox exec after an oversized "
+                            "output line",
                             exc_info=True,
                             extra={"sandbox": sandbox_name},
                         )
