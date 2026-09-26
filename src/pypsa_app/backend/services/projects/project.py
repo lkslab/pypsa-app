@@ -216,7 +216,17 @@ async def delete_project_cascade(
     gone; `start_run` re-checks under its own lock that the report still
     exists before doing anything else, so a queued start that reaches the
     front of the queue after this returns refuses cleanly instead of
-    resurrecting the report's files.
+    resurrecting the report's files. Locks are acquired in sorted report-id
+    order, not `contents.reports`'s own `created_at desc`, so two concurrent
+    cascades over an overlapping report set can never deadlock on a tie.
+
+    A cancelled request unwinds the `AsyncExitStack` and releases every lock
+    it holds while `_delete_project_contents_sync` keeps running in its
+    threadpool -- `run_in_threadpool` has no cancellation hook back into the
+    worker thread, so the delete finishes regardless; a queued `start_run` is
+    then free to race the tail of a delete no longer holding its lock. Left
+    as an accepted edge rather than papering over it with `asyncio.shield`,
+    since the caller observes the request as failed either way.
     """
     if project.is_personal and not allow_personal:
         raise PersonalProjectError
@@ -225,9 +235,9 @@ async def delete_project_cascade(
 
     async with contextlib.AsyncExitStack() as stack:
         if report_run_registry is not None:
-            for report in contents.reports:
-                await stack.enter_async_context(report_run_registry.lock(report.id))
-                await report_run_registry.cancel(report.id, mark="stopped")
+            for report_id in sorted(report.id for report in contents.reports):
+                await stack.enter_async_context(report_run_registry.lock(report_id))
+                await report_run_registry.cancel(report_id, mark="stopped")
         await run_in_threadpool(
             _delete_project_contents_sync, project, db, registry, contents
         )

@@ -407,7 +407,11 @@ async def start_run(
     # and `services.report.delete_report`, which hold this same lock for
     # their whole delete for exactly this reason.
     async with registry.lock(report.id):
-        if db.get(Report, report.id) is None:
+        # `populate_existing=True` forces a real SELECT: a plain `db.get`
+        # would return this session's identity-mapped instance -- still
+        # present -- without ever re-querying, so a delete committed by
+        # another session's cascade would go unnoticed here.
+        if db.get(Report, report.id, populate_existing=True) is None:
             raise ReportGoneError
 
         await registry.cancel(report.id, mark="superseded")

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.reports import router as reports_router
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.services import report as report_service
 from pypsa_app.backend.services import report_runs
@@ -658,6 +659,13 @@ async def test_start_queued_on_a_project_delete_refuses_once_the_report_is_gone(
     point the report row is already gone and committed, and `start_run`'s own
     existence recheck under that same lock is what makes it refuse instead of
     reviving the report.
+
+    The queued start runs on its own session (`new_session()`), holding a
+    `Report` this session already loaded into its identity map before the
+    delete ever runs -- the same shape a second concurrent request's session
+    would have. A plain `db.get` would hand back that identity-mapped
+    instance with no SELECT at all, oblivious to the other session's
+    committed delete; only `populate_existing=True` forces a real one.
     """
     report = report_service.create_report(db, project, "R", _doc(LONG_SLEEP_CELL))
     registry = report_runs.ReportRunRegistry()
@@ -667,21 +675,26 @@ async def test_start_queued_on_a_project_delete_refuses_once_the_report_is_gone(
 
     queued: list[BaseException] = []
 
-    async def _queued_start() -> None:
-        try:
-            await report_runs.start_run(
-                db, report, project, registry, None, user_id="tester"
-            )
-        except report_runs.ReportGoneError as exc:
-            queued.append(exc)
+    with new_session() as queued_db:
+        queued_report = queued_db.get(Report, report.id)
+        assert queued_report is not None
+        loaded_report: Report = queued_report
 
-    # Listed first, so its task is scheduled -- and gets to acquire the
-    # report's lock -- before `_queued_start`'s task ever gets a turn; see the
-    # docstring above.
-    await asyncio.gather(
-        delete_project_cascade(project, db, BackendRegistry(), registry),
-        _queued_start(),
-    )
+        async def _queued_start() -> None:
+            try:
+                await report_runs.start_run(
+                    queued_db, loaded_report, project, registry, None, user_id="tester"
+                )
+            except report_runs.ReportGoneError as exc:
+                queued.append(exc)
+
+        # Listed first, so its task is scheduled -- and gets to acquire the
+        # report's lock -- before `_queued_start`'s task ever gets a turn; see the
+        # docstring above.
+        await asyncio.gather(
+            delete_project_cascade(project, db, BackendRegistry(), registry),
+            _queued_start(),
+        )
 
     assert len(queued) == 1
 
