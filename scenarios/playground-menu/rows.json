@@ -1,0 +1,81 @@
+{
+ "project": {
+  "id": "7d36eda0-7e06-4977-af67-d30f950dfb1a",
+  "name": "Scenario: Playground menu",
+  "description": "Playground tile, the toy model menu asked and answered from the index: 35 models by theme, pick one next",
+  "workflow_url": null,
+  "name_is_default": false,
+  "created_at": "2026-09-25T14:03:54.290811",
+  "updated_at": "2026-09-25T14:03:54.290818"
+ },
+ "networks": [],
+ "reports": [],
+ "sessions": [
+  {
+   "session": {
+    "id": "61affe12-e449-4cde-b899-b25540318b38",
+    "project_id": "7d36eda0-7e06-4977-af67-d30f950dfb1a",
+    "name": "Toy Models to Explore",
+    "model": null,
+    "instructions": null,
+    "active_skill": "playground",
+    "study_type": "playground",
+    "subagent_name": null,
+    "report_id": null,
+    "parent_message_id": null,
+    "dispatch_call_id": null,
+    "created_at": "2026-09-26T21:29:40.918951",
+    "updated_at": "2026-09-26T21:29:41.077236"
+   },
+   "messages": [
+    {
+     "id": "0559e2bf-41ea-40fc-b6d8-2f9c0c2c2794",
+     "session_id": "61affe12-e449-4cde-b899-b25540318b38",
+     "role": "user",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "text",
+        "text": "Which toy models can I play with?"
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": null,
+     "output_tokens": null,
+     "model_messages": null,
+     "cache_read_tokens": null,
+     "cache_write_tokens": null,
+     "created_at": "2026-09-26T21:29:41.079960",
+     "completed_at": null
+    },
+    {
+     "id": "a3cb74f3-e6eb-4fc8-b511-a857120e0672",
+     "session_id": "61affe12-e449-4cde-b899-b25540318b38",
+     "role": "assistant",
+     "parts": {
+      "version": 1,
+      "parts": [
+       {
+        "type": "text",
+        "text": "There are 35 toy models, each small enough to run in seconds and each built around one question. Pick one and I'll open it with its chart, its numbers and the code behind it.\n\n**Prices and markets**\n- `merit-order-dispatch`: why does the last plant needed set the price for everyone?\n- `demand-elasticity`: what changes when demand reacts to the price?\n- `imperfect-competition`: how far can a few large generators push prices up?\n- `price-duration-and-cost-recovery`: how do plants pay back their investment from hourly prices?\n- `cfd-ppa-settlement`: how do CfDs, PPAs and subsidies change what a wind farm earns?\n- `unit-commitment`: how do start-up costs and minimum run times shape prices?\n\n**Grids and congestion**\n- `nodal-prices-lopf`: why do prices differ between places when a line is full?\n- `redispatch`: what does a zonal market miss that redispatch then has to fix?\n- `flow-based-market-coupling`: NTC, flow-based or nodal, how do the market designs compare?\n- `transmission-expansion`: when is a line between a windy zone and a load-rich zone worth building?\n- `line-loading-limits`: what do dynamic and emergency line ratings buy?\n- `security-constrained-lopf`: what does it cost to survive any single line outage?\n- `spatial-clustering`: what gets lost when a network is reduced to fewer nodes?\n\n**Storage and flexibility**\n- `storage-arbitrage`: how does a battery earn money from price spreads?\n- `ev-charging-v2g`: uncontrolled, smart or vehicle-to-grid charging, what difference does it make?\n- `water-values`: how does a seasonal reservoir decide when to release water?\n- `hydro-cascade`: how do chained reservoirs share water, spill and value?\n- `reserve-constraints`: what does holding operating reserve cost, and how is it priced?\n- `maintenance-scheduling`: when is the cheapest time to take plants offline?\n\n**Investment and the optimal mix**\n- `capacity-expansion-single-node`: what does the cheapest system look like under a CO2 cap?\n- `screening-curves`: which thermal plant suits which part of the demand curve?\n- `modular-committable-expansion`: what changes when plants come in fixed-size blocks?\n- `cost-sensitivity`: how sensitive is the optimal mix to technology costs?\n- `mga-near-optimal`: how different can systems look that cost almost the same?\n\n**Pathways and foresight**\n- `myopic-pathway`: how do year-by-year decisions carry forward as built assets?\n- `perfect-foresight-pathway`: what changes when the model knows future costs and caps?\n- `rolling-horizon`: what does a battery lose when it only sees a few days ahead?\n\n**Uncertainty**\n- `stochastic-cvar`: how does risk aversion change investment across uncertain futures?\n- `weather-year-uncertainty`: what does building for one weather year cost you in another?\n\n**Other sectors and fuels**\n- `sector-coupling-single-node`: how do heat pumps, electrolysers and heat storage add flexibility?\n- `chp-heat-power`: how do combined heat and power plants trade heat against power?\n- `carbon-management`: should captured CO2 be stored or turned into synthetic fuel?\n- `islanded-methanol`: what does off-grid methanol from wind, solar and air cost?\n\n**Modelling technique**\n- `time-series-aggregation`: how much accuracy do representative weeks cost?\n- `tracing-infeasibilities`: how do you find out why a model has no solution?\n\nName one, or ask your question in your own words and I'll start from the closest model."
+       }
+      ]
+     },
+     "status": "complete",
+     "tree_sha": null,
+     "input_tokens": null,
+     "output_tokens": null,
+     "model_messages": null,
+     "cache_read_tokens": null,
+     "cache_write_tokens": null,
+     "created_at": "2026-09-26T21:29:41.080957",
+     "completed_at": "2026-09-26T21:29:52.412000"
+    }
+   ],
+   "monitors": []
+  }
+ ]
+}

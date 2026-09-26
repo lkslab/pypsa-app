@@ -1,0 +1,33 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it. `{project}`,
+# `{session}`, `{network}` and `{report}` resolve like `open` does.
+#
+# The menu reply was written from the playground prompt's toy model index,
+# not produced by a live turn: it carries no model_messages, so the next turn
+# reads it back as plain text history.
+
+# Captured light and dark, each chart and map canvas also cropped.
+screens:
+  chat: /projects/{project}
+
+# The next turn's prompt and tools, read off the Context tab's routes
+# without a model call. Adjust to the change under test.
+context:
+  agent: playground
+  tools_include: [list_toy_models, open_toy_model, read_toy_code, show_toy_figure, run_toy_script, add_finding]
+  tools_exclude: [submit_bundle, compile_bundle, plot_network, scope_question]
+  instructions_mention: ["Toy models (toymodels directory", "storage-arbitrage"]
+
+# One live turn against the configured model, sent through the browser pane.
+turn:
+  send: "Let's do storage-arbitrage"
+  expect:
+    - "The agent opens storage-arbitrage (open_toy_model) and shows its committed figure (show_toy_figure), a live custom-figure chip in the chat."
+    - "It quotes the model's own numbers from results.yaml (spread, cycles or revenue) and offers a knob to change."
+    - "A chart that carries a point is filed with add_finding in the same turn and said so in one line."
+    - "No study is proposed and activate_skill is not called."
+
+# Failures that are expected in this state and not a regression.
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"
+  - "404 GET /api/v1/projects/{project}/diff: runless scenario, no workflow checkout"
