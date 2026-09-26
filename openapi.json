@@ -1201,6 +1201,13 @@
        }
       ]
      },
+     "failed_jobs": {
+      "items": {
+       "$ref": "#/components/schemas/RunJobFailure"
+      },
+      "title": "Failed Jobs",
+      "type": "array"
+     },
      "jobs_finished": {
       "anyOf": [
        {

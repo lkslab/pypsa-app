@@ -9,6 +9,7 @@ faked so no real turn runs.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,8 @@ from pypsa_app.backend.models import (
     MonitorState,
     Project,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     User,
 )
@@ -44,6 +47,12 @@ from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.record import apply_events
+from snakedispatch.events import parse_events
+from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
+    LogHandler,
+    LogHandlerSettings,
+)
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
@@ -2251,6 +2260,135 @@ def test_run_outcome_text_log_tail_degrades_without_a_log_file(
     text = monitors_module.outcome_text(db, monitor)
 
     assert "logs unavailable" in text
+
+
+def _fired_run_monitor(db: Session, run: Run, session: AgentSession) -> AgentMonitor:
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": run.status.name, "exit_code": 1}
+    db.commit()
+    return monitor
+
+
+_CACHE_TRACEBACK = (
+    "Traceback (most recent call last):\n"
+    '  File "/env/snakemake/caching/local.py", line 118, in fetch\n'
+    "    os.symlink(cachefile, outputfile)\n"
+    "FileExistsError: [Errno 17] File exists: 'base.nc'"
+)
+
+
+def test_run_outcome_text_leads_with_the_plugins_paired_exception(
+    app: FastAPI, db: Session, tmp_path
+) -> None:
+    """Snakemake's real record order, ERROR (class name only, traceback as
+    message) then JOB_ERROR, through the plugin, the projection and the text."""
+
+    def _record(event: str, msg: str, **extra: object) -> logging.LogRecord:
+        record = logging.LogRecord("snakemake", logging.ERROR, "", 0, msg, (), None)
+        record.event = event  # type: ignore[attr-defined]
+        for key, value in extra.items():
+            setattr(record, key, value)
+        return record
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(events=str(events_path)),
+    )
+    handler.emit(_record("job_info", "", jobid=4, rule_name="base_network"))
+    handler.emit(_record("error", _CACHE_TRACEBACK, exception="FileExistsError"))
+    handler.emit(
+        _record(
+            "job_error",
+            "Error in rule base_network:",
+            jobid=4,
+            rule_name="base_network",
+        )
+    )
+    handler.close()
+
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    storage.append_console(run.id, "WARNING: harmless pypsa warning\n")
+    apply_events(db, run, parse_events(events_path.read_text()))
+    db.commit()
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    body = text.split("\n\n", 1)[1]
+    assert body.startswith(
+        "Failed jobs:\n- base_network (jobid 4): FileExistsError: [Errno 17] "
+        "File exists: 'base.nc' @ /env/snakemake/caching/local.py:118"
+    )
+    assert "harmless pypsa warning" not in text
+    assert "Recent logs:" not in text
+    assert text.endswith(
+        f"Call get_run_status({run.id}) for each failed job's details."
+    )
+    assert _reload_run(db, run).error == (
+        "FileExistsError: [Errno 17] File exists: 'base.nc'"
+    )
+
+
+def _reload_run(db: Session, run: Run) -> Run:
+    db.expire_all()
+    return db.get(Run, run.id)
+
+
+def test_run_outcome_text_keeps_the_tail_when_no_job_has_an_exception(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            error_message="Error in rule write_output:",
+        )
+    )
+    db.commit()
+    storage.append_console(run.id, "fixture workflow: failing on purpose\n")
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    assert "- write_output (jobid 2): no exception captured" in text
+    assert "Recent logs:" in text
+    assert "failing on purpose" in text
+    assert "get_run_status" in text
+
+
+def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CRASHED, exit_code=None)
+    storage.append_console(
+        run.id, "".join(f"line {n}\n" for n in range(50)) + "snakemake died\n"
+    )
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    assert "Failed jobs:" not in text
+    assert "snakemake died" in text
+    assert "line 20" not in text
+    assert "line 21" in text
 
 
 # --- task success text ----------------------------------------------------

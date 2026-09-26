@@ -16,6 +16,7 @@ relationship ``apply_events`` writes through.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,10 @@ if TYPE_CHECKING:
 # `finished_at` yet (should not happen for a FAILED job, but never raise
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
+# Kept in step with the logger plugin's copy, which cannot import this module.
+_FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
+_ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
 
 # Maps the plugin's lowercase wire values to the StrEnum members. Any other
 # value, including a missing key, is left for the caller to leave untouched.
@@ -175,7 +180,10 @@ class _EventProjector:
         row = self._row(jobid)
         row.status = RunJobStatus.FAILED
         row.finished_at = _parse_ts(event.get("ts"))
-        row.error_message = event.get("message")
+        message = event.get("message")
+        exception = event.get("exception")
+        row.error_message = f"{exception}\n{message}" if exception else message
+        row.traceback = event.get("traceback")
 
     def _apply_benchmark(self, event: RunEvent) -> None:
         jobid = event.get("jobid")
@@ -190,12 +198,12 @@ class _EventProjector:
         self._benchmarked.add(jobid)
 
     def _apply_error(self, event: RunEvent) -> None:
-        exception = event.get("exception")
-        message = event.get("message")
-        self._run.error = exception or message
-        target = _failed_job_for_error(self._rows.values(), event.get("rule"))
-        if target is not None:
-            target.traceback = event.get("traceback")
+        # First wins, so a later error event or a replayed drain keeps the
+        # first failure's line.
+        if self._run.error is None:
+            self._run.error = (
+                exception_line(event.get("message")) or event.get("exception") or None
+            )
 
 
 def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
@@ -210,31 +218,40 @@ def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
     _EventProjector(db, run).apply(events)
 
 
-def _failed_job_for_error(jobs: Iterable[RunJob], rule: object) -> RunJob | None:
-    """Which FAILED job an `error` event's traceback attaches to, if any.
+def exception_line(text: str | None) -> str | None:
+    """The `Class: message` line of a Snakemake-logged error, or None."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines:
+        return None
+    first = lines[0]
+    if first.startswith("Traceback"):
+        return lines[-1]
+    # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
+    # message, then frame lines, so the last line is a frame, not the cause.
+    header = _ERROR_HEADER.fullmatch(first)
+    if header is None:
+        return first
+    name = header.group(1)
+    # A wrapper header (`RuleException:`) over the cause's own header.
+    if first.endswith(":") and len(lines) > 1 and _ERROR_HEADER.fullmatch(lines[1]):
+        return exception_line("\n".join(lines[1:]))
+    if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
+        return f"{name}: {lines[1]}"
+    return name
 
-    A rule that matches a FAILED job picks the latest such job by
-    `finished_at`. Otherwise, a single FAILED job overall is an unambiguous
-    target; more than one, or none, attaches nowhere.
-    """
-    failed = [job for job in jobs if job.status == RunJobStatus.FAILED]
-    if isinstance(rule, str) and rule:
-        matching = [job for job in failed if job.rule == rule]
-        if matching:
-            return max(matching, key=lambda job: job.finished_at or _EPOCH)
-    if len(failed) == 1:
-        return failed[0]
-    return None
+
+def failed_jobs_of(run: Run) -> list[RunJob]:
+    """The run's failed jobs, earliest first by `finished_at`, then by job id."""
+    failed = [job for job in run.jobs if job.status == RunJobStatus.FAILED]
+    return sorted(
+        failed, key=lambda job: (job.finished_at or _EPOCH, job.snakemake_job_id)
+    )
 
 
 def failed_job_of(run: Run) -> RunJob | None:
-    """The run's earliest failed job: first by `finished_at`, then by job id."""
-    failed = [job for job in run.jobs if job.status == RunJobStatus.FAILED]
-    if not failed:
-        return None
-    return min(
-        failed, key=lambda job: (job.finished_at or _EPOCH, job.snakemake_job_id)
-    )
+    """The run's earliest failed job, the head of `failed_jobs_of`."""
+    failed = failed_jobs_of(run)
+    return failed[0] if failed else None
 
 
 def job_rows(db: Session, run_id: uuid.UUID) -> list[RunJob]:
@@ -293,7 +310,9 @@ def jobs_response(db: Session, run: Run) -> RunJobsResponse:
 
 __all__ = [
     "apply_events",
+    "exception_line",
     "failed_job_of",
+    "failed_jobs_of",
     "job_rows",
     "jobs_response",
     "rule_aggregates",

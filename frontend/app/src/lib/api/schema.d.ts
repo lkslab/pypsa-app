@@ -2955,6 +2955,8 @@ export interface components {
             /** Exit Code */
             exit_code?: number | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
+            /** Failed Jobs */
+            failed_jobs?: components["schemas"]["RunJobFailure"][];
             /** Jobs Finished */
             jobs_finished?: number | null;
             /** Ref */
