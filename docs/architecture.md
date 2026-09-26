@@ -165,6 +165,7 @@ Pydantic schemas for API request/response models.
 - `record.py`: The app's only door to `datarecord`.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
+- `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 

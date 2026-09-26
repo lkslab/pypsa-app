@@ -1,0 +1,442 @@
+"""Report cell runs: the fence extractor, the per-process run registry, and the
+sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+
+A run drives `client.stream_cell_run` over a document-prefix of a report's
+python cells, rewriting the sidecar as each cell reports in. The task itself
+is DB-free: `start_run` snapshots every DB-derived value (the cells, the
+project's networks, the exec config) before scheduling it, so cancelling or
+superseding a run never needs a session. `ReportRunRegistry` mirrors
+`services.agent.turns.TurnRegistry`'s task-per-subject shape, with an extra
+`_marks` map so a cancelled run's own except clause knows which terminal state
+(`stopped`/`superseded`) to write.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import logging
+import re
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import joinedload
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import Project, Report, utcnow
+from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
+from pypsa_app.backend.services.agent.client import AgentServiceError, stream_cell_run
+from pypsa_app.backend.services.agent.turn_spec import (
+    exec_payload,
+    project_networks_payload,
+)
+from pypsa_app.backend.services.projects.workdir import (
+    delete_report_outputs,
+    project_dir,
+    read_report_file,
+    read_report_outputs,
+    write_report_outputs,
+)
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
+
+# The report restarted while orphaned by a hard process death, mirroring
+# `services.agent.resume.heal_orphaned_streaming`'s reason text.
+_ORPHANED_REASON = "The app restarted while the run was active"
+
+# The outer guard past the executor's own tight bound (`report_run_timeout`),
+# giving the driver process room to notice its own timeout and report it
+# before this task's guard would otherwise fire first.
+_OUTER_TIMEOUT_SLACK = 30
+
+
+class ReportExecDisabledError(DomainError):
+    """Report cell execution is off instance-wide (`agent_exec_active`)."""
+
+    status_code = 503
+
+    def __init__(self) -> None:
+        super().__init__("Report cell execution is disabled on this deployment")
+
+
+class ReportNoCellsError(DomainError):
+    """A report carries no `{python}` fenced cell to run."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("This report has no python cells to run")
+
+
+class ReportRunRangeError(DomainError):
+    """`upto` names a cell index outside the document."""
+
+    status_code = 422
+
+    def __init__(self, upto: int, total: int) -> None:
+        super().__init__(f"upto={upto} is out of range for {total} cell(s)")
+
+
+# ── fence extraction ─────────────────────────────────────────────────────────
+# Byte-identical to `referee.report._blank_fences`'s opener/closer grammar: a
+# backtick fence's info string cannot itself contain a backtick (the trailing
+# lookahead), a tilde fence has no such restriction. A closer is any run of the
+# opener's own character, at least as long as the opener; one never closed
+# runs to the end of the document.
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+_PYTHON_CELL_RE = re.compile(r"^\{python\}")
+
+
+def _cell_hash(code: str) -> str:
+    """SHA-256 hex of `code`, one trailing newline stripped -- the hash rule
+    shared with the agent-side driver (`agent.cell_run`/`agent.cell_driver`)."""
+    return hashlib.sha256(code.rstrip("\n").encode()).hexdigest()
+
+
+def extract_cells(markdown: str) -> list[dict[str, Any]]:
+    """Every `{python}` fenced cell in `markdown`, in document order, as
+    `{"index", "hash", "code"}` dicts (`agent.cell_run.CellSpec`'s shape).
+
+    A fence whose info string does not start with `{python}` (a plain
+    `python` fence, a bash fence, an info-string tail after it, ...) is not a
+    cell -- its body is skipped, not extracted. `code` is the fenced body's
+    lines joined with `\\n`, with no trailing newline appended.
+    """
+    cells: list[dict[str, Any]] = []
+    fence: str | None = None
+    body: list[str] | None = None
+    index = 0
+
+    def _close() -> None:
+        nonlocal index
+        if body is not None:
+            code = "\n".join(body)
+            cells.append({"index": index, "hash": _cell_hash(code), "code": code})
+            index += 1
+
+    for line in markdown.split("\n"):
+        if fence is None:
+            opener = _FENCE_RE.match(line)
+            if not opener:
+                continue
+            fence = opener.group(1)
+            info = line[opener.end() :].strip()
+            body = [] if _PYTHON_CELL_RE.match(info) else None
+            continue
+        closer = re.fullmatch(
+            rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}\s*", line
+        )
+        if closer:
+            _close()
+            fence = None
+            body = None
+            continue
+        if body is not None:
+            body.append(line)
+
+    if fence is not None:  # an unclosed fence runs to the end of the document
+        _close()
+    return cells
+
+
+# ── stale-carry-over ─────────────────────────────────────────────────────────
+def _carry_over(
+    previous: dict[str, Any] | None, cells: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The sidecar's fresh `cells` list, positionally rebuilt over `cells`.
+
+    Two-pass: a hash match (nth match among equals, each previous entry
+    consumed once) wins first; a cell left unmatched then falls back to the
+    previous entry at its own document position, if that slot was not already
+    claimed by someone else's hash match -- shown stale, keeping its old hash.
+    Anything still unmatched starts fresh, with no outputs yet.
+    """
+    prev_cells: list[dict[str, Any]] = list((previous or {}).get("cells") or [])
+    matched: list[dict[str, Any] | None] = [None] * len(cells)
+    consumed = [False] * len(prev_cells)
+
+    by_hash: dict[str, list[int]] = {}
+    for i, entry in enumerate(prev_cells):
+        by_hash.setdefault(entry["hash"], []).append(i)
+    cursor: dict[str, int] = {}
+
+    for position, cell in enumerate(cells):
+        indices = by_hash.get(cell["hash"])
+        if not indices:
+            continue
+        seen = cursor.get(cell["hash"], 0)
+        if seen >= len(indices):
+            continue
+        cursor[cell["hash"]] = seen + 1
+        idx = indices[seen]
+        consumed[idx] = True
+        matched[position] = {
+            "hash": cell["hash"],
+            "outputs": prev_cells[idx]["outputs"],
+        }
+
+    for position, cell in enumerate(cells):
+        if matched[position] is not None:
+            continue
+        if position < len(prev_cells) and not consumed[position]:
+            consumed[position] = True
+            matched[position] = dict(prev_cells[position])
+        else:
+            matched[position] = {"hash": cell["hash"], "outputs": []}
+
+    return [entry for entry in matched if entry is not None]
+
+
+def load_outputs(project: Project, report_id: uuid.UUID) -> ReportOutputs:
+    """A report's current sidecar, or the empty shape when no run ever started."""
+    data = read_report_outputs(project, report_id)
+    if data is None:
+        return ReportOutputs(run=None, cells=[])
+    return ReportOutputs.model_validate(data)
+
+
+# ── the registry ─────────────────────────────────────────────────────────────
+class ReportRunRegistry:
+    """The live report-run tasks for one API process.
+
+    A process-wide singleton lives on ``app.state.report_runs``, reached from
+    routes through ``api/deps.get_report_run_registry``, mirroring
+    ``services.agent.turns.TurnRegistry``.
+    """
+
+    def __init__(self) -> None:
+        self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._marks: dict[uuid.UUID, str] = {}
+
+    def is_active(self, report_id: uuid.UUID) -> bool:
+        task = self._tasks.get(report_id)
+        return task is not None and not task.done()
+
+    def schedule(self, report_id: uuid.UUID, coro: Any) -> None:
+        """Spawn `coro` as the live task for `report_id`."""
+        self._tasks[report_id] = asyncio.get_running_loop().create_task(coro)
+
+    async def cancel(self, report_id: uuid.UUID, *, mark: str) -> bool:
+        """Cancel `report_id`'s live task, tagged `mark` for its own except
+        clause to read back. Returns whether a live task actually existed.
+
+        Idempotent: a no-op, returning False, when nothing is running.
+        """
+        task = self._tasks.get(report_id)
+        if task is None or task.done():
+            return False
+        self._marks[report_id] = mark
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        self._tasks.pop(report_id, None)
+        self._marks.pop(report_id, None)
+        return True
+
+
+# ── the run task ─────────────────────────────────────────────────────────────
+async def _consume(
+    report_id: uuid.UUID,
+    project: Project,
+    registry: ReportRunRegistry,
+    payload: dict[str, Any],
+    sidecar: dict[str, Any],
+    outer_timeout: float,
+) -> None:
+    """Drive one run to completion, rewriting the sidecar as it goes.
+
+    DB-free: `payload`/`sidecar` already carry everything `start_run` derived
+    from the database. Cancelling this task (`registry.cancel`) closes
+    `stream_cell_run`'s stream at whatever await it is suspended on, which
+    tears down the child process or microVM through the transport's own path.
+    """
+
+    def _write() -> None:
+        write_report_outputs(project, report_id, sidecar)
+
+    try:
+        async with asyncio.timeout(outer_timeout):
+            async for event in stream_cell_run(payload):
+                kind = event.get("event")
+                if kind == "cell":
+                    index = event["index"]
+                    cells = sidecar["cells"]
+                    if 0 <= index < len(cells):
+                        cells[index] = {
+                            "hash": event["hash"],
+                            "outputs": event.get("outputs", []),
+                        }
+                    sidecar["run"]["index"] = index + 1
+                    _write()
+                elif kind == "end":
+                    sidecar["run"]["state"] = event.get("outcome")
+                    sidecar["run"]["reason"] = event.get("detail")
+    except TimeoutError:
+        sidecar["run"]["state"] = "timeout"
+        sidecar["run"]["reason"] = "The run exceeded its time limit"
+    except asyncio.CancelledError:
+        sidecar["run"]["state"] = registry._marks.get(report_id, "stopped")  # noqa: SLF001 same-module registry internals
+        raise
+    except AgentServiceError as e:
+        sidecar["run"]["state"] = "error"
+        sidecar["run"]["reason"] = e.detail
+    except Exception:
+        logger.exception("Report run failed", extra={"report_id": str(report_id)})
+        sidecar["run"]["state"] = "error"
+        sidecar["run"]["reason"] = "The run failed unexpectedly"
+    finally:
+        sidecar["run"]["finished"] = utcnow().isoformat()
+        _write()
+        registry._tasks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
+        registry._marks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
+
+
+# ── entry points ─────────────────────────────────────────────────────────────
+async def start_run(
+    db: Session,
+    report: Report,
+    project: Project,
+    registry: ReportRunRegistry,
+    upto: int | None,
+    *,
+    user_id: str,
+) -> ReportRun:
+    """Start a fresh run over `report`'s document, up to and including cell
+    `upto` (every cell when `upto` is None).
+
+    Supersedes any run already live on this report. Every DB-derived value
+    the background task needs is resolved here, before it is scheduled, so
+    the task itself never touches the database.
+    """
+    payload_exec = exec_payload()
+    if payload_exec is None:
+        raise ReportExecDisabledError
+
+    cells = extract_cells(read_report_file(project, report.id))
+    if not cells:
+        raise ReportNoCellsError
+    if upto is not None and not (0 <= upto < len(cells)):
+        raise ReportRunRangeError(upto, len(cells))
+
+    total = (upto + 1) if upto is not None else len(cells)
+
+    await registry.cancel(report.id, mark="superseded")
+
+    previous = read_report_outputs(project, report.id)
+    cell_entries = _carry_over(previous, cells)
+
+    run = ReportRun(
+        state="running",
+        started=utcnow(),
+        finished=None,
+        total=total,
+        index=0,
+        reason=None,
+    )
+    sidecar: dict[str, Any] = {
+        "run": run.model_dump(mode="json"),
+        "cells": [ReportCellEntry.model_validate(e).model_dump() for e in cell_entries],
+    }
+    write_report_outputs(project, report.id, sidecar)
+
+    payload = {
+        "user_id": user_id,
+        "cells": cells[:total],
+        "exec": payload_exec,
+        "project": {
+            "project_id": str(project.id),
+            "workflow_url": project.workflow_url,
+            "workdir": str(project_dir(project)),
+            "networks": project_networks_payload(db, project.id),
+        },
+    }
+    outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
+    registry.schedule(
+        report.id,
+        _consume(report.id, project, registry, payload, sidecar, outer_timeout),
+    )
+    return run
+
+
+async def stop_run(
+    report: Report, project: Project, registry: ReportRunRegistry
+) -> ReportOutputs:
+    """Cancel `report`'s live run, if any. A no-op (200, current sidecar)
+    when nothing is running."""
+    await registry.cancel(report.id, mark="stopped")
+    return load_outputs(project, report.id)
+
+
+async def clear_outputs(
+    report: Report, project: Project, registry: ReportRunRegistry
+) -> None:
+    """Cancel any live run, then delete the sidecar."""
+    await registry.cancel(report.id, mark="stopped")
+    delete_report_outputs(project, report.id)
+
+
+def mark_orphaned_report_runs() -> int:
+    """Settle every sidecar stranded `running` by a crash, run once at boot,
+    mirroring `services.agent.resume.heal_orphaned_streaming`. Returns the
+    count healed.
+
+    Sound only for a single API process: at boot no run task is live yet
+    (the registry is fresh), so a `running` sidecar is provably orphaned.
+    """
+    healed = 0
+    with new_session() as db:
+        reports = (
+            db.scalars(select(Report).options(joinedload(Report.project)))
+            .unique()
+            .all()
+        )
+        for report in reports:
+            try:
+                data = read_report_outputs(report.project, report.id)
+            except OSError:
+                logger.warning(
+                    "Could not read a report's run sidecar during boot healing",
+                    extra={"report_id": str(report.id)},
+                    exc_info=True,
+                )
+                continue
+            if data is None:
+                continue
+            run = data.get("run")
+            if not isinstance(run, dict) or run.get("state") != "running":
+                continue
+            run["state"] = "error"
+            run["reason"] = _ORPHANED_REASON
+            run["finished"] = utcnow().isoformat()
+            try:
+                write_report_outputs(report.project, report.id, data)
+            except OSError:
+                logger.warning(
+                    "Could not write a report's healed run sidecar",
+                    extra={"report_id": str(report.id)},
+                    exc_info=True,
+                )
+                continue
+            healed += 1
+    return healed
+
+
+__all__ = [
+    "ReportExecDisabledError",
+    "ReportNoCellsError",
+    "ReportRunRangeError",
+    "ReportRunRegistry",
+    "clear_outputs",
+    "extract_cells",
+    "load_outputs",
+    "mark_orphaned_report_runs",
+    "start_run",
+    "stop_run",
+]

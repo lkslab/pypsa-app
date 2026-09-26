@@ -17,6 +17,7 @@ from pypsa_app.backend.models import Report, utcnow
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.projects.workdir import (
     delete_report_file,
+    delete_report_outputs,
     read_report_file,
     write_report_file,
 )
@@ -139,6 +140,14 @@ def delete_report(db: Session, report: Report) -> None:
     except OSError:
         logger.warning(
             "Could not remove report file after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )
+    try:
+        delete_report_outputs(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report outputs sidecar after deleting its row",
             extra={"report_id": str(report_id)},
             exc_info=True,
         )

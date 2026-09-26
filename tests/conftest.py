@@ -33,6 +33,7 @@ from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from snakedispatch.vmhost import kvm_available
@@ -513,6 +514,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # same instance (app.state.backend_registry), mirroring create_app.
         app.state.backend_registry = BackendRegistry()
         app.state.turns = TurnRegistry()
+        app.state.report_runs = ReportRunRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

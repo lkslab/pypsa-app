@@ -5059,6 +5059,29 @@
     "title": "RegisterRequest",
     "type": "object"
    },
+   "ReportCellEntry": {
+    "description": "One cell's last-known outputs, keyed by its code hash so a client can\ntell a fresh output from a stale one carried over from an earlier run.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "outputs": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Outputs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "hash",
+     "outputs"
+    ],
+    "title": "ReportCellEntry",
+    "type": "object"
+   },
    "ReportCreate": {
     "properties": {
      "markdown": {
@@ -5127,6 +5150,34 @@
     "title": "ReportListItem",
     "type": "object"
    },
+   "ReportOutputs": {
+    "description": "The run sidecar's full shape. ``run`` is ``None`` when no run has ever\nstarted; ``cells`` is empty the same way.",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/ReportCellEntry"
+      },
+      "title": "Cells",
+      "type": "array"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReportRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "run",
+     "cells"
+    ],
+    "title": "ReportOutputs",
+    "type": "object"
+   },
    "ReportResponse": {
     "properties": {
      "created_at": {
@@ -5171,6 +5222,87 @@
      "markdown"
     ],
     "title": "ReportResponse",
+    "type": "object"
+   },
+   "ReportRun": {
+    "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
+    "properties": {
+     "finished": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished"
+     },
+     "index": {
+      "title": "Index",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "started": {
+      "format": "date-time",
+      "title": "Started",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "running",
+       "done",
+       "error",
+       "stopped",
+       "timeout",
+       "superseded"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "state",
+     "started",
+     "finished",
+     "total",
+     "index",
+     "reason"
+    ],
+    "title": "ReportRun",
+    "type": "object"
+   },
+   "ReportRunStart": {
+    "description": "A run request body. ``upto`` is a 0-based document cell index; absent\nruns every cell.",
+    "properties": {
+     "upto": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upto"
+     }
+    },
+    "title": "ReportRunStart",
     "type": "object"
    },
    "ReportUpdate": {
@@ -13802,6 +13934,194 @@
      }
     },
     "summary": "Save Report",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/outputs": {
+   "delete": {
+    "operationId": "delete_report_outputs_api_v1_reports__report_id__outputs_delete",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Report Outputs",
+    "tags": [
+     "reports"
+    ]
+   },
+   "get": {
+    "operationId": "get_report_outputs_api_v1_reports__report_id__outputs_get",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportOutputs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Report Outputs",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/run": {
+   "post": {
+    "operationId": "start_report_run_api_v1_reports__report_id__run_post",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportRunStart"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportRun"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Report Run",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/run/stop": {
+   "post": {
+    "operationId": "stop_report_run_api_v1_reports__report_id__run_stop_post",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportOutputs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stop Report Run",
     "tags": [
      "reports"
     ]

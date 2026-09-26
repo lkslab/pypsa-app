@@ -16,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
     get_db,
+    get_report_run_registry,
     load_project,
     require_report,
     resolve_access,
@@ -27,10 +28,15 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
     ReportCreate,
     ReportListItem,
+    ReportOutputs,
     ReportResponse,
+    ReportRun,
+    ReportRunStart,
     ReportUpdate,
 )
 from pypsa_app.backend.services import report as report_service
+from pypsa_app.backend.services import report_runs
+from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -132,9 +138,59 @@ def save_report(
 
 
 @router.delete("/{report_id}")
-def delete_report(
+async def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
 ) -> MessageResponse:
+    # Cancel a live run first, so its background task never writes a sidecar
+    # for a report whose row (and project) may be gone by the time it runs.
+    await registry.cancel(auth.model.id, mark="stopped")
     report_service.delete_report(db, auth.model)
     return MessageResponse(message="Report deleted")
+
+
+# ---------------------------------------------------------------------------
+# Cell runs
+# ---------------------------------------------------------------------------
+
+
+@router.post("/{report_id}/run", status_code=202)
+async def start_report_run(
+    body: ReportRunStart,
+    auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
+) -> ReportRun:
+    return await report_runs.start_run(
+        db,
+        auth.model,
+        auth.model.project,
+        registry,
+        body.upto,
+        user_id=str(auth.user.id),
+    )
+
+
+@router.post("/{report_id}/run/stop")
+async def stop_report_run(
+    auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
+    registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
+) -> ReportOutputs:
+    return await report_runs.stop_run(auth.model, auth.model.project, registry)
+
+
+@router.get("/{report_id}/outputs")
+def get_report_outputs(
+    auth: Annotated[Authorized[Report], Depends(require_report())],
+) -> ReportOutputs:
+    return report_runs.load_outputs(auth.model.project, auth.model.id)
+
+
+@router.delete("/{report_id}/outputs")
+async def delete_report_outputs(
+    auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
+    registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
+) -> MessageResponse:
+    await report_runs.clear_outputs(auth.model, auth.model.project, registry)
+    return MessageResponse(message="Report outputs cleared")
