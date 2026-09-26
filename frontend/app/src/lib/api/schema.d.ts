@@ -2955,6 +2955,8 @@ export interface components {
             /** Exit Code */
             exit_code?: number | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
+            /** Failed Jobs */
+            failed_jobs?: components["schemas"]["RunJobFailure"][];
             /** Jobs Finished */
             jobs_finished?: number | null;
             /** Ref */
@@ -3048,6 +3050,8 @@ export interface components {
             id: string;
             /** Instructions */
             instructions?: string | null;
+            /** Live Message Id */
+            live_message_id?: string | null;
             /** Model */
             model: string | null;
             /** Monitors */
@@ -3826,6 +3830,8 @@ export interface components {
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
+            /** Settled At */
+            settled_at?: string | null;
             /**
              * Started At
              * Format: date-time

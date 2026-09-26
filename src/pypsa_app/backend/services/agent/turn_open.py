@@ -124,6 +124,11 @@ def open_spec(
     pair). A concurrent turn already streaming in this session hits the
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
+
+    The flush assigns ``prompt_row.id`` before ``monitor_context`` runs, so
+    any settled monitor it claims inline is stamped with that id as its
+    ``delivered_message_id`` -- this turn's own prompt is what carries the
+    outcome, there is no separate resume turn coming for it.
     """
     assistant_row = AgentMessage(
         session_id=session.id, role="assistant", parts={}, status="streaming"
@@ -151,7 +156,7 @@ def open_spec(
         model=session.model,
         instructions=session.instructions,
         active_skill=session.active_skill,
-        monitors=monitor_context(db, session),
+        monitors=monitor_context(db, session, delivered_message_id=prompt_row.id),
         subagent=subagent_block(db, session),
     )
 

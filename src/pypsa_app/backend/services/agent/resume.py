@@ -151,6 +151,11 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     """Build the event message and turn-opening spec for one delivery, run in
     a thread.
 
+    Once the core succeeds, stamps ``delivered_message_id`` on every claimed
+    monitor to the event row's own id, in the same commit that persists it --
+    the pending list (``active_monitors``) drops a monitor exactly here, not
+    merely on settling.
+
     Returns None when the session was deleted in the window between claiming
     and this call, when a streaming row already occupies it (a user message
     opened its own turn in that same window, caught by the core's own
@@ -200,6 +205,8 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             return None
 
         event_message_id = event_row.id
+        for monitor in ordered:
+            monitor.delivered_message_id = event_message_id
         db.commit()
         return _Prepared(spec=spec, event_message_id=event_message_id)
 

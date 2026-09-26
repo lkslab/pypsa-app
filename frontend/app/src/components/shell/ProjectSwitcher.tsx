@@ -120,7 +120,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button variant="ghost" size="sm" aria-label="Open a project" className="min-w-0 justify-start gap-1" />
+              <Button variant="ghost" size="sm" aria-label="Open a project" className="min-w-0 shrink justify-start gap-1" />
             }
           >
             <span className="truncate">Open a project</span>
@@ -139,7 +139,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="ghost" size="sm" aria-label="Switch project" className="min-w-0 justify-start gap-1" />
+            <Button variant="ghost" size="sm" aria-label="Switch project" className="min-w-0 shrink justify-start gap-1" />
           }
         >
           <span className="truncate">{current.name}</span>

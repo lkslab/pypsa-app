@@ -801,7 +801,10 @@ async def snakemake(
 
 @core_toolset.tool(prepare=_exec_enabled)
 async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
-    """Fetch the status of a dispatched run by its id."""
+    """Fetch the status of a dispatched run by its id.
+
+    A failed run lists every failed job's exception and traceback.
+    """
     return await get_run_status_impl(ctx.deps, run_id)
 
 
