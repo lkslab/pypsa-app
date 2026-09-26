@@ -207,7 +207,7 @@ export function isTerminalRun(status: string) {
 
 /**
  * The recent-runs list the shell watches. One set of params, so the status bar,
- * the rail badge and the completion notices all subscribe to a single query
+ * the Runs badge and the completion notices all subscribe to a single query
  * rather than each polling their own.
  */
 const SHELL_RUNS: RunListParams = { limit: 50, sort_by: "created_at", sort_dir: "desc" }
@@ -219,8 +219,8 @@ export function useActiveRunSummaries(enabled = true) {
 /**
  * Shell activity: in-flight runs, and whether the newest one failed. Shares
  * the viewlet's query. A `projectId` narrows both to that project's own runs,
- * so the sidebar footer badge inside a project counts only that project's
- * runs, within the shared 50-newest window.
+ * so the explorer's Runs badge counts only that project's runs, within the
+ * shared 50-newest window.
  */
 export function useActiveRunCount({ enabled = true, projectId }: { enabled?: boolean; projectId?: string } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []

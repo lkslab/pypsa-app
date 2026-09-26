@@ -1,14 +1,18 @@
 /**
  * The current project's explorer. A filter box with a sort menu beside it,
- * then two foldable categories, Networks and Reports, both uncapped. A query
- * narrows both at once with matches highlighted. Renders nothing off a
- * project route or while the sidebar is collapsed.
+ * then three foldable categories, Networks, Reports and Runs, all uncapped. A
+ * query narrows them at once with matches highlighted. Networks and Reports
+ * come from the project contents; Runs reads the project's runs list instead,
+ * so status follows the runs polling, and stays newest first whatever the sort.
+ * Renders nothing off a project route or while the sidebar is collapsed.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowUpDown, ChevronDown, ChevronRight, FileText, Plus } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { IconButton } from "@/components/icon-button"
-import { Row } from "@/components/list-rows"
+import { EmptyList, Row } from "@/components/list-rows"
+import { DateTime } from "@/components/date-time"
+import { RunStatusDot } from "@/components/run-status"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
   DropdownMenu,
@@ -21,11 +25,21 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
-import { createProjectReport, usePendingImports, useProject, useProjectContents } from "@/lib/api/queries"
+import {
+  createProjectReport,
+  useActiveRunCount,
+  usePendingImports,
+  useProject,
+  useProjectContents,
+  useProjectRuns,
+} from "@/lib/api/queries"
 import { isTypingTarget } from "@/lib/keys"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
-import { activeEntry, focusedGroup, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
+import { runLabel } from "@/lib/run-label"
+import { cn } from "@/lib/utils"
+import { useAuth } from "@/stores/auth"
+import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
 import { EXPLORER_SORT_LABEL, EXPLORER_SORTS, useWorkspaceLayout, type ExplorerSort } from "@/stores/workspace-layout"
 import { matchRanges, sortItems } from "./explorer-filter"
@@ -36,19 +50,21 @@ import { Highlight } from "./Highlight"
  * projects via the layout store. The item count sits outside the heading
  * button, always visible, so the button's accessible name stays the bare
  * title. `forceFolded` renders folded (a zero-match filter) without touching
- * the stored fold. `action` is an optional hover control next to the heading
- * that never toggles the fold.
+ * the stored fold. `badge` sits after the count, `action` is an optional hover
+ * control next to the heading that never toggles the fold.
  */
 function Category({
   title,
   count,
   forceFolded,
+  badge,
   action,
   children,
 }: {
   title: string
   count: number
   forceFolded?: boolean
+  badge?: ReactNode
   action?: ReactNode
   children: ReactNode
 }) {
@@ -76,6 +92,7 @@ function Category({
           <span>{title}</span>
         </button>
         <span className="text-xs font-normal tabular-nums text-muted-foreground opacity-70">{count}</span>
+        {badge}
         {action}
       </div>
       {!folded && children}
@@ -97,12 +114,34 @@ function CategoryAction({ label, onClick }: { label: string; onClick: () => void
   )
 }
 
+/** The project's active-run count, red when its latest run failed, on the Runs heading. */
+function RunsBadge({ projectId }: { projectId: string }) {
+  const { runsEnabled } = useAuth()
+  const runs = useActiveRunCount({ enabled: runsEnabled, projectId })
+  if (runs.active === 0 && !runs.failed) return null
+  const label = `${runs.active} active run(s)${runs.failed ? ", latest run failed" : ""}`
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      className={cn(
+        "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums",
+        runs.failed ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
+      )}
+    >
+      {runs.active}
+    </span>
+  )
+}
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data } = useProjectContents(projectId)
   const { data: project } = useProject(projectId)
   const pending = usePendingImports(projectId)
+  const { runsEnabled } = useAuth()
+  const runsQuery = useProjectRuns(projectId, runsEnabled)
   const open = useOpenInProject(projectId)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const explorerSort = useWorkspaceLayout((s) => s.explorerSort)
@@ -147,8 +186,13 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     : sortedNetworks
   const shownReports = filtering ? sortedReports.filter((r) => matchRanges(r.name, trimmedQuery).length > 0) : sortedReports
 
+  // Already newest first from the API, and kept that way whatever the sort.
+  const runs = (runsQuery.data?.data ?? []).map((r) => ({ run: r, label: runLabel(r.configfile, r.workflow) }))
+  const shownRuns = filtering ? runs.filter((r) => matchRanges(r.label, trimmedQuery).length > 0) : runs
+
   const networksCount = shownPending.length + shownNetworks.length
   const reportsCount = shownReports.length
+  const runsCount = shownRuns.length
 
   const editable = !!project && canEdit(project.effective_role)
 
@@ -262,6 +306,42 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         })}
       </Category>
+
+      {runsEnabled && (
+        <Category
+          title="Runs"
+          count={runsCount}
+          forceFolded={filtering && runsCount === 0}
+          badge={<RunsBadge projectId={projectId} />}
+        >
+          {runsQuery.isError ? (
+            <EmptyList>Could not load runs.</EmptyList>
+          ) : runsQuery.isSuccess && runs.length === 0 ? (
+            <EmptyList>The assistant starts runs.</EmptyList>
+          ) : (
+            shownRuns.map(({ run, label }) => {
+              const desc: TabDescriptor = { kind: "run", runId: run.id }
+              const key = tabKey(desc)
+              return (
+                <Row
+                  key={key}
+                  active={key === activeKey}
+                  // The list is this project's own runs, so no membership check.
+                  onClick={() => openTab(desc)}
+                  icon={<RunStatusDot status={run.status} />}
+                  label={<Highlight text={label} query={trimmedQuery} />}
+                  title={label}
+                  trailing={
+                    <span className="text-2xs text-muted-foreground">
+                      <DateTime value={run.created_at} />
+                    </span>
+                  }
+                />
+              )
+            })
+          )}
+        </Category>
+      )}
     </div>
   )
 }

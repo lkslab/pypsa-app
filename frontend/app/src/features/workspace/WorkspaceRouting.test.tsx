@@ -13,6 +13,8 @@ import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { EMPTY_CONTENTS, RUN as RUN_DETAIL, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ProjectUrlSync } from "./WorkspaceShell"
+// Warm the run tab's lazy chunk, whose on-demand transform would blow the findBy budget.
+import "@/features/runs/RunPage"
 
 const RUN: RunSummary = {
   id: "r1",
