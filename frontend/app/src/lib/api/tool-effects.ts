@@ -25,7 +25,12 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
     case "run_config":
     case "ensure_baseline":
     case "submit_bundle":
-      return [keys.runs(), keys.adminRuns(), keys.agentSession(sessionId)]
+      return [
+        keys.runs(),
+        keys.adminRuns(),
+        keys.agentSession(sessionId),
+        ...(projectId ? [keys.projectContents(projectId)] : []),
+      ]
     case "clone_workflow":
       return projectId
         ? [keys.workflowStatus(projectId), keys.agentSession(sessionId)]
@@ -36,13 +41,20 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
     case "write_artifact":
     case "edit_artifact":
     case "save_report":
-      return [boundReportId ? keys.report(boundReportId) : keys.reportRoot()]
+      return [
+        boundReportId ? keys.report(boundReportId) : keys.reportRoot(),
+        ...(projectId ? [keys.projectContents(projectId)] : []),
+      ]
     case "create_figure":
     case "regenerate_figure":
     case "attach_figure":
       return projectId ? [keys.projectFigures(projectId)] : []
     case "promote_network":
-      return [keys.networks(), keys.adminNetworks()]
+      return [
+        keys.networks(),
+        keys.adminNetworks(),
+        ...(projectId ? [keys.projectContents(projectId)] : []),
+      ]
     case "activate_skill":
     case "monitor":
       return [keys.agentSession(sessionId)]

@@ -195,12 +195,12 @@ export default function ProjectAssistantPanel({
           {active && renaming ? (
             <RenameInput
               key={active.id}
-              initial={activeName ?? active.name}
+              initial={activeSession?.name ?? active.name}
               label="Session name"
               onDone={(value) => {
                 setRenaming(false)
                 const name = value?.trim()
-                if (name && name !== (activeName ?? active.name)) renameSession.mutate({ name })
+                if (name && name !== (activeSession?.name ?? active.name)) renameSession.mutate({ name })
               }}
             />
           ) : (
@@ -240,7 +240,13 @@ export default function ProjectAssistantPanel({
                 Rename
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => showDialog({ kind: "deleteSession", id: active.id, label: active.name })}
+                onClick={() =>
+                  showDialog({
+                    kind: "deleteSession",
+                    id: active.id,
+                    label: activeSession?.name ?? active.name,
+                  })
+                }
               >
                 <Trash2 className="size-4" />
                 Delete

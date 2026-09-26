@@ -9,9 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
-import type { ExtendedPart } from "./turn"
+import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
-const { renderCounts } = vi.hoisted(() => ({ renderCounts: new Map<string, number>() }))
+const { renderCounts, lastViews } = vi.hoisted(() => ({
+  renderCounts: new Map<string, number>(),
+  lastViews: new Map<string, TurnView>(),
+}))
 
 // Mirrors the real module's `memo(...)` wrapping: mocking away the component
 // but not the memoization would make the test pass on prop-identity alone,
@@ -19,8 +22,9 @@ const { renderCounts } = vi.hoisted(() => ({ renderCounts: new Map<string, numbe
 vi.mock("./ChatMessage", async () => {
   const { memo } = await import("react")
   return {
-    ChatMessage: memo((props: { view: { id: string } }) => {
+    ChatMessage: memo((props: { view: TurnView }) => {
       renderCounts.set(props.view.id, (renderCounts.get(props.view.id) ?? 0) + 1)
+      lastViews.set(props.view.id, props.view)
       return null
     }),
   }
@@ -40,6 +44,7 @@ beforeEach(() => {
   ScriptedEventSource.script = []
   vi.stubGlobal("EventSource", ScriptedEventSource)
   renderCounts.clear()
+  lastViews.clear()
 })
 
 afterEach(() => {
@@ -120,8 +125,19 @@ describe("ChatPane render cost", () => {
     // The live turn keeps re-rendering every flush - proof the test would
     // have caught a memoization that silently stopped updating anything.
     expect(renderCounts.get("live-1")).toBeGreaterThan(1)
+    // ...and actually carries the last chunk streamed in, not a stale snapshot.
+    const liveText = partsText(lastViews.get("live-1")?.parts ?? [])
+    expect(liveText).toContain("chunk4")
     // The persisted messages, untouched by the stream, must not have re-rendered.
     expect(renderCounts.get("u1")).toBe(before.u1)
     expect(renderCounts.get("a1")).toBe(before.a1)
+  })
+
+  it("keeps the real ChatMessage export memoized", async () => {
+    // The suite above mocks ChatMessage away entirely, mirroring its memo()
+    // wrapping only in the mock - which would keep passing if the real
+    // export ever lost that wrapping. Check the actual module instead.
+    const actual = await vi.importActual<typeof import("./ChatMessage")>("./ChatMessage")
+    expect(actual.ChatMessage.$$typeof).toBe(Symbol.for("react.memo"))
   })
 })

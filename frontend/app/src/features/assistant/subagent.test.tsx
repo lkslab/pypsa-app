@@ -8,7 +8,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { queryClient } from "@/lib/api/query-client"
 import type { components } from "@/lib/api/schema"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
@@ -214,11 +213,8 @@ describe("useSubagentTurn", () => {
     http.route(SESSION_PATH, childSession({ live_message_id: "m2" }), 200)
     http.route(MESSAGES_PATH, [streamingMessage], 200)
     ScriptedEventSource.script = [["tool-call", { id: "t1", name: "promote_network", args: {} }]]
-    // useAgentTurn applies the tool-effects table against the app's singleton
-    // query client, not whatever QueryClientProvider wraps the render tree, so
-    // that's what a tool-result's invalidations land on.
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
     const client = testQueryClient()
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
     renderHook(() => useSubagentTurn("child-1", { sessionId: "child-1", projectId: "p1" }), {
       wrapper: wrapper(client),
     })

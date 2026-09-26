@@ -77,7 +77,10 @@ export function MonitorCard({
           ) : (
             <Loader2 className="size-3 shrink-0 animate-spin text-info" />
           )}
-          <span className="flex-1 text-left">Waiting on {monitorSummary(monitors)}</span>
+          <span className="flex-1 text-left">
+            {allSettled ? "Settled: " : "Waiting on "}
+            {monitorSummary(monitors)}
+          </span>
           {collapsed ? (
             <ChevronRight className="size-3 shrink-0" />
           ) : (

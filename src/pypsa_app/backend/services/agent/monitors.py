@@ -887,7 +887,7 @@ def monitor_context(
     db: Session,
     session: AgentSession,
     *,
-    delivered_message_id: uuid.UUID | None = None,
+    delivered_message_id: uuid.UUID | None,
 ) -> dict[str, Any]:
     """The turn-opening ``MonitorContext`` shape for ``session``, every still
     armed row plus one note per row that settled since the last turn and no

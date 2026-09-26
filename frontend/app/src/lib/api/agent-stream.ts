@@ -3,16 +3,16 @@
  * The server replays the whole turn buffer on every connect, so accumulated
  * state resets on open. That makes native EventSource reconnects safe.
  */
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
 import { keys } from "./queries/keys"
-import { queryClient } from "./query-client"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
 
 /** Invalidates every key in the list. Shared by the tool-effects table and
  * the custom-figure event, so both stale caches the same way. */
-function invalidateAll(keyList: readonly (readonly unknown[])[]) {
-  for (const key of keyList) void queryClient.invalidateQueries({ queryKey: key })
+function invalidateAll(qc: QueryClient, keyList: readonly (readonly unknown[])[]) {
+  for (const key of keyList) void qc.invalidateQueries({ queryKey: key })
 }
 
 const MAX_RECONNECTS = 5
@@ -55,6 +55,12 @@ export function useAgentTurn(
   // caller hands in a fresh object identity every render.
   const ctxRef = useRef(ctx)
   ctxRef.current = ctx
+  // Same ref pattern for the query client: read from the context provider,
+  // not the app's module-level singleton, so a test can render against its
+  // own isolated client instead of clearing the shared one between tests.
+  const qc = useQueryClient()
+  const qcRef = useRef(qc)
+  qcRef.current = qc
 
   useEffect(() => {
     if (!sessionId || !messageId) {
@@ -143,7 +149,7 @@ export function useAgentTurn(
       // whole buffer, including tool-results this client already handled.
       if (toolName && ctxRef.current && !firedToolIds.has(data.id)) {
         firedToolIds.add(data.id)
-        invalidateAll(toolEffectKeys(toolName, ctxRef.current))
+        invalidateAll(qcRef.current, toolEffectKeys(toolName, ctxRef.current))
       }
       dirty = true
     })
@@ -158,7 +164,7 @@ export function useAgentTurn(
       // than write_file/edit_file (run_shell, run_python, …), so the workdir
       // view is stale too.
       const projectId = ctxRef.current?.projectId
-      if (projectId) invalidateAll([keys.projectWorkdirRoot(projectId)])
+      if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
     source.addEventListener("figure", (e) => {
@@ -203,7 +209,10 @@ export function useAgentTurn(
       // `projectFigures` (the picker's list) is a separate key and gets its
       // own invalidation, since a new or regenerated bundle changes what that
       // list shows.
-      invalidateAll([keys.projectFigure(data.project_id, data.figure_id), keys.projectFigures(data.project_id)])
+      invalidateAll(qcRef.current, [
+        keys.projectFigure(data.project_id, data.figure_id),
+        keys.projectFigures(data.project_id),
+      ])
       dirty = true
     })
     source.addEventListener("usage", (e) => {

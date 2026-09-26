@@ -2135,7 +2135,7 @@ async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
 
-    context = monitors_module.monitor_context(db, session)
+    context = monitors_module.monitor_context(db, session, delivered_message_id=None)
     db.commit()
     assert context["notes"] == [monitors_module.outcome_text(db, monitor)]
 

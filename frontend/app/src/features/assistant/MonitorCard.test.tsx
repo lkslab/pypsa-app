@@ -82,7 +82,10 @@ describe("MonitorCard", () => {
         sessionId="sess-5"
       />,
     )
-    expect(screen.getByText(/Waiting on/)).toBeInTheDocument()
+    // No spinner and no "Waiting on" wording once everything has settled -
+    // the check glyph shouldn't contradict the label next to it.
+    expect(screen.queryByText(/Waiting on/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Settled:/)).toBeInTheDocument()
     expect(container.querySelector("svg.animate-spin")).not.toBeInTheDocument()
   })
 

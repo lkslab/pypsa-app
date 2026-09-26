@@ -906,7 +906,13 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
     with new_session() as fresh:
         refreshed = fresh.get(AgentMonitor, monitor.id)
         assert refreshed is not None
-        assert refreshed.delivered_message_id is not None
+        prompt_row = fresh.scalars(
+            select(AgentMessage).where(
+                AgentMessage.session_id == uuid.UUID(session_id),
+                AgentMessage.role == "user",
+            )
+        ).one()
+        assert refreshed.delivered_message_id == prompt_row.id
 
 
 def test_session_monitors_drops_a_cleared_monitor(agent_client, db: Session) -> None:

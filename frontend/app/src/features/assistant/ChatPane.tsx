@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
@@ -86,6 +86,12 @@ export function ChatPane({
   // refetched message would drop back to the generic line. Keep the stream's own
   // wording by message id for as long as the page lives.
   const liveErrorsRef = useRef<Map<string, string>>(new Map())
+  // True from the moment the turn-end handover below starts invalidating
+  // through to its own clear of liveMessageId. A poll response carrying a
+  // monitor drop can land in that window - its own invalidation would only
+  // duplicate the handover's, so the drop-detection effect skips firing
+  // while this is set.
+  const handoverPendingRef = useRef(false)
 
   // Attach to the session's live turn: a reload finds one already streaming,
   // and a monitor's resume turn arrives the same way once the session poll
@@ -116,7 +122,7 @@ export function ChatPane({
     prevMonitorIdsRef.current = ids
     if (!prevIds) return
     const dropped = [...prevIds].some((id) => !ids.has(id))
-    if (dropped && !agentSession?.live_message_id && !liveMessageId) {
+    if (dropped && !agentSession?.live_message_id && !liveMessageId && !handoverPendingRef.current) {
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
     }
   }, [monitors, agentSession?.live_message_id, liveMessageId, qc, sessionId])
@@ -131,13 +137,17 @@ export function ChatPane({
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
+    handoverPendingRef.current = true
     qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
     // One call refreshes messages and sequences the clear - invalidateQueries
     // already refetches this active query, so a second explicit refetch()
     // right after would race it into issuing a duplicate request.
     qc
       .invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-      .then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
+      .then(() => {
+        handoverPendingRef.current = false
+        setLiveMessageId((cur) => (cur === liveMessageId ? null : cur))
+      })
   }, [turn.status, turn.error, liveMessageId, qc, sessionId])
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
@@ -147,18 +157,17 @@ export function ChatPane({
   // live turn.
   const views = useCachedTurnViews(persisted, sessionId, (m) => liveErrorsRef.current.get(m.id))
 
-  /** Sends one message and arms the stream of the turn it starts. */
-  const startTurn = useCallback(
-    (content: string, onSent?: () => void) => {
-      send.mutate(content, {
-        onSuccess: (result) => {
-          onSent?.()
-          setLiveMessageId(result.message_id)
-        },
-      })
-    },
-    [send],
-  )
+  /** Sends one message and arms the stream of the turn it starts. `useMutation`
+   * hands back a fresh result object every render, so wrapping this in
+   * `useCallback` would buy no stable identity anyway. */
+  const startTurn = (content: string, onSent?: () => void) => {
+    send.mutate(content, {
+      onSuccess: (result) => {
+        onSent?.()
+        setLiveMessageId(result.message_id)
+      },
+    })
+  }
 
   // Only a send that lands clears the composer, so a rejected one keeps the text.
   const submit = (content: string) => startTurn(content, () => setInput(""))
