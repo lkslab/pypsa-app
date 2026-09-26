@@ -40,7 +40,7 @@ export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
     <NodeViewWrapper data-type="codeCell" data-cell-state={state} className="relative">
       <span
         contentEditable={false}
-        className="absolute top-3 -left-8 hidden text-xs text-muted-foreground tabular-nums select-none @min-[900px]:inline"
+        className="absolute top-3.5 -left-8 hidden text-xs leading-5 text-muted-foreground tabular-nums select-none @min-[900px]:inline"
       >
         {ordinal}
       </span>
