@@ -1,12 +1,6 @@
 /**
- * The stock code block plus a `fence` attr, so a `~~~` (or four-backtick) fence
- * serializes back as it was written. A block whose language starts with `{python}`
- * is a code cell. marked keeps the whole info string as the language, so trailing
- * text such as `{python} echo=false` rides along untouched.
- *
- * Cells get the React node view. Every other block gets no node view at all, so
- * ProseMirror falls back to the stock `toDOM` and plain fences render as before.
- * Flipping a block's language between the two re-creates its view.
+ * The stock code block plus a `fence` attr, so `~~~` and longer fences serialize back as written.
+ * Only a block whose language starts with `{python}` gets the React code cell view.
  */
 import type { Node as PMNode } from "@tiptap/pm/model"
 import type { NodeView } from "@tiptap/pm/view"

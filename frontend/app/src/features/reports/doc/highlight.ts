@@ -1,10 +1,6 @@
 /**
- * Syntax highlighting for every code block, as inline decorations over shiki tokens.
- * Each token carries both theme colors as `--shiki-light`/`--shiki-dark` custom
- * properties and `index.css` picks one per scheme, the same pair the chat renders.
- *
- * Grammars load on first sight. A block whose language is still loading renders plain,
- * and the plugin refreshes every block once the load settles.
+ * Syntax highlighting for every code block, as inline decorations over shiki tokens carrying
+ * both theme colors. A block renders plain until its grammar loads, then every block refreshes.
  */
 import { Extension } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
@@ -39,8 +35,7 @@ function loadLanguage(lang: string): Promise<void> {
   let load = languageLoads.get(lang)
   if (!load) {
     const grammar = bundledLanguages[lang as keyof typeof bundledLanguages]
-    // A language that is still not loaded once this settles is marked failed, so the
-    // refresh it triggers can never ask for it again.
+    // Marked failed when still not loaded, else its refresh would request it forever.
     load = (grammar ? loadHighlighter().then((h) => h.loadLanguage(grammar)) : Promise.resolve())
       .catch(() => {})
       .then(() => {
@@ -51,7 +46,7 @@ function loadLanguage(lang: string): Promise<void> {
   return load
 }
 
-/** The shiki language for a block's info string: `{python} echo=false` and `Python` both give `python`. */
+/** The shiki language for a block's info string, `{python} echo=false` and `Python` both give `python`. */
 export function highlightLanguage(language: string | null | undefined): string | null {
   const info = language?.trim() ?? ""
   const cell = /^\{([^}\s]*)\}/.exec(info)

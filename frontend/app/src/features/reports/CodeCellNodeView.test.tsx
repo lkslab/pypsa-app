@@ -1,7 +1,4 @@
-/**
- * The code cell node view, mounted through a real Tiptap editor (`EditorContent`) the way
- * `FigureNodeView.test.tsx` does, so the factory's cell/plain split is what gets tested.
- */
+/** The code cell node view, mounted through a real editor so the factory's cell/plain split is exercised. */
 import { render, screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"

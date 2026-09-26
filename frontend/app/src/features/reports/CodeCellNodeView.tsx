@@ -1,8 +1,4 @@
-/**
- * A `{python}` code block drawn as a code cell: the stock block with a `python` tag and
- * a state dot top-right, its ordinal in the left margin, and an output slot below.
- * Nothing runs yet, so the state is always `none` and the slot stays empty.
- */
+/** A `{python}` code block drawn as a code cell, with a tag, a state dot, a margin ordinal and an output slot. */
 import { NodeViewContent, NodeViewWrapper, useEditorState, type ReactNodeViewProps } from "@tiptap/react"
 import { cn } from "@/lib/utils"
 import { isCellLanguage } from "./doc/code-block"

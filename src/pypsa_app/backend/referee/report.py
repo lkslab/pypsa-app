@@ -302,7 +302,7 @@ def _blank_fences(lines: list[str]) -> list[str]:
     """Blank every fenced block, delimiters included, keeping the line count.
 
     A fence closes on a run of its opener's character at least as long as
-    the opener. One never closed runs to the end, as in CommonMark.
+    the opener. One never closed runs to the end.
     """
     out: list[str] = []
     fence: str | None = None

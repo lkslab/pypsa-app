@@ -1,8 +1,4 @@
-/**
- * Code block highlighting, asserted on the DOM an `EditorContent` renders. The shiki
- * grammars load for real (the JavaScript regex engine runs under jsdom), so every
- * styled-span assertion waits for the async load to land.
- */
+/** Code block highlighting on the rendered DOM, grammars load for real so assertions wait. */
 import { render, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
