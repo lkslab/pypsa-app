@@ -107,6 +107,7 @@ def get_agent_run(
     run = db.get(Run, run_id)
     if run is None or run.agent_session_id != context.turn.session.id:
         raise HTTPException(404, "Run not found")
+    failed_jobs = status_failed_jobs(run)
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
@@ -116,6 +117,6 @@ def get_agent_run(
         completed_at=run.completed_at,
         status_reason=run.status_reason,
         error=run.error,
-        failed_job=run.failed_job,
-        failed_jobs=status_failed_jobs(run),
+        failed_job=failed_jobs[0] if failed_jobs else None,
+        failed_jobs=failed_jobs,
     )

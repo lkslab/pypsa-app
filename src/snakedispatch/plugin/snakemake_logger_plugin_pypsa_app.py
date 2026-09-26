@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -129,13 +130,34 @@ def _error(record: LogRecord) -> dict[str, Any]:
     }
 
 
+_FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
+
+
+def exception_line(text: str | None) -> str | None:
+    """The `Class: message` line of a Snakemake-logged error, or None.
+
+    Duplicated from `pypsa_app.backend.services.runs.record.exception_line`,
+    which this module cannot import.
+    """
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines:
+        return None
+    first = lines[0]
+    if first.startswith("Traceback"):
+        return lines[-1]
+    # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
+    # message, then frame lines, so the last line is a frame, not the cause.
+    name = first.split(" ", 1)[0].rstrip(":.")
+    if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
+        return f"{name}: {lines[1]}"
+    if first.endswith((":", ".")):
+        return name
+    return first
+
+
 def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
     """The `exception` line and `traceback` a paired `job_error` gains."""
-    lines = [line.strip() for line in message.splitlines() if line.strip()]
-    return {
-        "exception": lines[-1] if lines else exception,
-        "traceback": message,
-    }
+    return {"exception": exception_line(message) or exception, "traceback": message}
 
 
 # The five benchmark metrics this plugin extracts from a job's TSV file,

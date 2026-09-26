@@ -58,6 +58,10 @@ class TestInnermostFrame:
     def test_last_frame_wins(self) -> None:
         assert innermost_frame(_TRACEBACK) == "/env/snakemake/caching/local.py:118"
 
+    def test_format_error_header_without_frames(self) -> None:
+        text = 'WorkflowError in file "/w/Snakefile", line 3:\nbad config'
+        assert innermost_frame(text) == "/w/Snakefile:3"
+
     def test_no_frame(self) -> None:
         assert innermost_frame("ValueError: bad") is None
 

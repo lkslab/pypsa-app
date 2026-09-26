@@ -33,7 +33,9 @@ _LOG_READ_WINDOW = LOG_TAIL_MAX_CHARS * 8
 STATUS_MAX_JOBS = 20
 STATUS_TRACEBACK_MAX_CHARS = 8000
 
-_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
+# Matches traceback frames and `format_error`'s ` in file "F", line N` header,
+# so a Snakefile error without frames still points at its line.
+_FRAME = re.compile(r'[Ff]ile "([^"]+)", line (\d+)')
 
 
 def innermost_frame(traceback: str) -> str | None:

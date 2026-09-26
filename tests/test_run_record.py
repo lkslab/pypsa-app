@@ -139,6 +139,20 @@ _TRACEBACK = (
     "FileExistsError: [Errno 17] File exists: 'base.nc'"
 )
 _EXCEPTION_LINE = "FileExistsError: [Errno 17] File exists: 'base.nc'"
+# Snakemake's `format_error` shape for a failing `run:` block: header, then
+# message, then frame lines, the last of which is no exception line.
+_RULE_EXCEPTION = (
+    'CalledProcessError in file "/w/Snakefile", line 12:\n'
+    "Command 'false' returned non-zero exit status 1.\n"
+    '  File "/w/Snakefile", line 12, in __rule_solve\n'
+    '  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 59, in run\n'
+    'RuleException in rule solve in file "/w/Snakefile", line 10:\n'
+    "Command 'false' returned non-zero exit status 1.\n"
+    '  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 59, in run'
+)
+_RULE_EXCEPTION_LINE = (
+    "CalledProcessError: Command 'false' returned non-zero exit status 1."
+)
 
 
 def _snakemake_error(message: str = _TRACEBACK) -> dict[str, object]:
@@ -264,7 +278,9 @@ class TestExceptionLine:
         ("text", "expected"),
         [
             (_TRACEBACK, _EXCEPTION_LINE),
-            ("ValueError: bad\n\n  \n", "ValueError: bad"),
+            (_RULE_EXCEPTION, _RULE_EXCEPTION_LINE),
+            ('WorkflowError in file "/w/Snakefile", line 3.', "WorkflowError"),
+            ("Error: bad API call", "Error: bad API call"),
             ("", None),
             (None, None),
         ],

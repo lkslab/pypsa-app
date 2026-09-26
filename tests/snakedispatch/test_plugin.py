@@ -13,6 +13,7 @@ from snakemake_interface_logger_plugins import common
 from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
 import snakedispatch.caching
+from pypsa_app.backend.services.runs import record
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
@@ -20,10 +21,39 @@ from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
     LogHandlerSettings,
 )
+from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
+    exception_line as plugin_exception_line,
+)
 from snakedispatch.wrapper import PLUGIN_MODULE
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        (
+            "Traceback (most recent call last):\n"
+            '  File "/x.py", line 1, in f\n'
+            "    f()\n"
+            "ValueError: bad"
+        ),
+        (
+            'CalledProcessError in file "/w/Snakefile", line 12:\n'
+            "Command 'false' returned non-zero exit status 1.\n"
+            '  File "/w/Snakefile", line 12, in __rule_solve'
+        ),
+        'WorkflowError in file "/w/Snakefile", line 3.',
+        'RuleException:\n  File "/w/Snakefile", line 12, in __rule_solve',
+        "Error: bad API call",
+        "",
+    ],
+)
+def test_exception_line_matches_the_projections_copy(text: str) -> None:
+    """The plugin can't import the app, so it duplicates `exception_line`.
+    Pin the two copies together on every error shape Snakemake logs."""
+    assert plugin_exception_line(text) == record.exception_line(text)
 
 
 def test_output_cache_env_matches_snakedispatch_caching() -> None:

@@ -16,6 +16,7 @@ relationship ``apply_events`` writes through.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,9 @@ if TYPE_CHECKING:
 # `finished_at` yet (should not happen for a FAILED job, but never raise
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
+# Kept in step with the logger plugin's copy, which cannot import this module.
+_FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
 
 # Maps the plugin's lowercase wire values to the StrEnum members. Any other
 # value, including a missing key, is left for the caller to leave untouched.
@@ -214,9 +218,21 @@ def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
 
 
 def exception_line(text: str | None) -> str | None:
-    """A traceback's exception line: its last non-empty line, or None."""
+    """The `Class: message` line of a Snakemake-logged error, or None."""
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    return lines[-1] if lines else None
+    if not lines:
+        return None
+    first = lines[0]
+    if first.startswith("Traceback"):
+        return lines[-1]
+    # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
+    # message, then frame lines, so the last line is a frame, not the cause.
+    name = first.split(" ", 1)[0].rstrip(":.")
+    if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
+        return f"{name}: {lines[1]}"
+    if first.endswith((":", ".")):
+        return name
+    return first
 
 
 def failed_jobs_of(run: Run) -> list[RunJob]:
