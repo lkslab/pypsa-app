@@ -36,6 +36,18 @@ function textToBase64(text: string): string {
   return btoa(binary)
 }
 
+/** A sandboxed frame renders with no access to the app's own theme, so left
+ *  alone it draws the UA's light-mode default (white background, black
+ *  text) even in dark mode. `color-scheme: light dark` lets the browser pick
+ *  its own default canvas/text colors for whichever mode is active, and the
+ *  explicit `Canvas`/`CanvasText` system-color declarations plus a small
+ *  default font keep an unstyled snippet's background and body text readable
+ *  either way -- as far as a sandbox with no access to the parent page's CSS
+ *  can respect the app's own theme. */
+function wrapHtmlOutput(html: string): string {
+  return `<style>:root{color-scheme:light dark}body{margin:0;padding:0.5rem;background:Canvas;color:CanvasText;font:13px/1.4 ui-sans-serif,system-ui,sans-serif}</style>${html}`
+}
+
 /** One `execute_result`/`display_data` mime bundle, first mime present wins. */
 function renderMimeBundle(data: unknown, key: number) {
   if (typeof data !== "object" || data === null) return null
@@ -51,7 +63,15 @@ function renderMimeBundle(data: unknown, key: number) {
   }
   const html = bundle["text/html"]
   if (typeof html === "string") {
-    return <iframe key={key} sandbox="" srcDoc={html} title="Cell output" className="w-full border-0" />
+    return (
+      <iframe
+        key={key}
+        sandbox=""
+        srcDoc={wrapHtmlOutput(html)}
+        title="Cell output"
+        className="h-64 w-full overflow-auto border-0"
+      />
+    )
   }
   const plain = bundle["text/plain"]
   if (typeof plain === "string") {
@@ -67,12 +87,14 @@ function renderMimeBundle(data: unknown, key: number) {
 /** One Jupyter output object, dispatched on `output_type`. */
 function renderOutput(output: Record<string, unknown>, key: number) {
   switch (output.output_type) {
-    case "stream":
+    case "stream": {
+      const text = Array.isArray(output.text) ? (output.text as unknown[]).join("") : String(output.text ?? "")
       return (
         <pre key={key} className="text-xs whitespace-pre-wrap">
-          {String(output.text ?? "")}
+          {text}
         </pre>
       )
+    }
     case "error": {
       const traceback = Array.isArray(output.traceback) ? (output.traceback as unknown[]).join("") : ""
       return (
@@ -91,16 +113,19 @@ function renderOutput(output: Record<string, unknown>, key: number) {
 
 export function CodeCellNodeView({ editor, getPos }: ReactNodeViewProps) {
   const { bindings } = useCellRun()
+  // Counts only top-level fences (direct children of `doc`), the same rule
+  // `collectCellCodes` and the node-view factory (`doc/code-block.ts`) apply,
+  // so this ordinal, the provider's bindings array and the backend's
+  // `extract_cells` all number cells identically.
   const ordinal = useEditorState({
     editor,
     selector: ({ editor: current }) => {
       const at = getPos()
       if (at === undefined) return null
       let count = 0
-      current.state.doc.descendants((node, pos) => {
-        if (pos > at) return false
+      current.state.doc.forEach((node, pos) => {
+        if (pos > at) return
         if (node.type.name === "codeBlock" && isCellLanguage(node.attrs.language as string | null)) count += 1
-        return !node.isTextblock
       })
       return count
     },

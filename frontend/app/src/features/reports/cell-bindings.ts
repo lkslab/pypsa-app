@@ -116,14 +116,21 @@ export function bindCells(hashes: string[], outputs: ReportOutputs | undefined):
   return result
 }
 
-/** Every `{python}` code block's own text, in document order. */
+/** Every `{python}` code block's own text, in document order. Only a
+ *  top-level fence (a direct child of `doc`) counts, matching the backend's
+ *  `extract_cells`, which scans raw markdown lines and never looks inside a
+ *  blockquote or list: a `{python}` fence nested in either is not a cell to
+ *  the backend, so it must not be one here either, or every later binding
+ *  would shift against the sidecar's own numbering. `CodeCellNodeView`'s
+ *  ordinal walk and the node-view factory in `doc/code-block.ts` apply the
+ *  same top-level rule, so editor, provider and backend agree on what counts
+ *  as a cell. */
 export function collectCellCodes(editor: Editor): string[] {
   const codes: string[] = []
-  editor.state.doc.descendants((node) => {
+  editor.state.doc.forEach((node) => {
     if (node.type.name === "codeBlock" && isCellLanguage(node.attrs.language as string | null)) {
       codes.push(node.textContent)
     }
-    return true
   })
   return codes
 }

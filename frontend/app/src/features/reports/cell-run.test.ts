@@ -43,6 +43,22 @@ describe("cellHash", () => {
     const b = await cellHash("x = 2")
     expect(a).not.toBe(b)
   })
+
+  // Pinned against the backend's own hash (`_cell_hash` in
+  // `services/report_runs.py`): `hashlib.sha256("x = 1".encode()).hexdigest()`
+  // and `hashlib.sha256("π = 3.14".encode()).hexdigest()`, both computed with
+  // `uv run python -c ...` in this repo, not hand-derived.
+  it("matches the backend's SHA-256 hex for a known ASCII vector", async () => {
+    expect(await cellHash("x = 1")).toBe("8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26")
+  })
+
+  it("matches the backend's SHA-256 hex for a known non-ASCII vector", async () => {
+    expect(await cellHash("π = 3.14")).toBe("3e1633a686771602c12ce0ef89743b865d5b06344d79fdd2209758ca5f211f0f")
+  })
+
+  it("hashes a trailing-newline vector the same as its stripped form", async () => {
+    expect(await cellHash("x = 1\n")).toBe("8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26")
+  })
 })
 
 describe("bindCells", () => {
@@ -135,6 +151,43 @@ describe("bindCells", () => {
       ["h1"],
       outputs([{ hash: "h1", outputs: [STREAM] }], run({ state: "done", total: 1, index: 1 })),
     )
+    expect(result[0].state).toBe("done")
+  })
+
+  it("does not let a later hash match's consumed entry double as an earlier cell's positional fallback", () => {
+    // Cell 0's hash ("hX") matches nothing; cell 1's hash ("h0") matches the
+    // sidecar's only entry, which also happens to sit at position 0 -- the
+    // slot cell 0's pass-2 fallback would otherwise have claimed. Pass 1 runs
+    // to completion (and marks entry 0 consumed) before pass 2 looks for
+    // fallbacks, so cell 0 must see it as already claimed and stay `none`,
+    // not reuse it as a stale positional match.
+    const result = bindCells(["hX", "h0"], outputs([{ hash: "h0", outputs: [STREAM] }]))
+    expect(result).toEqual([
+      { state: "none", outputs: [] },
+      { state: "done", outputs: [STREAM] },
+    ])
+  })
+
+  it("overlays a running run whose total is smaller than the cell count", () => {
+    // total(1) < hashes.length(2): only cell 0 falls under the overlay.
+    const result = bindCells(
+      ["h0", "h1"],
+      outputs(
+        [
+          { hash: "h0", outputs: [] },
+          { hash: "h1", outputs: [] },
+        ],
+        run({ total: 1, index: 0 }),
+      ),
+    )
+    expect(result[0].state).toBe("running")
+    expect(result[1].state).toBe("none")
+  })
+
+  it("treats index === total as past the overlay's own range", () => {
+    // i(0) < total(1) but index(1) === total(1): nothing is "running" or
+    // "queued" under it, so the bound state passes through untouched.
+    const result = bindCells(["h0"], outputs([{ hash: "h0", outputs: [STREAM] }], run({ total: 1, index: 1 })))
     expect(result[0].state).toBe("done")
   })
 })

@@ -3,7 +3,7 @@
  * Only a block whose language starts with `{python}` gets the React code cell view.
  */
 import type { Node as PMNode } from "@tiptap/pm/model"
-import type { NodeView } from "@tiptap/pm/view"
+import type { EditorView, NodeView } from "@tiptap/pm/view"
 import { CodeBlock } from "@tiptap/extension-code-block"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { CodeCellNodeView } from "../CodeCellNodeView"
@@ -18,6 +18,17 @@ export function isCellLanguage(language: string | null | undefined): boolean {
 
 function isCell(node: PMNode): boolean {
   return isCellLanguage(node.attrs.language as string | null)
+}
+
+/** Whether `pos` (a node view's own `getPos()`) sits at a direct child of
+ *  `doc` -- the same "top-level only" rule `collectCellCodes` and the
+ *  ordinal walk in `CodeCellNodeView` apply, kept here too so a `{python}`
+ *  fence nested in a blockquote or list never gets cell chrome: the
+ *  backend's `extract_cells` scans raw markdown lines and can't see inside
+ *  either, so a nested fence isn't a cell to it and must not look like one
+ *  here. */
+function isTopLevel(view: EditorView, pos: number): boolean {
+  return view.state.doc.resolve(pos).depth === 0
 }
 
 export const ReportCodeBlock = CodeBlock.extend({
@@ -38,7 +49,11 @@ export const ReportCodeBlock = CodeBlock.extend({
       },
     })
     // A null spec makes ProseMirror render the node through its own `toDOM`.
-    return (props) => (isCell(props.node) ? renderCell(props) : (null as unknown as NodeView))
+    return (props) => {
+      const pos = props.getPos()
+      const cell = isCell(props.node) && pos !== undefined && isTopLevel(props.view, pos)
+      return cell ? renderCell(props) : (null as unknown as NodeView)
+    }
   },
 
   parseMarkdown: (token, helpers) => {

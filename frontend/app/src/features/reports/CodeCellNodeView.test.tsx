@@ -74,6 +74,22 @@ describe("CodeCellNodeView", () => {
     await waitFor(() => expect(cells(container).map(ordinal)).toEqual(["1", "2"]))
   })
 
+  it("gives a {python} fence nested in a blockquote no cell chrome and doesn't shift later ordinals", async () => {
+    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+    const md = "> ```{python}\n> nested = 1\n> ```\n\n```{python}\nc = 1\n```"
+    const { container } = mount(md)
+
+    // Only the top-level fence becomes a cell; the backend's line-scanning
+    // `extract_cells` can't see inside a blockquote either, so a nested fence
+    // must not claim ordinal 1 or shift the real cell's ordinal.
+    await waitFor(() => expect(cells(container)).toHaveLength(1))
+    const [cell] = cells(container)
+    expect(ordinal(cell)).toBe("1")
+    expect(cell.textContent).toContain("c = 1")
+    expect(container.querySelector("blockquote pre > code")?.textContent).toBe("nested = 1")
+    expect(container.querySelector('blockquote [data-type="codeCell"]')).toBeNull()
+  })
+
   it("renumbers when a cell is inserted above", async () => {
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     const { container, editor } = mount("```{python}\nx = 1\n```")
