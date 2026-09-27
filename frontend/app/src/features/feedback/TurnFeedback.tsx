@@ -36,10 +36,10 @@ export function TurnFeedback({
   // Hooks run unconditionally above. Only the render bails out in local mode.
   if (deploymentMode !== "server") return null
 
-  // While a mutation is in flight, its own variables are the truest read of
-  // what the thumb should show. The `rating` prop only catches up once the
-  // invalidated message list refetches.
-  const current = rate.isPending ? rate.variables.rating : clear.isPending ? null : (rating ?? null)
+  // The optimistic mutation writes straight into the cached message list
+  // (see queries/feedback.ts), so the `rating` prop is already the pressed
+  // state's one source of truth during a mutation, not just after it settles.
+  const current = rating ?? null
   const up = current === 1
   const down = current === -1
 
@@ -80,7 +80,7 @@ export function TurnFeedback({
         >
           <ThumbsDown className={cn("size-3.5", down && "fill-current")} />
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-72">
+        <PopoverContent align="end">
           <div className="flex flex-wrap gap-1.5">
             {FEEDBACK_CHIPS.map((chip) => (
               <Toggle

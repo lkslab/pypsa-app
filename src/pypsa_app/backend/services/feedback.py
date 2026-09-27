@@ -6,20 +6,24 @@ neither a message nor a snapshot.
 """
 
 import json
-from datetime import datetime
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, FieldSpec, apply_filter_to_query
 from pypsa_app.backend.models import AgentMessage, AgentSession, Feedback, User
-from pypsa_app.backend.pagination import FilteredListParams, apply_pagination, list_meta
+from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.feedback import (
+    FeedbackAdminResponse,
     FeedbackCreate,
+    FeedbackFilterParams,
     FeedbackKind,
+    FeedbackListResponse,
+    FeedbackResponse,
     RatingRequest,
 )
 
@@ -74,31 +78,57 @@ def _truncate_parts(value: Any) -> Any:
 
 def build_snapshot(session: AgentSession, upto: AgentMessage) -> dict[str, Any]:
     """Build a rating's conversation snapshot, trimmed to `SNAPSHOT_MAX_BYTES`
-    from the oldest message but never dropping the rated message itself."""
-    ordered = sorted(session.messages, key=lambda m: m.created_at)
-    cutoff = next(i for i, m in enumerate(ordered) if m.id == upto.id)
-    kept = ordered[: cutoff + 1]
+    from the oldest message but never dropping the rated message itself.
+
+    `session.messages` is already ordered by `created_at` (the relationship's
+    own `order_by`). Each message is JSON-encoded once; the running total is
+    then adjusted by the popped message's own byte length instead of
+    re-encoding the whole payload per drop, so trimming a long conversation
+    is linear instead of quadratic.
+    """
+    cutoff = next(i for i, m in enumerate(session.messages) if m.id == upto.id)
+    kept = session.messages[: cutoff + 1]
 
     messages = [
         {"role": m.role, "status": m.status, "parts": _truncate_parts(m.parts)}
         for m in kept
     ]
+    lengths = [len(json.dumps(m).encode()) for m in messages]
 
-    def _encoded_size() -> int:
-        payload = {"version": 1, "model": session.model, "messages": messages}
-        return len(json.dumps(payload).encode())
+    # The envelope's own bytes with an empty messages list, so the running
+    # total below only has to add each message's own encoded length plus the
+    # ", " separators the array's json.dumps rendering puts between items.
+    envelope_size = len(
+        json.dumps({"version": 1, "model": session.model, "messages": []}).encode()
+    )
+    total = envelope_size + sum(lengths) + 2 * (len(lengths) - 1)
 
-    while len(messages) > 1 and _encoded_size() > SNAPSHOT_MAX_BYTES:
+    while len(messages) > 1 and total > SNAPSHOT_MAX_BYTES:
+        total -= lengths.pop(0) + 2
         messages.pop(0)
 
     return {"version": 1, "model": session.model, "messages": messages}
+
+
+def _own_rating(db: Session, user: User, message_id: UUID) -> Feedback | None:
+    return db.scalar(
+        select(Feedback).where(
+            Feedback.user_id == user.id, Feedback.message_id == message_id
+        )
+    )
 
 
 def rate_message(
     db: Session, user: User, session_id: UUID, message_id: UUID, body: RatingRequest
 ) -> Feedback:
     """Upsert a rating on a complete assistant message, snapshotting the
-    conversation at rating time."""
+    conversation at rating time.
+
+    Two concurrent first ratings on the same message both see no row and
+    race to insert; the loser's flush trips `uq_feedback_user_message`,
+    caught here to fall back onto the update path against the row the winner
+    just committed, same pattern as `services/users.py`'s `create_user`.
+    """
     session = _own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
@@ -108,14 +138,18 @@ def rate_message(
 
     snapshot = build_snapshot(session, message)
 
-    row = db.scalar(
-        select(Feedback).where(
-            Feedback.user_id == user.id, Feedback.message_id == message_id
-        )
-    )
+    row = _own_rating(db, user, message_id)
     if row is None:
         row = Feedback(user_id=user.id, kind="rating", message_id=message_id)
         db.add(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            row = _own_rating(db, user, message_id)
+            if row is None:
+                msg = "Rating row vanished after a unique-constraint race"
+                raise RuntimeError(msg) from None
 
     row.rating = body.rating
     row.tags = list(body.tags)
@@ -128,13 +162,15 @@ def rate_message(
 
 
 def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) -> None:
-    """Delete the caller's rating on a message, if any."""
-    _own_session(db, user, session_id)
-    row = db.scalar(
-        select(Feedback).where(
-            Feedback.user_id == user.id, Feedback.message_id == message_id
-        )
-    )
+    """Delete the caller's rating on a message. 404 if the message doesn't
+    exist or isn't in this session, the same check `rate_message` makes;
+    once past that, DELETE stays 204 whether or not a rating row exists."""
+    session = _own_session(db, user, session_id)
+    message = db.get(AgentMessage, message_id)
+    if message is None or message.session_id != session.id:
+        raise FeedbackError(404, "Message not found")
+
+    row = _own_rating(db, user, message_id)
     if row is not None:
         db.delete(row)
         db.commit()
@@ -155,14 +191,14 @@ def submit_feedback(db: Session, user: User, body: FeedbackCreate) -> Feedback:
 
 
 def list_feedback_page(
-    db: Session, filters: FilteredListParams, *, after: datetime | None
-) -> tuple[list[tuple[Feedback, str]], dict[str, int]]:
+    db: Session, filters: FeedbackFilterParams
+) -> FeedbackListResponse:
     """Paginated feedback rows joined with the owner's username, newest first
-    by default. `after` restricts to rows created since a given time."""
+    by default. `filters.after` restricts to rows created since a given time."""
     query = select(Feedback, User.username).join(User, Feedback.user_id == User.id)
     query = apply_filter_to_query(query, filters.filter_q, _FEEDBACK_FIELD_MAP)
-    if after is not None:
-        query = query.where(Feedback.created_at > after)
+    if filters.after is not None:
+        query = query.where(Feedback.created_at > filters.after)
 
     paged_query, total = apply_pagination(
         query,
@@ -171,12 +207,22 @@ def list_feedback_page(
         session=db,
         allowed_sort_fields={"created_at", "kind", "rating"},
     )
-    rows = [(feedback, username) for feedback, username in db.execute(paged_query)]
+    rows = list(db.execute(paged_query))
 
-    return rows, list_meta(total, filters, len(rows))
+    data = [
+        FeedbackAdminResponse(
+            **FeedbackResponse.model_validate(feedback).model_dump(),
+            username=username,
+            snapshot=feedback.snapshot,
+        )
+        for feedback, username in rows
+    ]
+    return FeedbackListResponse(data=data, meta=list_meta(total, filters, len(rows)))
 
 
-def ratings_for_session(db: Session, user: User, session_id: UUID) -> dict[UUID, int]:
+def ratings_for_session(
+    db: Session, user: User, session_id: UUID
+) -> dict[UUID, Literal[1, -1]]:
     """The caller's own ratings in a session, `message_id` -> `rating`, for
     the messages route to hydrate onto its response."""
     message_ids = select(AgentMessage.id).where(AgentMessage.session_id == session_id)
@@ -189,5 +235,5 @@ def ratings_for_session(db: Session, user: User, session_id: UUID) -> dict[UUID,
     return {
         message_id: rating
         for message_id, rating in rows
-        if message_id is not None and rating is not None
+        if message_id is not None and rating in (1, -1)
     }

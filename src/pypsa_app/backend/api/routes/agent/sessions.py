@@ -7,7 +7,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from typing import Annotated, Literal, cast
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -260,9 +260,7 @@ def list_messages(
     responses = []
     for message in session.messages:
         response = AgentMessageResponse.model_validate(message)
-        # ratings_for_session only ever carries values RatingRequest wrote,
-        # 1 or -1, matching the DB column's plain int type.
-        response.rating = cast("Literal[1, -1] | None", ratings.get(message.id))
+        response.rating = ratings.get(message.id)
         responses.append(response)
     return responses
 

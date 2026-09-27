@@ -6,12 +6,32 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, NetworkResponse, ReportResponse } from "@/lib/api/client"
+import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
+
+const AUTH: AuthState = {
+  mode: "authenticated",
+  deploymentMode: "server",
+  user: null,
+  version: null,
+  runsEnabled: true,
+  agent: "unavailable",
+  agentModels: [],
+  execEnabled: false,
+  setupRequired: false,
+  registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null,
+  isAdmin: false,
+  canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
+}
 
 // A plot or custom-figure part renders through ChatChart, which mounts an
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
@@ -767,5 +787,20 @@ describe("turn thumbs", () => {
 
     expect(screen.getByRole("button", { name: "Good answer" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Bad answer" })).toBeInTheDocument()
+  })
+
+  it("renders no footer at all in local mode for an otherwise-empty complete turn", () => {
+    stubFetch()
+    render(
+      <AuthContext.Provider value={{ ...AUTH, deploymentMode: "local" }}>
+        <PlotDataProvider>
+          <ChatMessage view={assistantTurn([])} />
+        </PlotDataProvider>
+      </AuthContext.Provider>,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
   })
 })

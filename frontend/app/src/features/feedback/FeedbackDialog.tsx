@@ -24,6 +24,10 @@ const COMMENT_MAX = 4000
 const KIND_LABEL: Record<ReportKind, string> = { bug: "Bug", idea: "Idea", other: "Other" }
 const KINDS: ReportKind[] = ["bug", "idea", "other"]
 
+function isReportKind(value: string): value is ReportKind {
+  return (KINDS as readonly string[]).includes(value)
+}
+
 /**
  * First matching browser family, checked in an order that resolves the
  * overlap (Edge and Chrome user agents both carry `Safari`, Chrome's also
@@ -52,8 +56,14 @@ export function FeedbackDialog({
   const { pathname: route } = useLocation()
   const { deploymentMode: mode, version } = useAuth()
   const activeProjectId = useTabStore((s) => s.activeProjectId)
+  // Only attach the active chat session when the current route is actually
+  // inside that project (`/projects/<id>` or `/projects/<id>/...`); otherwise
+  // a report from e.g. /settings or /admin would carry a stale session_id.
   const sessionId = useWorkspaceLayout((s) =>
-    activeProjectId ? s.activeSessions[activeProjectId] : undefined,
+    activeProjectId != null &&
+    (route === `/projects/${activeProjectId}` || route.startsWith(`/projects/${activeProjectId}/`))
+      ? s.activeSessions[activeProjectId]
+      : undefined,
   )
   const [kind, setKind] = useState<ReportKind>("bug")
   const [comment, setComment] = useState("")
@@ -117,7 +127,10 @@ export function FeedbackDialog({
             aria-label="Kind"
             variant="outline"
             value={[kind]}
-            onValueChange={(v) => v[0] && setKind(v[0] as ReportKind)}
+            onValueChange={(v) => {
+              const next = v[0]
+              if (next && isReportKind(next)) setKind(next)
+            }}
             className="w-full"
           >
             {KINDS.map((k) => (

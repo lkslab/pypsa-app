@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.common import ListMeta
 
 FeedbackKind = Literal["rating", "bug", "idea", "other"]
@@ -85,3 +86,11 @@ class FeedbackAdminResponse(FeedbackResponse):
 class FeedbackListResponse(BaseModel):
     data: list[FeedbackAdminResponse]
     meta: ListMeta
+
+
+class FeedbackFilterParams(FilteredListParams):
+    """Pagination plus a lower time bound, one query-parameter model so
+    FastAPI still explodes it into flat query params (it only does that for
+    a lone Pydantic-model parameter, not one mixed with a bare sibling)."""
+
+    after: datetime | None = None

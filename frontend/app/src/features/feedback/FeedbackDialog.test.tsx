@@ -9,14 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { stubClipboard, stubFetch, testQueryClient, VERSION, wrapper } from "@/test/query-harness"
 import { FeedbackDialog } from "./FeedbackDialog"
 
 const AUTH: AuthState = {
   mode: "authenticated",
   deploymentMode: "server",
   user: null,
-  version: { version: "2026.9.0", pypsa_version: "0.35" } as AuthState["version"],
+  version: { ...VERSION, version: "2026.9.0", pypsa_version: "0.35" },
   runsEnabled: true,
   agent: "unavailable",
   agentModels: [],
@@ -89,12 +89,12 @@ describe("FeedbackDialog", () => {
     })
   })
 
-  it("with an active session, the POST context carries session_id", async () => {
+  it("with an active session and the route inside that project, the POST context carries session_id", async () => {
     useTabStore.setState({ activeProjectId: "p1" })
     useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
     const user = userEvent.setup()
-    renderDialog("server")
+    renderDialog("server", "/projects/p1/networks/n1")
 
     await user.type(screen.getByRole("textbox"), "Session-scoped report")
     await user.click(screen.getByRole("button", { name: "Send" }))
@@ -102,6 +102,22 @@ describe("FeedbackDialog", () => {
     await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
     const post = fetch.requests.find((r) => r.method === "POST")
     expect(post?.body).toMatchObject({ context: { session_id: "session-1234-5678" } })
+  })
+
+  it("with an active session but the route outside that project (e.g. /settings), the POST context omits session_id", async () => {
+    useTabStore.setState({ activeProjectId: "p1" })
+    useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
+    const fetch = stubFetch()
+    const user = userEvent.setup()
+    renderDialog("server", "/settings")
+
+    await user.type(screen.getByRole("textbox"), "Off-project report")
+    await user.click(screen.getByRole("button", { name: "Send" }))
+
+    await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
+    const post = fetch.requests.find((r) => r.method === "POST")
+    const context = (post?.body as { context?: Record<string, unknown> } | undefined)?.context
+    expect(context).not.toHaveProperty("session_id")
   })
 
   it("a 9000-character comment routes through the clipboard and opens the bare template URL", async () => {

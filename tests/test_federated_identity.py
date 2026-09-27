@@ -7,12 +7,12 @@ the pattern in tests/test_auth_service.py.
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
+from tests.helpers.db import enable_sqlite_fk_cascades
 
 
 @pytest.fixture
@@ -97,14 +97,7 @@ def test_user_delete_cascades_the_identity_row(db: Session) -> None:
     db.commit()
     identity_id, user_id = identity.id, user.id
 
-    db.close()
-    engine = db.get_bind()
-    engine.dispose()
-    event.listen(
-        engine,
-        "connect",
-        lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
-    )
+    enable_sqlite_fk_cascades(db)
 
     db.delete(db.get(User, user_id))
     db.commit()

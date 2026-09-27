@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
@@ -25,6 +25,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import users as users_service
 from pypsa_app.backend.settings import API_V1_PREFIX
+from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -88,19 +89,6 @@ def add_message(
 
 def feedback_url(session_id: uuid.UUID, message_id: uuid.UUID) -> str:
     return f"{AGENT_PREFIX}/sessions/{session_id}/messages/{message_id}/feedback"
-
-
-def _enable_sqlite_fk_cascades(db: Session) -> None:
-    """SQLite ignores FK actions (SET NULL / CASCADE) unless a connection
-    opts in with this pragma before any transaction starts on it."""
-    db.close()
-    engine = db.get_bind()
-    engine.dispose()
-    event.listen(
-        engine,
-        "connect",
-        lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
-    )
 
 
 # --- PUT (rate) ----------------------------------------------------------
@@ -246,6 +234,21 @@ def test_delete_removes_the_row_and_a_second_delete_is_still_204(
         assert fresh.scalar(select(func.count()).select_from(Feedback)) == 0
 
 
+def test_delete_for_a_message_of_another_session_of_the_same_caller_is_404(
+    client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    authenticate_as(client.app, user)
+    project = add_project(db, user)
+    other_session = add_session(db, project, user, name="other")
+    other_message = add_message(db, other_session)
+    unrelated_session = add_session(db, project, user, name="mine")
+
+    res = client.delete(feedback_url(unrelated_session.id, other_message.id))
+
+    assert res.status_code == 404
+
+
 def test_deleting_the_session_keeps_the_row_with_message_id_null(
     client: TestClient, db: Session
 ) -> None:
@@ -257,7 +260,7 @@ def test_deleting_the_session_keeps_the_row_with_message_id_null(
     feedback_id = uuid.UUID(put_res.json()["id"])
     session_id = session.id
 
-    _enable_sqlite_fk_cascades(db)
+    enable_sqlite_fk_cascades(db)
 
     res = client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
 
@@ -282,7 +285,7 @@ def test_deleting_the_user_removes_the_feedback_rows(
     client.put(feedback_url(session.id, assistant.id), json={"rating": 1})
     rater_id = rater.id
 
-    _enable_sqlite_fk_cascades(db)
+    enable_sqlite_fk_cascades(db)
 
     admin = admin_user(db)
     users_service.delete_user(db, db.get(User, rater_id), actor=admin)

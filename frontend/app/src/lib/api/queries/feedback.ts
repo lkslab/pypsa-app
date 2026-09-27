@@ -65,7 +65,10 @@ export function useRateMessage(sessionId: string) {
           body: { rating, tags: tags ?? [], comment: comment ?? null },
         }),
       ),
-    onMutate: ({ messageId, rating }) => ({ previous: writeRating(qc, sessionId, messageId, rating) }),
+    onMutate: async ({ messageId, rating }) => {
+      await qc.cancelQueries({ queryKey: keys.agentMessages(sessionId) })
+      return { previous: writeRating(qc, sessionId, messageId, rating) }
+    },
     onError: (error, _vars, context) => {
       restoreRating(qc, sessionId, context?.previous)
       showApiError(error)
@@ -90,7 +93,10 @@ export function useClearRating(sessionId: string) {
           params: { path: { session_id: sessionId, message_id: messageId } },
         }),
       ),
-    onMutate: ({ messageId }) => ({ previous: writeRating(qc, sessionId, messageId, null) }),
+    onMutate: async ({ messageId }) => {
+      await qc.cancelQueries({ queryKey: keys.agentMessages(sessionId) })
+      return { previous: writeRating(qc, sessionId, messageId, null) }
+    },
     onError: (error, _vars, context) => {
       restoreRating(qc, sessionId, context?.previous)
       showApiError(error)
