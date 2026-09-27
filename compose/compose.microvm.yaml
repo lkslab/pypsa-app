@@ -56,7 +56,7 @@ services:
       agent:
         condition: service_healthy
 
-  # The worker's run VMs boot from the same runner tarball. The pixi and
+  # The worker's run VMs boot from the same guest tarball. The pixi and
   # download caches are host-side bind mounts, already reachable through the
   # worker's own ../data:/data mount (compose.yaml), so they must be warm
   # before the first run. A cold cache measured 48x slower (README/CLAUDE.md

@@ -41,7 +41,6 @@ from microsandbox import (
     MountConfig,
     Network,
     NetworkProfile,
-    PullPolicy,
     Sandbox,
 )
 
@@ -215,18 +214,6 @@ class MicroVMRuntime:
             settings.vm_max_vms_per_user,
             settings.vm_admission_wait,
         )
-
-    @property
-    def image_ref(self) -> str:
-        """`self.image.ref`, or `""` before `start()` has resolved it."""
-        return self.image.ref if self.image is not None else ""
-
-    @property
-    def pull_policy(self) -> PullPolicy:
-        """`self.image.pull_policy`, or `IF_MISSING` before `start()`."""
-        if self.image is not None:
-            return self.image.pull_policy
-        return PullPolicy.IF_MISSING
 
     @property
     def image_digest(self) -> str | None:

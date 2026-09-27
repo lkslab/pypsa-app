@@ -131,6 +131,17 @@ def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -
     assert s.run_runtime == "unsafe-process"
 
 
+def test_server_mode_validates_vm_settings_even_off_microvm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Server mode builds `VmSettings()` at boot regardless of `run_runtime`,
+    so a malformed `VM_*` value fails there instead of surfacing later as a
+    raw pydantic error on the worker's first run dispatch."""
+    monkeypatch.setenv("VM_CACHE_DIR", "relative/cache")
+    with pytest.raises(ValueError, match="VM_CACHE_DIR must be an absolute path"):
+        Settings(**_auth_kwargs(run_runtime="unsafe-process"))
+
+
 def test_relative_vm_pixi_cache_dir_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
     monkeypatch.setenv("VM_PIXI_CACHE_DIR", "relative/pixi-cache")

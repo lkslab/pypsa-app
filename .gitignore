@@ -9,6 +9,10 @@ todo.md
 # covered by /data/ above; named explicitly since it is a build artefact).
 data/guest-image/
 
+# Host-side pixi install for the guest image's tools, a multi-GB env next
+# to docker/guest/tools/pixi.toml.
+docker/guest/tools/.pixi/
+
 # setuptools-scm version
 src/pypsa_app/backend/_version_info.py
 

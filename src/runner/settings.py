@@ -30,6 +30,8 @@ class VmSettings(BaseSettings):
     every microVM shares."""
 
     model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
         env_prefix="VM_",
         case_sensitive=False,
         extra="ignore",

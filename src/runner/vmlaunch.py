@@ -8,7 +8,8 @@ uid:gid mirroring the host process, a managed root disk, the pull policy the
 image resolved under). Each caller supplies only what actually varies:
 `VmSpec` (the image, its sizing, network and env) plus the per-call workdir,
 volumes and lifecycle flags. `boot_probe` lives here too rather than in
-`vmguest.py`, so `Sandbox.create` truly has one call site; `vmguest.py` keeps
+`vmguest.py`, so both `Sandbox.create` calls (`create_vm`'s job-VM path and
+`boot_probe`'s own minimal probe) stay in this one module; `vmguest.py` keeps
 only the guest-environment vocabulary (env dicts, mount constructors,
 constants) both callers compose their own mount tables from.
 
@@ -80,7 +81,9 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
     labels: dict[str, str] | None = None,
     idle_timeout: float | None = None,
 ) -> Sandbox:
-    """The one `Sandbox.create` call every VM launch goes through.
+    """The `Sandbox.create` call every job VM (a run or the agent's tool/
+    dry-run VM) goes through; `boot_probe` below makes its own minimal probe
+    call directly.
 
     Bakes in the knobs every launch shares: `SecurityProfile.RESTRICTED`, the
     guest uid:gid mirroring the host process, a managed root disk sized from

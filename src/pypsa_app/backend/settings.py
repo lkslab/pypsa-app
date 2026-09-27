@@ -772,6 +772,11 @@ class Settings(BaseSettings):
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
+        # Construct once here so a malformed VM_* config (e.g. a relative
+        # VM_CACHE_DIR) fails at boot for every server-mode config, not just
+        # RUN_RUNTIME=microvm (validate_microvm_run_runtime below adds the
+        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set).
+        VmSettings()
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)

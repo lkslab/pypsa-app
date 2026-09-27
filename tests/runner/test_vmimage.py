@@ -74,7 +74,7 @@ def _patch_image(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> _FakeImage:
 async def test_tarball_path_selects_image_load_and_pull_policy_never(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    tarball = tmp_path / "sandbox.tar"
+    tarball = tmp_path / "guest.tar"
     tarball.write_bytes(b"not a real tarball")
     fake_image = _patch_image(monkeypatch)
 
@@ -91,14 +91,12 @@ async def test_registry_reference_selects_pull_policy_if_missing(
 ) -> None:
     fake_image = _patch_image(monkeypatch)
 
-    result = await prepare_image(
-        "ghcr.io/example/sandbox:latest", loaded_tag=_LOADED_TAG
-    )
+    result = await prepare_image("ghcr.io/example/guest:latest", loaded_tag=_LOADED_TAG)
 
     assert fake_image.load_calls == []
-    assert fake_image.get_calls == ["ghcr.io/example/sandbox:latest"]
+    assert fake_image.get_calls == ["ghcr.io/example/guest:latest"]
     assert result == PreparedImage(
-        ref="ghcr.io/example/sandbox:latest",
+        ref="ghcr.io/example/guest:latest",
         pull_policy=PullPolicy.IF_MISSING,
         digest="sha256:deadbeef",
     )
@@ -107,7 +105,7 @@ async def test_registry_reference_selects_pull_policy_if_missing(
 async def test_sdk_error_on_load_raises_vm_image_error_naming_the_setting(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    tarball = tmp_path / "sandbox.tar"
+    tarball = tmp_path / "guest.tar"
     tarball.write_bytes(b"not a real tarball")
     monkeypatch.setattr(microsandbox, "Image", _FailingLoadImage())
 
@@ -126,11 +124,11 @@ async def test_sdk_error_on_digest_lookup_raises_vm_image_error(
     with pytest.raises(
         VmImageError,
         match=(
-            r"^guest image ghcr\.io/example/sandbox:latest could not be "
+            r"^guest image ghcr\.io/example/guest:latest could not be "
             r"loaded: MicrosandboxError$"
         ),
     ):
-        await prepare_image("ghcr.io/example/sandbox:latest", loaded_tag=_LOADED_TAG)
+        await prepare_image("ghcr.io/example/guest:latest", loaded_tag=_LOADED_TAG)
 
 
 async def test_registry_reference_not_yet_local_returns_digest_none(
@@ -142,13 +140,11 @@ async def test_registry_reference_not_yet_local_returns_digest_none(
     what pulls it under the returned `IF_MISSING` policy."""
     fake_image = _patch_image(monkeypatch, fail_get_not_found=True)
 
-    result = await prepare_image(
-        "ghcr.io/example/sandbox:latest", loaded_tag=_LOADED_TAG
-    )
+    result = await prepare_image("ghcr.io/example/guest:latest", loaded_tag=_LOADED_TAG)
 
     assert fake_image.load_calls == []
     assert result == PreparedImage(
-        ref="ghcr.io/example/sandbox:latest",
+        ref="ghcr.io/example/guest:latest",
         pull_policy=PullPolicy.IF_MISSING,
         digest=None,
     )
@@ -161,7 +157,7 @@ async def test_tarball_path_image_not_found_on_get_still_raises(
     `ImageNotFoundError` there is not the not-yet-pulled case the registry
     path special-cases. It stays a `VmImageError` like any other SDK
     failure."""
-    tarball = tmp_path / "sandbox.tar"
+    tarball = tmp_path / "guest.tar"
     tarball.write_bytes(b"not a real tarball")
     _patch_image(monkeypatch, fail_get_not_found=True)
 

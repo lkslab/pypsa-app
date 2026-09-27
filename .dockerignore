@@ -10,6 +10,7 @@
 !src/
 !frontend/app/
 !docker/
+docker/guest/tools/.pixi/
 frontend/app/node_modules/
 **/__pycache__/
 src/pypsa_app.egg-info/

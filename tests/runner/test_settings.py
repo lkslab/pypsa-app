@@ -3,10 +3,15 @@ run-VM sizing defaults."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
 from runner.settings import VmSettings
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestEnvPrefix:
@@ -41,6 +46,16 @@ class TestEnvPrefix:
         monkeypatch.setenv("vm_pixi_cache_dir", "/data/pixi-cache")
 
         assert VmSettings().pixi_cache_dir == "/data/pixi-cache"
+
+
+class TestEnvFile:
+    def test_env_file_value_is_read(self, tmp_path: Path) -> None:
+        env_file = tmp_path / ".env"
+        env_file.write_text("VM_IMAGE=ghcr.io/example/from-env-file:latest\n")
+
+        vm = VmSettings(_env_file=env_file)  # type: ignore[call-arg]
+
+        assert vm.image == "ghcr.io/example/from-env-file:latest"
 
 
 class TestAbsolutePathValidation:

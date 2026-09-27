@@ -240,8 +240,8 @@ async def test_start_prepares_the_image(monkeypatch: pytest.MonkeyPatch) -> None
 
     await runtime.start()
 
-    assert runtime.image_ref == "ghcr.io/example/runner:latest"
     assert runtime.image is not None
+    assert runtime.image.ref == "ghcr.io/example/runner:latest"
     assert runtime.image.digest == "sha256:deadbeef"
     # One boot probe for the one shared image.
     assert len(fake_sandbox.create_calls) == 1
@@ -310,8 +310,9 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 
     await runtime.start()
 
-    assert runtime.image_ref == "pypsa-app-guest:loaded"
-    assert runtime.pull_policy == PullPolicy.NEVER
+    assert runtime.image is not None
+    assert runtime.image.ref == "pypsa-app-guest:loaded"
+    assert runtime.image.pull_policy == PullPolicy.NEVER
     assert runtime.image_digest == "sha256:cafef00d"
     assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER
 
@@ -591,8 +592,9 @@ async def test_tool_run_boots_the_shared_image_with_no_network(
     result = await executor.run(["echo", "hi"], tmp_path, timeout=5, output_cap=1024)
 
     assert result.exit_code == 0
+    assert runtime.image is not None
     [call] = exec_sdk.create_calls
-    assert call["image"] == f"oci:{runtime.image_ref}"
+    assert call["image"] == f"oci:{runtime.image.ref}"
     assert call["network"] == fake_network.NONE
     assert call["env"] == vm_module.tool_env()
 
@@ -645,7 +647,7 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     assert result.exit_code == 0
     [call] = exec_sdk.create_calls
     assert runtime.image is not None
-    assert call["image"] == f"oci:{runtime.image_ref}"
+    assert call["image"] == f"oci:{runtime.image.ref}"
     expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
     assert call["env"] == vm_module.dryrun_env(runtime.vm)
