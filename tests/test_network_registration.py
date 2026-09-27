@@ -21,10 +21,12 @@ from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.services.networks import registration as registration_module
 from pypsa_app.backend.services.networks.registration import (
     register_network_path,
     register_single_file,
 )
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.settings import settings
 from tests.helpers.users import add_project
 
@@ -542,19 +544,30 @@ def test_register_single_file_refuses_a_missing_file_without_creating_a_project(
 
 
 def test_register_single_file_failure_leaves_no_project_behind(
-    app: FastAPI, tmp_path: Path, db: Session
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unreadable file only fails once its stem project already exists."""
     user = system_user(db)
     garbage = tmp_path / "garbage.nc"
-    garbage.parent.mkdir(parents=True, exist_ok=True)
     garbage.write_bytes(b"definitely not netCDF")
+
+    created: list[Project] = []
+    original_create_project = registration_module.create_project
+
+    def _spy_create_project(*args: object, **kwargs: object) -> Project:
+        project = original_create_project(*args, **kwargs)  # type: ignore[arg-type]
+        created.append(project)
+        return project
+
+    monkeypatch.setattr(registration_module, "create_project", _spy_create_project)
 
     with pytest.raises(RegistrationError):
         register_single_file(db, garbage, user)
 
     assert not db.scalars(select(Project).where(Project.name == garbage.stem)).all()
     assert not db.scalars(select(Network)).all()
+    assert len(created) == 1
+    assert not project_dir(created[0]).exists()
 
 
 def test_register_single_file_failure_on_reuse_keeps_the_existing_project(

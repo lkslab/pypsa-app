@@ -9,6 +9,7 @@ other way around.
 
 from __future__ import annotations
 
+import logging
 import shutil
 import uuid
 from pathlib import Path
@@ -39,6 +40,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, User
 
+logger = logging.getLogger(__name__)
+
 
 def register_single_file(db: Session, path: Path, user: User) -> Network:
     """Adopt the network file at ``path``, in a project named after its stem.
@@ -61,7 +64,7 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
             ProjectMember.user_id == user.id,
             ProjectMember.role == ProjectRole.OWNER,
         )
-        .order_by(Network.created_at)
+        .order_by(Network.created_at, Network.id)
     ).first()
 
     if existing is not None:
@@ -71,9 +74,19 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
     try:
         return register_network_path(db, path, user, project)
     except Exception:
-        delete_project_dir(project)
-        db.delete(project)
-        db.commit()
+        # The row goes first: if the cleanup commit itself raises, the
+        # original registration failure must still win, and a project row
+        # must never survive pointing at a directory already removed.
+        try:
+            db.delete(project)
+            db.commit()
+            delete_project_dir(project)
+        except Exception:
+            logger.warning(
+                "Failed to clean up project %s after failed registration",
+                project.id,
+                exc_info=True,
+            )
         raise
 
 
