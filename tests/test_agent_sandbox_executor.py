@@ -3,13 +3,13 @@
 Mirrors `tests/test_agent_executor.py`'s coverage of `LocalExecutor` so the
 two share the same `Executor` seam guarantees, plus the microVM-specific
 isolation guarantees (workdir visibility, the hidden app dir, no network, no
-inherited env or fds) and, for the `dryrun` job class, the runner image's own
-guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH). Every
-test is `kvm`-marked and skips on a host without a usable `/dev/kvm` and a
-sandbox image (see `tests/conftest.py`'s `pytest_runtest_setup`). The
-dedicated KVM CI job is where these run for real. `microvm_runtime` also
-depends on its own `runner_image` fixture, so a `dryrun`-job test additionally
-needs that image present. None of this module's own imports touch
+inherited env or fds) and, for the `dryrun` job class, the shared image's own
+guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH, no
+`/opt/tools`); the `tool` job class instead gets no network and the image's
+baked `/opt/tools` pixi env ahead of PATH. Every test is `kvm`-marked and
+skips on a host without a usable `/dev/kvm` and a guest image (see
+`tests/conftest.py`'s `pytest_runtest_setup`). The dedicated KVM CI job is
+where these run for real. None of this module's own imports touch
 `microsandbox`, so it collects fine even without the `sandbox` extra
 installed. Only the `microvm_runtime` fixture (defined in conftest.py)
 imports `agent.sandbox` lazily, and only once a `kvm`-marked test actually
@@ -181,6 +181,50 @@ async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
         ["/bin/sh", "-c", "ls"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
     )
     assert "marker.txt" in listing.stdout
+
+
+async def test_tool_job_has_the_baked_tool_stack_with_no_network(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The tool job's `tool_env` puts /opt/tools ahead of the base guest
+    PATH, so its baked pixi env's own python resolves under it and imports
+    the scientific stack; the job still has no network (`test_no_network`
+    and `test_tool_job_has_no_network_but_dryrun_job_does` cover that
+    generally, unaffected by which python3 answers)."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    which = await executor.run(
+        ["/bin/sh", "-c", "command -v python3"], tmp_path, timeout=10, output_cap=1024
+    )
+    assert which.exit_code == 0
+    assert which.stdout.strip().startswith("/opt/tools/")
+
+    result = await executor.run(
+        ["python3", "-c", "import pypsa, matplotlib"],
+        tmp_path,
+        timeout=30,
+        output_cap=4096,
+        job="tool",
+    )
+    assert result.exit_code == 0
+
+
+async def test_dryrun_job_has_no_stray_python3_on_path(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The dry-run job's `guest_env` never puts /opt/tools on PATH, so
+    nothing stray from the tool stack leaks into a project's own pixi.lock
+    resolution."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    which = await executor.run(
+        ["/bin/sh", "-c", "command -v python3"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        job="dryrun",
+    )
+    assert which.exit_code != 0
 
 
 async def test_tool_job_has_no_network_but_dryrun_job_does(

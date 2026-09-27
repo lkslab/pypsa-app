@@ -14,7 +14,6 @@ class TestEnvPrefix:
         vm = VmSettings()
 
         assert vm.image is None
-        assert vm.tool_image is None
         assert vm.pixi_cache_dir is None
         assert vm.download_cache_dir is None
         assert vm.cache_dir is None
@@ -33,12 +32,10 @@ class TestEnvPrefix:
 
     def test_env_prefix_is_vm(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-        monkeypatch.setenv("VM_TOOL_IMAGE", "ghcr.io/example/sandbox:latest")
 
         vm = VmSettings()
 
         assert vm.image == "ghcr.io/example/runner:latest"
-        assert vm.tool_image == "ghcr.io/example/sandbox:latest"
 
     def test_env_is_case_insensitive(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("vm_pixi_cache_dir", "/data/pixi-cache")

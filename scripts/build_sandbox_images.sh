@@ -1,28 +1,26 @@
 #!/usr/bin/env bash
-# Builds one microVM guest image (Dockerfile's `sandbox` or `runner` stage)
-# and saves it as a Docker-loadable tarball at data/sandbox-images/<target>.tar.
-# The agent's tool-call executor boots `sandbox`. Its dry-run job class and
-# runner's run VMs both boot `runner`.
+# Builds the one microVM guest image (Dockerfile's `runner` stage, which now
+# carries both the workflow pixi toolchain and the assistant's baked tool
+# stack under /opt/tools) and saves it as a Docker-loadable tarball at
+# data/sandbox-images/runner.tar. The agent's tool-call executor, its dry-run
+# job class, and runner's run VMs all boot it.
 #
-#   build_sandbox_images.sh [--check] [sandbox|runner]
+#   build_sandbox_images.sh [--check]
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 dockerfile="$repo_root/Dockerfile"
 out_dir="$repo_root/data/sandbox-images"
+target=runner
 
 check=0
-target=sandbox
 for arg in "$@"; do
   case "$arg" in
   --check)
     check=1
     ;;
-  sandbox | runner)
-    target=$arg
-    ;;
   *)
-    echo "unknown argument: $arg (targets: sandbox, runner)" >&2
+    echo "unknown argument: $arg" >&2
     exit 1
     ;;
   esac
@@ -31,11 +29,13 @@ done
 tarball="$out_dir/$target.tar"
 build_tag="pypsa-app-$target:build"
 
-# The runner stage has no requirements file, so the Dockerfile alone decides staleness.
-inputs=("$dockerfile")
-if [[ "$target" == sandbox ]]; then
-  inputs+=("$repo_root/docker/sandbox/requirements.txt")
-fi
+# The tool stack's own manifest and lock decide staleness alongside the
+# Dockerfile, since a change to either changes what gets baked into the image.
+inputs=(
+  "$dockerfile"
+  "$repo_root/docker/guest/tools/pixi.toml"
+  "$repo_root/docker/guest/tools/pixi.lock"
+)
 
 if [[ "$check" == 1 ]]; then
   # Exits 0 only when the tarball already reflects the current build inputs

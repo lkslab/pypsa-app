@@ -1,7 +1,7 @@
 # KVM overlay: opt-in, picked up only on a host with /dev/kvm (see the Makefile's
 # KVM_GID probe). Gives the agent and prefect-worker containers the KVM device
 # and lets entrypoint.sh add appuser to the host's KVM group, and points the
-# agent and worker at the guest image tarballs `make sandbox-images` builds. Stack
+# agent and worker at the guest image tarball `make sandbox-images` builds. Stack
 # default stays unsafe-process. This overlay turns both tool calls and workflow
 # runs into microVMs (it also flips the worker's, and the api's, own RUN_RUNTIME
 # to microvm).
@@ -13,12 +13,12 @@ name: pypsa-app
 
 # One VM_* env surface (runner.settings.VmSettings), shared by the api,
 # prefect-worker and agent containers: the agent's own binds (below) put its
-# images and caches at the same container paths the worker already sees
+# image and caches at the same container paths the worker already sees
 # through its whole ../data bind mount, so one set of values serves all three.
 x-vm-env: &vm-env
+  # The one guest image every job class boots: the worker's run VMs, the
+  # agent's dry-run job class, and the agent's tool-call sandbox alike.
   VM_IMAGE: /data/sandbox-images/runner.tar
-  # The tool-call sandbox's own image, for the agent's non-dryrun tool calls.
-  VM_TOOL_IMAGE: /data/sandbox-images/sandbox.tar
   VM_PIXI_CACHE_DIR: /data/runner/pixi-cache
   VM_DOWNLOAD_CACHE_DIR: /data/runner/download-cache
   # Snakemake's between-workflow output cache root. This is under the shared

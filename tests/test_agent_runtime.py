@@ -52,11 +52,7 @@ async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
     monkeypatch.delattr("agent.sandbox", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
     settings = AgentSettings(exec_runtime="microvm")
-    vm = VmSettings(
-        tool_image="ghcr.io/x/y:1",
-        image="ghcr.io/x/runner:1",
-        pixi_cache_dir="/cache/pixi",
-    )
+    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(RuntimeUnavailableError):
         build_runtime(settings, vm)
 
@@ -71,11 +67,7 @@ async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
     monkeypatch.delattr("agent.sandbox", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
     settings = AgentSettings(exec_runtime="microvm")
-    vm = VmSettings(
-        tool_image="ghcr.io/x/y:1",
-        image="ghcr.io/x/runner:1",
-        pixi_cache_dir="/cache/pixi",
-    )
+    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(ImportError) as excinfo:
         build_runtime(settings, vm)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
@@ -142,7 +134,6 @@ def test_health_endpoint_reports_the_disabled_runtime(
         "status": "ok",
         "runtime": "disabled",
         "image_digest": None,
-        "runner_image_digest": None,
         "kvm_available": None,
     }
 

@@ -26,7 +26,6 @@ Runtime = Literal["microvm", "disabled", "unsafe-process"]
 class RuntimeHealth(BaseModel):
     runtime: Runtime
     image_digest: str | None = None
-    runner_image_digest: str | None = None
     kvm_available: bool | None = None
 
 

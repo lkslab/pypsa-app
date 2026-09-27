@@ -1,4 +1,4 @@
-"""The guest env dict, per-mount constructors, and quota and git-dir
+"""The guest env dicts, per-mount constructors, and quota and git-dir
 constants that make up the microVM guest environment shared by the run
 transport and the agent sandbox.
 
@@ -22,6 +22,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GUEST_HOME = "/home/appuser"
+
+# Where the guest image's baked pixi env (Dockerfile's `runner` stage) puts
+# its `bin` dir. Only `tool_env` ever puts this on PATH; `guest_env` (the
+# dry-run and run job classes) never does, so a project's own pixi.lock
+# resolution never sees it.
+TOOLS_BIN = "/opt/tools/.pixi/envs/default/bin"
 
 # Write quota for the throwaway scratch that shadows the app-owned state
 # directory, small since it only needs to hide a directory name, never hold
@@ -47,6 +53,20 @@ def guest_env(pixi_cache_dir: str) -> dict[str, str]:
         "LANG": "C.UTF-8",
         "PIXI_CACHE_DIR": pixi_cache_dir,
         "PYTHONUNBUFFERED": "1",
+    }
+
+
+def tool_env() -> dict[str, str]:
+    """The assistant's tool-call sandbox's whole guest environment. Nothing
+    is inherited from the agent process. `TOOLS_BIN` is prepended ahead of
+    the base guest PATH, so a tool-class job resolves the baked pixi env's
+    Python and libraries; no other job class ever uses this."""
+    return {
+        "HOME": "/tmp",  # noqa: S108 guest-side path, not a host tempfile
+        "LANG": "C.UTF-8",
+        "PYTHONUNBUFFERED": "1",
+        "MPLBACKEND": "Agg",
+        "PATH": f"{TOOLS_BIN}:/usr/local/bin:/usr/bin:/bin",
     }
 
 

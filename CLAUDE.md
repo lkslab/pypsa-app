@@ -87,8 +87,8 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
 make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
 
-make sandbox-images  # build both microVM guest images: data/sandbox-images/{sandbox,runner}.tar
-bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/runner/test_transport_microvm_kvm.py boots
+make sandbox-images  # build the one microVM guest image: data/sandbox-images/runner.tar
+bash scripts/build_sandbox_images.sh  # same tarball, what tests/runner/test_transport_microvm_kvm.py boots
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -116,8 +116,8 @@ non-empty. The probe only runs when nothing already set `KVM_GID`, so an env var
 override always wins — `KVM_GID= make dev` forces the base stack even on a KVM host. On a host
 where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
 also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
-per target so a tarball that already reflects the current Dockerfile and pinned requirements isn't
-rebuilt on every invocation. The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm`
+so a tarball that already reflects the current Dockerfile and pinned tool lock isn't rebuilt on
+every invocation. The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm`
 and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the
 host's doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox
 runtime opens the device without the container running as root or gaining capabilities. It refuses

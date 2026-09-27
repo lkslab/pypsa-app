@@ -134,8 +134,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `VM_IMAGE` | Guest image booted for a snakemake dry-run and for a real run, a tarball path or a registry reference. Required wherever a microvm runtime boots either job class. | - | vm |
-| `VM_TOOL_IMAGE` | Guest image for the assistant's tool-call sandbox, a tarball path or a registry reference. Transitional: a later change merges this into `image`. Required when AGENT_EXEC_RUNTIME is 'microvm'. | - | vm |
+| `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call sandbox - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
 | `VM_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across every VM. Required wherever a microvm runtime is configured. | - | vm |
 | `VM_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into every VM. | - | vm |
 | `VM_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache and local storage prefix (runner.caching's layout). Unset resolves to the app's own default cache root. | - | vm |

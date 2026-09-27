@@ -97,16 +97,16 @@ check:
 check-compose:
 	bash scripts/check_compose.sh
 
-# Builds both microVM guest images and saves them as
-# data/sandbox-images/{sandbox,runner}.tar (settings load them at boot, or
-# point at a registry reference instead). The agent's tool-call sandbox, and
-# the run VM guest the worker and the agent's dry-run job class both boot.
-# A prerequisite of dev/test-stack-up on a KVM host, so this needs the
-# script's own staleness check first per target. Without it, every
-# invocation would rebuild and re-export the multi-hundred-MB tarballs even
-# when they already reflect the current Dockerfile and pinned requirements.
+# Builds the one microVM guest image and saves it as
+# data/sandbox-images/runner.tar (settings load it at boot, or point at a
+# registry reference instead). The agent's tool-call sandbox, its dry-run job
+# class, and the run VM guest the worker boots all share it. A prerequisite
+# of dev/test-stack-up on a KVM host, so this needs the script's own
+# staleness check first. Without it, every invocation would rebuild and
+# re-export the multi-GB tarball even when it already reflects the current
+# Dockerfile and pinned tool lock.
 sandbox-images:
-	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
+	bash scripts/build_sandbox_images.sh --check || bash scripts/build_sandbox_images.sh
 
 # Generates the Slurm fixture cluster's SSH key material into
 # data/slurm-fixture/ (idempotent; see the script). A prerequisite of

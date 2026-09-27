@@ -232,11 +232,10 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server --extra sandbox
 
-    # Both images, the agent's tool-call sandbox and the dry-run/run-VM runner.
-    - name: Build the sandbox images
-      run: |
-        bash scripts/build_sandbox_images.sh sandbox
-        bash scripts/build_sandbox_images.sh runner
+    # The one guest image, both the agent's tool-call sandbox and the
+    # dry-run/run-VM runner boot it.
+    - name: Build the sandbox image
+      run: bash scripts/build_sandbox_images.sh
 
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
@@ -251,8 +250,7 @@ jobs:
       env:
         REQUIRE_KVM_TESTS: "1"
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
-        SANDBOX_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/sandbox.tar
-        RUNNER_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/runner.tar
+        GUEST_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/runner.tar
       run: uv run --no-sync pytest -m kvm -v
 
     # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
@@ -336,7 +334,7 @@ jobs:
     # sandboxed shape of the integration suite; the `integration` job above is
     # the unsafe-process shape, where the sandbox-only tests skip.
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    # `make test-stack-up` also builds both sandbox image tarballs here, on
+    # `make test-stack-up` also builds the sandbox image tarball here, on
     # top of the cold-image-build and pixi-lock-install cost the plain
     # `integration` job already budgets for.
     timeout-minutes: 75
@@ -385,8 +383,8 @@ jobs:
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
-    # This job boots the whole compose stack AND materializes both sandbox
-    # tarballs into microsandbox's store, so reclaim any large preinstalled
+    # This job boots the whole compose stack AND materializes the sandbox
+    # tarball into microsandbox's store, so reclaim any large preinstalled
     # toolchains it never touches as a precaution against the agent boot dying
     # on "No space left on device". The rm targets tolerate missing paths, so
     # this is a no-op for anything the runner image doesn't ship.
@@ -399,7 +397,7 @@ jobs:
         df -h /
 
     # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
-    # the enable-kvm step above), builds both sandbox image tarballs and
+    # the enable-kvm step above), builds the sandbox image tarball and
     # stacks the sandbox overlay, so this job needs no extra plumbing beyond
     # what a KVM-capable dev host already gets.
     - name: Start the test stack

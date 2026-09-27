@@ -108,31 +108,17 @@ EXPOSE 8000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["pypsa-app"]
 
-# Stage 4: Sandbox stage (the agent's per-tool-call microVM image)
-#
-# Deliberately minimal: no pixi, no conda solver, no app code. Only the
-# scientific stack the agent's tools import at runtime, installed with plain
-# pip from a pinned top-level requirements file (docker/sandbox/requirements.txt).
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS sandbox
-
-COPY docker/sandbox/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
-
-RUN groupadd -r appuser -g 1000 && \
-    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
-
-USER appuser
-WORKDIR /tmp
-
-CMD ["sleep", "infinity"]
-
-
-# Stage 5: Runner stage (guest image for workflow-run microVMs)
+# Stage 4: Runner stage (guest image for both workflow-run and tool-call microVMs)
 #
 # Pixi brings the workflow's own Python, so no interpreter, app code or logger
-# plugin lives here. Built straight off the Debian release `python:3.14-slim`
-# itself is built on (see the `backend`/`sandbox` stages), not off that image,
-# so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
+# plugin lives here on the default PATH. Built straight off the Debian release
+# `python:3.14-slim` itself is built on (see the `backend` stage), not off
+# that image, so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever
+# reaches the guest through it. The assistant's tool-call jobs get their own
+# interpreter from a second, baked pixi env at /opt/tools instead (below),
+# kept off this PATH so a dry-run's or a run's own pixi.lock resolution never
+# sees it (`runner.vmguest.tool_env` is what puts it on PATH, for tool-class
+# jobs only).
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runner
 
 ARG PIXI_VERSION
@@ -148,6 +134,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ADD https://pixi.sh/install.sh /pixi-installer.sh
 RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
     sh /pixi-installer.sh && rm /pixi-installer.sh
+
+# The assistant's tool-call jobs' own interpreter and scientific stack,
+# resolved once from docker/guest/tools/pixi.lock (pinned to the same
+# PIXI_VERSION above) so the build never re-solves. World-readable: the guest
+# uid mirrors the host caller (`runner.vmlaunch.create_vm`), never this
+# stage's own `appuser`. Pixi's own package cache is cleaned in the same
+# layer so it never bloats the image.
+COPY docker/guest/tools/ /opt/tools/
+RUN pixi install --manifest-path /opt/tools/pixi.toml --locked \
+    && chmod -R a+rX /opt/tools \
+    && rm -rf /root/.cache/rattler
 
 RUN groupadd -r appuser -g 1000 && \
     useradd -r -u 1000 -g appuser -m -s /bin/bash appuser

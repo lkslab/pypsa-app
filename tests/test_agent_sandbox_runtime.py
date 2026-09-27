@@ -35,14 +35,9 @@ from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
 
 _DEFAULT_PREPARED = PreparedImage(
-    ref="ghcr.io/example/sandbox:latest",
-    pull_policy=PullPolicy.IF_MISSING,
-    digest="sha256:deadbeef",
-)
-_DEFAULT_RUNNER_PREPARED = PreparedImage(
     ref="ghcr.io/example/runner:latest",
     pull_policy=PullPolicy.IF_MISSING,
-    digest="sha256:runnerbeef",
+    digest="sha256:deadbeef",
 )
 
 
@@ -98,9 +93,6 @@ def _settings(**overrides: Any) -> AgentSettings:
 
 def _vm(**overrides: Any) -> VmSettings:
     values: dict[str, Any] = {
-        "tool_image": "ghcr.io/example/sandbox:latest",
-        "tool_cpus": 1,
-        "tool_memory_mib": 512,
         "image": "ghcr.io/example/runner:latest",
         "pixi_cache_dir": "/cache/pixi",
         "dryrun_cpus": 1,
@@ -115,21 +107,13 @@ def _patch_healthy_start(
     *,
     fail_exec: bool = False,
     prepared: PreparedImage = _DEFAULT_PREPARED,
-    runner_prepared: PreparedImage = _DEFAULT_RUNNER_PREPARED,
 ) -> _FakeSandbox:
     """Patch `check_vm_host`, `prepare_image` and the SDK so `start()` reaches
-    (and, unless `fail_exec`, passes) both boot probes.
-
-    `fake_prepare_image` tells the sandbox and runner images apart by
-    `loaded_tag`, the same way `MicroVMRuntime.start()` calls `prepare_image`
-    with a different tag for each.
-    """
+    (and, unless `fail_exec`, passes) the one boot probe."""
     fake_sandbox = _FakeSandbox(fail_exec=fail_exec)
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
-        del setting
-        if loaded_tag == vmlaunch.RUNNER_LOADED_TAG:
-            return runner_prepared
+        del setting, loaded_tag
         return prepared
 
     fake_image = _FakeImage()
@@ -193,22 +177,10 @@ async def test_start_raises_when_prepare_image_fails(
 # VmSettings instead --------------------------------------------------------
 
 
-async def test_start_raises_when_tool_image_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_settings(), _vm(tool_image=None))
-
-    with pytest.raises(RuntimeUnavailableError, match="VM_TOOL_IMAGE is required"):
-        await runtime.start()
-
-
 async def test_start_raises_when_image_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The tool image's own probe must succeed first (it's checked ahead of
-    # the dry-run image), so the SDK is patched healthy here too.
-    _patch_healthy_start(monkeypatch)
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_settings(), _vm(image=None))
 
     with pytest.raises(RuntimeUnavailableError, match="VM_IMAGE is required"):
@@ -225,16 +197,14 @@ async def test_start_raises_when_pixi_cache_dir_missing(
         await runtime.start()
 
 
-async def test_start_checks_pixi_cache_dir_ahead_of_either_image(
+async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A missing pixi cache dir is reported even when an image is also
+    """A missing pixi cache dir is reported even when the image is also
     missing, so the operator sees the cache dir problem without first fixing
-    an image setting and re-running to discover the next one."""
+    the image setting and re-running to discover the next one."""
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(
-        _settings(), _vm(tool_image=None, image=None, pixi_cache_dir=None)
-    )
+    runtime = MicroVMRuntime(_settings(), _vm(image=None, pixi_cache_dir=None))
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
         await runtime.start()
@@ -261,24 +231,21 @@ async def test_health_after_successful_start_carries_digest(
     health = runtime.health()
     assert health.runtime == "microvm"
     assert health.image_digest == "sha256:deadbeef"
-    assert health.runner_image_digest == "sha256:runnerbeef"
     assert health.kvm_available is True
 
 
-async def test_start_prepares_both_images(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`start()` boot-probes the tool sandbox and the dry-run runner, so a
-    call that only checks one image is missing coverage of the other."""
+async def test_start_prepares_the_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`start()` boot-probes the one shared image."""
     fake_sandbox = _patch_healthy_start(monkeypatch)
     runtime = MicroVMRuntime(_settings(), _vm())
 
     await runtime.start()
 
-    assert runtime.image_ref == "ghcr.io/example/sandbox:latest"
-    assert runtime.runner is not None
-    assert runtime.runner.ref == "ghcr.io/example/runner:latest"
-    assert runtime.runner.digest == "sha256:runnerbeef"
-    # One boot probe per image.
-    assert len(fake_sandbox.create_calls) == 2
+    assert runtime.image_ref == "ghcr.io/example/runner:latest"
+    assert runtime.image is not None
+    assert runtime.image.digest == "sha256:deadbeef"
+    # One boot probe for the one shared image.
+    assert len(fake_sandbox.create_calls) == 1
 
 
 async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
@@ -288,14 +255,14 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
     `digest=None` (see test_vmimage.py). `start()` must read the digest after
     its own boot probe has pulled the image, rather than leave it None."""
     prepared = PreparedImage(
-        ref="ghcr.io/example/sandbox:latest",
+        ref="ghcr.io/example/runner:latest",
         pull_policy=PullPolicy.IF_MISSING,
         digest=None,
     )
     _patch_healthy_start(monkeypatch, prepared=prepared)
 
     async def fake_get(reference: str) -> Any:
-        assert reference == "ghcr.io/example/sandbox:latest"
+        assert reference == "ghcr.io/example/runner:latest"
         return _FakeImageHandle(manifest_digest="sha256:afterboot")
 
     monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
@@ -310,7 +277,7 @@ async def test_start_raises_when_late_digest_read_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepared = PreparedImage(
-        ref="ghcr.io/example/sandbox:latest",
+        ref="ghcr.io/example/runner:latest",
         pull_policy=PullPolicy.IF_MISSING,
         digest=None,
     )
@@ -335,16 +302,16 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     The tarball-vs-registry decision itself is exercised in
     tests/runner/test_vmimage.py, not here."""
     prepared = PreparedImage(
-        ref="pypsa-app-sandbox:loaded",
+        ref="pypsa-app-runner:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafef00d",
     )
     fake_sandbox = _patch_healthy_start(monkeypatch, prepared=prepared)
-    runtime = MicroVMRuntime(_settings(), _vm(tool_image="/some/tarball.tar"))
+    runtime = MicroVMRuntime(_settings(), _vm(image="/some/tarball.tar"))
 
     await runtime.start()
 
-    assert runtime.image_ref == "pypsa-app-sandbox:loaded"
+    assert runtime.image_ref == "pypsa-app-runner:loaded"
     assert runtime.pull_policy == PullPolicy.NEVER
     assert runtime.image_digest == "sha256:cafef00d"
     assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER
@@ -612,7 +579,7 @@ async def _started_runtime(monkeypatch: pytest.MonkeyPatch) -> MicroVMRuntime:
     return runtime
 
 
-async def test_tool_run_boots_the_sandbox_image_with_no_network(
+async def test_tool_run_boots_the_shared_image_with_no_network(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
@@ -628,7 +595,7 @@ async def test_tool_run_boots_the_sandbox_image_with_no_network(
     [call] = exec_sdk.create_calls
     assert call["image"] == f"oci:{runtime.image_ref}"
     assert call["network"] == fake_network.NONE
-    assert call["env"] == sandbox_module._SANDBOX_ENV
+    assert call["env"] == sandbox_module.tool_env()
 
 
 async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
@@ -658,7 +625,7 @@ async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
     assert mount.host_permissions == HostPermissions.MIRROR
 
 
-async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_cache(
+async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
@@ -678,8 +645,8 @@ async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_ca
 
     assert result.exit_code == 0
     [call] = exec_sdk.create_calls
-    assert runtime.runner is not None
-    assert call["image"] == f"oci:{runtime.runner.ref}"
+    assert runtime.image is not None
+    assert call["image"] == f"oci:{runtime.image_ref}"
     expected_network = fake_network.from_profiles(sandbox_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
     assert call["env"] == sandbox_module.dryrun_env(runtime.vm)

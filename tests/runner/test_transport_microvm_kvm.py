@@ -7,8 +7,8 @@ stale guest pid file cannot signal a host process, none of which a plain
 `ProcessTransport` test can exercise, since there the pid *is* the signal.
 
 Every test is `kvm`-marked and skips on a host without a usable `/dev/kvm`
-(`tests/conftest.py`'s `pytest_runtest_setup`) or the runner image
-(`runner_image`, also in `tests/conftest.py`). The dedicated `Sandbox (KVM)`
+(`tests/conftest.py`'s `pytest_runtest_setup`) or the guest image
+(`guest_image`, also in `tests/conftest.py`). The dedicated `Sandbox (KVM)`
 CI job is where these run for real. No import in this module touches
 `microsandbox` at module scope. `runner.backend` and
 `runner.config` are SDK-free, and `runner.transports.microvm`
@@ -105,7 +105,7 @@ def _control_dir(workdir: Path) -> Path:
 def _backend(
     workdir: Path,
     pixi: Path,
-    runner_image: str,
+    guest_image: str,
     tmp_path: Path,
     *,
     max_vms: int | None = None,
@@ -120,7 +120,7 @@ def _backend(
     pixi_cache_dir = tmp_path / "pixi-cache"
     pixi_cache_dir.mkdir(exist_ok=True)
     vm = VmSettings(
-        image=runner_image, pixi_cache_dir=str(pixi_cache_dir), **vm_overrides
+        image=guest_image, pixi_cache_dir=str(pixi_cache_dir), **vm_overrides
     )  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
@@ -211,7 +211,7 @@ def workdir(tmp_path: Path) -> Path:
 
 
 async def test_create_reaches_running_then_exited_with_owned_output(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """`create` reaches `running` within `launch_timeout`, the console tail
     grows meanwhile, `status` reaches `exited` with exit code 0, every
@@ -225,7 +225,7 @@ async def test_create_reaches_running_then_exited_with_owned_output(
     pixi = write_fake_pixi(
         workdir, lines=["hello from the guest"], sleep=10.0, argv_log=argv_log
     )
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         _status, created = await backend.create(
@@ -265,7 +265,7 @@ async def test_create_reaches_running_then_exited_with_owned_output(
 
 
 async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """A host-side marker under the real `.pypsa-app` (`project.json`, what
     the app writes there before any workflow checkout exists) must never be
@@ -277,7 +277,7 @@ async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
 
     pixi = _shim_pixi(workdir, "    ls -R .pypsa-app")
 
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -292,7 +292,7 @@ async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
 
 
 async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """`cancel` reaches `exited` within 30s and leaves no sandbox behind. A
     later run in the same workdir then succeeds, proving the wrapper's
@@ -300,7 +300,7 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
     cleared whatever the cancelled run left locked.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -335,14 +335,14 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
 
 
 async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """Same shape as the sleeping-run cancel above, but without first
     confirming `running`: `cancel` right after `create` returns must still
     reach `exited` cleanly and leave the workdir usable for a retry.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -373,7 +373,7 @@ async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
 
 
 async def test_cancel_during_boot_still_wins_the_race(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """The production fix under test. A cancel that lands while the run VM
     is still being created (after `run.sh` exists on the host, but before
@@ -383,7 +383,7 @@ async def test_cancel_during_boot_still_wins_the_race(
     of handing it a run.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         create_task = asyncio.create_task(
@@ -418,7 +418,7 @@ async def test_cancel_during_boot_still_wins_the_race(
 
 
 async def test_forged_pid_file_cannot_signal_the_test_process(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """Overwriting the control dir's `pid` file with this test process's own
     pid, then with a stale pid no process on the host holds, must not let
@@ -426,7 +426,7 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
     termination through the sandbox name, never `read_pid`.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -454,7 +454,7 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
 
 
 async def test_reattach_keeps_a_running_sandbox_and_cancel_works_through_a_new_backend(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """A second `MicroVMTransport` built on the same config, simulating a
     runner restart, must find the still-running sandbox in its own boot
@@ -463,12 +463,12 @@ async def test_reattach_keeps_a_running_sandbox_and_cancel_works_through_a_new_b
     both work exactly as they would through the original one.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend1 = _backend(workdir, pixi, runner_image, tmp_path)
+    backend1 = _backend(workdir, pixi, guest_image, tmp_path)
     await backend1.start()
     await backend1.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     await _wait_for_state(backend1, JOB_ID, str(workdir), "running")
 
-    backend2 = _backend(workdir, pixi, runner_image, tmp_path)
+    backend2 = _backend(workdir, pixi, guest_image, tmp_path)
     await backend2.start()
     try:
         status = await backend2.status(JOB_ID, str(workdir))
@@ -482,14 +482,14 @@ async def test_reattach_keeps_a_running_sandbox_and_cancel_works_through_a_new_b
 
 
 async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """The control dir vanishing mid-run (nothing on the host can prove the
     sandbox belongs to a live run any more) must not leave the sandbox
     running forever. The next boot's sweep stops and destroys it.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend1 = _backend(workdir, pixi, runner_image, tmp_path)
+    backend1 = _backend(workdir, pixi, guest_image, tmp_path)
     await backend1.start()
     await backend1.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     await _wait_for_state(backend1, JOB_ID, str(workdir), "running")
@@ -497,7 +497,7 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
 
     shutil.rmtree(_control_dir(workdir))
 
-    backend2 = _backend(workdir, pixi, runner_image, tmp_path)
+    backend2 = _backend(workdir, pixi, guest_image, tmp_path)
     await backend2.start()
     try:
         from microsandbox import Sandbox
@@ -511,14 +511,14 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
 
 
 async def test_max_vms_one_blocks_a_second_workdirs_run(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """With `max_vms=1`, a second `create`, in a different workdir, while the
     first run is still live raises `RunnerBusyError` instead of booting a
     second VM.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    backend = _backend(workdir, pixi, runner_image, tmp_path, max_vms=1)
+    backend = _backend(workdir, pixi, guest_image, tmp_path, max_vms=1)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -535,7 +535,7 @@ async def test_max_vms_one_blocks_a_second_workdirs_run(
 
 
 async def test_guest_cannot_escape_its_bind_mounts(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """Symlink, `..`, procfs-magic-link and remount escape attempts from
     inside the guest must all leave the host untouched. No real symlink, no
@@ -557,7 +557,7 @@ async def test_guest_cannot_escape_its_bind_mounts(
     echo u=$?"""
     pixi = _shim_pixi(workdir, body)
 
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -585,14 +585,14 @@ async def test_guest_cannot_escape_its_bind_mounts(
 
 
 async def test_guest_cannot_reach_private_or_link_local_networks(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """Every private/link-local/metadata/rebinding probe must be refused
     while the public control address stays reachable, proving the run VM's
     network profile is restricted rather than merely absent.
     """
     pixi = _probe_pixi(workdir, [*PRIVATE_PROBES, PUBLIC_CONTROL])
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -609,7 +609,7 @@ async def test_guest_cannot_reach_private_or_link_local_networks(
 
 
 async def test_quota_caps_an_output_flood_and_the_run_still_exits(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """A run that tries to write far past its workdir quota must be cut off
     by the guest filesystem, not by runner, and still reach `exited`
@@ -621,7 +621,7 @@ async def test_quota_caps_an_output_flood_and_the_run_still_exits(
     echo dd=$?"""
     pixi = _shim_pixi(workdir, body)
 
-    backend = _backend(workdir, pixi, runner_image, tmp_path, workdir_quota_mib=32)
+    backend = _backend(workdir, pixi, guest_image, tmp_path, workdir_quota_mib=32)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -640,7 +640,7 @@ async def test_quota_caps_an_output_flood_and_the_run_still_exits(
 
 
 async def test_host_read_during_a_guest_write_sees_a_monotonic_prefix(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """The host reading a file the guest is still appending to must only
     ever see a byte prefix of the eventual content, growing monotonically,
@@ -654,7 +654,7 @@ async def test_host_read_during_a_guest_write_sees_a_monotonic_prefix(
     done"""
     pixi = _shim_pixi(workdir, body)
 
-    backend = _backend(workdir, pixi, runner_image, tmp_path)
+    backend = _backend(workdir, pixi, guest_image, tmp_path)
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
@@ -681,7 +681,7 @@ async def test_host_read_during_a_guest_write_sees_a_monotonic_prefix(
 
 
 async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
-    workdir: Path, runner_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path
 ) -> None:
     """A runner process that dies without a chance to clean up (`SIGKILL`,
     the same failure a container restart delivers) must not orphan the run
@@ -707,7 +707,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             "--workdir",
             str(workdir),
             "--image",
-            runner_image,
+            guest_image,
             "--pixi-cache",
             str(pixi_cache_dir),
             "--cache",
@@ -725,7 +725,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
         assert ready_line.startswith("READY "), ready_line
         child_pid = int(ready_line.removeprefix("READY ").strip())
 
-        backend2 = _backend(workdir, pixi, runner_image, tmp_path)
+        backend2 = _backend(workdir, pixi, guest_image, tmp_path)
         await backend2.start()
         try:
             status = await backend2.status(JOB_ID, str(workdir))
@@ -736,7 +736,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
         os.kill(child_pid, signal.SIGKILL)
         child.wait(timeout=30)
 
-        backend3 = _backend(workdir, pixi, runner_image, tmp_path)
+        backend3 = _backend(workdir, pixi, guest_image, tmp_path)
         await backend3.start()
         try:
             status = await backend3.status(JOB_ID, str(workdir))

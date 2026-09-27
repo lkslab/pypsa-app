@@ -137,7 +137,7 @@ async def test_registry_reference_not_yet_local_returns_digest_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`Image` has no pull operation, so a registry ref that the local store
-    doesn't hold yet (the first boot with a fresh `VM_TOOL_IMAGE`) must
+    doesn't hold yet (the first boot with a fresh `VM_IMAGE`) must
     resolve with `digest=None` rather than raise. The caller's boot probe is
     what pulls it under the returned `IF_MISSING` policy."""
     fake_image = _patch_image(monkeypatch, fail_get_not_found=True)

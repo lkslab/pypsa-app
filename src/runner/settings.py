@@ -39,18 +39,10 @@ class VmSettings(BaseSettings):
     image: str | None = Field(
         default=None,
         description=(
-            "Guest image booted for a snakemake dry-run and for a real run, "
-            "a tarball path or a registry reference. Required wherever a "
-            "microvm runtime boots either job class."
-        ),
-    )
-    tool_image: str | None = Field(
-        default=None,
-        description=(
-            "Guest image for the assistant's tool-call sandbox, a tarball "
-            "path or a registry reference. Transitional: a later change "
-            "merges this into `image`. Required when AGENT_EXEC_RUNTIME is "
-            "'microvm'."
+            "Guest image booted for every microvm job class - a snakemake "
+            "dry-run, a real run, and the assistant's tool-call sandbox - a "
+            "tarball path or a registry reference. Required wherever a "
+            "microvm runtime boots any of them."
         ),
     )
     pixi_cache_dir: str | None = Field(

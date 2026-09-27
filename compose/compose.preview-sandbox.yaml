@@ -1,10 +1,10 @@
 # KVM overlay for an image-run preview stack (dev.pypsa.org). The preview
 # counterpart of compose.sandbox.yaml: tool calls, report cells and workflow
 # runs all run in microVMs. Stacked after compose.preview.yaml so its
-# runtimes win. Guest images are pulled from ghcr at the app's own commit
-# instead of built, and every cache lives in the shared preview_data volume.
-# The reconciler supplies KVM_GID and SANDBOX_TAG (the short sha of the
-# checkout, CI's `type=sha` tag).
+# runtimes win. The one guest image is pulled from ghcr at the app's own
+# commit instead of built, and every cache lives in the shared preview_data
+# volume. The reconciler supplies KVM_GID and SANDBOX_TAG (the short sha of
+# the checkout, CI's `type=sha` tag).
 
 name: pypsa-app
 
@@ -12,7 +12,6 @@ name: pypsa-app
 # over ghcr image refs instead of local tarballs.
 x-vm-env: &vm-env
   VM_IMAGE: ghcr.io/lkslab/pypsa-app-runner:${SANDBOX_TAG:?short sha of the app image}
-  VM_TOOL_IMAGE: ghcr.io/lkslab/pypsa-app-sandbox:${SANDBOX_TAG:?}
   VM_PIXI_CACHE_DIR: /data/pixi-cache
   VM_DOWNLOAD_CACHE_DIR: /data/download-cache
   VM_CACHE_DIR: /data/projects/.snakemake-cache
