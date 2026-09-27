@@ -68,25 +68,31 @@ function RootLayout() {
 
 /**
  * The zero-projects composer shows once `useProjects` + agent readiness say
- * so, freshly re-derived every render — except while a send is in flight
- * (`sending`, lifted from the composer itself): the first send's own project
- * creation invalidates the projects query, and without that latch the refetch
- * would flip total to one and unmount the composer mid-send.
+ * so, freshly re-derived every render — until a send begins (`engaged`,
+ * latched from the composer's own `onSendingChange(true)` and never cleared
+ * while this route stays mounted): the first send's own project creation
+ * invalidates the projects query, and a plain mirror of "sending" would drop
+ * the moment that refetch flips total to one, whether the send succeeds
+ * (racing the navigate below) or fails (unmounting the composer with the
+ * typed message still on it, stranding the user next to an orphan project).
+ * Once engaged, only navigating away from this route ends the composer.
  */
 function IndexRoute() {
   const { agent } = useAuth()
   const navigate = useNavigate()
   const { data, isLoading, isError } = useProjects()
   const setHandoff = useFirstChatHandoff((s) => s.set)
-  const [sending, setSending] = useState(false)
+  const [engaged, setEngaged] = useState(false)
 
   const showComposer =
-    sending || (!isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0)
+    engaged || (!isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0)
 
   if (showComposer) {
     return (
       <NewChatComposer
-        onSendingChange={setSending}
+        onSendingChange={(sending) => {
+          if (sending) setEngaged(true)
+        }}
         onStarted={(sessionId, message, projectId) => {
           setHandoff({ projectId, sessionId, message })
           navigate(`/projects/${projectId}`)

@@ -359,6 +359,105 @@ describe("AppRoutes zero-projects landing", () => {
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
     ).toHaveLength(1)
   })
+
+  /**
+   * The Major regression this pins: a failed session create must not strand
+   * the composer. The project-list refetch (from the project creation the
+   * failed send kicked off) flips total to one before the session create
+   * rejects, so the old "sending" mirror alone would unmount the composer
+   * right as it needs to report the failure and let the user retry.
+   */
+  it("keeps the composer mounted and the typed message intact after a failed session create, and does not re-create the project on retry", async () => {
+    const NEW_ID = "77777777-7777-7777-7777-777777777777"
+    let listCalls = 0
+
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      // First call returns zero projects for the mount, later calls return the
+      // new project for the refetch this test races against the failure.
+      h.route("/api/v1/projects/", () => {
+        listCalls += 1
+        return listCalls === 1
+          ? { data: [], meta: { ...LIST_META, total: 0 } }
+          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
+      })
+      h.route("/api/v1/agent/sessions/", { detail: "Session limit reached" }, 500)
+    })
+
+    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
+
+    // Hold the session create in flight so the project-list refetch has every
+    // chance to land first, then let it through to fail.
+    let releaseSession!: () => void
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve
+    })
+    const inner = globalThis.fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const request = typeof input === "string" ? new Request(input, init) : input
+        if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/agent/sessions/") {
+          await sessionGate
+        }
+        return inner(input, init)
+      }),
+    )
+
+    http.reply({
+      id: NEW_ID,
+      name: "Untitled project 1",
+      effective_role: "owner" as const,
+      instance_visible: false,
+      via_admin: false,
+      path_missing: false,
+      name_is_default: true,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    })
+
+    const { default: userEvent } = await import("@testing-library/user-event")
+    await userEvent.type(screen.getByRole("textbox"), "Let's get started")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    // Refetch lands (total flips to one) while the session create is still
+    // gated open.
+    await waitFor(() =>
+      expect(
+        http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/"),
+      ).toHaveLength(2),
+    )
+
+    releaseSession()
+
+    await waitFor(() =>
+      expect(
+        http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
+      ).toHaveLength(1),
+    )
+
+    // The composer stays put with the typed message intact, not stranded on a
+    // navigate to the projects list.
+    expect(
+      screen.getByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("textbox")).toHaveValue("Let's get started")
+    expect(location()).toBe("/")
+
+    // Retry: the composer's createdProjectId ref reuses the first project
+    // rather than asking createProject again.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() =>
+      expect(
+        http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
+      ).toHaveLength(2),
+    )
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(1)
+  })
 })
 
 /** A minimal project row, named for the switcher, list-endpoint shaped. */
