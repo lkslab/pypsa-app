@@ -1,9 +1,9 @@
 """The run lifecycle end to end: submit, poll to terminal, read logs and outputs.
 
-These drive the real snakedispatch backend against the fixture workflow the
+These drive the real `local` compute backend against the fixture workflow the
 compose test overlay serves, so a green run here means the whole chain (API,
-the Prefect worker executing the run flow, backend registry, snakedispatch,
-pixi, snakemake, the shared project tree) actually works together.
+the Prefect worker executing the run flow in-process, backend registry,
+runner, pixi, snakemake, the shared project tree) actually works together.
 """
 
 from typing import Any
@@ -54,7 +54,7 @@ def test_successful_run_produces_logs_and_outputs(
     # GET would sit on.
     logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
-    # Not merely non-empty, because snakedispatch ends every finished job's stream
+    # Not merely non-empty, because runner ends every finished job's stream
     # with its status, so a body always arrives. The rule's output path is
     # snakemake itself talking, and it is printed by every version.
     assert "output.txt" in logs.text, logs.text[-2000:]
@@ -73,7 +73,7 @@ def test_successful_run_produces_logs_and_outputs(
 
     # The jobs endpoint projects one row per Snakemake job: `per_sample` runs
     # twice (wildcards a/b) and `write_output` once, each COMPLETED with its
-    # benchmark TSV parsed into `max_rss_mb`, proving the launcher's per-job
+    # benchmark TSV parsed into `max_rss_mb`, proving runner's per-job
     # events (including the logger plugin's own `benchmark` event) reached
     # `run_jobs` through the flow rather than only the run's own terminal status.
     jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
@@ -97,7 +97,7 @@ def test_failing_run_reaches_a_failed_status(
 ) -> None:
     """`config/fail.yaml` makes the single rule exit 1, which surfaces as FAILED.
 
-    Not CRASHED, because Snakedispatch's raw ``ERROR`` status (which maps to
+    Not CRASHED, because runner's raw ``ERROR`` status (which maps to
     CRASHED) is reserved for a job it could not run at all; any non-zero exit
     code maps to FAILED instead.
     """
@@ -126,6 +126,15 @@ def test_failing_run_reaches_a_failed_status(
     assert failed_job is not None, body
     assert failed_job["rule"] == "write_output", failed_job
     assert failed_job["error_message"], failed_job
+    # A shell exit pairs no traceback, so the event falls back to this log.
+    assert failed_job["traceback"] is None, failed_job
+    assert failed_job["log_path"] == "logs/write_output.log", failed_job
+    job_log = api.get(
+        f"/api/v1/projects/{project['id']}/workdir/{failed_job['log_path']}",
+        params={"format": "text"},
+    )
+    assert job_log.status_code == 200, job_log.text
+    assert "fixture workflow: failing on purpose" in job_log.text, job_log.text
 
     jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
     assert jobs.status_code == 200, jobs.text
@@ -195,7 +204,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     """A second, unrelated project's `build_shared` job is a between-workflow cache hit.
 
     `build_shared` has no inputs and no params, so its provenance hash is the
-    same for every project that clones this workflow, and the launcher's
+    same for every project that clones this workflow, and runner's
     `cache_dir` is a host-persisted, never-reset directory shared by every
     project and every test in this suite. So the first run below only proves
     that `build_shared` is cache-classified at all (`cache` is `"STORED"` the
@@ -205,7 +214,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     outcome. By the time it starts, the first run above has already left
     `build_shared` cached one way or another, so it always symlinks the file
     back rather than rebuilding it, reporting `cache == "HIT"`, which proves
-    the launcher's `cache_dir` is shared across projects rather than
+    runner's `cache_dir` is shared across projects rather than
     per-project. `build_shared_run` covers the `run:` job case, where the
     cache hit itself must create `results/shared-run/nested/`, a parent
     directory nothing else makes in the fresh workdir. `per_sample` is not a

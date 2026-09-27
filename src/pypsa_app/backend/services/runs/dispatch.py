@@ -26,9 +26,9 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     backend_allowlist,
 )
@@ -75,7 +75,7 @@ class RunCreateParams:
     kind: RunKind = "study"
 
 
-def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]:
+def get_user_backends(user: User, db: Session) -> Sequence[ComputeBackendRow]:
     """Return active backends available to the user.
 
     An admin gets every active backend. A member gets every active backend
@@ -85,29 +85,29 @@ def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]
     """
     if is_admin(user):
         return db.scalars(
-            select(SnakedispatchBackend)
-            .where(SnakedispatchBackend.is_active.is_(True))
-            .order_by(SnakedispatchBackend.name)
+            select(ComputeBackendRow)
+            .where(ComputeBackendRow.is_active.is_(True))
+            .order_by(ComputeBackendRow.name)
         ).all()
 
     is_restricted = exists(
         select(backend_allowlist.c.backend_id).where(
-            backend_allowlist.c.backend_id == SnakedispatchBackend.id
+            backend_allowlist.c.backend_id == ComputeBackendRow.id
         )
     )
     is_allowlisted_for_user = exists(
         select(backend_allowlist.c.backend_id).where(
-            backend_allowlist.c.backend_id == SnakedispatchBackend.id,
+            backend_allowlist.c.backend_id == ComputeBackendRow.id,
             backend_allowlist.c.user_id == user.id,
         )
     )
     return db.scalars(
-        select(SnakedispatchBackend)
+        select(ComputeBackendRow)
         .where(
-            SnakedispatchBackend.is_active.is_(True),
+            ComputeBackendRow.is_active.is_(True),
             or_(~is_restricted, is_allowlisted_for_user),
         )
-        .order_by(SnakedispatchBackend.name)
+        .order_by(ComputeBackendRow.name)
     ).all()
 
 
@@ -119,7 +119,7 @@ def resolve_run_target(
     backend_id: uuid.UUID | None,
     extra_files: dict[str, str] | None,
     registry: BackendRegistry,
-) -> tuple[SnakedispatchBackend, str]:
+) -> tuple[ComputeBackendRow, str]:
     """Resolve the backend and workflow string a run executes with.
 
     One resolver for both creation routes (human and agent), so backend
@@ -180,7 +180,7 @@ def _insert_run(
     *,
     flow_run_id: uuid.UUID,
     project: Project,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
     params: RunCreateParams,
     config_snapshot: str | None,
 ) -> Run:
@@ -215,7 +215,7 @@ async def dispatch_run(
     *,
     user: User,
     project: Project,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""

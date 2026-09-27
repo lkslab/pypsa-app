@@ -57,7 +57,7 @@ class RunCreate(BaseModel):
     backend_id: uuid.UUID | None = Field(
         default=None,
         description=(
-            "Snakedispatch backend that executes this run. "
+            "Compute backend that executes this run. "
             "Required when more than one backend is active."
         ),
     )

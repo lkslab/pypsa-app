@@ -38,10 +38,6 @@
       "title": "Instance Visible",
       "type": "boolean"
      },
-     "is_personal": {
-      "title": "Is Personal",
-      "type": "boolean"
-     },
      "member_count": {
       "title": "Member Count",
       "type": "integer"
@@ -82,7 +78,6 @@
     "required": [
      "id",
      "name",
-     "is_personal",
      "instance_visible",
      "owners",
      "member_count",
@@ -2324,6 +2319,13 @@
        }
       ]
      },
+     "failed_jobs": {
+      "items": {
+       "$ref": "#/components/schemas/RunJobFailure"
+      },
+      "title": "Failed Jobs",
+      "type": "array"
+     },
      "failed_scenarios": {
       "items": {
        "type": "string"
@@ -2516,7 +2518,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the session's Findings land there.",
+    "description": "A session always names its project explicitly.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the session's Findings land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -2550,16 +2552,9 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "report_id": {
       "anyOf": [
@@ -2586,6 +2581,9 @@
       "title": "Study Type"
      }
     },
+    "required": [
+     "project_id"
+    ],
     "title": "AgentSessionCreate",
     "type": "object"
    },
@@ -2642,6 +2640,18 @@
        }
       ],
       "title": "Instructions"
+     },
+     "live_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Live Message Id"
      },
      "model": {
       "anyOf": [
@@ -3241,7 +3251,7 @@
     "type": "object"
    },
    "BackendPublicResponse": {
-    "description": "Backend info visible to regular users (no internal URL).",
+    "description": "Backend info visible to regular users.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -3305,24 +3315,12 @@
        }
       ],
       "title": "Updated At"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Url"
      }
     },
     "required": [
      "id",
      "name",
      "is_active",
-     "url",
      "created_at",
      "allowlist_user_ids"
     ],
@@ -3359,16 +3357,9 @@
    "Body_create_network_from_url_api_v1_networks_from_url_post": {
     "properties": {
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "url": {
       "format": "uri",
@@ -3379,7 +3370,8 @@
      }
     },
     "required": [
-     "url"
+     "url",
+     "project_id"
     ],
     "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
     "type": "object"
@@ -3431,20 +3423,14 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      }
     },
     "required": [
-     "file"
+     "file",
+     "project_id"
     ],
     "title": "Body_upload_network_api_v1_networks__post",
     "type": "object"
@@ -5378,6 +5364,18 @@
        }
       ]
      },
+     "settled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Settled At"
+     },
      "started_at": {
       "format": "date-time",
       "title": "Started At",
@@ -5480,20 +5478,14 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      }
     },
     "required": [
-     "path"
+     "path",
+     "project_id"
     ],
     "title": "NetworkRegisterRequest",
     "type": "object"
@@ -6499,11 +6491,6 @@
       "title": "Instance Visible",
       "type": "boolean"
      },
-     "is_personal": {
-      "default": false,
-      "title": "Is Personal",
-      "type": "boolean"
-     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -6775,6 +6762,29 @@
     "title": "RegisterRequest",
     "type": "object"
    },
+   "ReportCellEntry": {
+    "description": "One cell's last-known outputs, keyed by its code hash so a client can\ntell a fresh output from a stale one carried over from an earlier run.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "outputs": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Outputs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "hash",
+     "outputs"
+    ],
+    "title": "ReportCellEntry",
+    "type": "object"
+   },
    "ReportCreate": {
     "properties": {
      "markdown": {
@@ -6841,6 +6851,34 @@
      "updated_at"
     ],
     "title": "ReportListItem",
+    "type": "object"
+   },
+   "ReportOutputs": {
+    "description": "The run sidecar's full shape. ``run`` is ``None`` when no run has ever\nstarted; ``cells`` is empty the same way.",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/ReportCellEntry"
+      },
+      "title": "Cells",
+      "type": "array"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReportRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "run",
+     "cells"
+    ],
+    "title": "ReportOutputs",
     "type": "object"
    },
    "ReportRefPart": {
@@ -6913,6 +6951,87 @@
      "markdown"
     ],
     "title": "ReportResponse",
+    "type": "object"
+   },
+   "ReportRun": {
+    "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
+    "properties": {
+     "finished": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished"
+     },
+     "index": {
+      "title": "Index",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "started": {
+      "format": "date-time",
+      "title": "Started",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "running",
+       "done",
+       "error",
+       "stopped",
+       "timeout",
+       "superseded"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "state",
+     "started",
+     "finished",
+     "total",
+     "index",
+     "reason"
+    ],
+    "title": "ReportRun",
+    "type": "object"
+   },
+   "ReportRunStart": {
+    "description": "A run request body. ``upto`` is a 0-based document cell index; absent\nruns every cell.",
+    "properties": {
+     "upto": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upto"
+     }
+    },
+    "title": "ReportRunStart",
     "type": "object"
    },
    "ReportUpdate": {
@@ -7055,7 +7174,7 @@
         "type": "null"
        }
       ],
-      "description": "Snakedispatch backend that executes this run. Required when more than one backend is active.",
+      "description": "Compute backend that executes this run. Required when more than one backend is active.",
       "title": "Backend Id"
      },
      "callback_url": {
@@ -7919,7 +8038,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe backend's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -9642,7 +9761,7 @@
   },
   "/api/v1/admin/backends": {
    "get": {
-    "description": "List all registered Snakedispatch backends.",
+    "description": "List all registered compute backends.",
     "operationId": "list_backends_api_v1_admin_backends_get",
     "responses": {
      "200": {
@@ -10556,7 +10675,7 @@
   },
   "/api/v1/admin/users/{user_id}": {
    "delete": {
-    "description": "Delete a user, taking their personal project along with it.",
+    "description": "Delete a user.",
     "operationId": "delete_user_api_v1_admin_users__user_id__delete",
     "parameters": [
      {
@@ -12541,7 +12660,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries its submission, every scenario with\nthe network it produced, for the results analyst. A run not linked to\nthis session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls the backend. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries its submission, every scenario with\nthe network it produced, for the results analyst. A run not linked to\nthis session is a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {
@@ -12666,7 +12785,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404 -- both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session; a report from another project or an unknown id both\nget the same 404.",
+    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404, both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session. A report from another project or an unknown id both\nget the same 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -14109,7 +14228,7 @@
     ]
    },
    "post": {
-    "description": "Accept a network file upload and enqueue import as a background task.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
+    "description": "Accept a network file upload and enqueue import as a background task.\n\n``project_id`` must name a project the caller can edit.",
     "operationId": "upload_network_api_v1_networks__post",
     "requestBody": {
      "content": {
@@ -14151,7 +14270,7 @@
   },
   "/api/v1/networks/from-url": {
    "post": {
-    "description": "Enqueue a task to download ``url`` and import it as a network.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
+    "description": "Enqueue a task to download ``url`` and import it as a network.\n\n``project_id`` must name a project the caller can edit.",
     "operationId": "create_network_from_url_api_v1_networks_from_url_post",
     "requestBody": {
      "content": {
@@ -14193,7 +14312,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit. ``name`` labels the network; absent, the file's own name\nor its filename's stem does.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one.\n``project_id`` must name a project the caller can edit. ``name`` labels\nthe network; absent, the file's own name or its filename's stem does.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -15376,7 +15495,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead, since it cascades away with the user\nrather than being deleted on its own.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -15464,7 +15583,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
+    "description": "Update project properties. Owner (or admin) only.",
     "operationId": "update_project_endpoint_api_v1_projects__project_id__patch",
     "parameters": [
      {
@@ -16626,6 +16745,194 @@
     ]
    }
   },
+  "/api/v1/reports/{report_id}/outputs": {
+   "delete": {
+    "operationId": "delete_report_outputs_api_v1_reports__report_id__outputs_delete",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Report Outputs",
+    "tags": [
+     "reports"
+    ]
+   },
+   "get": {
+    "operationId": "get_report_outputs_api_v1_reports__report_id__outputs_get",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportOutputs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Report Outputs",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/run": {
+   "post": {
+    "operationId": "start_report_run_api_v1_reports__report_id__run_post",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportRunStart"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportRun"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Report Run",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/run/stop": {
+   "post": {
+    "operationId": "stop_report_run_api_v1_reports__report_id__run_stop_post",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportOutputs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stop Report Run",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
   "/api/v1/runs/": {
    "get": {
     "description": "List runs visible to the current user.",
@@ -16737,7 +17044,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over Snakedispatch's HTTP routes for anything else.",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {

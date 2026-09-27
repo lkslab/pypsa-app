@@ -24,8 +24,8 @@ from pathlib import Path
 import pytest
 
 from agent.admission import SandboxAdmission
-from agent.executor import SandboxBusyError
-from snakedispatch.control import APP_DIR
+from agent.executor import ExecResult, SandboxBusyError
+from runner.control import APP_DIR
 from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 
 pytestmark = [
@@ -659,3 +659,97 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
         readonly_paths=[net_dir],
     )
     assert listing.stdout.strip() == "networks"
+
+
+async def test_stream_yields_lines_then_terminal_result(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+    items = [
+        item
+        async for item in executor.stream(
+            ["/bin/sh", "-c", "echo a; echo b"], tmp_path, timeout=10, output_cap=1024
+        )
+    ]
+
+    assert items[:-1] == ["a", "b"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+    assert not result.truncated
+
+
+async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """Mirrors `LocalExecutor`'s same-shape regression test: a consumer
+    slower than the deadline must not see a command that already exited
+    reported as timed out just because the consumer's own pace ran past the
+    deadline; the already-queued EXITED event (and trailing stdout) is
+    drained instead."""
+    executor = microvm_runtime.executor_for("user-a")
+    items: list[str | ExecResult] = []
+    async for item in executor.stream(
+        ["/bin/sh", "-c", "echo a; echo b; echo c"],
+        tmp_path,
+        timeout=1,
+        output_cap=1024,
+    ):
+        items.append(item)
+        await asyncio.sleep(1.2)  # slower than the 1s deadline, on purpose
+
+    assert items[:-1] == ["a", "b", "c"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert not result.timed_out
+
+
+async def test_stream_chatty_overrunning_command_times_out_within_bound(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A command that keeps emitting output faster than `_DRAIN_TIMEOUT`
+    must not hold the drain open forever: it used to, since each event read
+    got a fresh bound instead of one absolute cutoff for the whole drain."""
+    executor = microvm_runtime.executor_for("user-a")
+    start = time.monotonic()
+    items: list[str | ExecResult] = [
+        item
+        async for item in executor.stream(
+            ["/bin/sh", "-c", "while true; do echo x; sleep 0.5; done"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
+    ]
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 30
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.timed_out
+
+
+async def test_stream_aclose_mid_stream_returns_promptly(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+    gen = executor.stream(
+        ["/bin/sh", "-c", "echo line1; sleep 30; echo line2"],
+        tmp_path,
+        timeout=20,
+        output_cap=1024,
+    )
+    first = await anext(gen)
+    assert first == "line1"
+    assert microvm_runtime.admission.active_for("user-a") == 1
+
+    start = time.monotonic()
+    await gen.aclose()
+    elapsed = time.monotonic() - start
+    assert elapsed < 15
+    # aclosing forces _stream_locked's own finally to run, which destroys the
+    # sandbox and, via the `async with ... admission.slot(...)` it unwinds
+    # through, releases the admission slot too.
+    assert microvm_runtime.admission.active_for("user-a") == 0

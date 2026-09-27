@@ -46,6 +46,7 @@ def exec_config() -> ExecConfig:
         output_cap=4096,
         default_repo_url="http://repo",
         dryrun_timeout=300,
+        report_run_timeout=600,
     )
 
 

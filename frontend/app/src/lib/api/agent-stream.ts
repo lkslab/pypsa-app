@@ -3,8 +3,8 @@
  * The server replays the whole turn buffer on every connect, so accumulated
  * state resets on open. That makes native EventSource reconnects safe.
  */
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import type {
   ChangeCardPart,
   CustomFigurePart,
@@ -16,7 +16,13 @@ import type {
 } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
-import { queryClient } from "./query-client"
+import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
+
+/** Invalidates every key in the list. Shared by the tool-effects table and
+ * the custom-figure event, so both stale caches the same way. */
+function invalidateAll(qc: QueryClient, keyList: readonly (readonly unknown[])[]) {
+  for (const key of keyList) void qc.invalidateQueries({ queryKey: key })
+}
 
 const MAX_RECONNECTS = 5
 
@@ -42,8 +48,11 @@ function friendlyError(message: string): string {
   return m
 }
 
-export function useAgentTurn(sessionId: string | null, messageId: string | null) {
-  const qc = useQueryClient()
+export function useAgentTurn(
+  sessionId: string | null,
+  messageId: string | null,
+  ctx?: ToolEffectContext,
+) {
   const [parts, setParts] = useState<MessagePart[]>([])
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
   const [usage, setUsage] = useState<AgentUsage | null>(null)
@@ -51,6 +60,16 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
   // Events land faster than a render is worth, so they fold into a ref and the
   // flush timer publishes a fresh array.
   const partsRef = useRef<MessagePart[]>([])
+  // Read inside the stream effect without tearing the connection down when a
+  // caller hands in a fresh object identity every render.
+  const ctxRef = useRef(ctx)
+  ctxRef.current = ctx
+  // Same ref pattern for the query client: read from the context provider,
+  // not the app's module-level singleton, so a test can render against its
+  // own isolated client instead of clearing the shared one between tests.
+  const qc = useQueryClient()
+  const qcRef = useRef(qc)
+  qcRef.current = qc
 
   useEffect(() => {
     if (!sessionId || !messageId) {
@@ -62,6 +81,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     setUsage(null)
     setError(null)
     setStatus("streaming")
+    // One fired set per message id, deliberately not cleared in `onopen`: a
+    // reconnect replays the whole buffer from the top, and a tool-result this
+    // client already applied the table for must not re-fire it.
+    const firedToolIds = new Set<string>()
 
     const source = new EventSource(
       `/api/v1/agent/sessions/${sessionId}/events?message=${messageId}`,
@@ -140,9 +163,18 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
     source.addEventListener("tool-result", (e) => {
       const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
       if (!data) return
-      partsRef.current = partsRef.current.map((part) =>
-        part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
-      )
+      let toolName = data.name
+      partsRef.current = partsRef.current.map((part) => {
+        if (part.type !== "tool-call" || part.id !== data.id) return part
+        toolName ??= part.name
+        return { ...part, summary: data.summary }
+      })
+      // Apply the tool-effects table once per call id: a reconnect replays the
+      // whole buffer, including tool-results this client already handled.
+      if (toolName && ctxRef.current && !firedToolIds.has(data.id)) {
+        firedToolIds.add(data.id)
+        invalidateAll(qcRef.current, toolEffectKeys(toolName, ctxRef.current))
+      }
       dirty = true
     })
     source.addEventListener("findings-updated", (e) => {
@@ -158,10 +190,9 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
         : [...partsRef.current, part]
       // An open report tab reads `keys.report`; the first finding creates
       // the row, which the sidebar and the project overview list.
-      void queryClient.invalidateQueries({ queryKey: keys.report(data.report_id) })
-      void queryClient.invalidateQueries({ queryKey: keys.reports() })
+      invalidateAll(qcRef.current, [keys.report(data.report_id), keys.reports()])
       if (data.project_id) {
-        void queryClient.invalidateQueries({ queryKey: keys.projectContents(data.project_id) })
+        invalidateAll(qcRef.current, [keys.projectContents(data.project_id)])
       }
       dirty = true
     })
@@ -172,6 +203,11 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
         ...partsRef.current,
         { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
       ]
+      // A change card means the turn touched the tree through something other
+      // than write_file/edit_file (run_shell, run_python, …), so the workdir
+      // view is stale too.
+      const projectId = ctxRef.current?.projectId
+      if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
     source.addEventListener("figure", (e) => {
@@ -216,12 +252,10 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       // `projectFigures` (the picker's list) is a separate key and gets its
       // own invalidation, since a new or regenerated bundle changes what that
       // list shows.
-      void queryClient.invalidateQueries({
-        queryKey: keys.projectFigure(data.project_id, data.figure_id),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: keys.projectFigures(data.project_id),
-      })
+      invalidateAll(qcRef.current, [
+        keys.projectFigure(data.project_id, data.figure_id),
+        keys.projectFigures(data.project_id),
+      ])
       dirty = true
     })
     source.addEventListener("usage", (e) => {
@@ -275,7 +309,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
         "title",
       )
       if (!data) return
-      applyGeneratedTitles(qc, {
+      applyGeneratedTitles(qcRef.current, {
         sessionId,
         sessionTitle: data.session_title,
         projectName: data.project_name,
@@ -288,7 +322,7 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       clearInterval(flushTimer)
       source.close()
     }
-  }, [qc, sessionId, messageId])
+  }, [sessionId, messageId])
 
   return { parts, status, usage, error }
 }

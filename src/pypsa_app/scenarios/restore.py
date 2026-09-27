@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
     Report,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
 from pypsa_app.backend.services.projects.workdir import app_dir, ensure_app_dir
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.services.record import record_size
@@ -89,11 +89,10 @@ def restore_scenario(
 
     existing = db.get(Project, project_data["id"])
     if existing is not None:
-        delete_project_cascade(existing, db, registry, allow_personal=True)
+        delete_project_cascade_sync(existing, db, registry)
 
     project = Project(**project_data)
     project.path = None
-    project.is_personal = False
     project.instance_visible = False
     project.workflow_sha = None
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))

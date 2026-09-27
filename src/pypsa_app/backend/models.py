@@ -56,7 +56,7 @@ backend_allowlist = Table(
     Column(
         "backend_id",
         Uuid,
-        ForeignKey("snakedispatch_backends.id", ondelete="CASCADE"),
+        ForeignKey("compute_backends.id", ondelete="CASCADE"),
         primary_key=True,
     ),
 )
@@ -65,26 +65,24 @@ backend_allowlist = Table(
 class BackendType(enum.StrEnum):
     """A compute backend's dispatch kind, deciding which adapter runs it.
 
-    LOCAL is the single in-process sentinel row. LAUNCHER speaks the
-    Snakedispatch HTTP launcher. SLURM_SSH is accepted by the backends file
-    and synced like any other type, but `compute_backend_for` refuses to
-    dispatch it (#120 wires the adapter).
+    LOCAL is the single in-process sentinel row, running the worker's own
+    `RUN_RUNTIME`. SLURM_SSH is a cluster reached over SSH, declared in the
+    backends file.
     """
 
     LOCAL = "local"
-    LAUNCHER = "launcher"
     SLURM_SSH = "slurm-ssh"
 
 
-class SnakedispatchBackend(Base):
-    """A registered Snakedispatch execution backend.
+class ComputeBackendRow(Base):
+    """A registered compute backend (`local` or `slurm-ssh`).
 
     A backend with no ``allowlist_users`` rows is open to every active
     member; one or more rows restrict it to admins plus the listed users
     (see ``services/runs/dispatch.get_user_backends``).
     """
 
-    __tablename__ = "snakedispatch_backends"
+    __tablename__ = "compute_backends"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
@@ -92,9 +90,6 @@ class SnakedispatchBackend(Base):
     # BackendType member needs no type migration. The vocabulary itself is
     # BackendType, which sync_backends coerces every spec through.
     type: Mapped[BackendType] = mapped_column(String(32))
-    # Null for every non-launcher type. Only a launcher backend is reached
-    # over HTTP at a URL.
-    url: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
@@ -287,11 +282,6 @@ class Project(Base):
     # VIEWER access.
     instance_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False, index=True
-    )
-    # The one project every user gets for free, created alongside the account.
-    # It cannot be deleted directly, it only cascades away with the user.
-    is_personal: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
     )
     # True while `name` is still the app-assigned placeholder, cleared once a
     # user rename or the auto-naming turn writes one.
@@ -544,7 +534,10 @@ class AgentMonitor(Base):
 
     Evaluated by the reconcile tick rather than a dedicated polling loop.
     Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
-    that actually carries the outcome to the model stamps ``delivered_at``.
+    that actually carries the outcome to the model stamps ``delivered_at``
+    plus ``delivered_message_id`` (that turn's event message). A monitor is
+    "pending" while settled (fired or expired) but ``delivered_message_id``
+    is still null -- cleared monitors are never pending.
     """
 
     __tablename__ = "agent_monitors"
@@ -574,12 +567,20 @@ class AgentMonitor(Base):
     )
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # The resume turn's event message this monitor's outcome was carried
+    # into, set in the same commit that writes that row. No FK (would be
+    # circular between agent_monitors and agent_messages in the squashed
+    # migration, same as AgentSession.parent_message_id), so the delete
+    # cascade is service-owned.
+    delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        index=True, default=None
+    )
 
 
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
-    The launcher's job state and Prefect's StateType each collapse onto these
+    The backend's job state and Prefect's StateType each collapse onto these
     six members through the mapping tables in ``services/runs/status.py``,
     rather than the app tracking either vocabulary's finer-grained states.
     """
@@ -609,11 +610,11 @@ class RunJobCache(enum.StrEnum):
 
 
 class RunJob(Base):
-    """One Snakemake job within a run, projected from the launcher's event stream.
+    """One Snakemake job within a run, projected from the backend's event stream.
 
     Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
     ``services/runs/record.py``'s ``apply_events``, which upserts them as the
-    run's event stream is tailed rather than the launcher or plugin writing
+    run's event stream is tailed rather than the backend or plugin writing
     them directly.
     """
 
@@ -660,9 +661,9 @@ class RunJob(Base):
 class Run(Base):
     """Persists run metadata for statistics.
 
-    Job metadata is projected from the launcher's event stream onto
+    Job metadata is projected from the backend's event stream onto
     ``run_jobs`` rows (``services/runs/record.py``) and survives after the
-    launcher itself garbage collects the job.
+    backend itself garbage collects the job.
     """
 
     __tablename__ = "runs"
@@ -673,10 +674,10 @@ class Run(Base):
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("snakedispatch_backends.id", ondelete="SET NULL"),
+        ForeignKey("compute_backends.id", ondelete="SET NULL"),
         index=True,
     )
-    backend: Mapped["SnakedispatchBackend | None"] = relationship(
+    backend: Mapped["ComputeBackendRow | None"] = relationship(
         foreign_keys=[backend_id]
     )
     # Every run lives in a project, so this cascades with it rather than
@@ -721,7 +722,7 @@ class Run(Base):
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
 
-    # Job metadata (synced from Snakedispatch)
+    # Job metadata (synced from the backend)
     git_sha: Mapped[str | None] = mapped_column(String(40))
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
@@ -742,7 +743,7 @@ class Run(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
-    # The workflow's DAG, projected from the launcher's `rulegraph` event.
+    # The workflow's DAG, projected from the backend's `rulegraph` event.
     rulegraph: Mapped[Any | None] = mapped_column(JSON)
     # The workflow-level failure message (a `error` event's `exception` or
     # `message`), distinct from a single job's own `error_message`.

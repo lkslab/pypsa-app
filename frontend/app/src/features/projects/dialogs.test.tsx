@@ -10,6 +10,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
 import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -122,33 +123,22 @@ describe("EditProjectDialog", () => {
     selectSpy.mockRestore()
   })
 
-  it("disables rename for a personal project", async () => {
+  it("enables rename for an owner and sends the new name", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, {
-      ...PROJECT,
-      effective_role: "owner",
-      is_personal: true,
-    })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
-
-    expect(await screen.findByLabelText("Name")).toBeDisabled()
-  })
-
-  it("saves a personal project without name, since the backend 409s any name on one", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, is_personal: true })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
 
-    await screen.findByLabelText("Name")
-    await userEvent.type(screen.getByLabelText("Description"), "notes")
+    const input = await screen.findByLabelText("Name")
+    expect(input).toBeEnabled()
+    await userEvent.clear(input)
+    await userEvent.type(input, "  Nordics 2040  ")
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toEqual({ description: "notes", instance_visible: false })
+      expect(patch?.body).toMatchObject({ name: "Nordics 2040" })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
@@ -156,19 +146,22 @@ describe("EditProjectDialog", () => {
 
 const HOME = "/home/ada"
 
+// A create/register response routed with an explicit status regardless, since
+// the harness's own schema check on "/api/v1/projects/" would check the GET
+// (list) shape rather than this one, `satisfies` is what keeps this fixture
+// itself honest instead.
 const PROJECT = {
   id: PROJECT_ID,
   name: "wf",
   description: null,
   effective_role: "owner" as const,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-}
+} satisfies components["schemas"]["ProjectResponse"]
 
 /** A local-mode app with a browsable home directory holding one checkout. */
 const localSetup = (): FetchStub => {
@@ -208,7 +201,7 @@ describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    http.route(`/api/v1/projects/register`, PROJECT, 201)
+    http.route(`/api/v1/projects/register`, PROJECT)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))

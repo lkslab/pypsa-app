@@ -52,6 +52,10 @@ from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.report_runs import (
+    ReportRunRegistry,
+    mark_orphaned_report_runs,
+)
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     sync_backends,
@@ -63,10 +67,7 @@ from pypsa_app.backend.services.runs.backends_file import (
     load_backends_file,
 )
 from pypsa_app.backend.services.runs.limits import ensure_run_limits
-from pypsa_app.backend.services.runs.spawners import (
-    verify_agent_runtime,
-    verify_launcher_runtimes,
-)
+from pypsa_app.backend.services.runs.spawners import verify_agent_runtime
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -154,28 +155,34 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
     Local mode registers its sentinel ahead of the file-configured backends.
-    Server mode registers the file's entries alone. A `BackendsFileError` (a
-    malformed backends file, or an explicitly configured one that does not
-    exist) propagates and fails boot, the same treatment a bad setting gets
-    elsewhere. A server deployment with an empty file still syncs, so stale
-    rows deactivate instead of lingering active.
+    Server mode registers the same sentinel ahead of the file's entries
+    whenever a run runtime is configured (`run_runtime != "disabled"`, the
+    worker then executing those runs directly on its own host, no separate
+    service needed), and the file's entries alone otherwise. A
+    `BackendsFileError` (a malformed backends file, or an explicitly
+    configured one that does not exist) propagates and fails boot, the same
+    treatment a bad setting gets elsewhere. A server deployment with an
+    empty file and no run runtime still syncs, so stale rows deactivate
+    instead of lingering active. Turning the run runtime off retires the
+    sentinel row the same way.
     """
     if settings.backends_file and not settings.backends_file_path.exists():
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
         raise BackendsFileError(msg)
     file_specs = load_backends_file(settings.backends_file_path)
 
-    specs: Sequence[BackendSpec]
+    specs: Sequence[BackendSpec] = file_specs
     if settings.is_local:
         # Server mode never serves flows from the API process. The worker
         # container does (python -m pypsa_app.worker).
         app.state.local_prefect.start()
         specs = [LocalBackendSpec(), *file_specs]
         logger.info("Local runs enabled, executing as Prefect flows")
-    else:
-        specs = file_specs
-        if not specs:
-            logger.info("No compute backends configured")
+    elif settings.run_runtime != "disabled":
+        specs = [LocalBackendSpec(), *file_specs]
+        logger.info("Server-mode local runs enabled, executing on the worker's host")
+    if not specs:
+        logger.info("No compute backends configured")
 
     # Backends must exist in the DB before the registry can map ids.
     db = new_session()
@@ -183,8 +190,6 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         app.state.backend_registry.load(sync_backends(db, specs))
     finally:
         db.close()
-    # The startup health probe itself runs later, in `verify_launcher_runtimes`
-    # (it also enforces RUN_VM_SLOTS), so backends are probed once, not twice.
 
 
 def _make_lifespan(
@@ -225,6 +230,10 @@ def _make_lifespan(
         if healed:
             logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
 
+        healed_reports = mark_orphaned_report_runs()
+        if healed_reports:
+            logger.info("Healed %d orphaned report run(s) to error", healed_reports)
+
         if settings.is_local:
             # The in-process agent signs its own turn tokens, so mint a secret
             # for this process rather than sharing one across containers.
@@ -251,14 +260,6 @@ def _make_lifespan(
         # agent only warns; see services/runs/spawners.py), the same RuntimeError
         # idiom the rate-limit storage check above already uses.
         await verify_agent_runtime(settings)
-
-        # Refuses to boot when a compute backend's own reported capacity
-        # cannot honor RUN_VM_SLOTS (see services/runs/spawners.py). An
-        # unreachable backend only warns, the same RuntimeError idiom as
-        # the check above.
-        await asyncio.to_thread(
-            verify_launcher_runtimes, settings, app.state.backend_registry
-        )
 
         # One tick loop in both modes, always started. Assistant monitors
         # (a workflow clone, not only a run) settle through it, so a
@@ -390,7 +391,6 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
         report = await check_health(
             settings,
             local_prefect=request.app.state.local_prefect,
-            backend_registry=request.app.state.backend_registry,
         )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
@@ -454,6 +454,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turns = TurnRegistry()
+    app.state.report_runs = ReportRunRegistry()
     app.state.local_prefect = LocalPrefect()
 
     init_error_tracking(settings)

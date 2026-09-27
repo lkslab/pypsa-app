@@ -30,6 +30,7 @@ async def deps():
                 output_cap=4096,
                 default_repo_url="x",
                 dryrun_timeout=300,
+                report_run_timeout=600,
             ),
             project=ProjectDirInfo(
                 project_id=PROJECT_ID,

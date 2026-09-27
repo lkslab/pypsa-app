@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * List Backends
-         * @description List all registered Snakedispatch backends.
+         * @description List all registered compute backends.
          */
         get: operations["list_backends_api_v1_admin_backends_get"];
         put?: never;
@@ -330,7 +330,7 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description Delete a user, taking their personal project along with it.
+         * @description Delete a user.
          */
         delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
         options?: never;
@@ -1060,7 +1060,7 @@ export interface paths {
          * @description Status of a run linked to this turn's session, read from the DB.
          *
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so the status never calls snakedispatch. A failed run carries its
+         *     net), so the status never calls the backend. A failed run carries its
          *     log tail, the same lines the resume message shows, for the
          *     diagnostician; a bundle run carries its submission, every scenario with
          *     the network it produced, for the results analyst. A run not linked to
@@ -1087,14 +1087,14 @@ export interface paths {
         put?: never;
         /**
          * Create Session
-         * @description Create a session in ``body.project_id``, the caller's personal project
-         *     when omitted. Either way requires EDITOR there, a viewer of an explicit
-         *     project gets 403, a stranger's project id gets 404 -- both before
+         * @description Create a session in ``body.project_id``, which requires EDITOR there.
+         *
+         *     A viewer of it gets 403, a stranger's project id gets 404, both before
          *     ``body.report_id`` is looked at, so a viewer never learns whether a
          *     report id is valid.
          *
          *     A set ``report_id`` is validated against the resolved project and bound
-         *     to the new session; a report from another project or an unknown id both
+         *     to the new session. A report from another project or an unknown id both
          *     get the same 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
@@ -1645,8 +1645,7 @@ export interface paths {
          * Upload Network
          * @description Accept a network file upload and enqueue import as a background task.
          *
-         *     Lands in the caller's personal project unless ``project_id`` names another
-         *     one the caller can edit.
+         *     ``project_id`` must name a project the caller can edit.
          */
         post: operations["upload_network_api_v1_networks__post"];
         delete?: never;
@@ -1668,8 +1667,7 @@ export interface paths {
          * Create Network From Url
          * @description Enqueue a task to download ``url`` and import it as a network.
          *
-         *     Lands in the caller's personal project unless ``project_id`` names another
-         *     one the caller can edit.
+         *     ``project_id`` must name a project the caller can edit.
          */
         post: operations["create_network_from_url_api_v1_networks_from_url_post"];
         delete?: never;
@@ -1692,10 +1690,9 @@ export interface paths {
          * @description Adopt a network file on this machine, reading it where it lies.
          *
          *     Registering a path already known re-reads the file onto its existing row,
-         *     so the same call both adds a network and picks up an edit to one. Lands in
-         *     the caller's personal project unless ``project_id`` names another one the
-         *     caller can edit. ``name`` labels the network; absent, the file's own name
-         *     or its filename's stem does.
+         *     so the same call both adds a network and picks up an edit to one.
+         *     ``project_id`` must name a project the caller can edit. ``name`` labels
+         *     the network; absent, the file's own name or its filename's stem does.
          */
         post: operations["register_network_api_v1_networks_register_post"];
         delete?: never;
@@ -2067,9 +2064,7 @@ export interface paths {
          * @description Delete a project and everything in it.
          *
          *     A registered project's directory is the user's, so deleting one only
-         *     forgets it, the rows go and nothing inside the directory is touched. A
-         *     personal project refuses instead, since it cascades away with the user
-         *     rather than being deleted on its own.
+         *     forgets it, the rows go and nothing inside the directory is touched.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -2077,9 +2072,6 @@ export interface paths {
         /**
          * Update Project Endpoint
          * @description Update project properties. Owner (or admin) only.
-         *
-         *     A personal project's name cannot be changed, only its description and
-         *     instance_visible.
          */
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
@@ -2424,6 +2416,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/{report_id}/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report Outputs */
+        get: operations["get_report_outputs_api_v1_reports__report_id__outputs_get"];
+        put?: never;
+        post?: never;
+        /** Delete Report Outputs */
+        delete: operations["delete_report_outputs_api_v1_reports__report_id__outputs_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Report Run */
+        post: operations["start_report_run_api_v1_reports__report_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/run/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Report Run */
+        post: operations["stop_report_run_api_v1_reports__report_id__run_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/": {
         parameters: {
             query?: never;
@@ -2445,7 +2489,7 @@ export interface paths {
          *     pinned workflow, a registered one the user's own checkout in place. One
          *     creation path for every backend: every run is the same Prefect flow
          *     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-         *     in-process for local, over Snakedispatch's HTTP routes for anything else.
+         *     in-process for local, over SSH for slurm-ssh.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -2836,8 +2880,6 @@ export interface components {
             id: string;
             /** Instance Visible */
             instance_visible: boolean;
-            /** Is Personal */
-            is_personal: boolean;
             /** Member Count */
             member_count: number;
             /** Name */
@@ -3724,6 +3766,8 @@ export interface components {
             /** Exit Code */
             exit_code?: number | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
+            /** Failed Jobs */
+            failed_jobs?: components["schemas"]["RunJobFailure"][];
             /** Failed Scenarios */
             failed_scenarios?: string[];
             /** Jobs Finished */
@@ -3794,7 +3838,7 @@ export interface components {
         };
         /**
          * AgentSessionCreate
-         * @description A null ``project_id`` lands the session in the caller's personal project.
+         * @description A session always names its project explicitly.
          *
          *     ``study_type`` is the landing tile the chat was opened from, validated
          *     against the registry (`is_known_study_type`) and fixed for the session's
@@ -3813,8 +3857,11 @@ export interface components {
              * @default New session
              */
             name: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Report Id */
             report_id?: string | null;
             /** Study Type */
@@ -3842,6 +3889,8 @@ export interface components {
             id: string;
             /** Instructions */
             instructions?: string | null;
+            /** Live Message Id */
+            live_message_id?: string | null;
             /** Model */
             model: string | null;
             /** Monitors */
@@ -4064,7 +4113,7 @@ export interface components {
         };
         /**
          * BackendPublicResponse
-         * @description Backend info visible to regular users (no internal URL).
+         * @description Backend info visible to regular users.
          */
         BackendPublicResponse: {
             /**
@@ -4100,8 +4149,6 @@ export interface components {
             name: string;
             /** Updated At */
             updated_at?: string | null;
-            /** Url */
-            url: string | null;
         };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {
@@ -4117,8 +4164,11 @@ export interface components {
         };
         /** Body_create_network_from_url_api_v1_networks_from_url_post */
         Body_create_network_from_url_api_v1_networks_from_url_post: {
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /**
              * Url
              * Format: uri
@@ -4146,8 +4196,11 @@ export interface components {
         Body_upload_network_api_v1_networks__post: {
             /** File */
             file: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /** Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post */
         Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post: {
@@ -4794,6 +4847,8 @@ export interface components {
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
+            /** Settled At */
+            settled_at?: string | null;
             /**
              * Started At
              * Format: date-time
@@ -4839,8 +4894,11 @@ export interface components {
             name?: string | null;
             /** Path */
             path: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * NetworkResponse
@@ -5258,11 +5316,6 @@ export interface components {
              * @default false
              */
             instance_visible: boolean;
-            /**
-             * Is Personal
-             * @default false
-             */
-            is_personal: boolean;
             /** Name */
             name: string;
             /**
@@ -5382,6 +5435,19 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * ReportCellEntry
+         * @description One cell's last-known outputs, keyed by its code hash so a client can
+         *     tell a fresh output from a stale one carried over from an earlier run.
+         */
+        ReportCellEntry: {
+            /** Hash */
+            hash: string;
+            /** Outputs */
+            outputs: {
+                [key: string]: unknown;
+            }[];
+        };
         /** ReportCreate */
         ReportCreate: {
             /**
@@ -5422,6 +5488,16 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * ReportOutputs
+         * @description The run sidecar's full shape. ``run`` is ``None`` when no run has ever
+         *     started; ``cells`` is empty the same way.
+         */
+        ReportOutputs: {
+            /** Cells */
+            cells: components["schemas"]["ReportCellEntry"][];
+            run: components["schemas"]["ReportRun"] | null;
         };
         /**
          * ReportRefPart
@@ -5469,6 +5545,39 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * ReportRun
+         * @description One run's own progress/outcome, the sidecar's ``run`` key.
+         */
+        ReportRun: {
+            /** Finished */
+            finished: string | null;
+            /** Index */
+            index: number;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Started
+             * Format: date-time
+             */
+            started: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "done" | "error" | "stopped" | "timeout" | "superseded";
+            /** Total */
+            total: number;
+        };
+        /**
+         * ReportRunStart
+         * @description A run request body. ``upto`` is a 0-based document cell index; absent
+         *     runs every cell.
+         */
+        ReportRunStart: {
+            /** Upto */
+            upto?: number | null;
         };
         /**
          * ReportUpdate
@@ -5521,7 +5630,7 @@ export interface components {
         RunCreate: {
             /**
              * Backend Id
-             * @description Snakedispatch backend that executes this run. Required when more than one backend is active.
+             * @description Compute backend that executes this run. Required when more than one backend is active.
              */
             backend_id?: string | null;
             /**
@@ -5800,7 +5909,7 @@ export interface components {
          * RunStatus
          * @description Coarse run status, shared by every execution backend.
          *
-         *     The launcher's job state and Prefect's StateType each collapse onto these
+         *     The backend's job state and Prefect's StateType each collapse onto these
          *     six members through the mapping tables in ``services/runs/status.py``,
          *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
@@ -10791,6 +10900,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_outputs_api_v1_reports__report_id__outputs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOutputs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_report_outputs_api_v1_reports__report_id__outputs_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_report_run_api_v1_reports__report_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRunStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_report_run_api_v1_reports__report_id__run_stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOutputs"];
                 };
             };
             /** @description Validation Error */

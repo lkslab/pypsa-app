@@ -162,7 +162,6 @@ export default function ProjectsListPage() {
                   <div className="truncate font-mono text-xs text-muted-foreground">{p.path}</div>
                 )}
               </div>
-              {p.is_personal && <Badge variant="outline">Personal</Badge>}
               {/* Registered directories can be moved or removed outside the app. */}
               {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
             </div>
@@ -189,16 +188,13 @@ export default function ProjectsListPage() {
                       <Pencil className="size-4" />
                       Settings
                     </DropdownMenuItem>
-                    {/* A personal project is the account's own and cannot be deleted. */}
-                    {!p.is_personal && (
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
-                      >
-                        <Trash2 className="size-4" />
-                        Delete
-                      </DropdownMenuItem>
-                    )}
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
                   </>
                 )}
               </DropdownMenuContent>

@@ -79,8 +79,7 @@ class NetworkRegisterRequest(BaseModel):
     """A network file on this machine to adopt by path. Local mode only."""
 
     path: str
-    # Absent means the caller's personal project.
-    project_id: UUID | None = None
+    project_id: UUID
     # The row's display name. Absent: the file's own name, else the filename's
     # stem; on a re-registration the row keeps the name it has.
     name: str | None = Field(default=None, min_length=1, max_length=255)

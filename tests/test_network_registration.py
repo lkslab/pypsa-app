@@ -21,10 +21,15 @@ from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.networks.registration import register_network_path
-from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.networks import registration as registration_module
+from pypsa_app.backend.services.networks.registration import (
+    register_network_path,
+    register_single_file,
+)
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.record import build_network
 from pypsa_app.backend.settings import settings
+from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -73,8 +78,9 @@ def system_user(db: Session) -> User:
     return db.scalar(select(User).where(User.username == "system"))
 
 
-def personal_project(db: Session, user: User):
-    return ensure_personal_project(db, user)
+def _project(db: Session) -> Project:
+    """A project the "system" caller can edit, for the route-level tests."""
+    return add_project(db, system_user(db))
 
 
 # --- registering a file ---------------------------------------------------
@@ -83,7 +89,12 @@ def personal_project(db: Session, user: User):
 def test_register_converts_the_file_into_a_record(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
-    res = TestClient(app).post("/networks/register", json={"path": str(source_nc)})
+    project = _project(db)
+
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 201, res.text
     body = res.json()
@@ -96,23 +107,22 @@ def test_register_converts_the_file_into_a_record(
     assert Path(row.record_path).is_relative_to(settings.networks_path)
 
 
-def test_registering_without_project_id_lands_in_the_personal_project(
-    app: FastAPI, source_nc: Path, db: Session
-) -> None:
+def test_registering_without_project_id_is_422(app: FastAPI, source_nc: Path) -> None:
     res = TestClient(app).post("/networks/register", json={"path": str(source_nc)})
 
-    assert res.status_code == 201, res.text
-    row = row_of(db, res.json()["id"])
-    project = db.get(Project, row.project_id)
-    assert project.is_personal is True
+    assert res.status_code == 422
 
 
 def test_register_leaves_the_users_file_untouched(
-    app: FastAPI, source_nc: Path
+    app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     before = source_nc.stat().st_mtime_ns
 
-    TestClient(app).post("/networks/register", json={"path": str(source_nc)})
+    TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert source_nc.stat().st_mtime_ns == before
 
@@ -120,6 +130,7 @@ def test_register_leaves_the_users_file_untouched(
 def test_registering_an_xlsx_file_works_the_same(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
+    project = _project(db)
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
     n.add("Bus", "b0")
@@ -127,7 +138,10 @@ def test_registering_an_xlsx_file_works_the_same(
     source.parent.mkdir(parents=True, exist_ok=True)
     n.export_to_excel(source)
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 201, res.text
     assert res.json()["components_count"]["Bus"] == 1
@@ -198,12 +212,19 @@ def test_a_blank_name_is_refused(app: FastAPI, source_nc: Path) -> None:
 def test_reregistering_a_changed_file_refreshes_the_same_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
-    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    first = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    ).json()
     superseded = row_of(db, first["id"]).record_path
     write_nc(source_nc, buses=3)
 
-    res = client.post("/networks/register", json={"path": str(source_nc)})
+    res = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 201, res.text
     body = res.json()
@@ -221,10 +242,17 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
 def test_reregistering_an_unchanged_file_returns_the_same_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
-    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    first = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    ).json()
 
-    res = client.post("/networks/register", json={"path": str(source_nc)})
+    res = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert res.json()["id"] == first["id"]
     assert len(db.scalars(select(Network)).all()) == 1
@@ -234,12 +262,19 @@ def test_two_files_with_identical_contents_are_two_networks(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     """Rows are keyed by where the file lives, not by what is in it."""
+    project = _project(db)
     first_nc = write_nc(tmp_path / "nets" / "first.nc")
     second_nc = write_nc(tmp_path / "nets" / "second.nc")
     client = TestClient(app)
 
-    first = client.post("/networks/register", json={"path": str(first_nc)})
-    second = client.post("/networks/register", json={"path": str(second_nc)})
+    first = client.post(
+        "/networks/register",
+        json={"path": str(first_nc), "project_id": str(project.id)},
+    )
+    second = client.post(
+        "/networks/register",
+        json={"path": str(second_nc), "project_id": str(project.id)},
+    )
 
     assert first.json()["id"] != second.json()["id"]
     assert len(db.scalars(select(Network)).all()) == 2
@@ -249,11 +284,15 @@ def test_registering_an_unreadable_file_is_refused(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     """A picker can hand us any .nc-named file, including one that is not one."""
+    project = _project(db)
     garbage = tmp_path / "nets" / "garbage.nc"
     garbage.parent.mkdir(parents=True, exist_ok=True)
     garbage.write_bytes(b"definitely not netCDF")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(garbage)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(garbage), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422, res.text
     assert "garbage.nc could not be read as a network" in res.json()["detail"]
@@ -288,9 +327,13 @@ def test_an_uppercase_suffix_registers_fine(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     """pypsa picks its reader by literal suffix; the app lowers it on the way in."""
+    project = _project(db)
     source = write_nc(tmp_path / "nets" / "STUDY.NC")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 201, res.text
     assert res.json()["filename"] == "STUDY.NC"
@@ -300,9 +343,13 @@ def test_a_name_shared_across_types_registers_with_the_bus_kept(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     """pypsa-eur's shape: the record renames the load, never the bus."""
+    project = _project(db)
     source = write_clashing_nc(tmp_path / "nets" / "toy.nc")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 201, res.text
     back = build_network(Path(row_of(db, res.json()["id"]).record_path))
@@ -315,10 +362,14 @@ def test_a_name_shared_across_types_registers_with_the_bus_kept(
 def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
     app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = _project(db)
     source = write_nc(tmp_path / "nets" / "toy.nc")
     break_conversion(monkeypatch)
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(source), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422, res.text
     # The record layer's own reason, prefixed by the file, never a bare "unreadable".
@@ -338,7 +389,7 @@ def test_the_service_refuses_an_unconvertible_file_too(
 
     user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, source, user, personal_project(db, user))
+        register_network_path(db, source, user, _project(db))
 
     assert excinfo.value.status_code == 422
 
@@ -346,12 +397,19 @@ def test_the_service_refuses_an_unconvertible_file_too(
 def test_a_file_that_stops_converting_is_refused_on_refresh(
     app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
-    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    first = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    ).json()
     record_path = row_of(db, first["id"]).record_path
     break_conversion(monkeypatch)
 
-    res = client.post("/networks/register", json={"path": str(source_nc)})
+    res = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422, res.text
     db.expire_all()
@@ -363,8 +421,12 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
     app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The refresh writes before it reads metadata, so it owns that directory."""
+    project = _project(db)
     client = TestClient(app)
-    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    first = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    ).json()
     record_path = row_of(db, first["id"]).record_path
 
     def _boom(*_args: object, **_kwargs: object) -> None:
@@ -377,7 +439,7 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
 
     user = system_user(db)
     with pytest.raises(ValueError, match="metadata parse failed"):
-        register_network_path(db, source_nc, user, personal_project(db, user))
+        register_network_path(db, source_nc, user, project)
 
     db.expire_all()
     assert row_of(db, first["id"]).record_path == record_path
@@ -389,12 +451,19 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
 def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
-    first = client.post("/networks/register", json={"path": str(source_nc)}).json()
+    first = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    ).json()
     record_path = row_of(db, first["id"]).record_path
     source_nc.write_bytes(b"truncated mid-write")
 
-    res = client.post("/networks/register", json={"path": str(source_nc)})
+    res = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422, res.text
     # The row keeps the record it had rather than half of the new file's.
@@ -406,9 +475,11 @@ def test_a_registered_file_that_turns_to_garbage_is_refused_on_refresh(
 def test_deleting_a_registered_network_leaves_the_file_alone(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
     network_id = client.post(
-        "/networks/register", json={"path": str(source_nc)}
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
     ).json()["id"]
 
     res = client.delete(f"/networks/{network_id}")
@@ -423,9 +494,11 @@ def test_record_missing_flips_once_the_record_is_gone(
 ) -> None:
     import shutil
 
+    project = _project(db)
     client = TestClient(app)
     network_id = client.post(
-        "/networks/register", json={"path": str(source_nc)}
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
     ).json()["id"]
 
     shutil.rmtree(row_of(db, network_id).record_path)
@@ -433,37 +506,55 @@ def test_record_missing_flips_once_the_record_is_gone(
     assert client.get(f"/networks/{network_id}").json()["record_missing"] is True
 
 
-def test_registering_a_missing_file_is_a_404(app: FastAPI, tmp_path: Path) -> None:
+def test_registering_a_missing_file_is_a_404(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    project = _project(db)
     res = TestClient(app).post(
-        "/networks/register", json={"path": str(tmp_path / "gone.nc")}
+        "/networks/register",
+        json={"path": str(tmp_path / "gone.nc"), "project_id": str(project.id)},
     )
 
     assert res.status_code == 404
 
 
 def test_registering_a_file_of_another_type_is_refused(
-    app: FastAPI, tmp_path: Path
+    app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
+    project = _project(db)
     other = tmp_path / "notes.txt"
     other.write_text("x")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(other)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(other), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422
     assert ".nc" in res.json()["detail"]
 
 
-def test_registering_a_directory_is_refused(app: FastAPI, tmp_path: Path) -> None:
+def test_registering_a_directory_is_refused(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    project = _project(db)
     directory = tmp_path / "results.nc"
     directory.mkdir()
 
-    res = TestClient(app).post("/networks/register", json={"path": str(directory)})
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": str(directory), "project_id": str(project.id)},
+    )
 
     assert res.status_code == 404
 
 
-def test_registering_a_relative_path_is_refused(app: FastAPI) -> None:
-    res = TestClient(app).post("/networks/register", json={"path": "study.nc"})
+def test_registering_a_relative_path_is_refused(app: FastAPI, db: Session) -> None:
+    project = _project(db)
+    res = TestClient(app).post(
+        "/networks/register",
+        json={"path": "study.nc", "project_id": str(project.id)},
+    )
 
     assert res.status_code == 422
     assert "absolute" in res.json()["detail"]
@@ -473,12 +564,14 @@ def test_registering_a_relative_path_is_refused(app: FastAPI) -> None:
 
 
 def test_component_data_reads_a_registered_network(
-    app: FastAPI, source_nc: Path
+    app: FastAPI, source_nc: Path, db: Session
 ) -> None:
     """Registration is pointless if every later read is refused as traversal."""
+    project = _project(db)
     client = TestClient(app)
     network_id = client.post(
-        "/networks/register", json={"path": str(source_nc)}
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
     ).json()["id"]
 
     res = client.get(f"/networks/{network_id}/components/Bus")
@@ -494,7 +587,7 @@ def test_register_network_path_returns_the_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
     user = system_user(db)
-    network = register_network_path(db, source_nc, user, personal_project(db, user))
+    network = register_network_path(db, source_nc, user, _project(db))
 
     assert network.source_path == str(source_nc)
     assert Path(network.record_path).is_dir()
@@ -505,6 +598,89 @@ def test_register_network_path_refuses_a_relative_path(
 ) -> None:
     user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, Path("study.nc"), user, personal_project(db, user))
+        register_network_path(db, Path("study.nc"), user, _project(db))
 
     assert excinfo.value.status_code == 422
+
+
+def test_register_single_file_creates_a_stem_named_project(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    user = system_user(db)
+
+    network = register_single_file(db, source_nc, user)
+
+    assert network.source_path == str(source_nc)
+    project = db.get(Project, network.project_id)
+    assert project.name == source_nc.stem
+
+
+def test_register_single_file_reuses_the_same_project_and_row(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    user = system_user(db)
+
+    first = register_single_file(db, source_nc, user)
+    second = register_single_file(db, source_nc, user)
+
+    assert second.id == first.id
+    assert second.project_id == first.project_id
+    assert len(db.scalars(select(Network)).all()) == 1
+    assert (
+        len(db.scalars(select(Project).where(Project.name == source_nc.stem)).all())
+        == 1
+    )
+
+
+def test_register_single_file_refuses_a_missing_file_without_creating_a_project(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    user = system_user(db)
+    gone = tmp_path / "gone.nc"
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, gone, user)
+
+    assert not db.scalars(select(Project).where(Project.name == gone.stem)).all()
+
+
+def test_register_single_file_failure_leaves_no_project_behind(
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable file only fails once its stem project already exists."""
+    user = system_user(db)
+    garbage = tmp_path / "garbage.nc"
+    garbage.write_bytes(b"definitely not netCDF")
+
+    created: list[Project] = []
+    original_create_project = registration_module.create_project
+
+    def _spy_create_project(*args: object, **kwargs: object) -> Project:
+        project = original_create_project(*args, **kwargs)  # type: ignore[arg-type]
+        created.append(project)
+        return project
+
+    monkeypatch.setattr(registration_module, "create_project", _spy_create_project)
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, garbage, user)
+
+    assert not db.scalars(select(Project).where(Project.name == garbage.stem)).all()
+    assert not db.scalars(select(Network)).all()
+    assert len(created) == 1
+    assert not project_dir(created[0]).exists()
+
+
+def test_register_single_file_failure_on_reuse_keeps_the_existing_project(
+    app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reuse path must never delete a project it did not create."""
+    user = system_user(db)
+    network = register_single_file(db, source_nc, user)
+    project_id = network.project_id
+    break_conversion(monkeypatch)
+
+    with pytest.raises(RegistrationError):
+        register_single_file(db, source_nc, user)
+
+    assert db.get(Project, project_id) is not None

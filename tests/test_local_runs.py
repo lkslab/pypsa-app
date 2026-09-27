@@ -3,7 +3,7 @@
 `LocalComputeBackend` (`services/runs/compute/local.py`) wraps a genuine
 `ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
 process group, real control-directory files, with only `pixi` faked
-(`tests/snakedispatch/fakes.py`'s `write_fake_pixi`) so no real snakemake
+(`tests/runner/fakes.py`'s `write_fake_pixi`) so no real snakemake
 executes. Driven through `POST /runs/` on the local sentinel backend, the
 eager seam runs the dispatched flow for real but in-thread, which covers
 create, console/job output, and the terminal snapshot fast; cancelling a live
@@ -33,21 +33,21 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
-from snakedispatch import control
-from snakedispatch.caching import output_cache_path, storage_prefix_path
+from runner import control
+from runner.caching import output_cache_path, storage_prefix_path
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
-from tests.snakedispatch.fakes import write_fake_pixi
+from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -100,17 +100,13 @@ def _materialize_clone(project: Project, origin: Path) -> None:
     )
 
 
-def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
+def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     existing = db.scalar(
-        select(SnakedispatchBackend).where(
-            SnakedispatchBackend.type == BackendType.LOCAL
-        )
+        select(ComputeBackendRow).where(ComputeBackendRow.type == BackendType.LOCAL)
     )
     if existing:
         return existing
-    backend = SnakedispatchBackend(
-        name="local", type=BackendType.LOCAL, url=None, is_active=True
-    )
+    backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)
@@ -151,7 +147,7 @@ def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
 
 
 def _wait_for_pid(workdir: Path, run_id: uuid.UUID, timeout: float = 30.0) -> int:
-    """Read the launcher's own control-directory pid file for this job."""
+    """Read runner's own control-directory pid file for this job."""
     pid_path = control.control_file(str(workdir), str(run_id), control.PID_FILE)
 
     def _check() -> int | None:
@@ -215,7 +211,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     pixi_bin: Path,
     tmp_path: Path,
 ) -> None:
-    """``from_settings`` hands the launcher the app-wide cache dir, so a local
+    """``from_settings`` hands runner the app-wide cache dir, so a local
     run's snakemake invocation carries the between-workflow cache flags."""
     argv_log = tmp_path / "argv.log"
     write_fake_pixi(pixi_bin, argv_log=argv_log)
@@ -264,7 +260,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
     pixi_bin: Path,
     tmp_path: Path,
 ) -> None:
-    """The cache is launcher-wide, so a registered directory's run gets the
+    """The cache is runner-wide, so a registered directory's run gets the
     same cache flags as a provisioned project's (the per-run in-place opt-out
     did not survive the move to the ``ComputeBackend`` seam)."""
     argv_log = tmp_path / "argv.log"
@@ -353,7 +349,7 @@ def test_cancel_through_the_real_serve_loop_kills_the_process_group(
     assert row.status is RunStatus.CANCELLED
 
 
-def test_extra_files_are_written_into_the_workdir_by_the_launcher(
+def test_extra_files_are_written_into_the_workdir_by_runner(
     app: FastAPI,
     db: Session,
     origin_repo: Path,

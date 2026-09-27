@@ -35,6 +35,7 @@ def exec_config() -> ExecConfig:
         output_cap=4096,
         default_repo_url="http://repo",
         dryrun_timeout=300,
+        report_run_timeout=600,
     )
 
 
@@ -404,6 +405,7 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
                 "jobs_finished": 2,
                 "total_job_count": 10,
                 "completed_at": None,
+                "failed_jobs": [{"snakemake_job_id": 4, "traceback": "Traceback"}],
             },
         )
     )
@@ -413,6 +415,7 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
     assert result["status"] == "running"
     assert result["jobs_finished"] == 2
     assert result["total_job_count"] == 10
+    assert result["failed_jobs"] == [{"snakemake_job_id": 4, "traceback": "Traceback"}]
 
 
 @respx.mock

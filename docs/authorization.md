@@ -59,42 +59,29 @@ caller on a given project, in this order:
 `effective_role` and `via_admin` are stamped onto every project-bearing API response
 so the frontend never re-derives them either.
 
-## The personal project
-
-Every user gets exactly one project, named "Personal", created alongside the account
-by `ensure_personal_project` — called from setup, self-registration, admin-created
-users, OIDC JIT provisioning, and the local-mode system user, so no account is ever
-without one. It refuses rename and delete with 409 (`PersonalProjectError`): there is
-nothing for the caller to name or remove separately, since it exists unconditionally
-and cascades away with the account. Its `instance_visible` flag and description stay
-editable like any other project's.
-
 Ownership lives only in `project_members` rows — there is no per-project creator
-column, on a personal project or any other — so "who owns a project" is always a
-question about membership, never a stored field. That also means content inside a
-shared project (a network, a report, a run) carries no creator of its own: once
-multiple members can touch a project, attributing a network to "whoever uploaded it"
-would need its own column and its own lifecycle, which this phase deliberately
-doesn't add.
+column — so "who owns a project" is always a question about membership, never a
+stored field. That also means content inside a shared project (a network, a report, a
+run) carries no creator of its own: once multiple members can touch a project,
+attributing a network to "whoever uploaded it" would need its own column and its own
+lifecycle, which this phase deliberately doesn't add.
+
+No account gets a project for free: creating a user (setup, self-registration,
+admin-created users, OIDC JIT provisioning, the local-mode system user) leaves it with
+zero projects, same as any other action that doesn't itself create one.
 
 ## Deleting a user
 
 `services/users.py::delete_user` refuses with 409 (`"User still owns N project(s)"`)
-while the target still holds an ownership stake in any *non-personal* project — they
-are the sole `owner` member of it, per `_sole_owned_non_personal_project_count`. The
-personal project is excluded from that count on purpose: deleting the user cascades
-it away regardless (`delete_project_cascade(..., allow_personal=True)`), so it never
-blocks the deletion and never needs a co-owner to hand off to.
-
-The cascade is deliberate, not incidental: the personal project's networks and their
-records, reports, sessions and runs are all deleted along with the project directory
-itself. Their `ProjectMember` rows in every *other* project disappear too, through the
-FK cascade on `project_members.user_id`, and so do every one of their `AgentSession`
-rows — that FK cascades on `user_id`, not on the project, so an assistant session the
-user held in someone else's shared project goes with them just like one in their own
-personal project. What does *not* go: networks, reports and runs they created in a
-shared project stay in place, now unattributed, since those tables carry no creator
-column for the delete to cascade from.
+while the target still holds an ownership stake in any project — they are the sole
+`owner` member of it, per `_sole_owned_project_count`. A user with no projects, or
+whose owned projects all have a co-owner, deletes cleanly: their `ProjectMember` rows
+disappear through the FK cascade on `project_members.user_id`, and so do every one of
+their `AgentSession` rows — that FK cascades on `user_id`, not on the project, so an
+assistant session the user held in a shared project goes with them. What does *not*
+go: networks, reports and runs they created in a shared project stay in place, now
+unattributed, since those tables carry no creator column for the delete to cascade
+from.
 
 ## Instance visibility
 
@@ -185,7 +172,6 @@ themselves — subject to the same rules as acting on anyone else. Refusals:
 |---|---|---|
 | 404 | `"User not found"` | `add_member` given a `user_id` with no matching user. |
 | 409 | `"User is already a member"` | `add_member` given a `user_id` that already has a row. |
-| 409 | `"A personal project has exactly one owner"` | `add_member` or `change_role` would create a second `OWNER` row on a personal project. |
 | 404 | `"Not a member"` | `change_role` or `remove_member` given a `user_id` with no membership row. |
 | 409 | `"A project needs at least one owner"` | `change_role` or `remove_member` would leave a project with zero `OWNER` rows (the last-owner rule). |
 
@@ -196,7 +182,7 @@ caller is demoting or removing themselves as the sole remaining owner.
 ## Compute backend access
 
 `services/runs/dispatch.py::get_user_backends` is the single source of which
-`SnakedispatchBackend` rows a user may run against, and both the listing route
+`ComputeBackendRow`s a user may run against, and both the listing route
 (`GET /api/v1/runs/backends`) and run creation (`POST /api/v1/runs/`, via
 `resolve_run_target`) call it rather than querying backends directly:
 

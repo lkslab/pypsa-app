@@ -34,6 +34,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
+from pypsa_app.backend.services.runs.failures import status_failed_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ async def create_agent_run(
     session = context.turn.session
     project = context.project
 
-    # Snakedispatch has no targets field, so targets ride the tail of snakemake_args.
+    # JobCreate has no targets field, so targets ride the tail of snakemake_args.
     snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
     backend, workflow = resolve_run_target(
         db,
@@ -108,7 +109,7 @@ def get_agent_run(
     """Status of a run linked to this turn's session, read from the DB.
 
     The run's own flow keeps the row fresh (with the reconcile loop as crash
-    net), so the status never calls snakedispatch. A failed run carries its
+    net), so the status never calls the backend. A failed run carries its
     log tail, the same lines the resume message shows, for the
     diagnostician; a bundle run carries its submission, every scenario with
     the network it produced, for the results analyst. A run not linked to
@@ -119,6 +120,7 @@ def get_agent_run(
         raise HTTPException(404, "Run not found")
     bundle = bundle_run_submission(db, run)
     shared = bundle.shared_resources if bundle else None
+    failed_jobs = status_failed_jobs(run)
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
@@ -151,5 +153,6 @@ def get_agent_run(
         ],
         status_reason=run.status_reason,
         error=run.error,
-        failed_job=run.failed_job,
+        failed_job=failed_jobs[0] if failed_jobs else None,
+        failed_jobs=failed_jobs,
     )

@@ -15,7 +15,6 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
-    field_validator,
     model_validator,
 )
 
@@ -51,24 +50,6 @@ class BackendsFileError(DomainError):
     """The backends file is malformed. The detail names the file and entry."""
 
     status_code = 500
-
-
-class LauncherBackendSpec(BaseModel):
-    """A remote Snakedispatch launcher, reached over HTTP."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1)
-    type: Literal["launcher"]
-    url: str
-
-    @field_validator("url")
-    @classmethod
-    def _url_has_http_scheme(cls, value: str) -> str:
-        if not value.startswith(("http://", "https://")):
-            msg = "url must start with http:// or https://"
-            raise ValueError(msg)
-        return value
 
 
 class SlurmSshBackendSpec(BaseModel):
@@ -126,17 +107,14 @@ class LocalBackendSpec(BaseModel):
     type: Literal["local"] = "local"
 
 
-BackendSpec = LauncherBackendSpec | SlurmSshBackendSpec | LocalBackendSpec
+BackendSpec = SlurmSshBackendSpec | LocalBackendSpec
 
-_ENTRY_MODELS: dict[str, type[LauncherBackendSpec] | type[SlurmSshBackendSpec]] = {
-    "launcher": LauncherBackendSpec,
+_ENTRY_MODELS: dict[str, type[SlurmSshBackendSpec]] = {
     "slurm-ssh": SlurmSshBackendSpec,
 }
 
 
-def _parse_entry(
-    path: Path, index: int, raw: object
-) -> LauncherBackendSpec | SlurmSshBackendSpec:
+def _parse_entry(path: Path, index: int, raw: object) -> SlurmSshBackendSpec:
     if not isinstance(raw, dict):
         msg = f"{path}: entry {index} must be a mapping"
         raise BackendsFileError(msg)
@@ -155,9 +133,7 @@ def _parse_entry(
         raise BackendsFileError(msg) from exc
 
 
-def load_backends_file(
-    path: Path,
-) -> list[LauncherBackendSpec | SlurmSshBackendSpec]:
+def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
     """Parse `path` into backend specs. A missing file is not an error.
 
     Raises `BackendsFileError` for a document that is not a mapping, a
@@ -186,7 +162,7 @@ def load_backends_file(
         msg = f"{path}: 'backends' must be a list"
         raise BackendsFileError(msg)
 
-    specs: list[LauncherBackendSpec | SlurmSshBackendSpec] = []
+    specs: list[SlurmSshBackendSpec] = []
     seen_names: set[str] = set()
     for index, raw in enumerate(raw_entries):
         spec = _parse_entry(path, index, raw)
@@ -206,7 +182,6 @@ def load_backends_file(
 __all__ = [
     "BackendSpec",
     "BackendsFileError",
-    "LauncherBackendSpec",
     "LocalBackendSpec",
     "SlurmSshBackendSpec",
     "load_backends_file",

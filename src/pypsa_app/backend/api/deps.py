@@ -13,20 +13,20 @@ from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Network,
     Permission,
     Project,
     ProjectRole,
     Report,
     Run,
-    SnakedispatchBackend,
     User,
     UserStatus,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
@@ -50,6 +50,12 @@ def get_turn_registry(request: Request) -> TurnRegistry:
     """The process-wide agent turn registry, set on ``app.state`` by ``create_app``."""
     turns: TurnRegistry = request.app.state.turns
     return turns
+
+
+def get_report_run_registry(request: Request) -> ReportRunRegistry:
+    """The process-wide report-run registry, set on ``app.state`` by ``create_app``."""
+    registry: ReportRunRegistry = request.app.state.report_runs
+    return registry
 
 
 def get_current_user_optional(
@@ -192,22 +198,17 @@ def require_project(
     return _dep
 
 
-def resolve_owner_project(
+def resolve_body_project(
     db: Session,
     user: User,
-    project_id: UUID | None,
+    project_id: UUID,
     minimum: ProjectRole,
     *,
     request: Request,
 ) -> Project:
-    """The project an optional body field names, defaulting to the caller's own.
-
-    An absent ``project_id`` resolves to the caller's personal project, where
-    they're always at least an EDITOR, an explicit one goes through the same
-    ladder ``require_project`` uses.
+    """The project a required body field names, through the same ladder
+    ``require_project`` uses for a path-bound one.
     """
-    if project_id is None:
-        return ensure_personal_project(db, user)
     project = load_project(db, project_id)
     resolve_access(
         user, project, minimum, not_found="Project not found", request=request
@@ -409,7 +410,7 @@ def require_run(
 
 def get_backend(
     permission: Permission,
-) -> Callable[..., SnakedispatchBackend]:
+) -> Callable[..., ComputeBackendRow]:
     """Fetch a backend by ID for a caller holding `permission`. 404 if missing.
 
     The permission is checked here, not left to a sibling route dependency, so a
@@ -421,9 +422,9 @@ def get_backend(
         backend_id: UUID = Path(..., description="Backend UUID"),
         db: Session = Depends(get_db),
         actor: User | None = Depends(get_current_user_optional),
-    ) -> SnakedispatchBackend:
+    ) -> ComputeBackendRow:
         _require_user_with_permission(actor, permission)
-        backend = db.get(SnakedispatchBackend, backend_id)
+        backend = db.get(ComputeBackendRow, backend_id)
         if not backend:
             raise HTTPException(404, "Backend not found")
         return backend
@@ -461,6 +462,7 @@ __all__ = [
     "get_backend_registry",
     "get_current_user_optional",
     "get_db",
+    "get_report_run_registry",
     "get_turn_registry",
     "get_user",
     "load_networks",
@@ -471,6 +473,6 @@ __all__ = [
     "require_report",
     "require_run",
     "resolve_access",
-    "resolve_owner_project",
+    "resolve_body_project",
     "viewable_network",
 ]

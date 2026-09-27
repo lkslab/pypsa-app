@@ -10,6 +10,7 @@ around.
 
 from __future__ import annotations
 
+import logging
 import shutil
 import uuid
 from pathlib import Path
@@ -18,13 +19,15 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     _apply_network_info,
     _write_record,
     import_network_file,
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
+from pypsa_app.backend.services.projects.project import create_project
+from pypsa_app.backend.services.projects.workdir import delete_project_dir
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
@@ -37,6 +40,59 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
+
+logger = logging.getLogger(__name__)
+
+
+def register_single_file(db: Session, path: Path, user: User) -> Network:
+    """Adopt the network file at ``path``, in a project named after its stem.
+
+    Mirrors a registered directory reattaching to the same project: registering
+    the same path again finds the network it already filed (in a project
+    ``user`` owns) and refreshes that row instead of creating a second project.
+    Otherwise files a new stem-named project and registers into it, deleting
+    that project again if registering into it fails, since a launch that
+    never succeeds must not leave an orphan project behind. A project reused
+    from an existing match is never deleted, whatever registering into it does.
+    """
+    _validate_registration_path(path)
+
+    existing = db.scalars(
+        select(Network)
+        .join(ProjectMember, ProjectMember.project_id == Network.project_id)
+        .where(
+            Network.source_path == str(path),
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == ProjectRole.OWNER,
+        )
+        .order_by(Network.created_at, Network.id)
+    ).first()
+
+    if existing is not None:
+        return register_network_path(db, path, user, existing.project)
+
+    project = create_project(db, owner=user, name=path.stem, description=None)
+    try:
+        return register_network_path(db, path, user, project)
+    except Exception:
+        # Captured before the cleanup try: a failed cleanup commit leaves the
+        # session pending-rollback, which would raise reading project.id back
+        # off the (now expired) instance inside the except below.
+        project_id = project.id
+        # The row goes first: if the cleanup commit itself raises, the
+        # original registration failure must still win, and a project row
+        # must never survive pointing at a directory already removed.
+        try:
+            db.delete(project)
+            db.commit()
+            delete_project_dir(project)
+        except Exception:
+            logger.warning(
+                "Failed to clean up project %s after failed registration",
+                project_id,
+                exc_info=True,
+            )
+        raise
 
 
 def register_network_path(

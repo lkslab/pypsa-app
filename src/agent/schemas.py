@@ -47,6 +47,7 @@ class ExecConfig(BaseModel):
     output_cap: int
     default_repo_url: str
     dryrun_timeout: int
+    report_run_timeout: int
 
 
 # The referee's stages, mirrored here since agent code never imports the app.

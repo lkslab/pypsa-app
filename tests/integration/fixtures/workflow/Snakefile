@@ -1,8 +1,8 @@
 # Fixture workflow for the integration and e2e suites. Deliberately trivial:
 # no real inputs, no conda envs, so a run reaches a terminal state in seconds.
-# Snakedispatch's wrapper script launches it as `pixi run snakemake --configfile
+# runner's wrapper script launches it as `pixi run snakemake --configfile
 # <configfile>`, with the app's logger plugin (snakemake_logger_plugin_pypsa_app)
-# turned on so job events reach the run row. The launcher also runs it with
+# turned on so job events reach the run row. runner also runs it with
 # --cache, so build_shared below proves the cache wiring across projects.
 
 
@@ -17,16 +17,20 @@ rule all:
         "results/shared-run/nested/shared.txt",
 
 
+# Its failure is a shell exit, which raises no in-process exception, so the
+# run-finished event falls back to the tail of this rule's `log:` file.
 rule write_output:
     output:
         "results/output.txt",
+    log:
+        "logs/write_output.log",
     params:
         # Shell has no booleans, so hand it 1/0.
         fail=int(bool(config.get("fail", False))),
     shell:
         """
         if [ {params.fail} -eq 1 ]; then
-            echo "fixture workflow: failing on purpose" >&2
+            echo "fixture workflow: failing on purpose" | tee {log} >&2
             exit 1
         fi
         echo "fixture workflow ok" > {output}
@@ -71,7 +75,7 @@ rule make_network:
 # is identical across every project that clones this workflow. The first
 # project to run it writes the shared cache entry. Every project after that
 # (see test_second_project_run_obtains_the_shared_step_from_the_cache) gets it
-# symlinked back from the launcher's cache_dir instead of rerunning the shell.
+# symlinked back from runner's cache_dir instead of rerunning the shell.
 rule build_shared:
     cache: True
     output:
@@ -131,7 +135,6 @@ rule network_probe:
             "linklocal6 http://[fe80::1]/" \
             "rebinding http://10.0.0.1.nip.io/" \
             "stack-api http://api:8000/health" \
-            "stack-launcher http://snakedispatch:8000/health" \
             "stack-prefect http://prefect-server:4200/api/health" \
             "stack-postgres http://postgres:5432/" \
             "stack-redis http://redis:6379/" \

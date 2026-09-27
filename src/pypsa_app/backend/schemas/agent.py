@@ -223,6 +223,10 @@ class MonitorResponse(BaseModel):
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]
     started_at: datetime
+    # Null while armed, stamped once fired/expired/cleared. The client's own
+    # one-minute polling backoff for a pending (settled, undelivered) monitor
+    # is measured from here.
+    settled_at: datetime | None = None
     # Set for a run-kind monitor, null for a task-kind one or a run-kind one
     # whose subject no longer exists (the outer join in active_monitors).
     run_status: RunStatus | None = None
@@ -272,15 +276,21 @@ class AgentSessionResponse(BaseModel):
     report_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM, every currently armed monitor on this
-    # session. Kept separate from the ORM's own ``monitor_rows`` relationship
-    # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
+    # Set by the route, not the ORM, every currently armed or pending monitor
+    # on this session. Kept separate from the ORM's own ``monitor_rows``
+    # relationship (see its docstring) to avoid a lazy-load collision under
+    # ``from_attributes``.
     monitors: list[MonitorResponse] = Field(default_factory=list)
     # The skills this session may be moved to from its current one
     # (`agent.skills.TRANSITIONS`), null meaning the main mode; what the
     # composer's slash menu offers. Filled from ``active_skill`` on
     # validation, so an ORM row and a hand-built response agree.
     skill_options: list[str | None] = Field(default_factory=list)
+    # Set by the route: the session's currently streaming assistant message,
+    # if any. The only way a client finds a live turn to attach to besides
+    # the immediate ``TurnStartedResponse.message_id`` from its own post --
+    # the messages list itself is history only.
+    live_message_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -292,7 +302,7 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A null ``project_id`` lands the session in the caller's personal project.
+    """A session always names its project explicitly.
 
     ``study_type`` is the landing tile the chat was opened from, validated
     against the registry (`is_known_study_type`) and fixed for the session's
@@ -304,7 +314,7 @@ class AgentSessionCreate(BaseModel):
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
-    project_id: UUID | None = None
+    project_id: UUID
     instructions: str | None = Field(default=None, max_length=64_000)
     study_type: str | None = Field(default=None, max_length=64)
     report_id: UUID | None = None
@@ -482,10 +492,13 @@ class AgentRunStatusResponse(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
-    # The workflow-level failure message, null unless the run's `error` event fired.
+    # The first failure's exception line, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
+    # Every failed job, earliest first, with its exception and traceback,
+    # capped in count and traceback size.
+    failed_jobs: list[RunJobFailure] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

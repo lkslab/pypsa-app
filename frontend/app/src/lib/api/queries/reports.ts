@@ -49,6 +49,26 @@ export function useReport(reportId: string | undefined) {
 }
 
 /**
+ * The run sidecar for one report: the last-known outputs per cell and, while
+ * a run is in flight, its own progress. Polls every 5s while `run.state` is
+ * `"running"`, so a page left open sees a run to completion without a manual
+ * refresh; any other state (or no run at all) stops polling.
+ */
+export function useReportOutputs(reportId: string | undefined) {
+  return useQuery({
+    queryKey: keys.reportOutputs(reportId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/reports/{report_id}/outputs", {
+          params: { path: { report_id: reportId! } },
+        }),
+      ),
+    enabled: !!reportId,
+    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? 5000 : false),
+  })
+}
+
+/**
  * Save a report, distinguishing the one failure the editor has to handle: a
  * write based on a version someone else replaced comes back 409 with the current
  * report attached, which the draft adopts instead of retrying blind.
@@ -76,6 +96,61 @@ export function useSaveReport() {
       qc.setQueryData(keys.report(report.id), report)
       qc.invalidateQueries({ queryKey: keys.reports() })
     },
+  })
+}
+
+/** Start a run: every cell (`upto` absent) or a document prefix (`upto`, a
+ *  0-based document cell index). The sidecar's `run` key is what a run's own
+ *  progress is read from, so a successful start just invalidates the outputs
+ *  query rather than caching the `ReportRun` this returns on its own. */
+export function useRunReport() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ reportId, upto }: { reportId: string; upto?: number }) =>
+      unwrap(
+        await api.POST("/api/v1/reports/{report_id}/run", {
+          params: { path: { report_id: reportId } },
+          body: { upto },
+        }),
+      ),
+    onSuccess: (_data, { reportId }) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
+  })
+}
+
+/** Stop is idempotent server-side (a no-op 200 when nothing runs), so this
+ *  carries no optimistic state of its own, just refreshes the sidecar. */
+export function useStopReportRun() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (reportId: string) =>
+      unwrap(
+        await api.POST("/api/v1/reports/{report_id}/run/stop", {
+          params: { path: { report_id: reportId } },
+        }),
+      ),
+    onSuccess: (_data, reportId) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useClearReportOutputs() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (reportId: string) =>
+      unwrap(
+        await api.DELETE("/api/v1/reports/{report_id}/outputs", {
+          params: { path: { report_id: reportId } },
+        }),
+      ),
+    onSuccess: (_data, reportId) => {
+      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+    },
+    onError: showApiError,
   })
 }
 

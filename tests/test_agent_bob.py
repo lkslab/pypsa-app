@@ -235,6 +235,7 @@ async def test_every_bob_tool_mention_is_one_bob_can_call(
             output_cap=4096,
             default_repo_url="x",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=_project(stage="post-oracle"),
         knowledge=KnowledgeConfig(root="/nonexistent/knowledge"),

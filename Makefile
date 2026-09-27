@@ -115,7 +115,7 @@ check-compose:
 # Builds both microVM guest images and saves them as
 # data/sandbox-images/{sandbox,runner}.tar (settings load them at boot, or
 # point at a registry reference instead). The agent's tool-call sandbox, and
-# the run VM guest the launcher and the agent's dry-run job class both boot.
+# the run VM guest the worker and the agent's dry-run job class both boot.
 # A prerequisite of dev/test-stack-up on a KVM host, so this needs the
 # script's own staleness check first per target. Without it, every
 # invocation would rebuild and re-export the multi-hundred-MB tarballs even

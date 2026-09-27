@@ -39,12 +39,13 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath, runPath, runsPath } from "@/lib/open"
+import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
   networkId?: string
+  /** Runs are enabled on this deployment. */
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister?: boolean
@@ -52,7 +53,7 @@ export interface CommandCtx {
   inWorkspace?: boolean
   /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
-  /** False falls back Import network to the caller's personal project rather than naming one they can't write to. */
+  /** False, or no active project, opens Import network with no project so the dialog creates one instead of naming one the caller can't write to. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -134,15 +135,6 @@ export const commands: Command[] = [
     },
   },
 
-  {
-    id: "nav.runs",
-    label: "Runs",
-    group: "Navigation",
-    icon: Play,
-    enabled: (c) => !!c.runsEnabled,
-    run: (c) =>
-      c.navigate(inWorkspace(c) ? runsPath(useTabStore.getState().activeProjectId ?? undefined) : runsPath()),
-  },
   {
     id: "nav.projects",
     label: "Projects",

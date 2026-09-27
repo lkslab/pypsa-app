@@ -17,6 +17,7 @@ from pypsa_app.backend.models import Report, utcnow
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.projects.workdir import (
     delete_report_file,
+    delete_report_outputs,
     read_report_file,
     write_report_file,
 )
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, ProjectRole
     from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.report_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -121,24 +123,43 @@ def save_report(
     return report
 
 
-def delete_report(db: Session, report: Report) -> None:
-    """Delete a report's row, commit, then its file.
+async def delete_report(
+    db: Session, report: Report, registry: ReportRunRegistry
+) -> None:
+    """Cancel any live run, then delete a report's row, commit, then its file.
 
     Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. The file removal
+    attributes are unusable once it's gone from the session. The whole
+    sequence -- cancel, row delete, commit, file removal -- runs under the
+    report's own lock, not just the cancel: releasing it early would let a
+    `start_run` queued behind it observe the row still present (or its files
+    still on disk) and schedule a fresh run for a report this call is in the
+    middle of removing (`start_run` also re-checks under the same lock that
+    the report still exists, so a queued start that only reaches the front of
+    the queue after this returns refuses cleanly instead). The file removal
     is best-effort: the row is already gone and committed by the time it
     runs, so a filesystem failure here (permissions, a vanished mount) must
     not turn an otherwise-successful delete into a 500 — it's logged instead.
     """
     project = report.project
     report_id = report.id
-    db.delete(report)
-    db.commit()
-    try:
-        delete_report_file(project, report_id)
-    except OSError:
-        logger.warning(
-            "Could not remove report file after deleting its row",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
-        )
+    async with registry.lock(report_id):
+        await registry.cancel(report_id, mark="stopped")
+        db.delete(report)
+        db.commit()
+        try:
+            delete_report_file(project, report_id)
+        except OSError:
+            logger.warning(
+                "Could not remove report file after deleting its row",
+                extra={"report_id": str(report_id)},
+                exc_info=True,
+            )
+        try:
+            delete_report_outputs(project, report_id)
+        except OSError:
+            logger.warning(
+                "Could not remove report outputs sidecar after deleting its row",
+                extra={"report_id": str(report_id)},
+                exc_info=True,
+            )

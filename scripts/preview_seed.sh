@@ -45,8 +45,8 @@ api POST /auth/setup -H 'Content-Type: application/json' \
 api POST /auth/login -H 'Content-Type: application/json' \
   -d '{"identifier":"dev","password":"dev-preview-pw"}' -o /dev/null
 
-# Look for the seed project specifically: a fresh admin already owns an
-# auto-created personal project, so a bare project count is never zero.
+# Look for the seed project specifically, rather than a bare count, so a
+# reseed stays idempotent even if the admin ends up with other projects.
 if [[ $(api GET "/projects/" | python3 -c 'import json,sys; print(sum(1 for p in json.load(sys.stdin)["data"] if p["name"] == "seed"))') -gt 0 ]]; then
   echo "already seeded"
   exit 0

@@ -119,16 +119,6 @@ def test_row_carries_owners_member_count_and_content_counts(
     assert row["session_count"] == 1
 
 
-def test_personal_projects_are_flagged(app: FastAPI, db: Session) -> None:
-    add_project(db, add_user(db), name="Personal", is_personal=True)
-
-    res = TestClient(app).get("/admin/projects")
-
-    assert res.status_code == 200
-    [row] = [p for p in res.json()["data"] if p["is_personal"]]
-    assert row["is_personal"] is True
-
-
 def test_instance_visible_is_reported_raw(app: FastAPI, db: Session) -> None:
     project = add_project(db, add_user(db), name="open", instance_visible=True)
 

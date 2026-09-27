@@ -62,13 +62,13 @@ if TYPE_CHECKING:
 # Columns that describe where a project sits on this machine or who owns it,
 # both decided again at restore.
 PROJECT_EXCLUDED = frozenset(
-    {"path", "workflow_sha", "is_personal", "instance_visible"}
+    {"path", "workflow_sha", "instance_visible"}
 )
 PROJECT_NAME_PREFIX = "Scenario: "
 NETWORK_EXCLUDED = frozenset({"source_run_id"})
 SESSION_EXCLUDED = frozenset({"user_id"})
 
-# Run control files snakedispatch wrote and the snakemake monitor's own db:
+# Run control files runner wrote and the snakemake monitor's own db:
 # process-bound state a restored instance rebuilds or never needs.
 APP_DIR_SKIPPED = frozenset({"runs", "snkmt.db"})
 

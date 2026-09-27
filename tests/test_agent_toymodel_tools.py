@@ -224,6 +224,7 @@ async def test_the_playground_agent_shows_the_chart_tools_with_a_project(
         output_cap=1000,
         default_repo_url="https://example.invalid/repo",
         dryrun_timeout=10,
+        report_run_timeout=600,
     )
     names = await tool_names(deps, agent=playground_agent)
     assert {"run_toy_script", "create_figure", "regenerate_figure"} <= names

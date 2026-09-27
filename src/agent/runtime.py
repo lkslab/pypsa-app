@@ -6,7 +6,7 @@
 importing this module never requires the `sandbox` extra.
 """
 
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -55,6 +55,24 @@ class DisabledExecutor:
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
+            stdout="",
+            stderr="Code execution is disabled on this instance.",
+            exit_code=-1,
+            truncated=False,
+            timed_out=False,
+        )
+
+    async def stream(
+        self,
+        argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
+        cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
+        timeout: int,  # noqa: ASYNC109, ARG002 asyncio not trio; unused when disabled
+        output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
+        *,
+        job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
+        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+    ) -> AsyncGenerator[str | ExecResult]:
+        yield ExecResult(
             stdout="",
             stderr="Code execution is disabled on this instance.",
             exit_code=-1,

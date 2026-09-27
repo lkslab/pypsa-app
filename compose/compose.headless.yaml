@@ -19,8 +19,6 @@ services:
   redis:
     container_name: !reset null
     ports: !reset []
-  snakedispatch:
-    container_name: !reset null
   agent:
     container_name: !reset null
   # From compose.test.yaml, which test-stack-up stacks in.
