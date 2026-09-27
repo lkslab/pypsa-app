@@ -11,10 +11,10 @@ import { RunMetaLine } from "./RunMetaLine"
 import { StatTiles } from "./StatTiles"
 
 /**
- * The landing section. The metadata line the header bar used to carry, a
- * collect notice when paths were skipped, the failure reason when failed, the
- * run's headline stats and imported networks, so a finished run explains
- * itself before the viewer goes hunting through the other sections.
+ * The landing section. The run's metadata line, a collect notice when paths
+ * were skipped, the failure reason when failed, the run's headline stats and
+ * imported networks, so a finished run explains itself before the viewer
+ * goes hunting through the other sections.
  */
 export function OverviewTab({
   run,

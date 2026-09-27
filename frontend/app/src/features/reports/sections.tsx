@@ -1,5 +1,5 @@
 /**
- * The report tab's kind descriptor: one section, so `TabPage` renders no bar,
+ * The report tab's kind descriptor, one section, so `TabPage` renders no bar,
  * just `ReportEditor` filling the pane.
  */
 import { Button } from "@/components/ui/button"

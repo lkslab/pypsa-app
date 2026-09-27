@@ -1,8 +1,8 @@
 /**
- * The one control-row shell a tab-page section renders above its body. Fixes
- * the row's height, padding, border and text size so a section's own controls
- * (filters, pickers, counts) stop reinventing them — `children` is the left
- * cluster, `end` an optional cluster pinned right.
+ * The one control-row shell a tab-page section renders above its body, fixing
+ * height, padding, border and text size so a section's own controls (filters,
+ * pickers, counts) don't reinvent them. `children` is the left cluster, `end`
+ * an optional cluster pinned right.
  */
 import type { ReactNode } from "react"
 

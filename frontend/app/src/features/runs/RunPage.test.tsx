@@ -134,8 +134,8 @@ function LocationProbe() {
 
 const pathname = () => screen.getByTestId("pathname").textContent
 // The frame's section bar renders once the run has loaded, whatever section
-// is active, so it is a section-independent "the page is up" signal — unlike
-// "pypsa-eur", which now shows only on Overview.
+// is active, so it is a section-independent "the page is up" signal, unlike
+// "pypsa-eur", which only shows on Overview.
 const loaded = () => screen.findByRole("tab", { name: /overview/i })
 /** The run tab's own state, where section and job live. */
 const tabState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state ?? {}
@@ -865,7 +865,7 @@ describe("RunPage duration chip", () => {
   it("ticks the elapsed time while the run is running", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date("2026-01-01T00:00:30Z"))
-    // Forced onto Overview: a live run otherwise defaults to Logs, and the
+    // Forced onto Overview, since a live run otherwise defaults to Logs, and the
     // chip under test lives in Overview's meta line.
     setup({ runOverrides: { started_at: "2026-01-01T00:00:00Z" }, state: { section: "overview" } })
 

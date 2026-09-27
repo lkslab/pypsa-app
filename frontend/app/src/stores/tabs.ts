@@ -108,7 +108,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 /**
  * A persisted entry may still carry the old "view" slot a network used before
  * it was renamed to "section". Rename it in place on a network that has not
- * already got a section, and drop it everywhere else — the field itself is
+ * already got a section, and drop it everywhere else, the field itself is
  * gone from this build.
  */
 function migrateViewField(e: TabEntry): TabEntry {

@@ -9,11 +9,9 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { DurationChip } from "./chips"
 
 /**
- * The run's identity and metadata, once shown in the header bar that sat
- * above every section. Now that the frame has no header, this is Overview's
- * own top row: the same badges (exit code, kind, dirty tree), then the
- * workflow, sha, duration, created date, backend, configfile, the project
- * role and the dispatching-chat link.
+ * The run's identity and metadata, Overview's own top row. The badges (exit
+ * code, kind, dirty tree), then the workflow, sha, duration, created date,
+ * backend, configfile, the project role and the dispatching-chat link.
  */
 export function RunMetaLine({
   run,

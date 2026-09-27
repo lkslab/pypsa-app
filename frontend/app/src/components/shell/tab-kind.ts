@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 
-/** One section a tab kind offers: a bar label plus the component that fills the pane while it's active. */
+/** One section a tab kind offers, a bar label plus the component that fills the pane while it's active. */
 export interface SectionDef<E> {
   id: string
   label: string

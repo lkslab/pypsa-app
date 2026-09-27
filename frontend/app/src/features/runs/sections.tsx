@@ -1,7 +1,7 @@
 /**
- * The run tab's kind descriptor: five sections, each a thin adapter from the
- * tab's entity (the run itself, fetched once by RunPage) and the tab's own
- * state onto a section body's props.
+ * The run tab's kind descriptor, five sections, each a thin adapter from the
+ * tab's entity (the run RunPage fetches and keeps polling while live) and the
+ * tab's own state onto a section body's props.
  */
 import type { TabKindDescriptor } from "@/components/shell/tab-kind"
 import type { RunResponse } from "@/lib/api/client"

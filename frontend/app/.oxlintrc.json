@@ -101,9 +101,9 @@
     },
     {
       // TabPage's InsideTabPage context is the frame's own nesting guard, so
-      // SectionBar can import it without a circular barrel; a kind's
+      // SectionBar can import it without a circular barrel. A kind's
       // sections.tsx exports its TabKindDescriptor (data) alongside the
-      // section components it wraps, by design (its whole job is bundling them).
+      // section components it wraps, by design, its whole job is bundling them.
       "files": [
         "src/components/shell/TabPage.tsx",
         "src/features/networks/sections.tsx",

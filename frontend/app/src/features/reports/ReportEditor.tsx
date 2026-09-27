@@ -89,7 +89,7 @@ const RUN_PILL_CLASSES =
   "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
 /**
- * The report pane's own body: a toolbar (run/save controls, the more menu),
+ * The report pane's own body, a toolbar (run/save controls, the more menu),
  * the scrolling document and the floating run pill. Split out of
  * `ReportEditor` so it renders *inside* `CellRunProvider`, since a context
  * provider's own element can't be read from the component that creates it,

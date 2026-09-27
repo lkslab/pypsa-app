@@ -1,5 +1,5 @@
 /**
- * TabPage's own contract, pinned in isolation: a section that renders its own
+ * TabPage's own contract, pinned in isolation. A section that renders its own
  * SectionBar is a bug (a nested bar, doubled "Sections" labels), so the
  * frame's context makes that throw instead of silently doubling up.
  */
@@ -27,8 +27,7 @@ const entry: TabEntry = { key: "network:e1", desc: { kind: "network", networkId:
 
 describe("TabPage", () => {
   it("throws when a section renders its own SectionBar", () => {
-    // React logs a rendering throw to the console in addition to surfacing it
-    // here; silence that expected noise.
+    // React also logs the rendering throw to the console. Silence that expected noise.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
     expect(() =>
       render(

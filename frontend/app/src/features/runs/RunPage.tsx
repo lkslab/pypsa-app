@@ -26,7 +26,7 @@ export default function RunPage() {
   // A run addressed under the wrong project (a stale link, a moved run) settles
   // on its own project's address, the same redirect UrlSync does for a tab
   // whose artifact home is not this route's project. Reads the tab's raw
-  // state rather than TabPage's resolved section: this effect runs before
+  // state rather than TabPage's resolved section, since this effect runs before
   // TabPage mounts and locks its own default.
   const rawSection = entry.state.section
   const section = typeof rawSection === "string" ? rawSection : undefined

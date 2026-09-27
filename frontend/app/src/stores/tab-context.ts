@@ -62,8 +62,7 @@ export function useTabField(field: AddressableField, fallback: string) {
 
 /**
  * A section's own non-addressable state, kept in the slot `section:${section}`
- * so two sections never collide on the same keys. A thin useTabState wrapper,
- * for the sections a TabKindDescriptor renders.
+ * so two sections never collide on the same keys.
  */
 export function useSectionState<T extends Record<string, unknown>>(section: string, initial: T) {
   return useTabState(`section:${section}`, initial)

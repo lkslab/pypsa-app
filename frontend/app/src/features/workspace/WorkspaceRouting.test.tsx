@@ -106,7 +106,7 @@ function renderAt(path: string) {
 }
 
 /**
- * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker: a
+ * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker. A
  * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
  * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
  */

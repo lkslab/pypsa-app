@@ -48,9 +48,8 @@ function RunName({ runId }: { runId: string }) {
 }
 
 /**
- * The run's status glyph, once loaded. Wrapped in a span for the title tooltip:
- * `RunStatusDot` itself only carries the label as its `aria-label`/svg `<title>`,
- * so the reason (when the backend set one) rides the wrapper instead.
+ * Wraps `RunStatusDot` in a span, since the dot's own aria-label/title carries
+ * only the status label, not the backend's status reason.
  */
 function RunStatusGlyph({ runId }: { runId: string }) {
   const { data: run } = useRun(runId)

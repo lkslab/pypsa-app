@@ -1,5 +1,5 @@
 /**
- * The network tab's kind descriptor: a Map and a Tables section, each lazy
+ * The network tab's kind descriptor, a Map and a Tables section, each lazy
  * loading its view so neither chunk loads until its section is active.
  */
 import { lazy, Suspense } from "react"

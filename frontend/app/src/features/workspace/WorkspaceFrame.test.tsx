@@ -133,7 +133,7 @@ const chat = () => screen.queryByTestId("chat-pane")
 const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
 /**
- * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker: a
+ * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker. A
  * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
  * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
  */

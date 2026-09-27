@@ -125,7 +125,7 @@ const location = () => screen.getByTestId("location").textContent
 
 /**
  * The editor group's own open-tabs strip, scoped by its `data-tabstrip`
- * marker rather than its bare "tablist" role: a network tab's SectionBar (its
+ * marker rather than its bare "tablist" role. A network tab's SectionBar (its
  * Map/Tables switch) is a second "tablist" once TabPage renders it, and a bare
  * `getByRole("tablist")` is ambiguous the moment one is open.
  */

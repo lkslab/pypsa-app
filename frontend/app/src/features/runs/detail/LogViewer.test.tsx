@@ -13,8 +13,8 @@ vi.mock("@/lib/api/sse", () => ({
   useEventSource: () => sseState,
 }))
 
-// The query/wrap fields it now keeps in the tab need a tab to sit in, though
-// no test here writes to them.
+// LogViewer's query/wrap fields live in the tab, so it needs one to render in,
+// though no test here writes to them.
 const renderInTab = (runId: string) =>
   render(
     <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId }, state: {} }} isFocused>
