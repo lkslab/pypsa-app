@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.process.command import GitError, run_git
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.git import (
     ChangedFile,
@@ -561,3 +561,29 @@ def test_clone_auth_env_ignores_a_trailing_dot_git_on_either_side(
     with_suffix = clone_auth_env(f"{CATALOG_URL}.git")
     assert with_suffix
     assert with_suffix["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+
+
+def test_host_git_ignores_a_planted_fsmonitor_and_hooks(
+    project: tuple[Project, Path], tmp_path: Path
+) -> None:
+    """Config and hooks planted in `.git/` never execute on the host."""
+    proj, wd = project
+    fsmonitor_marker = tmp_path / "fsmonitor-fired"
+    hook_marker = tmp_path / "hook-fired"
+    git("config", "core.fsmonitor", f"touch {fsmonitor_marker}; false", cwd=wd)
+    hooks = wd / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    for name in ("post-index-change", "pre-commit"):
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\ntouch {hook_marker}\n")
+        hook.chmod(0o755)
+    (wd / "config.yaml").write_text("scenario: planted\n")
+
+    run_git(["status", "--porcelain"], cwd=wd)
+    run_git(["diff"], cwd=wd)
+    snapshot_tree(proj)
+    run_git(["add", "-A"], cwd=wd)
+    run_git(["commit", "-m", "edit"], cwd=wd)
+
+    assert not fsmonitor_marker.exists()
+    assert not hook_marker.exists()
