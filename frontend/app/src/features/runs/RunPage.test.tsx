@@ -6,7 +6,7 @@
  * section off its tab, so the harness mounts it inside a live tab.
  */
 import { useState } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -714,9 +714,14 @@ describe("RunPage config tab", () => {
     expect(screen.getByText('"glpk"')).toBeInTheDocument()
     expect(screen.getByText('"gurobi"')).toBeInTheDocument()
     expect(screen.queryByTestId("config-file")).not.toBeInTheDocument()
+
+    // The toggle lives in the Config toolbar, Deviations pressed by default.
+    const toggle = screen.getByRole("group", { name: "Config view" })
+    expect(within(toggle).getByRole("button", { name: "Deviations" })).toHaveAttribute("data-pressed")
+    expect(within(toggle).getByRole("button", { name: "Raw" })).not.toHaveAttribute("data-pressed")
   })
 
-  it("switches to the raw snapshot on the Raw lens", async () => {
+  it("switches to the raw snapshot on the Raw lens, and the choice survives leaving for Logs and back", async () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID ? cfg({ data: "run:\n  co2limit: 0" }) : cfg({})) as typeof useRunConfig)
     vi.mocked(useRunConfigDeviations).mockReturnValue(
@@ -734,6 +739,14 @@ describe("RunPage config tab", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /raw/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
+
+    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /config/i }))
+
+    expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
+    expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("data-pressed")
+    // The tab's own state, not just the rendered lens, holds the choice.
+    expect(tabState()).toMatchObject({ "section:config": { lens: "raw" } })
   })
 
   it("falls back to the raw view with the lens hidden when deviations 404", async () => {
@@ -804,6 +817,43 @@ describe("RunPage config tab", () => {
     // The diff carries both runs, the compared one as the old side and this one as new.
     expect(screen.getByTestId("diff-old")).toHaveTextContent("22222222")
     expect(screen.getByTestId("diff-new")).toHaveTextContent("11111111")
+  })
+
+  it("hides the toggle once a compare run is selected, and restores it when compare clears", async () => {
+    vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
+      id === RUN_ID
+        ? cfg({ data: "run:\n  co2limit: 0" })
+        : id === OTHER_ID
+          ? cfg({ data: "run:\n  co2limit: 100" })
+          : cfg({})) as typeof useRunConfig)
+    vi.mocked(useRunConfigDeviations).mockReturnValue(
+      dev({
+        data: {
+          base_sha: "abcdef1234",
+          configfile: "config/test.yaml",
+          default_config_path: "config/default.yaml",
+          deviations: [],
+        },
+      }),
+    )
+    setup({
+      runOverrides: { status: "COMPLETED" },
+      runsList: [summary({ id: RUN_ID }), summary({ id: OTHER_ID })],
+    })
+    const userEvent = await openConfigTab()
+
+    expect(screen.getByRole("button", { name: "Deviations" })).toBeInTheDocument()
+
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: "Compare with another run" }),
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /22222222/ }))
+
+    expect(await screen.findByTestId("config-diff")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Deviations" })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /single file/i }))
+    expect(await screen.findByRole("button", { name: "Deviations" })).toBeInTheDocument()
   })
 })
 
