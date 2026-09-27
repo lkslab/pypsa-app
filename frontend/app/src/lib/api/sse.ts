@@ -36,7 +36,7 @@ export function useEventSource(url: string | null) {
 
     // a reconnect keeps the buffer, so an upstream that replays the log
     // from the start duplicates lines; needs Last-Event-ID carried through the
-    // backend's proxy to snakedispatch before this can dedupe
+    // backend's log stream before this can dedupe
 
     let source: EventSource | null = null
     let reconnects = 0

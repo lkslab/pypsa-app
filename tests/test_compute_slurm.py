@@ -31,16 +31,16 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import (
 )
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from pypsa_app.backend.settings import settings
-from snakedispatch import control
-from snakedispatch.models import JobCreate
+from runner import control
+from runner.models import JobCreate
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_shims
-from tests.snakedispatch.fakes import write_fake_pixi
+from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from snakedispatch.models import JobStatusResponse
+    from runner.models import JobStatusResponse
 
 pytestmark = pytest.mark.skipif(
     shutil.which("rsync") is None, reason="rsync is not installed"

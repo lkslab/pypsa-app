@@ -27,21 +27,6 @@ def test_missing_file_returns_empty_list(tmp_path: Path) -> None:
     assert load_backends_file(tmp_path / "does-not-exist.yaml") == []
 
 
-def test_a_launcher_entry_fails_as_an_unknown_type(tmp_path: Path) -> None:
-    path = write(
-        tmp_path,
-        """
-        backends:
-          - name: cluster-a
-            type: launcher
-            url: http://sd-a:8000
-        """,
-    )
-
-    with pytest.raises(BackendsFileError, match="unknown type"):
-        load_backends_file(path)
-
-
 def test_one_slurm_ssh_entry_parses_with_defaults_filled(tmp_path: Path) -> None:
     path = write(
         tmp_path,
@@ -87,7 +72,7 @@ def test_unknown_type_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="cluster-a"):
+    with pytest.raises(BackendsFileError, match=r"'cluster-a'\) has unknown type"):
         load_backends_file(path)
 
 

@@ -14,7 +14,7 @@ def test_health_ok(anon: httpx.Client) -> None:
     body = health.json()
 
     # The suite only makes sense against the server-mode stack, since local mode
-    # has no auth to bootstrap and no separate snakedispatch to submit to.
+    # has no auth to bootstrap and no worker to submit runs to.
     assert body["mode"] == "server"
 
     # Not `in {"healthy", "degraded"}`, a real dependency unreachable on the

@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
@@ -45,8 +45,8 @@ def add_backend(
     *,
     type_: BackendType = BackendType.LOCAL,
     is_active: bool = True,
-) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, type=type_, is_active=is_active)
+) -> ComputeBackendRow:
+    backend = ComputeBackendRow(name=name, type=type_, is_active=is_active)
     db.add(backend)
     db.commit()
     return backend
@@ -109,7 +109,7 @@ def test_sync_backends_reactivates_a_row_configured_again(
 def test_sync_backends_commits(app: FastAPI, db: Session) -> None:
     sync_backends(db, [slurm_spec("cluster")])
 
-    with_fresh_read = db.scalars(select(SnakedispatchBackend)).all()
+    with_fresh_read = db.scalars(select(ComputeBackendRow)).all()
     assert [r.name for r in with_fresh_read] == ["cluster"]
 
 
@@ -120,7 +120,7 @@ def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
     second = sync_backends(db, [LocalBackendSpec()])
 
     assert first[0].id == second[0].id
-    rows = db.scalars(select(SnakedispatchBackend)).all()
+    rows = db.scalars(select(ComputeBackendRow)).all()
     assert len(rows) == 1
 
 
@@ -142,7 +142,7 @@ def test_is_local_backend_true_only_for_the_local_type(
 
 
 def test_compute_backend_for_local_returns_the_local_adapter() -> None:
-    row = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
+    row = ComputeBackendRow(name="local", type=BackendType.LOCAL)
 
     assert isinstance(compute_backend_for(row), LocalComputeBackend)
 
@@ -154,7 +154,7 @@ def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
     `tmp_path`, so no `backends.yaml` exists and the row's name matches
     nothing.
     """
-    row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
 
     with pytest.raises(ComputeError) as exc_info:
         compute_backend_for(row)
@@ -176,7 +176,7 @@ backends:
     known_hosts: /keys/known_hosts
     remote_root: /scratch/pypsa-app
 """)
-    row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
 
     backend = compute_backend_for(row)
 

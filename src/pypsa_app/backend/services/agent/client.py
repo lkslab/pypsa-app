@@ -1,4 +1,4 @@
-"""HTTP client for the agent service. Mirrors the Snakedispatch client shape."""
+"""HTTP client for the agent service."""
 
 import json
 from collections.abc import AsyncIterator

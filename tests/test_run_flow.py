@@ -24,11 +24,11 @@ from prefect.exceptions import TerminationSignal
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunJobStatus,
     RunStatus,
-    SnakedispatchBackend,
     utcnow,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -48,7 +48,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
 )
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse, TailResponse
+from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -84,8 +84,8 @@ def _make_clone_dir(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
-def _backend(db: Session) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(
+def _backend(db: Session) -> ComputeBackendRow:
+    backend = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,
@@ -96,7 +96,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
 
 
 def _queued_run(
-    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+    db: Session, project: Project, backend: ComputeBackendRow, **kwargs: object
 ) -> Run:
     flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
@@ -385,7 +385,7 @@ def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
         msg = "db write blew up"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_flow, "apply_launcher_status", _boom)
+    monkeypatch.setattr(run_flow, "apply_backend_status", _boom)
 
     with pytest.raises(RuntimeError, match="db write blew up"):
         _execute(run)
@@ -781,7 +781,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
 
 
 def _running_run(
-    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+    db: Session, project: Project, backend: ComputeBackendRow, **kwargs: object
 ) -> Run:
     """A RUNNING row with no flow run behind it, as a dead worker leaves one."""
     run = Run(
@@ -851,7 +851,7 @@ def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.services.runs.record import apply_events
-    from snakedispatch.events import parse_events
+    from runner.events import parse_events
 
     project = _project(db)
     _make_clone_dir(project)

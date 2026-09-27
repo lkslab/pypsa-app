@@ -1,7 +1,7 @@
 """Contract suite for `ComputeBackend`: identical assertions against both adapters.
 
 Each test builds a fresh git checkout and a fake `pixi`
-(`tests.snakedispatch.fakes.write_fake_pixi`), then drives the same
+(`tests.runner.fakes.write_fake_pixi`), then drives the same
 `ComputeBackend` surface through whichever adapter the `kind` fixture
 parametrizes: `LocalComputeBackend` over a real in-process
 `ShellBackend`/`ProcessTransport`, or `SlurmSshComputeBackend` over shimmed
@@ -25,20 +25,20 @@ from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundErr
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
-from snakedispatch.backend import ShellBackend
-from snakedispatch.config import LauncherConfig
-from snakedispatch.models import JobCreate
-from snakedispatch.transports.process import ProcessTransport
+from runner.backend import ShellBackend
+from runner.config import RunnerConfig
+from runner.models import JobCreate
+from runner.transports.process import ProcessTransport
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_shims
-from tests.snakedispatch.fakes import write_fake_pixi
+from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
-    from snakedispatch.models import JobStatusResponse
+    from runner.models import JobStatusResponse
 
 JOB_ID = "job-1"
 
@@ -106,7 +106,7 @@ def make_backend(
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
         if kind == "slurm":
             return _build_slurm_backend(tmp_path, pixi, monkeypatch)
-        config = LauncherConfig(
+        config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,
@@ -260,7 +260,7 @@ def test_create_with_invalid_job_id_raises_422(
 def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    """The launcher's own `WorkdirBusyError` must surface its client-facing
+    """runner's own `WorkdirBusyError` must surface its client-facing
     reason through either adapter, not just the HTTP one (`local.py`'s
     `_map_errors` used to leave it unmapped, escaping as an unexpected
     error)."""
@@ -283,7 +283,7 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
     pixi_dir = tmp_path / "pixi_home"
     pixi_dir.mkdir()
     pixi = write_fake_pixi(pixi_dir, sleep=30.0)
-    config = LauncherConfig(
+    config = RunnerConfig(
         local_runtime="unsafe-process",
         pixi_path=str(pixi),
         launch_timeout=5.0,
@@ -311,7 +311,7 @@ def test_local_backend_serializes_concurrent_calls(
     pixi_dir = tmp_path / "pixi_home"
     pixi_dir.mkdir()
     pixi = write_fake_pixi(pixi_dir, sleep=0.2)
-    config = LauncherConfig(
+    config = RunnerConfig(
         local_runtime="unsafe-process",
         pixi_path=str(pixi),
         launch_timeout=5.0,

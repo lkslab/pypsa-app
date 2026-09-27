@@ -1,7 +1,7 @@
 """The run execution lifecycle, on the paths reachable without a live backend.
 
 Create validation (503/403/400) and cancel/delete short-circuit before any
-Snakedispatch call, so they run against a bare app. The submit and cancel happy
+backend call, so they run against a bare app. The submit and cancel happy
 paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
@@ -18,15 +18,15 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse
+from runner.models import JobStatusResponse
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
 
 
@@ -37,8 +37,8 @@ def app(app_factory) -> FastAPI:
 
 def add_backend(
     db: Session, name: str = "local", *, type_: BackendType = BackendType.SLURM_SSH
-) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, type=type_)
+) -> ComputeBackendRow:
+    b = ComputeBackendRow(name=name, type=type_)
     db.add(b)
     db.commit()
     return b
@@ -151,9 +151,9 @@ def test_create_submits_through_the_mocked_client(
         time.sleep(0.05)
 
     assert row is not None
-    # The launcher is keyed by whatever job id the caller picks, so the
+    # The backend is keyed by whatever job id the caller picks, so the
     # wrapper flow submits under the run's own id rather than one the
-    # (mocked) launcher hands back.
+    # (mocked) backend hands back.
     assert client.create.call_args.args[0] == str(run_id)
     client.create.assert_called_once()
 

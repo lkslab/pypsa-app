@@ -10,7 +10,7 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project, SnakedispatchBackend, User
+    from pypsa_app.backend.models import ComputeBackendRow, Project, User
 
 AUDIT_LOGGER = "pypsa_app.backend.audit"
 
@@ -43,7 +43,7 @@ def admin_override(actor: "User", project: "Project", action: str) -> None:
 
 
 def audit_backend_event(
-    event: str, *, actor: "User", backend: "SnakedispatchBackend", **fields: str
+    event: str, *, actor: "User", backend: "ComputeBackendRow", **fields: str
 ) -> None:
     """Log one audit event at INFO, keyed by its name plus actor and backend."""
     logger.info(

@@ -55,8 +55,8 @@ from agent.executor import (
     workdir_lock,
 )
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
-from snakedispatch.control import APP_DIR
-from snakedispatch.vmguest import (
+from runner.control import APP_DIR
+from runner.vmguest import (
     GIT_DIR,
     GUEST_HOME,
     app_dir_shadow_mount,
@@ -66,8 +66,8 @@ from snakedispatch.vmguest import (
     readonly_mount,
     workdir_mount,
 )
-from snakedispatch.vmhost import VmHostError, check_vm_host
-from snakedispatch.vmimage import PreparedImage, VmImageError, prepare_image
+from runner.vmhost import VmHostError, check_vm_host
+from runner.vmimage import PreparedImage, VmImageError, prepare_image
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
@@ -166,7 +166,7 @@ def dryrun_volumes(
 
     The output cache is bound read-only at its real host path: the run VM
     stores a cacheable rule's output there and symlinks it back into the
-    workdir (`snakedispatch.transports.microvm.run_volumes`), so a dry-run that
+    workdir (`runner.transports.microvm.run_volumes`), so a dry-run that
     could not see the cache would dangle on that symlink and fail to stat it.
     It is created if missing so the bind never fails on a workdir whose
     project has not populated the cache yet.
@@ -211,7 +211,7 @@ class MicroVMRuntime:
         tool-call sandbox and the dry-run runner.
 
         Host and image resolution failures (`VmHostError`/`VmImageError`,
-        from the shared `snakedispatch.vmhost`/`vmimage` helpers) translate to
+        from the shared `runner.vmhost`/`vmimage` helpers) translate to
         `RuntimeUnavailableError` so app boot (which surfaces this message)
         tells the operator exactly what to fix. The boot probe's own failure
         keeps its own message.

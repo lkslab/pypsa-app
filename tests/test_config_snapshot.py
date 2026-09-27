@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.services.projects.config_snapshot import fetch_config_snapshot
@@ -86,11 +86,11 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"))
 
 
-def _backend(db: Session) -> SnakedispatchBackend:
-    existing = db.scalar(select(SnakedispatchBackend))
+def _backend(db: Session) -> ComputeBackendRow:
+    existing = db.scalar(select(ComputeBackendRow))
     if existing:
         return existing
-    b = SnakedispatchBackend(name="local", type=BackendType.SLURM_SSH)
+    b = ComputeBackendRow(name="local", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b

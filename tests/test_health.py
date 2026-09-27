@@ -228,7 +228,6 @@ def test_local_health_skips_agent() -> None:
     body = TestClient(build()).get("/health").json()
 
     assert body["checks"]["agent"] == {"status": "skipped", "detail": ""}
-    assert "snakedispatch" not in body["checks"]
 
 
 def _with_agent(**overrides: object) -> Any:
@@ -393,7 +392,6 @@ def test_server_health_runs_check_is_unsandboxed_for_unsafe_process(
         "detail": "unsafe-process",
     }
     assert body["status"] == "healthy"
-    assert "snakedispatch" not in body["checks"]
 
 
 def test_server_health_runs_check_defaults_to_disabled() -> None:

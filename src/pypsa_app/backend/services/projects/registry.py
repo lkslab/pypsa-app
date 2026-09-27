@@ -24,7 +24,7 @@ from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingRe
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
-from snakedispatch.control import APP_DIR
+from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

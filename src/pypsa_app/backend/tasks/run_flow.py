@@ -7,7 +7,7 @@ seam (``services/runs/compute/``): ``prepare`` validates the workdir, ``launch``
 creates the job, ``monitor`` polls its status and tails its console/events
 streams onto ``run_jobs`` rows (``services/runs/record.py``) and the app-side
 console log (``services/runs/storage.py``). Both fire the run's callback
-themselves on a fresh terminal transition, per ``apply_launcher_status``'s
+themselves on a fresh terminal transition, per ``apply_backend_status``'s
 own contract (``services/runs/status.py``); ``finalize`` is the catch-all for
 every other way the flow ends — a forced crash, a preparation failure, a
 submit-time exception, Prefect's own cancellation — and a guarded no-op
@@ -28,10 +28,10 @@ from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     utcnow,
 )
 from pypsa_app.backend.observability.correlation import bound
@@ -63,12 +63,12 @@ from pypsa_app.backend.services.runs.status import (
     REASON_PROCESS_DIED,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
-    apply_launcher_status,
+    apply_backend_status,
     bump_heartbeat,
 )
 from pypsa_app.backend.settings import settings
-from snakedispatch.events import parse_events
-from snakedispatch.models import JobCreate
+from runner.events import parse_events
+from runner.models import JobCreate
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,8 +78,8 @@ if TYPE_CHECKING:
     from prefect.tasks import Task
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
-    from snakedispatch.control import Stream
-    from snakedispatch.models import JobStatusResponse, Runtime
+    from runner.control import Stream
+    from runner.models import JobStatusResponse, Runtime
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ class _AlreadyTerminalError(RuntimeError):
 
     Raised only from `launch` itself, right after it has already cancelled
     the job it just created — never from a job that merely finished
-    instantly, which is a fresh, real terminal transition `apply_launcher_status`
+    instantly, which is a fresh, real terminal transition `apply_backend_status`
     records normally.
     """
 
@@ -209,7 +209,7 @@ def _resolve_backend(backend_id: uuid.UUID) -> ComputeBackend:
     ``compute_backend_for`` rather than the registry.
     """
     with new_session() as db:
-        backend = db.get(SnakedispatchBackend, backend_id)
+        backend = db.get(ComputeBackendRow, backend_id)
     if backend is None:
         msg = f"backend {backend_id} no longer exists"
         raise RunNotFoundError(msg)
@@ -236,7 +236,7 @@ def _retryable_launch_error(
     _task: Task[..., object], _task_run: TaskRun, state: State[object]
 ) -> bool:
     """True only for a transient `ComputeError` (a backend restart, a slow
-    launcher), never for a permanent one (a bad workdir, a launch failure)."""
+    backend), never for a permanent one (a bad workdir, a launch failure)."""
     exc = state.data
     return isinstance(exc, ComputeError) and exc.status_code in TRANSIENT_STATUSES
 
@@ -280,7 +280,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     caller to return without a callback. That check is on the row's status
     as found right after `create()`, before any write of this call's own —
     a job that simply finished instantly is a fresh, real terminal
-    transition, not this case, and `apply_launcher_status` below records it
+    transition, not this case, and `apply_backend_status` below records it
     normally, firing the callback itself exactly as its own docstring says
     ("so the caller fires a callback exactly once"): `finalize`'s own guard
     is what keeps that from ever colliding with a later forced terminal.
@@ -294,7 +294,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
             raise RunNotFoundError(msg)
         already_terminal = run.status in TERMINAL_STATUSES
         if not already_terminal:
-            fresh_terminal = apply_launcher_status(run, status)
+            fresh_terminal = apply_backend_status(run, status)
             db.commit()
             if fresh_terminal:
                 pending = pending_callback(run)
@@ -314,7 +314,7 @@ def _drain(
     limit, so a backlog larger than one chunk still drains within one tick.
 
     "Short of the limit" is measured in the *bytes* a chunk consumed
-    (`next_offset - offset`), never in `len(chunk.data)`: the launcher
+    (`next_offset - offset`), never in `len(chunk.data)`: the backend
     decodes up to `TAIL_LIMIT` bytes with `errors="replace"`, so a chunk
     built from multi-byte UTF-8 can consume the full byte limit while
     decoding to fewer characters, and comparing characters against a byte
@@ -342,7 +342,7 @@ def monitor(
 ) -> JobStatusResponse:
     """Poll the job to completion, tailing its console and events streams.
 
-    The offsets are where each launcher-side stream is read from: 0 for a
+    The offsets are where each backend-side stream is read from: 0 for a
     fresh launch, and for an adopted run the app-side log's size (console)
     plus 0 (events), so the console copy resumes where the file ends and the
     event log replays in full onto ``apply_events``' idempotent upserts.
@@ -377,7 +377,7 @@ def monitor(
         except ComputeError as exc:
             # A JobNotFoundError (never transient, always 404) and any other
             # permanent ComputeError propagate as-is; only a transient one
-            # (a backend restart, a slow launcher) is retried in place.
+            # (a backend restart, a slow response) is retried in place.
             if exc.status_code not in TRANSIENT_STATUSES:
                 raise
             consecutive_errors += 1
@@ -397,11 +397,11 @@ def monitor(
             if events_text:
                 apply_events(db, run, parse_events(events_text))
             run.heartbeat_at = utcnow()
-            # apply_launcher_status's own docstring: "the caller fires a
+            # apply_backend_status's own docstring: "the caller fires a
             # callback exactly once" on a fresh transition — finalize's own
             # guard is what keeps a later forced terminal from colliding
             # with whatever this tick already settled and notified.
-            fresh_terminal = apply_launcher_status(run, status)
+            fresh_terminal = apply_backend_status(run, status)
             db.commit()
             if fresh_terminal:
                 pending = pending_callback(run)
@@ -464,7 +464,7 @@ def finalize(
 
     The catch-all terminal-and-callback site for every path that does not
     reach one on its own: `launch`/`monitor` already fire the callback
-    themselves on the fresh transition `apply_launcher_status` reports for a
+    themselves on the fresh transition `apply_backend_status` reports for a
     job that ran to completion, so by the time this runs for that path the
     row is already terminal and the status/exit_code/reason write below is a
     guarded no-op. For every other path (a forced CRASHED, a preparation

@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * List Backends
-         * @description List all registered Snakedispatch backends.
+         * @description List all registered compute backends.
          */
         get: operations["list_backends_api_v1_admin_backends_get"];
         put?: never;
@@ -880,7 +880,7 @@ export interface paths {
          * @description Status of a run linked to this turn's session, read from the DB only.
          *
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so this never calls snakedispatch. A run not linked to this session
+         *     net), so this never calls the backend. A run not linked to this session
          *     is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
@@ -2114,7 +2114,7 @@ export interface paths {
          *     pinned workflow, a registered one the user's own checkout in place. One
          *     creation path for every backend: every run is the same Prefect flow
          *     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-         *     in-process for local, over Snakedispatch's HTTP routes for anything else.
+         *     in-process for local, over SSH for slurm-ssh.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -4535,7 +4535,7 @@ export interface components {
         RunCreate: {
             /**
              * Backend Id
-             * @description Snakedispatch backend that executes this run. Required when more than one backend is active.
+             * @description Compute backend that executes this run. Required when more than one backend is active.
              */
             backend_id?: string | null;
             /**
@@ -4814,7 +4814,7 @@ export interface components {
          * RunStatus
          * @description Coarse run status, shared by every execution backend.
          *
-         *     The launcher's job state and Prefect's StateType each collapse onto these
+         *     The backend's job state and Prefect's StateType each collapse onto these
          *     six members through the mapping tables in ``services/runs/status.py``,
          *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}

@@ -25,7 +25,7 @@ import pytest
 
 from agent.admission import SandboxAdmission
 from agent.executor import SandboxBusyError
-from snakedispatch.control import APP_DIR
+from runner.control import APP_DIR
 from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 
 pytestmark = [
