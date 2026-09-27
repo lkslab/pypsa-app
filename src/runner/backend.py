@@ -36,10 +36,8 @@ _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
-# Env assignments prefixed to every launch probe, forcing off the two git
-# settings that execute code on read-only calls, so config planted in the
-# workdir's `.git/` never runs on the host. The runner cannot import the app,
-# so this mirrors `_GIT_HARDENING_ENV` in pypsa_app/backend/process/command.py.
+# Mirrors `_GIT_HARDENING_ENV` in pypsa_app/backend/process/command.py, which
+# the runner cannot import.
 _GIT_ENV = (
     "GIT_CONFIG_COUNT=2"
     " GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false"

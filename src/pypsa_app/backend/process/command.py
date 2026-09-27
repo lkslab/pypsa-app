@@ -29,9 +29,8 @@ CLONE_TIMEOUT = 1800.0
 
 # The identity a handful of git commands insist on, harmless for the rest.
 _GIT_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
-# The two settings that execute code on read-only git calls (`status`, `diff`),
-# forced off so config planted in a workdir's `.git/` never runs on the host.
-# runner/backend.py carries a copy for its launch probes.
+# Forced off so a workdir's own `.git/` config never runs code on the host,
+# mirrored by `_GIT_ENV` in runner/backend.py.
 _GIT_HARDENING_ENV = {
     "GIT_CONFIG_COUNT": "2",
     "GIT_CONFIG_KEY_0": "core.fsmonitor",

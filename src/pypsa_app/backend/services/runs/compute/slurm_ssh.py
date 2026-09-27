@@ -60,8 +60,8 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# Root-anchored, shared by push and pull: never mirror a run's own control
-# state, cache or lock files, only workflow content.
+# Root-anchored and shared by push and pull, so a run's control state, caches
+# and locks never mirror.
 SYNC_EXCLUDES: tuple[str, ...] = (
     "/.pixi/",
     "/.pypsa-app/",
@@ -77,8 +77,7 @@ SYNC_EXCLUDES: tuple[str, ...] = (
     "/.snakemake/log/",
 )
 PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
-# The push carries `.git` so rules can call git on the cluster, but nothing a
-# cluster job writes there may reach the hub, where host git would read it.
+# The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
 
 # Seconds between heartbeat touches, passed to the shared wrapper.

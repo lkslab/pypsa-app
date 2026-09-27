@@ -73,12 +73,8 @@ def safe_path(root: Path, user_path: str) -> Path:
 def safe_write_path(root: Path, user_path: str) -> Path:
     """Resolve a model-supplied write target, refusing dot-prefixed segments.
 
-    Dot paths (`.git/`, `.pypsa-app/`) hold git and app state the host acts
-    on, so no write tool may reach them, whether named directly or through a
-    symlink. The rule mirrors the app's `_resolve_visible` in
-    `projects/workdir.py`, duplicated because the agent cannot import it.
-    A symlink leaf that survives the checks is unlinked, so the write lands
-    in a fresh file rather than through the link.
+    Mirrors the app's `_resolve_visible`, which the agent cannot import, and
+    unlinks a symlink leaf so no write goes through a link.
     """
     resolved = safe_path(root, user_path)
     lexical = Path(user_path).parts
