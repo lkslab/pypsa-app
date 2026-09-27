@@ -31,21 +31,24 @@ async def _scope_enabled(
 
 
 @scope_toolset.tool(prepare=_scope_enabled)
-async def scope_question(
+async def scope_question(  # noqa: PLR0913 the dispatch's full framing, keyword-only
     ctx: RunContext[TurnDeps],
     question: str,
     countries: Countries,
+    *,
     model: Model = DEFAULT_MODEL,
     carriers: list[str] | None = None,
     sectors: Sectors = ALL_SECTORS,
     topic_id: str | None = None,
+    follow_up: bool = False,
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
 
     Call it once per question. Call it again only when the brief said
     carriers_needed and the user names a technology, or for a follow-up the
-    brief does not answer; pass the brief's topic id as topic_id both times,
-    so the scoper opens only the carriers named and skips the rest.
+    brief does not answer; pass the brief's topic id as topic_id and
+    follow_up true both times, so the scoper opens only the carriers named
+    and skips the rest.
 
     A nested scoper reads the studied countries' data quality, picks the one topic
     card that fits, opens the carrier cards the question or `carriers` name
@@ -75,8 +78,10 @@ async def scope_question(
             default, every sector on), ["electricity"] for power only, or the
             coupled sectors (transport, heating, biomass, industry, shipping,
             aviation, agriculture, fossil_fuels); the carrier options follow it.
-        topic_id: The topic id an earlier brief picked; set on every call
-            after the first, so the scoper opens only the carriers named.
+        topic_id: The chosen topic: the one the landing tile or a hand-off
+            names on the first call, the brief's on every later one.
+        follow_up: True on every call after the first, with the brief's
+            topic_id, so the scoper opens only the carriers named.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
@@ -88,6 +93,7 @@ async def scope_question(
         carriers=carriers,
         sectors=sectors,
         topic_id=topic_id,
+        follow_up=follow_up,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )

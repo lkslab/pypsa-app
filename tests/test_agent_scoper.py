@@ -6,6 +6,7 @@ outer turn's model, usage and event queue.
 """
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -23,7 +24,14 @@ from pydantic_ai.usage import RunUsage
 from agent.deps import TurnDeps
 from agent.nested_agents import SUBAGENTS
 from agent.schemas import KnowledgeConfig
-from agent.scoper import ScopingBrief, ScopingFailure, run_scoper, scoper_agent
+from agent.scoper import (
+    ScoperDeps,
+    ScopingBrief,
+    ScopingFailure,
+    _dispatch_prompt,
+    run_scoper,
+    scoper_agent,
+)
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
@@ -229,9 +237,9 @@ async def test_get_methods_reads_only_what_the_open_card_names(
 async def test_a_follow_up_dispatch_opens_the_card_and_the_carriers_only(
     deps: TurnDeps,
 ) -> None:
-    """A dispatch with a topic id is a follow-up: the prompt carries the
-    topic, the scoper opens that card and the carriers named, and the brief
-    comes back without grades or methods."""
+    """A follow-up dispatch with a topic id: the prompt marks the topic
+    already scoped, the scoper opens that card and the carriers named, and
+    the brief comes back without grades or methods."""
     calls = {"n": 0}
     prompts: list[str] = []
 
@@ -256,6 +264,7 @@ async def test_a_follow_up_dispatch_opens_the_card_and_the_carriers_only(
             model="pypsa-eur",
             carriers=["wind"],
             topic_id=" alpha ",
+            follow_up=True,
             usage=RunUsage(),
             parent_id="scope-2",
         )
@@ -334,7 +343,24 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
     assert "policy_relevant" not in spec.instructions
     assert "list_carriers" in spec.instructions
     assert "one get_methods" in spec.instructions
-    assert "Topic: line is a follow-up" in spec.instructions
+    assert "(already scoped) is a follow-up" in spec.instructions
+    assert "(chosen)" in spec.instructions
+
+
+def test_a_chosen_topic_is_marked_chosen_and_a_follow_up_already_scoped() -> None:
+    """A first dispatch naming the tile's topic runs the whole discipline
+    from that card; only a follow-up gets the thin path."""
+    first = ScoperDeps(
+        turn=object(),  # type: ignore[arg-type]
+        question="q",
+        countries=["ES"],
+        model="pypsa-eur",
+        topic_id="clean-procurement",
+    )
+    later = replace(first, follow_up=True)
+
+    assert _dispatch_prompt(first).endswith("Topic: clean-procurement (chosen)")
+    assert _dispatch_prompt(later).endswith("Topic: clean-procurement (already scoped)")
 
 
 async def test_a_brief_that_names_no_carrier_asks_for_one_and_still_scopes(

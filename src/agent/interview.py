@@ -136,7 +136,7 @@ included), pypsa-earth elsewhere. Affirm the study in a sentence from the
 brief's approach, relay a data-quality flag only when the brief carries one,
 and move on: let us scope out what the modelling should cover. The brief
 stands for the stage: dispatch again only for a follow-up it does not answer
-or the carriers_needed case below, with its topic id as topic_id.
+or the carriers_needed case below, with its topic id and follow_up.
 
 The stage ends once these fourteen specs keys stand, each its own settled
 conversation, never assumed, in this order; skip one already answered. As a
@@ -152,7 +152,7 @@ key comes up, bring in the brief's trade-off that bears on it, in a sentence:
 5. carriers: the technology or demand the study hinges on. When the brief
    says carriers_needed, ask if a specific technology is of interest or
    none in particular as an equal choice; only then does a named technology
-   go back to `scope_question` as carriers with the brief's topic_id and,
+   go back to `scope_question` as carriers in a follow_up and,
    confirmed, under the key as card ids. A carrier the brief already opened
    settles the key from that brief; none in particular is null with a why;
    neither dispatches. Each carrier carries its rungs: L0 and L1 execute as

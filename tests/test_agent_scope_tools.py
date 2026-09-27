@@ -170,10 +170,12 @@ async def test_scope_question_forwards_carriers(
         carriers=["wind"],
         sectors=["electricity"],
         topic_id="alpha",
+        follow_up=True,
     )
 
     assert seen["carriers"] == ["wind"]
     assert seen["sectors"] == ["electricity"]
     assert seen["topic_id"] == "alpha"
+    assert seen["follow_up"] is True
     assert result["carriers"][0]["id"] == "wind"
     assert result["carriers_needed"] is False

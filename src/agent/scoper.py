@@ -53,7 +53,8 @@ consultant to state once, later. Retrieval discipline:
    D means the feature silently disappears for that country. If the consultant
    or user wonders about data gaps, report these back.
 2. Call list_topics, pick the one topic whose question and when_to_use
-   match the question, and open it with get_topic_card. Read approach,
+   match the question, and open it with get_topic_card; a Topic: line marked
+   (chosen) is that pick already made, so open it without listing. Read approach,
    trade_offs and limitations before anything else: approach is how the
    model treats the question, trade_offs are where the study leans in and
    what it pays for that, limitations are what the model does not capture.
@@ -84,12 +85,13 @@ consultant to state once, later. Retrieval discipline:
    the co2-budget note instead of designing one. If no topic fits, return
    ScopingFailure naming the nearest topic.
 
-A dispatch that names a Topic: line is a follow-up to a brief the consultant
-already holds. Skip get_data_quality, list_topics and get_methods: open that
-card once with get_topic_card to carry its approach, trade_offs and
-limitations, open only the carriers the dispatch names (list_carriers first
-only when a name is not an id), and return the brief with data_quality and
-methods empty. The consultant keeps the first brief's grades and methods.
+A Topic: line marked (already scoped) is a follow-up to a brief the
+consultant already holds. Skip get_data_quality, list_topics and
+get_methods: open that card once with get_topic_card to carry its approach,
+trade_offs and limitations, open only the carriers the dispatch names
+(list_carriers first only when a name is not an id), and return the brief
+with data_quality and methods empty. The consultant keeps the first
+brief's grades and methods.
 
 plain_summary is two to four sentences for a lay reader: how the model
 treats the question, in general terms, as the affirmation the consultant
@@ -191,9 +193,11 @@ class ScoperDeps:
     carriers: list[str] = field(default_factory=list)
     # The sectors the study couples: "all" (the model default), or a list.
     sectors: Sectors = ALL_SECTORS
-    # The topic an earlier brief picked: a follow-up dispatch that opens only
-    # the carriers named and skips the rest of the discipline.
+    # The chosen topic: the landing tile's, a playground hand-off's or an
+    # earlier brief's. It replaces list_topics; with follow_up the dispatch
+    # also opens only the carriers named and skips the rest of the discipline.
     topic_id: str | None = None
+    follow_up: bool = False
     # The method ids the opened card names for this model, filled by
     # get_topic_card; get_methods reads nothing outside them.
     card_methods: list[str] = field(default_factory=list)
@@ -313,7 +317,8 @@ def _dispatch_prompt(deps: ScoperDeps) -> str:
     if deps.carriers:
         lines.append(f"Carriers: {', '.join(deps.carriers)}")
     if deps.topic_id:
-        lines.append(f"Topic: {deps.topic_id} (already scoped)")
+        mark = "already scoped" if deps.follow_up else "chosen"
+        lines.append(f"Topic: {deps.topic_id} ({mark})")
     return "\n".join(lines)
 
 
@@ -341,13 +346,16 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
     carriers: list[str] | None = None,
     sectors: Sectors = ALL_SECTORS,
     topic_id: str | None = None,
+    follow_up: bool = False,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ScopingBrief | ScopingFailure:
     """Scope one question, returning the brief or why none could be made.
 
-    `topic_id` marks a follow-up: the scoper opens that card and the carriers
-    named, nothing else.
+    `topic_id` is the chosen topic, opened in place of listing topics.
+    `follow_up` with it marks a second dispatch: the scoper opens that card
+    and the carriers named, nothing else. A follow-up without a topic has
+    nothing to follow and runs the whole discipline.
     """
     scoper_deps = ScoperDeps(
         turn=deps,
@@ -357,6 +365,7 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
         carriers=[c.strip() for c in carriers or [] if c.strip()],
         sectors=normalize_sectors(sectors),
         topic_id=(topic_id or "").strip() or None,
+        follow_up=follow_up,
     )
     return await run_nested(
         scoper_agent,
