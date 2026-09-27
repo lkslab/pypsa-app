@@ -304,7 +304,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields one `cell` event per finished cell plus a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.

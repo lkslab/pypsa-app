@@ -708,7 +708,6 @@ class Run(Base):
     workflow: Mapped[str] = mapped_column(Text)
     configfile: Mapped[str | None] = mapped_column(String(512))
     snakemake_args: Mapped[Any | None] = mapped_column(JSON)
-    extra_files: Mapped[Any | None] = mapped_column(JSON)
     # rsync filter patterns, workdir-relative. None pulls everything the
     # backend allows. Meaningful only to a backend that pulls outputs back to
     # the hub on collect (see services/runs/compute). No-op elsewhere.

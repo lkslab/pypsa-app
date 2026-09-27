@@ -380,7 +380,6 @@ def upgrade() -> None:
         sa.Column("workflow", sa.Text(), nullable=False),
         sa.Column("configfile", sa.String(length=512), nullable=True),
         sa.Column("snakemake_args", sa.JSON(), nullable=True),
-        sa.Column("extra_files", sa.JSON(), nullable=True),
         sa.Column("pull", sa.JSON(), nullable=True),
         sa.Column("config_snapshot", sa.Text(), nullable=True),
         sa.Column("callback_url", sa.String(length=512), nullable=True),

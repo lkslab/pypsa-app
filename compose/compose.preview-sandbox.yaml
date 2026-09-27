@@ -1,0 +1,44 @@
+# KVM overlay for an image-run preview stack (dev.pypsa.org). The preview
+# counterpart of compose.sandbox.yaml: tool calls, report cells and workflow
+# runs all run in microVMs. Stacked after compose.preview.yaml so its
+# runtimes win. Guest images are pulled from ghcr at the app's own commit
+# instead of built, and every cache lives in the shared preview_data volume.
+# The reconciler supplies KVM_GID and SANDBOX_TAG (the short sha of the
+# checkout, CI's `type=sha` tag).
+
+name: pypsa-app
+
+x-images: &images
+  AGENT_EXEC_RUNTIME: microvm
+  RUN_RUNTIME: microvm
+  RUN_VM_IMAGE: ghcr.io/lkslab/pypsa-app-runner:${SANDBOX_TAG:?short sha of the app image}
+  RUN_PIXI_CACHE_DIR: /data/pixi-cache
+  RUN_DOWNLOAD_CACHE_DIR: /data/download-cache
+
+services:
+  agent:
+    devices:
+    - /dev/kvm:/dev/kvm
+    environment:
+      KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
+      AGENT_EXEC_RUNTIME: microvm
+      AGENT_SANDBOX_IMAGE: ghcr.io/lkslab/pypsa-app-sandbox:${SANDBOX_TAG:?}
+      AGENT_RUNNER_IMAGE: ghcr.io/lkslab/pypsa-app-runner:${SANDBOX_TAG:?}
+      AGENT_PIXI_CACHE_DIR: /data/pixi-cache
+      AGENT_DOWNLOAD_CACHE_DIR: /data/download-cache
+      AGENT_OUTPUT_CACHE_DIR: /data/projects/.snakemake-cache/output-cache
+    healthcheck:
+      start_period: 180s
+
+  api:
+    environment: *images
+    depends_on:
+      agent:
+        condition: service_healthy
+
+  prefect-worker:
+    devices:
+    - /dev/kvm:/dev/kvm
+    environment:
+      <<: *images
+      KVM_GID: ${KVM_GID:?}

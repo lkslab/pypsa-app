@@ -380,7 +380,9 @@ PR to `pr-<n>.dev.pypsa.org`, stacking `compose/compose.yaml` +
 `compose/compose.test.yaml` + `compose/compose.preview.yaml` (image-run
 topology: pulls the tag instead of building, no host ports, routed through the
 VM's traefik). The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml`
-on top and tracks `:main`. The reconciler seeds a fresh deploy with
+on top and tracks `:main`, plus `compose/compose.preview-sandbox.yaml` (the image-run
+counterpart of `compose.sandbox.yaml`: exec, cells and runs in microVMs, guest images pulled
+from ghcr at the app's short sha, `KVM_GID`/`SANDBOX_TAG` from the reconciler). The reconciler seeds a fresh deploy with
 `scripts/preview_seed.sh` and posts the sticky preview-URL PR comment with
 `scripts/preview_comment.sh`. `make check-compose` (`scripts/check_compose.sh`)
 validates every stack shape renders, without starting anything.

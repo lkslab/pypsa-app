@@ -65,6 +65,8 @@ class ReportRun(BaseModel):
     total: int
     index: int
     reason: str | None
+    # The cell the driver last reported starting, None during VM boot and setup.
+    current: int | None = None
 
 
 class ReportCellEntry(BaseModel):

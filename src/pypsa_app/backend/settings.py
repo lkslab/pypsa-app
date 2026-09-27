@@ -467,6 +467,14 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
+    run_vm_env: dict[str, str] = Field(
+        default={},
+        description=(
+            "Extra environment variables for every run VM, as a JSON object, "
+            "e.g. a solver license path. Never overrides the guest's own keys."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
 
     @property
     def resolved_run_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:

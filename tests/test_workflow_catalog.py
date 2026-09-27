@@ -8,6 +8,7 @@ test_default_workflow_ref_matches_the_submodule_gitlink.
 """
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,10 @@ from pypsa_app.backend.workflow_catalog import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+PYPSA_EUR_PIXI = REPO_ROOT / "workflows" / "pypsa-eur" / "pixi.toml"
+FIXTURE_PIXI = (
+    REPO_ROOT / "tests" / "integration" / "fixtures" / "workflow" / "pixi.toml"
+)
 
 
 def _submodule_pin() -> str | None:
@@ -36,6 +41,11 @@ def _submodule_pin() -> str | None:
     # "160000 commit <sha>\tworkflows/pypsa-eur"
     fields = result.stdout.strip().split()
     return fields[2] if len(fields) >= 3 else None
+
+
+def _read_snakemake_pin(path: Path) -> tuple[str, str]:
+    pin = tomllib.loads(path.read_text())["pypi-dependencies"]["snakemake"]
+    return pin["git"], pin["rev"]
 
 
 def test_get_entry_returns_the_entry_for_a_known_id() -> None:
@@ -95,3 +105,25 @@ def test_pinned_ref_matches_the_submodule_gitlink() -> None:
     entry = get_entry("pypsa-eur")
     assert entry is not None
     assert entry.pinned_ref == pin
+
+
+def test_fixture_snakemake_matches_the_pypsa_eur_pin() -> None:
+    if not PYPSA_EUR_PIXI.exists():
+        pytest.skip("workflows/pypsa-eur submodule not initialised")
+    production = _read_snakemake_pin(PYPSA_EUR_PIXI)
+    fixture = _read_snakemake_pin(FIXTURE_PIXI)
+    assert fixture == production, (
+        f"fixture workflow pins snakemake {fixture}, pypsa-eur pins {production}; "
+        "copy the pin into tests/integration/fixtures/workflow/pixi.toml and "
+        "run `pixi lock` there"
+    )
+
+
+def test_fixture_snakemake_pin_check_skips_without_the_submodule(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        "tests.test_workflow_catalog.PYPSA_EUR_PIXI", tmp_path / "pixi.toml"
+    )
+    with pytest.raises(pytest.skip.Exception):
+        test_fixture_snakemake_matches_the_pypsa_eur_pin()

@@ -4590,6 +4590,8 @@ export interface components {
          * @description One run's own progress/outcome, the sidecar's ``run`` key.
          */
         ReportRun: {
+            /** Current */
+            current?: number | null;
             /** Finished */
             finished: string | null;
             /** Index */
@@ -4682,13 +4684,6 @@ export interface components {
              * @description Path to a Snakemake config file in the workflow repo.
              */
             configfile?: string | null;
-            /**
-             * Extra Files
-             * @description Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.
-             */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
             /**
              * Project Id
              * Format: uuid
@@ -4886,10 +4881,6 @@ export interface components {
             error?: string | null;
             /** Exit Code */
             exit_code?: number | null;
-            /** Extra Files */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
@@ -5482,6 +5473,8 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Exec Enabled */
+            exec_enabled: boolean;
             /** Map Style Url */
             map_style_url: string;
             /** Map Style Url Dark */
