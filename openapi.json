@@ -5214,6 +5214,17 @@
    "ReportRun": {
     "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
     "properties": {
+     "current": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current"
+     },
      "finished": {
       "anyOf": [
        {

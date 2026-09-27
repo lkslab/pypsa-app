@@ -86,7 +86,7 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
  *  `relative` root; only the padding/gap differ, sized for text and a Stop
  *  button rather than a row of icon buttons. */
 const RUN_PILL_CLASSES =
-  "absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
+  "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
 /**
  * The report pane's own body: identity bar (title, run/save controls, the
@@ -240,7 +240,9 @@ function ReportEditorBody({
         <div className={RUN_PILL_CLASSES}>
           <Loader2 className="size-3.5 animate-spin" />
           <span>
-            Running cell {Math.min(run.index + 1, run.total)} of {run.total}
+            {run.current == null
+              ? "Starting…"
+              : `Running cell ${run.current + 1} of ${run.total}`}
           </span>
           <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop

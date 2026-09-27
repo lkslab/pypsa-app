@@ -6,7 +6,8 @@ the generic `stream_script` seam, never imported by the app itself.
 
 Reads a JSON payload from argv[1]: `{"cells": [{"index", "hash", "code"}, ...],
 "networks": {name: record_path}}`. Runs each cell in one persistent
-`InteractiveShell`, writing one NDJSON line per finished cell to stdout:
+`InteractiveShell`, writing `{"event": "started", "index", "hash"}` to stdout
+before each cell and one NDJSON line per finished cell after it:
 `{"index", "hash", "ok", "outputs": [<Jupyter output objects>]}`. Stops after
 the first cell whose `ok` is false. Always exits 0: a cell's own failure is
 reported in its line, not the process exit code.
@@ -127,11 +128,15 @@ def _b64_bundle(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _figure_outputs() -> list[dict[str, Any]]:
-    """Every open matplotlib figure, as a `display_data` PNG, closed after."""
-    try:
-        import matplotlib.pyplot as plt  # noqa: PLC0415 optional dependency, guarded here
-    except ImportError:
+    """Every open matplotlib figure, as a `display_data` PNG, closed after.
+
+    Skipped unless a cell imported pyplot, since importing it unasked costs
+    a non-plotting run up to two seconds.
+    """
+    if "matplotlib.pyplot" not in sys.modules:
         return []
+    import matplotlib.pyplot as plt  # noqa: PLC0415 already imported by a cell
+
     outputs = []
     for num in plt.get_fignums():
         fig = plt.figure(num)
@@ -228,6 +233,8 @@ def main() -> int:
     shell.user_ns["networks"] = payload.get("networks", {})
 
     for cell in payload["cells"]:
+        started = {"event": "started", "index": cell["index"], "hash": cell["hash"]}
+        _write_full(protocol_fd, (json.dumps(started) + "\n").encode("utf-8"))
         outputs, ok = _run_cell(shell, cell["code"])
         line = {
             "index": cell["index"],

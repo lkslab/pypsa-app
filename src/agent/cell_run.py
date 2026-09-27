@@ -1,6 +1,7 @@
 """run_cells: drives `cell_driver.py` through the generic `stream_script`
-seam, the report cell's analogue of `run_figure_script`. Yields one `cell`
-event per finished cell plus a terminal `end` event, so the route can forward
+seam, the report cell's analogue of `run_figure_script`. Yields a `started`
+event as each cell begins, one `cell` event per finished cell, and a terminal
+`end` event, so the route can forward
 the same stream as NDJSON without buffering the whole run.
 """
 
@@ -136,7 +137,9 @@ async def run_cells(
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run `cells` in one driver process and stream their outcome.
 
-    Every finished cell yields a `cell` event, forwarded verbatim from the
+    Each cell yields a `started` event before it runs, forwarded as
+    `{"event": "started", "index", "hash"}`. Every finished cell yields a
+    `cell` event, forwarded verbatim from the
     driver's own NDJSON line (a line that isn't a JSON object carrying
     `index`/`hash`/`ok` is a protocol violation - logged and skipped rather
     than failing the whole run, and counted as a missing report by
@@ -173,6 +176,13 @@ async def run_cells(
                     "line_length": len(item),
                 },
             )
+            continue
+        if (
+            isinstance(parsed, dict)
+            and parsed.get("event") == "started"
+            and {"index", "hash"} <= parsed.keys()
+        ):
+            yield {"event": "started", "index": parsed["index"], "hash": parsed["hash"]}
             continue
         if not (isinstance(parsed, dict) and {"index", "hash", "ok"} <= parsed.keys()):
             logger.warning(
