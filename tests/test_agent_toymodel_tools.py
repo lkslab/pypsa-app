@@ -89,6 +89,8 @@ async def test_list_toy_models_returns_the_rows_and_filters_by_concept(
         {"id": "price_series", "shows": "the bus marginal price over the day"}
     ]
     assert rows[1]["builds_on"] == ["merit-order-dispatch"]
+    assert rows[0]["pypsa_example"] == "storage-arbitrage"
+    assert "pypsa_example" not in rows[1]
 
     rows = await toymodel_tools.list_toy_models_impl(deps, "Storage")
     assert [row["id"] for row in rows] == ["storage-arbitrage"]
@@ -102,7 +104,11 @@ async def test_open_toy_model_reads_in_order_with_the_solved_values(
 ) -> None:
     card = await toymodel_tools.open_toy_model_impl(deps, "merit-order-dispatch")
 
-    assert list(card)[:5] == ["id", "title", "summary", "concepts", "answers"]
+    keys = list(card)
+    assert keys[:5] == ["id", "title", "summary", "teach", "concepts"]
+    assert keys.index("pypsa_example") == keys.index("figures") + 1
+    assert card["teach"][0]["figure"] == "price_series"
+    assert card["pypsa_example"]["model"] == "storage-arbitrage"
     assert card["numbers"][0]["value"] == 63.75
     assert card["numbers"][0]["unit"] == "EUR/MWh"
     assert card["run"] == {"pypsa": "1.3.0", "solver": "highs", "runtime_s": 0.5}

@@ -1,0 +1,13 @@
+name: playground-cfd-ppa
+title: Playground CfD and PPA
+description: 'Playground tile, a fresh session before its first question: the CfD
+  and PPA exposition under test'
+open: /projects/{project}
+recorded_at: '2026-09-27T11:31:14Z'
+recorded_from:
+  data_dir: /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/7310ff09-d92b-4120-a30f-8075390904cc/scratchpad/build-playground-cfd-ppa
+  user_id: 52f2c0d4-3ba7-4c0e-8a4d-b2df721e6866
+  app_version: 2026.9.0a0.post1.dev214+ge7ad954f8.d20260926
+  project_id: c6f61ff2-befe-4617-bdaf-ef83385a435e
+workflow_sha: null
+notes: null

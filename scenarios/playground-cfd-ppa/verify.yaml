@@ -1,0 +1,37 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it. `{project}`,
+# `{session}`, `{network}` and `{report}` resolve like `open` does.
+#
+# A fresh playground session. The turn under test is the pacing of a concept
+# explanation: the gap first, then the remedy, each carried by the card's
+# intuition figure (cfd-ppa-settlement's `teach`), placed after the words that
+# set it up, and the turn handed back. A second turn ("How does this relate to
+# PyPSA?") should open the card's `pypsa_example`, renewable-revenue-risk.
+
+# Captured light and dark, each chart and map canvas also cropped.
+screens:
+  chat: /projects/{project}
+
+# The next turn's prompt and tools, read off the Context tab's routes
+# without a model call.
+context:
+  agent: playground
+  tools_include: [list_toy_models, open_toy_model, read_toy_code, show_toy_figure, run_toy_script, add_finding]
+  tools_exclude: [submit_bundle, compile_bundle, plot_network, scope_question]
+  instructions_mention: ["How to teach", "Order in the chat", "cfd-ppa-settlement", "renewable-revenue-risk"]
+
+# One live turn against the configured model, sent through the browser pane.
+turn:
+  send: "What are CfDs and PPAs?"
+  expect:
+    - "The reply opens with prose, not a chart: the stored parts put a text part before the first custom-figure part."
+    - "The revenue problem (price mostly zero, rare spikes, a farm that cannot know what it earns) comes before the remedy."
+    - "cfd_intuition is shown (show_toy_figure) after the words that introduce it; ppa_intuition too if the agent covers PPAs with a figure."
+    - "No code block, no knob list, no table of every scheme's revenue in this first reply."
+    - "The reply ends by handing the turn back (a question or an offer of where to go next)."
+    - "No study is proposed and activate_skill is not called."
+
+# Failures that are expected in this state and not a regression.
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"
+  - "404 GET /api/v1/projects/{project}/diff: runless scenario, no workflow checkout"

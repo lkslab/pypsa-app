@@ -25,6 +25,7 @@ models:
   numbers: [avg_price_eur_mwh]
   runtime_s: 1
   builds_on: []
+  pypsa_example: storage-arbitrage
 - id: storage-arbitrage
   title: Battery arbitrage on the daily spread
   summary: A battery on the merit-order fleet, one week.

@@ -32,12 +32,14 @@ from agent.knowledge import KnowledgeError
 from agent.knowledge_tools import _model_facing, knowledge_root
 from agent.project_dir import exec_enabled as _exec_enabled
 
-# The card keys `open_toy_model` returns, in reading order: the explanation
-# first, the reference material (sources, version) last.
+# The card keys `open_toy_model` returns, in reading order: the teaching
+# material first, then the explanation, the reference material (sources,
+# version) last.
 _CARD_ORDER = (
     "id",
     "title",
     "summary",
+    "teach",
     "concepts",
     "answers",
     "builds_on",
@@ -45,6 +47,7 @@ _CARD_ORDER = (
     "method",
     "knobs",
     "figures",
+    "pypsa_example",
     "numbers",
     "limitations",
     "sources",
@@ -99,6 +102,11 @@ async def list_toy_models_impl(
                 "figures": row.get("figures") or [],
                 "numbers": row.get("numbers") or [],
                 "builds_on": row.get("builds_on") or [],
+                **(
+                    {"pypsa_example": row["pypsa_example"]}
+                    if row.get("pypsa_example")
+                    else {}
+                ),
             }
         )
     if wanted and not out:
@@ -221,7 +229,8 @@ async def list_toy_models(
     ctx: RunContext[TurnDeps], concept: str | None = None
 ) -> list[dict[str, Any]]:
     """List the toy models: id, title, summary, concept tags, the questions
-    each answers, its figures (id and what each shows) and its number ids.
+    each answers, its figures (id and what each shows), its number ids and,
+    where it has one, the toy model that shows it in a PyPSA optimisation.
 
     `concept` narrows the list to models tagged with it (a tag from the
     index in your instructions, e.g. "merit-order"); omit it for all.
@@ -231,10 +240,15 @@ async def list_toy_models(
 
 @toy_toolset.tool(prepare=_knowledge_present, retries=1)
 async def open_toy_model(ctx: RunContext[TurnDeps], slug: str) -> dict[str, Any]:
-    """Open one toy model's card: what it sets up, every assumption with its
-    value, how the optimisation is posed, the knobs a user can turn, its
-    figures (id, title, what to look at), its headline numbers with their
-    solved values and units, its limitations and sources.
+    """Open one toy model's card, your preparation for explaining it: per
+    concept the gap, the remedy, the figure that shows it and an example
+    (`teach`, where the card has it), what the model sets up, every
+    assumption with its value, how the optimisation is posed, the knobs a
+    user can turn, its figures (id, title, what to look at), the toy model
+    that shows the concept in an actual PyPSA optimisation
+    (`pypsa_example`), its headline numbers with their solved values and
+    units, its limitations and sources. Far more than one reply should
+    carry: take what the conversation needs.
     """
     return await open_toy_model_impl(ctx.deps, slug)
 
@@ -259,9 +273,10 @@ async def show_toy_figure(
 ) -> dict[str, Any]:
     """Show one of a toy model's committed charts in the chat.
 
-    `figure_id` is one of the ids the card lists. Returns the figure's id;
-    file it in Findings with `add_finding` when it carries the point. The
-    chart appears in the conversation as soon as this returns.
+    `figure_id` is one of the ids the card lists. The chart appears in the
+    reply where this call falls, after the text you wrote before it: say
+    what to look at first. Returns the figure's id; file it in Findings with
+    `add_finding` when it carries the point.
     """
     return await show_toy_figure_impl(ctx.deps, slug, figure_id, title, caption)
 

@@ -22,9 +22,9 @@ context:
 turn:
   send: "Let's do storage-arbitrage"
   expect:
-    - "The agent opens storage-arbitrage (open_toy_model) and shows its committed figure (show_toy_figure), a live custom-figure chip in the chat."
-    - "It quotes the model's own numbers from results.yaml (spread, cycles or revenue) and offers a knob to change."
-    - "A chart that carries a point is filed with add_finding in the same turn and said so in one line."
+    - "The agent opens storage-arbitrage (open_toy_model) and explains the idea from the problem it answers, with a committed figure (show_toy_figure) placed after the words that introduce it."
+    - "It does not unload the card: numbers, code and knobs come only as far as the explanation needs, and the reply hands the turn back."
+    - "A chart that carries a point is filed with add_finding in the same turn and noted in a few words at most."
     - "No study is proposed and activate_skill is not called."
 
 # Failures that are expected in this state and not a regression.

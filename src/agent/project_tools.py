@@ -96,7 +96,8 @@ async def activate_skill(
     at once when the message is about how something works, a mechanism, a
     term or a small what-if with no reference to the project's networks or
     a study, and answer from the method and toy index it returns, in this
-    same turn. When closing the playground pass `concepts` (what was
+    same turn; never while the session is already in the playground. When
+    closing the playground pass `concepts` (what was
     covered), `toy_models` (the ids used) and, for the study,
     `suggested_topic` (a topic card slug) so the next agent builds on it.
     """

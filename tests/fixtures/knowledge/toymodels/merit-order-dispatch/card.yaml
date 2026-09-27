@@ -19,6 +19,15 @@ figures:
   file: figures/price_series.json
   title: Hourly price
   shows: The bus marginal price over the day.
+teach:
+- concept: marginal-price
+  gap: Every plant needs one price, but plants have different costs.
+  remedy: The last unit needed sets the price for all of them.
+  figure: price_series
+pypsa_example:
+  model: storage-arbitrage
+  why: The same fleet with a battery trading on the price it sets.
+  figures: []
 numbers:
 - {id: avg_price_eur_mwh, label: Load-weighted average price, unit: EUR/MWh, formula: "sum price*load / sum load"}
 limitations:
