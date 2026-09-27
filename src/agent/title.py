@@ -76,4 +76,7 @@ async def generate_title(request: TitleRequest) -> str:
     )
     agent = _AGENTS_BY_KIND[request.kind]
     result = await agent.run(prompt, model=model)
-    return accept_title(clean_title(result.output))
+    output = result.output.strip()
+    if "\n" in output:
+        return ""
+    return accept_title(clean_title(output))

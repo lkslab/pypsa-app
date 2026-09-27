@@ -113,6 +113,20 @@ async def test_generate_title_rejects_an_echoed_reply() -> None:
         assert await generate_title(request) == ""
 
 
+async def test_generate_title_rejects_a_multi_line_reply() -> None:
+    """A multi-line echo with a short opening line is rejected before
+    clean_title can shrink it to that line."""
+    reply = "Sure, I can help.\nHere's a Python script that prints a greeting."
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="Can you write a short python test script and run it?",
+        assistant_text=reply,
+        kind="project",
+    )
+    with project_title_agent.override(model=TestModel(custom_output_text=reply)):
+        assert await generate_title(request) == ""
+
+
 def test_accept_title_bounds() -> None:
     assert accept_title("one two three four five six seven eight") != ""
     assert accept_title("one two three four five six seven eight nine") == ""
