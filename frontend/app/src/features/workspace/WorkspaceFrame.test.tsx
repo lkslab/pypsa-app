@@ -12,7 +12,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
-import { EMPTY_CONTENTS, LIST_META, ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import {
+  editorTabStrip,
+  EMPTY_CONTENTS,
+  LIST_META,
+  ME,
+  VERSION,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
@@ -132,13 +141,6 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 const chat = () => screen.queryByTestId("chat-pane")
 const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
-/**
- * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker. A
- * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
- * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
- */
-const editorTabStrip = () => document.querySelector("[data-tabstrip]") as HTMLElement
-
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
   act(() => {

@@ -392,17 +392,27 @@ describe("RunPage", () => {
     expect(screen.queryByRole("button", { name: /dispatched from chat/i })).not.toBeInTheDocument()
   })
 
-  it("offers no Cancel or More actions button, whatever the role or the run's status", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { effective_role: "editor" } })
-    await screen.findByRole("tab", { name: /overview/i })
-    expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
+  it.each([
+    ["owner", "RUNNING"],
+    ["owner", "COMPLETED"],
+    ["editor", "RUNNING"],
+    ["editor", "COMPLETED"],
+    ["viewer", "RUNNING"],
+    ["viewer", "COMPLETED"],
+  ] as const)(
+    "offers no Cancel or More actions button, whatever the role or the run's status (%s, %s)",
+    async (effective_role, status) => {
+      const { default: userEvent } = await import("@testing-library/user-event")
+      setup({ runOverrides: { effective_role, status } })
+      await screen.findByRole("tab", { name: /overview/i })
+      expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("tab", { name: /overview/i }))
-    expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
-  })
+      await userEvent.click(screen.getByRole("tab", { name: /overview/i }))
+      expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
+    },
+  )
 
   it("shows no status badge or role line outside Overview", async () => {
     setup() // a live run, defaulting to Logs

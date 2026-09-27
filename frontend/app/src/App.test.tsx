@@ -12,6 +12,7 @@ import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
+  editorTabStrip,
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
   LIST_META,
@@ -122,14 +123,6 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
 }
 
 const location = () => screen.getByTestId("location").textContent
-
-/**
- * The editor group's own open-tabs strip, scoped by its `data-tabstrip`
- * marker rather than its bare "tablist" role. A network tab's SectionBar (its
- * Map/Tables switch) is a second "tablist" once TabPage renders it, and a bare
- * `getByRole("tablist")` is ambiguous the moment one is open.
- */
-const editorTabStrip = () => document.querySelector("[data-tabstrip]") as HTMLElement
 
 describe("AppRoutes", () => {
   it("sends the root to the projects list", async () => {
