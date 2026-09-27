@@ -47,20 +47,13 @@ function RunName({ runId }: { runId: string }) {
   return <>{run ? runLabel(run.configfile, run.workflow) : "…"}</>
 }
 
-/**
- * Wraps `RunStatusDot` in a span, since the dot's own aria-label/title carries
- * only the status label, not the backend's status reason.
- */
+/** Appends the backend's status reason, when there is one, to the dot's own label. */
 function RunStatusGlyph({ runId }: { runId: string }) {
   const { data: run } = useRun(runId)
   if (!run) return null
   const label = RUN_STATUS_LABEL[run.status]
   const title = run.status_reason ? `${label}: ${run.status_reason}` : label
-  return (
-    <span title={title}>
-      <RunStatusDot status={run.status} className="size-3" />
-    </span>
-  )
+  return <RunStatusDot status={run.status} title={title} className="size-3" />
 }
 
 /** A tab's icon and name, one shape per descriptor kind. */

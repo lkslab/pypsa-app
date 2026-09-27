@@ -11,7 +11,14 @@ import { EditorArea } from "@/components/shell/EditorArea"
 import type { RunSummary } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
-import { EMPTY_CONTENTS, RUN as RUN_DETAIL, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import {
+  editorTabStrip,
+  EMPTY_CONTENTS,
+  RUN as RUN_DETAIL,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { ProjectUrlSync } from "./WorkspaceShell"
 // Warm the run tab's lazy chunk, whose on-demand transform would blow the findBy budget.
 import "@/features/runs/RunPage"
@@ -105,13 +112,6 @@ function renderAt(path: string) {
   return router
 }
 
-/**
- * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker. A
- * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
- * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
- */
-const editorTabStrip = () => document.querySelector("[data-tabstrip]") as HTMLElement
-
 describe("workspace page routing", () => {
   it("treats the withdrawn overview route as not found, keeping the URL and no tab", async () => {
     const router = renderAt("/projects/A")
@@ -175,8 +175,11 @@ describe("workspace page routing", () => {
       await router.navigate("/projects/A/runs/r1")
     })
 
+    // The accessible name/title live on the dot itself (its svg <title>, not a
+    // wrapping span), so an outer span's title attribute winning by accident
+    // would not be caught here.
     expect(
-      await within(editorTabStrip()).findByTitle("Failed: exceeded max duration"),
+      await within(editorTabStrip()).findByRole("img", { name: "Failed: exceeded max duration" }),
     ).toBeInTheDocument()
   })
 
