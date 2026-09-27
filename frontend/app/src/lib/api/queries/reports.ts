@@ -51,8 +51,8 @@ export function useReport(reportId: string | undefined) {
 /**
  * The run sidecar for one report: the last-known outputs per cell and, while
  * a run is in flight, its own progress. Polls every 750ms while `run.state` is
- * `"running"`, so a finished cell shows up well under a second after it lands;
- * any other state (or no run at all) stops polling.
+ * `"running"`, so a finished cell shows up well under a second after it lands.
+ * Any other state (or no run at all) stops polling.
  */
 export function useReportOutputs(reportId: string | undefined) {
   return useQuery({

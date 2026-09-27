@@ -65,8 +65,7 @@ class ReportRun(BaseModel):
     total: int
     index: int
     reason: str | None
-    # The cell the driver last reported starting, None until the first one
-    # has, which is the VM boot and interpreter setup.
+    # The cell the driver last reported starting, None during VM boot and setup.
     current: int | None = None
 
 

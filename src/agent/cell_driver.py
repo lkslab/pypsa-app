@@ -130,9 +130,8 @@ def _b64_bundle(data: dict[str, Any]) -> dict[str, Any]:
 def _figure_outputs() -> list[dict[str, Any]]:
     """Every open matplotlib figure, as a `display_data` PNG, closed after.
 
-    Only once a cell imported pyplot itself: `plt.get_fignums()` tracks
-    pyplot-managed figures only, and importing it unasked costs a
-    non-plotting run up to two seconds.
+    Skipped unless a cell imported pyplot, since importing it unasked costs
+    a non-plotting run up to two seconds.
     """
     if "matplotlib.pyplot" not in sys.modules:
         return []
