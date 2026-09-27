@@ -438,7 +438,7 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/agent/activate-skill": {
+    "/api/v1/agent/activate-agent": {
         parameters: {
             query?: never;
             header?: never;
@@ -448,14 +448,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Activate Skill
-         * @description Turn on a skill for the rest of the session, one-way and sticky.
+         * Activate Agent
+         * @description Switch the session's primary agent, in either direction, and it stays
+         *     active until switched again.
          *
-         *     The model calls this only after the user has confirmed they want the
-         *     guided flow, so a VIEWER's turn token is enough here, same as every
-         *     other read the assistant does on the caller's behalf.
+         *     The model calls this only after the user has confirmed the switch, so a
+         *     VIEWER's turn token is enough here, same as every other read the
+         *     assistant does on the caller's behalf.
          */
-        post: operations["activate_skill_api_v1_agent_activate_skill_post"];
+        post: operations["activate_agent_api_v1_agent_activate_agent_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -944,7 +945,7 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/activate-skill": {
+    "/api/v1/agent/sessions/{session_id}/activate-agent": {
         parameters: {
             query?: never;
             header?: never;
@@ -954,13 +955,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Activate Skill
+         * Activate Agent
          * @description Deterministic, app-called activation (e.g. the composer's `/study`
-         *     control), never routed through the model. One-way, this only sets a
-         *     known skill and never clears one, so re-activating the same skill is an
-         *     idempotent no-op.
+         *     control), never routed through the model. Switches to any known primary
+         *     agent and stays active until switched again, so re-activating the same
+         *     agent is an idempotent no-op.
          */
-        post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
+        post: operations["activate_agent_api_v1_agent_sessions__session_id__activate_agent_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2578,6 +2579,21 @@ export interface components {
             updated_at: string;
         };
         /**
+         * AgentActivate
+         * @description Activate a primary agent, validated against the registry
+         *     (`is_known_agent`), never a hardcoded set, so a future agent slots in
+         *     without a schema change.
+         */
+        AgentActivate: {
+            /** Agent */
+            agent: string;
+        };
+        /** AgentActivatedResponse */
+        AgentActivatedResponse: {
+            /** Active Agent */
+            active_agent: string;
+        };
+        /**
          * AgentArtifactCheckResponse
          * @description The report and tracker checks' verdicts at one stage of the harness.
          */
@@ -2875,6 +2891,19 @@ export interface components {
             views: string[];
         };
         /**
+         * AgentOptionResponse
+         * @description One primary agent the user can switch a session to, from
+         *     ``agent.contract.AgentOption``.
+         */
+        AgentOptionResponse: {
+            /** Default */
+            default: boolean;
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * AgentPlotRenderResponse
          * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
          *     can quote back into a chat message or a report.
@@ -3081,8 +3110,10 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
-            /** Active Skill */
-            active_skill?: string | null;
+            /** Active Agent */
+            active_agent?: string | null;
+            /** Agent Options */
+            agent_options?: components["schemas"]["AgentOptionResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -3137,11 +3168,6 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
-        };
-        /** AgentSkillActivatedResponse */
-        AgentSkillActivatedResponse: {
-            /** Active Skill */
-            active_skill: string;
         };
         /**
          * AgentWorkflowClone
@@ -5019,15 +5045,6 @@ export interface components {
             member_lookup: boolean;
         };
         /**
-         * SkillActivate
-         * @description Activate a skill, validated against the registry (`is_known_skill`),
-         *     never a hardcoded set, so a future skill slots in without a schema change.
-         */
-        SkillActivate: {
-            /** Skill */
-            skill: string;
-        };
-        /**
          * SourceEntry
          * @description One selectable map source, catalog metadata only - no values.
          *
@@ -6257,7 +6274,7 @@ export interface operations {
             };
         };
     };
-    activate_skill_api_v1_agent_activate_skill_post: {
+    activate_agent_api_v1_agent_activate_agent_post: {
         parameters: {
             query?: never;
             header: {
@@ -6268,7 +6285,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkillActivate"];
+                "application/json": components["schemas"]["AgentActivate"];
             };
         };
         responses: {
@@ -6278,7 +6295,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
+                    "application/json": components["schemas"]["AgentActivatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7194,7 +7211,7 @@ export interface operations {
             };
         };
     };
-    activate_skill_api_v1_agent_sessions__session_id__activate_skill_post: {
+    activate_agent_api_v1_agent_sessions__session_id__activate_agent_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7205,7 +7222,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkillActivate"];
+                "application/json": components["schemas"]["AgentActivate"];
             };
         };
         responses: {

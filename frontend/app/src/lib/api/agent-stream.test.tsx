@@ -360,8 +360,8 @@ describe("useAgentTurn", () => {
       ])
     })
 
-    it("invalidates this session for activate_skill and monitor", () => {
-      expect(fireTool("activate_skill")).toEqual([keys.agentSession("s1")])
+    it("invalidates this session for activate_agent and monitor", () => {
+      expect(fireTool("activate_agent")).toEqual([keys.agentSession("s1")])
       expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
     })
 
