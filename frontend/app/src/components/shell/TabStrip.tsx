@@ -16,6 +16,8 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { runLabel } from "@/lib/run-label"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { RunStatusDot } from "@/components/run-status"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   focusedGroupIdOf,
@@ -45,6 +47,23 @@ function RunName({ runId }: { runId: string }) {
   return <>{run ? runLabel(run.configfile, run.workflow) : "…"}</>
 }
 
+/**
+ * The run's status glyph, once loaded. Wrapped in a span for the title tooltip:
+ * `RunStatusDot` itself only carries the label as its `aria-label`/svg `<title>`,
+ * so the reason (when the backend set one) rides the wrapper instead.
+ */
+function RunStatusGlyph({ runId }: { runId: string }) {
+  const { data: run } = useRun(runId)
+  if (!run) return null
+  const label = RUN_STATUS_LABEL[run.status]
+  const title = run.status_reason ? `${label}: ${run.status_reason}` : label
+  return (
+    <span title={title}>
+      <RunStatusDot status={run.status} className="size-3" />
+    </span>
+  )
+}
+
 /** A tab's icon and name, one shape per descriptor kind. */
 function TabLabel({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network")
@@ -63,6 +82,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <span className="truncate">
           <RunName runId={desc.runId} />
         </span>
+        <RunStatusGlyph runId={desc.runId} />
       </>
     )
   return (

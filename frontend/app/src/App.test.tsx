@@ -749,7 +749,9 @@ describe("AppRoutes run page", () => {
       })
     })
 
-    expect(await screen.findByRole("tab", { name: "config.validator.yaml" })).toHaveAttribute(
+    // The strip tab's accessible name also carries the status glyph's label
+    // ("Queued", RUN's default status), hence the regex over an exact string.
+    expect(await screen.findByRole("tab", { name: /config\.validator\.yaml/ })).toHaveAttribute(
       "aria-selected",
       "true",
     )

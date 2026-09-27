@@ -129,7 +129,7 @@ describe("workspace page routing", () => {
   })
 
   it("opens a run URL as a tab beside an open network tab, and back restores the network", async () => {
-    fetchStub.route("/api/v1/runs/r1", { ...RUN_DETAIL, id: "r1", project_id: "A" })
+    fetchStub.route("/api/v1/runs/r1", { ...RUN_DETAIL, id: "r1", project_id: "A", status: "RUNNING" })
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
@@ -146,12 +146,38 @@ describe("workspace page routing", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(2)
     expect(router.state.location.pathname).toBe("/projects/A/runs/r1")
 
+    // The strip tab itself fetches the run independently of the panel, so it
+    // still shows the status glyph while the panel reports "unavailable".
+    expect(within(editorTabStrip()).getByRole("img", { name: "Running" })).toBeInTheDocument()
+
     await act(async () => {
       await router.navigate(-1)
     })
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/networks/n1"))
     expect(screen.queryByText("Runs unavailable")).not.toBeInTheDocument()
+  })
+
+  it("carries the status reason in the strip tab's status glyph title", async () => {
+    fetchStub.route("/api/v1/runs/r1", {
+      ...RUN_DETAIL,
+      id: "r1",
+      project_id: "A",
+      status: "FAILED",
+      status_reason: "exceeded max duration",
+    })
+    const router = renderAt("/projects/A")
+
+    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    await within(editorTabStrip()).findByRole("tab")
+
+    await act(async () => {
+      await router.navigate("/projects/A/runs/r1")
+    })
+
+    expect(
+      await within(editorTabStrip()).findByTitle("Failed: exceeded max duration"),
+    ).toBeInTheDocument()
   })
 
   it("shows not found for a run the project does not hold and nobody can read", async () => {
