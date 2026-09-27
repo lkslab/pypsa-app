@@ -1,4 +1,7 @@
-import type { ComponentType } from "react"
+import { createContext, type ComponentType } from "react"
+
+/** Set while a section body is rendering, so SectionBar can refuse to nest inside one. */
+export const InsideTabPage = createContext(false)
 
 /** One section a tab kind offers, a bar label plus the component that fills the pane while it's active. */
 export interface SectionDef<E> {

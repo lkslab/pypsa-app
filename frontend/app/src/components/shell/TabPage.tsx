@@ -4,12 +4,10 @@
  * removed, and (via `InsideTabPage`) refuses to render `SectionBar` nested
  * inside a section body.
  */
-import { createContext, useState, type ReactElement } from "react"
+import { useState, type ReactElement } from "react"
 import { useTabField } from "@/stores/tab-context"
 import { SectionBar } from "./SectionBar"
-import type { TabKindDescriptor } from "./tab-kind"
-
-export const InsideTabPage = createContext(false)
+import { InsideTabPage, type TabKindDescriptor } from "./tab-kind"
 
 export function TabPage<E>({ kind, entity }: { kind: TabKindDescriptor<E>; entity: E }): ReactElement {
   const [raw, setSection] = useTabField("section", "")
