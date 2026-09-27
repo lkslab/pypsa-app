@@ -62,9 +62,10 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   // A retry after a failed register (the dialog stays open, since `close`
   // only fires on that call's own success) must not make a second project.
   // Once a picked file's own create succeeds, its path and id are kept here
-  // and the id reused rather than asking createProject again — but only for
-  // a retry of that same file. A different file gets its own stem project.
-  const createdProject = useRef<{ path: string; id: string } | null>(null)
+  // and the id reused rather than asking createProject again. Keyed by path,
+  // not a single slot, so switching to a different file and back still finds
+  // the first file's project instead of orphaning it and filing a duplicate.
+  const createdProjects = useRef<Map<string, string>>(new Map())
 
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
@@ -72,8 +73,9 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
       registerProject.mutate({ path: pick.path }, { onSuccess: close })
       return
     }
-    if (createdProject.current?.path === pick.path) {
-      registerNetwork.mutate({ path: pick.path, projectId: createdProject.current.id }, { onSuccess: close })
+    const existingId = createdProjects.current.get(pick.path)
+    if (existingId) {
+      registerNetwork.mutate({ path: pick.path, projectId: existingId }, { onSuccess: close })
       return
     }
     // A picked file has no project of its own yet, so create one named after
@@ -83,7 +85,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
       { name: fileStem(pick.path) },
       {
         onSuccess: (project) => {
-          createdProject.current = { path: pick.path, id: project.id }
+          createdProjects.current.set(pick.path, project.id)
           registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close })
         },
       },

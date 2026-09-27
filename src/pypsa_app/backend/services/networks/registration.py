@@ -74,6 +74,10 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
     try:
         return register_network_path(db, path, user, project)
     except Exception:
+        # Captured before the cleanup try: a failed cleanup commit leaves the
+        # session pending-rollback, which would raise reading project.id back
+        # off the (now expired) instance inside the except below.
+        project_id = project.id
         # The row goes first: if the cleanup commit itself raises, the
         # original registration failure must still win, and a project row
         # must never survive pointing at a directory already removed.
@@ -84,7 +88,7 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
         except Exception:
             logger.warning(
                 "Failed to clean up project %s after failed registration",
-                project.id,
+                project_id,
                 exc_info=True,
             )
         raise

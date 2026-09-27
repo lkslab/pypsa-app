@@ -11,7 +11,7 @@ describe("stemOf", () => {
     expect(stemOf("study")).toBe("study")
   })
 
-  it("returns undefined for an empty or dot-only basename", () => {
+  it("returns undefined only for an empty basename, keeping a leading-dot name whole", () => {
     expect(stemOf("")).toBeUndefined()
     expect(stemOf(".gitignore")).toBe(".gitignore")
   })
