@@ -3,15 +3,18 @@
  * in the filesystem picker, name each one, and register them in place, one
  * request after another so each lands in the sidebar as it converts. A file
  * that fails stays listed with its reason and can be retried on its own.
+ * Without a `projectId`, the first submit creates a project named after the
+ * first file and navigates to it, and a retry reuses that project.
  */
 import { useState, type ReactNode } from "react"
 import { Check, Circle, Loader2, X } from "lucide-react"
+import { useNavigate } from "react-router"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { FileChooser } from "@/features/projects"
-import { useRegisterNetworks, type RegisterOutcome } from "@/lib/api/queries"
+import { useCreateProject, useRegisterNetworks, type RegisterOutcome } from "@/lib/api/queries"
 import { basename, fileStem } from "./file-stem"
 
 type Staged = { path: string; name: string }
@@ -31,6 +34,9 @@ export function RegisterFromDisk({
   const [staged, setStaged] = useState<Staged[] | null>(null)
   const [outcomes, setOutcomes] = useState<Map<string, RegisterOutcome>>(() => new Map())
   const register = useRegisterNetworks()
+  const createProject = useCreateProject()
+  const navigate = useNavigate()
+  const [createdProjectId, setCreatedProjectId] = useState<string>()
 
   if (staged === null) {
     return (
@@ -70,15 +76,29 @@ export function RegisterFromDisk({
       for (const f of files) next.delete(f.path)
       return next
     })
-    register.mutate(
-      {
-        files,
-        projectId,
-        onProgress: (outcome) => setOutcomes((prev) => new Map(prev).set(outcome.path, outcome)),
-      },
-      // Everything not in this batch already landed, so this batch decides.
-      { onSuccess: (all) => all.every((o) => o.ok) && onClose() },
-    )
+    void (async () => {
+      let target = projectId ?? createdProjectId
+      if (!target) {
+        try {
+          const project = await createProject.mutateAsync({ name: files[0]?.name })
+          target = project.id
+          setCreatedProjectId(project.id)
+          navigate(`/projects/${project.id}`)
+        } catch {
+          // The mutation's own onError already reported this. Nothing to register into.
+          return
+        }
+      }
+      register.mutate(
+        {
+          files,
+          projectId: target,
+          onProgress: (outcome) => setOutcomes((prev) => new Map(prev).set(outcome.path, outcome)),
+        },
+        // Everything not in this batch already landed, so this batch decides.
+        { onSuccess: (all) => all.every((o) => o.ok) && onClose() },
+      )
+    })()
   }
 
   const label = failed > 0 && !register.isPending ? `Retry ${failed} failed` : importLabel(pending.length)

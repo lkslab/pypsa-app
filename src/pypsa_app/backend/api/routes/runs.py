@@ -20,10 +20,10 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Project,
     ProjectRole,
     Run,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.pagination import FilteredListParams
@@ -65,7 +65,7 @@ logger = logging.getLogger(__name__)
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Sequence[SnakedispatchBackend]:
+) -> Sequence[ComputeBackendRow]:
     """Return the backends available to the current user."""
     return get_user_backends(user, db)
 
@@ -84,7 +84,7 @@ async def create_run(
     pinned workflow, a registered one the user's own checkout in place. One
     creation path for every backend: every run is the same Prefect flow
     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-    in-process for local, over Snakedispatch's HTTP routes for anything else.
+    in-process for local, over SSH for slurm-ssh.
     """
     project = load_project(db, body.project_id)
     access = resolve_access(

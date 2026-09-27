@@ -37,6 +37,8 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
+  monitors: [],
+  live_message_id: null,
   ...over,
 })
 
@@ -129,7 +131,7 @@ const setup = ({
 
 describe("SubagentView header", () => {
   it("shows a ticking elapsed clock and a Stop button while running, no badge", async () => {
-    setup({ messages: [inputEvent(), streamingMessage] })
+    setup({ child: session({ live_message_id: "m2" }), messages: [inputEvent(), streamingMessage] })
 
     await screen.findByText("Investigate solar capacity")
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument()
@@ -231,14 +233,14 @@ describe("SubagentView body", () => {
 
   it("renders the live streamed parts exactly as ChatPane does while running", async () => {
     ScriptedEventSource.script = [["text-delta", { delta: "Checking the network…" }]]
-    setup({ messages: [inputEvent(), streamingMessage] })
+    setup({ child: session({ live_message_id: "m2" }), messages: [inputEvent(), streamingMessage] })
 
     expect(await screen.findByText("Checking the network…")).toBeInTheDocument()
   })
 
   it("surfaces a live stream error through the same status mapping ChatPane uses", async () => {
     ScriptedEventSource.script = [["error", { message: "boom live" }]]
-    setup({ messages: [inputEvent(), streamingMessage] })
+    setup({ child: session({ live_message_id: "m2" }), messages: [inputEvent(), streamingMessage] })
 
     expect(await screen.findByText("boom live")).toBeInTheDocument()
   })

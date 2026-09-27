@@ -41,12 +41,12 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     Project,
     ProjectMember,
     ProjectRole,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
@@ -95,6 +95,7 @@ def app(app_factory) -> FastAPI:
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
         knowledge_root=KNOWLEDGE_ROOT,
+        run_runtime="unsafe-process",
     )
 
 
@@ -120,10 +121,8 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
 
-def _add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(
-        name="local", type=BackendType.LOCAL, url=None, is_active=True
-    )
+def _add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
+    backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)

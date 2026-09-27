@@ -13,6 +13,7 @@ import { AppShell } from "@/components/shell/AppShell"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -35,7 +36,6 @@ const project = (id: string, name: string, effective_role: "owner" | "editor" | 
   description: null,
   effective_role,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
@@ -59,6 +59,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ activeSessions: {}, subagentSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useNewChatIntent.setState({ projectId: null })
+  useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
   http = stubFetch()
   vi.stubGlobal(
@@ -331,6 +332,10 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("badges a session with a run monitor by its status", async () => {
+    // The header reads monitors off the active session's own detail (the same
+    // query ChatPane polls), never the list item, so the badge tracks a
+    // monitor arming or settling mid-turn even though the list is never
+    // reinvalidated for that.
     const waiting = {
       ...session("s1", "Grid capacity", ALPHA),
       monitors: [
@@ -345,11 +350,12 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Running" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Running" })).toBeInTheDocument()
   })
 
   it("falls back to the waiting spinner for a run monitor with no run_status", async () => {
@@ -370,11 +376,12 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Waiting" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Waiting" })).toBeInTheDocument()
   })
 
   it("shows the waiting spinner for a session with only a task monitor armed", async () => {
@@ -392,11 +399,24 @@ describe("ProjectAssistantPanel", () => {
         },
       ],
     }
-    routes({ sessions: [waiting] })
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.getByRole("img", { name: "Waiting" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Waiting" })).toBeInTheDocument()
+  })
+
+  it("names the header from the session detail's own name, ahead of the list item", async () => {
+    // The assistant assigns a session's real title after the first turn ends,
+    // which invalidates only the detail key (keys.agentSession), never the
+    // list - so the header must read the name from the same detail query, not
+    // fall back to whatever the list item happens to carry.
+    routes({ sessions: [session("s1", "New chat", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", session("s1", "Grid capacity", ALPHA), 200)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
   })
 
   it("offers Chat menu's Rename and Delete only while a session is open", async () => {
@@ -543,6 +563,42 @@ describe("ProjectAssistantPanel", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(openSessionName()).toBe("Grid capacity")
+  })
+
+  it("adopts a first-chat handoff matching its own project on mount, sends the pending message, then clears it", async () => {
+    routes({ sessions: [session("s9", "New session", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s9/messages", [])
+    useFirstChatHandoff.setState({
+      handoff: { projectId: ALPHA, sessionId: "s9", message: "Kick things off" },
+    })
+
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("New session"))
+    await waitFor(() =>
+      expect(
+        http.requests.find(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
+        )?.body,
+      ).toEqual({ content: "Kick things off" }),
+    )
+    expect(useFirstChatHandoff.getState().handoff).toBeNull()
+  })
+
+  it("ignores a first-chat handoff meant for a different project", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    useFirstChatHandoff.setState({
+      handoff: { projectId: BETA, sessionId: "s9", message: "Kick things off" },
+    })
+
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(useFirstChatHandoff.getState().handoff).toEqual({
+      projectId: BETA,
+      sessionId: "s9",
+      message: "Kick things off",
+    })
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {

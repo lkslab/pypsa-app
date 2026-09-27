@@ -3,7 +3,7 @@
 Two systems report status in their own terms, both collapsed onto the six
 RunStatus members here rather than in the callers that read them:
 
-- The launcher's job state (``queued``/``running``/``exited``), read by the
+- The backend's job state (``queued``/``running``/``exited``), read by the
   one run flow (``tasks/run_flow.py``) at launch and on every monitor tick.
 - Prefect's StateType, for ``services/runs/reconcile.py``'s crash-net poller,
   which reads every run as a Prefect flow run. Forward-only: a terminal row
@@ -13,8 +13,8 @@ The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
 member below.
 
-``apply_launcher_status`` lives here too. It is the one place that turns the
-launcher's ``JobStatusResponse`` into row mutations, used by the run flow
+``apply_backend_status`` lives here too. It is the one place that turns the
+backend's ``JobStatusResponse`` into row mutations, used by the run flow
 (``tasks/run_flow.py``) at launch and on each monitor tick. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
 (``services/runs/record.py``), projected off the same events tail the flow
@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
-from snakedispatch.models import JobStatusResponse
+from runner.models import JobStatusResponse
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ def coarse_from_prefect_state(
     return _PREFECT_STATE_TO_COARSE[state_type]
 
 
-# --- launcher status application ---------------------------------------------
+# --- backend status application ---------------------------------------------
 
 # Rank of the two non-terminal coarse statuses, mirroring reconcile's own
 # _RANK. Forward-only applies between them too, not just terminal-vs-not.
@@ -135,11 +135,11 @@ _STATE_TO_NON_TERMINAL = {
 }
 
 
-def _coarse_from_launcher_state(status: JobStatusResponse) -> RunStatus | None:
-    """Map one launcher ``JobStatusResponse`` to a coarse RunStatus.
+def _coarse_from_backend_state(status: JobStatusResponse) -> RunStatus | None:
+    """Map one backend ``JobStatusResponse`` to a coarse RunStatus.
 
     ``exited`` needs the exit code alongside the state to tell COMPLETED from
-    FAILED. None means an unrecognized state, a launcher-side bug rather than
+    FAILED. None means an unrecognized state, a backend-side bug rather than
     something worth crashing the caller over — unreachable today since
     ``JobState`` is a closed Literal, but kept as a defensive fallback.
     """
@@ -151,13 +151,13 @@ def _coarse_from_launcher_state(status: JobStatusResponse) -> RunStatus | None:
 
 
 def _apply_status_transition(run: Run, status: JobStatusResponse) -> bool:
-    """Move ``run.status`` towards what the launcher reports, forward-only.
+    """Move ``run.status`` towards what the backend reports, forward-only.
 
     A terminal row never moves again, whether the new report is non-terminal
     or itself terminal: a stale or out-of-order report arriving after the row
     already settled must not resurrect it, and must not overwrite a settled
     outcome either (e.g. a cancelled run's remote job dying under the SIGTERM
-    before the launcher's next poll observes it, reporting ``exited`` with no
+    before the backend's next poll observes it, reporting ``exited`` with no
     exit code, must not flip CANCELLED to FAILED).
 
     RUNNING also never regresses to QUEUED, since the reconcile poller can
@@ -168,10 +168,10 @@ def _apply_status_transition(run: Run, status: JobStatusResponse) -> bool:
 
     Returns True exactly when the run freshly entered a terminal status.
     """
-    new_status = _coarse_from_launcher_state(status)
+    new_status = _coarse_from_backend_state(status)
     if new_status is None:
         logger.warning(
-            "Unrecognized launcher status %r for run %s, ignoring", status, run.id
+            "Unrecognized backend status %r for run %s, ignoring", status, run.id
         )
         return False
     old_status = run.status
@@ -206,8 +206,8 @@ def _apply_status_transition(run: Run, status: JobStatusResponse) -> bool:
     return fresh_terminal
 
 
-def apply_launcher_status(run: Run, status: JobStatusResponse) -> bool:
-    """Apply a launcher ``JobStatusResponse`` onto a Run row.
+def apply_backend_status(run: Run, status: JobStatusResponse) -> bool:
+    """Apply a backend ``JobStatusResponse`` onto a Run row.
 
     Only mutates the row and leaves flushing or committing to the caller
     (``tasks/run_flow.py``, at launch and on each monitor tick).
@@ -249,7 +249,7 @@ __all__ = [
     "REASON_TIMED_OUT",
     "REASON_WORKER_LOST",
     "TERMINAL_STATUSES",
-    "apply_launcher_status",
+    "apply_backend_status",
     "bump_heartbeat",
     "coarse_from_prefect_state",
 ]

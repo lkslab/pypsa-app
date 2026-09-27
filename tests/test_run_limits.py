@@ -24,10 +24,10 @@ from pydantic import ValidationError
 
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.limits import (
@@ -38,7 +38,7 @@ from pypsa_app.backend.services.runs.limits import (
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import HealthResponse, JobStatusResponse
+from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -254,12 +254,11 @@ def _make_clone_dir(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
-def _backend(db: Session) -> SnakedispatchBackend:
+def _backend(db: Session) -> ComputeBackendRow:
     suffix = uuid.uuid4().hex[:6]
-    backend = SnakedispatchBackend(
+    backend = ComputeBackendRow(
         name=f"b-{suffix}",
-        type=BackendType.LAUNCHER,
-        url=f"http://backend-{suffix}.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add(backend)
@@ -267,7 +266,7 @@ def _backend(db: Session) -> SnakedispatchBackend:
     return backend
 
 
-def _queued_run(db: Session, project: Project, backend: SnakedispatchBackend) -> Run:
+def _queued_run(db: Session, project: Project, backend: ComputeBackendRow) -> Run:
     flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
         id=flow_run.id,

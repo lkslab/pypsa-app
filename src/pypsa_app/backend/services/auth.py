@@ -12,7 +12,6 @@ from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
-from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -77,7 +76,6 @@ def setup(db: Session, body: SetupRequest) -> User:
         db.rollback()
         raise AuthError(409, "Setup has already been completed") from e
     db.refresh(user)
-    ensure_personal_project(db, user)
     return user
 
 
@@ -112,7 +110,6 @@ def register(db: Session, body: RegisterRequest) -> Registration:
         db.rollback()
         raise AuthError(409, "Username or email is already taken") from e
     db.refresh(user)
-    ensure_personal_project(db, user)
 
     # Nothing to approve once the account is already active.
     admin_emails: list[str] = []

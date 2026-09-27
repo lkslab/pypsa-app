@@ -1,4 +1,4 @@
-# Conda environment for the fixture workflow. Snakedispatch launches workflows via
+# Conda environment for the fixture workflow. runner launches workflows via
 # `pixi run snakemake`, so this file is what makes the fixture runnable at all.
 # pixi.lock is committed so the first run installs from it instead of paying a
 # full conda solve. Regenerate with `pixi lock` here after changing dependencies.

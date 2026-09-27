@@ -22,10 +22,10 @@ import pytest
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.runs import reconcile, storage
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
@@ -34,14 +34,14 @@ from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
 )
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.backend import ShellBackend
-from snakedispatch.config import LauncherConfig
-from snakedispatch.models import JobCreate
-from snakedispatch.transports.process import ProcessTransport
+from runner.backend import ShellBackend
+from runner.config import RunnerConfig
+from runner.models import JobCreate
+from runner.transports.process import ProcessTransport
 from tests.helpers.compute import install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
-from tests.snakedispatch.fakes import write_fake_pixi
+from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,7 +82,7 @@ def make_local_backend(tmp_path: Path):
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-        config = LauncherConfig(
+        config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,
@@ -97,10 +97,9 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     exactly what a restart leaves: registered project at ``workdir``, real
     backend row, ``created_at`` past the submit-visibility lag."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}", path=str(workdir))
-    backend_row = SnakedispatchBackend(
+    backend_row = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add_all([project, backend_row])

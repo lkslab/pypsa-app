@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
-import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { useFocusedReportId } from "@/stores/tabs"
 import { ModelPicker } from "./ModelPicker"
@@ -16,19 +16,36 @@ import { StudyTypeTiles } from "./StudyTypeTiles"
  * send creates one with the model and the tile chosen here, then hands both
  * back to the parent, which swaps in the conversation. Picking a tile only
  * marks the composer with its chip, the reader still writes and sends.
+ * Without a `projectId` (the zero-projects landing), the first send creates
+ * the project too, before the session. `onStarted`'s third argument names
+ * whichever project the session landed in, so a caller that never passed one
+ * still learns it. `onSendingChange`, when given, mirrors the composer's own
+ * in-flight state up to the caller — the zero-projects landing latches on it
+ * to hold the composer mounted through a send that outlives the project list
+ * flipping away from empty.
  */
 export function NewChatComposer({
   projectId,
   onStarted,
+  onSendingChange,
 }: {
-  projectId: string
-  onStarted: (sessionId: string, firstMessage: string) => void
+  projectId?: string
+  onStarted: (sessionId: string, firstMessage: string, projectId: string) => void
+  onSendingChange?: (sending: boolean) => void
 }) {
   const { agentModels } = useAuth()
   const [input, setInput] = useState("")
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [studyType, setStudyType] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  useEffect(() => {
+    onSendingChange?.(sending)
+  }, [sending, onSendingChange])
+  const createProject = useCreateProject()
+  // A retry after a failed session create must not make a second project.
+  // Once the first send's own create succeeds, its id is kept here and
+  // reused rather than asking createProject again.
+  const createdProjectId = useRef<string | null>(null)
 
   // The id most recently dismissed by this composer instance. Comparing it
   // against the currently focused report (rather than clearing it on an
@@ -41,14 +58,22 @@ export function NewChatComposer({
 
   const submit = async (text: string) => {
     setSending(true)
+    let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
     try {
+      if (!resolvedProjectId) {
+        resolvedProjectId = (await createProject.mutateAsync({})).id
+        createdProjectId.current = resolvedProjectId
+      }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(projectId, model, studyType, boundReportId)
+      const session = await createAgentSession(resolvedProjectId, model, studyType, boundReportId)
       setInput("")
-      onStarted(session.id, text)
+      onStarted(session.id, text, resolvedProjectId)
     } catch (error) {
-      // Keep the text so a failed create does not lose what was typed.
-      showApiError(error)
+      // A failed project create is already reported by that mutation's own
+      // onError. resolvedProjectId only lands once that step has succeeded (or
+      // a prior attempt's project is being reused), so its presence here means
+      // the session create is what failed.
+      if (resolvedProjectId) showApiError(error)
       setSending(false)
     }
   }

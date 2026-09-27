@@ -18,13 +18,7 @@ from sqlalchemy import text
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.spawners import (
-    SpawnerHealth,
-    SpawnerProbe,
-    probe_agent,
-    probe_launcher,
-)
+from pypsa_app.backend.services.runs.spawners import probe_agent
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -184,103 +178,27 @@ async def _check_agent(settings: Settings) -> Check:
     return _agent_runtime_check(probe.health.runtime, probe.health.image_digest)
 
 
-# The same ~3s budget /health gives every other outbound probe (prefect,
-# worker). `HttpComputeBackend.health()` itself carries the adapter's much
-# longer request timeout (30s, `compute/http.py`'s DEFAULT_TIMEOUT), so a
-# packet-dropping launcher must not be allowed to hold /health open past what
-# the compose healthcheck's own client (5s) will wait for.
-SNAKEDISPATCH_PROBE_TIMEOUT = 3.0
-
-
-def _snakedispatch_entry(name: str, health: SpawnerHealth) -> str:
-    """One backend's `healthy`-detail entry. A `microvm` backend's carries its
-    digest, size and cap so an operator can read capacity off `/health`
-    without a separate launcher query. Every other runtime stays the plain
-    `name=runtime` this check has always reported."""
-    if health.runtime == "microvm":
-        return (
-            f"{name}=microvm {health.image_digest} "
-            f"{health.vm_cpus}c/{health.vm_memory_mib}MiB max_vms={health.max_vms}"
-        )
-    return f"{name}={health.runtime}"
-
-
-async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) -> Check:
-    """Every registered launcher backend, probed concurrently: `unhealthy`
-    naming any backend still hanging past the budget, any that is unreachable,
-    or any that reports a non-`ok` status; `unsandboxed` (not unhealthy)
-    naming any that honestly reports running unsafely; skipped with none
-    configured; `healthy` with each backend's reported runtime otherwise.
+def _check_runs(settings: Settings) -> Check:
+    """The resolved run runtime, not a probe. It is this process's own config,
+    not a remote spawner to ask, so `disabled` and `microvm` always report
+    healthy since a lying config fails the real sandboxed run tests instead.
+    A server-mode `unsafe-process` mirrors the agent check's `unsandboxed`
+    convention (an honestly reported unsafe runtime, not a failure); local
+    mode always resolves to `unsafe-process` too but stays plain healthy,
+    since single-user local mode has no other runtime to choose. `detail`
+    stays the resolved runtime verbatim either way, `checks["runs"]` is the
+    integration suite's own signal for which shape the stack came up in.
     """
-    backends = registry.all_backends()
-    if settings.is_local or not backends:
-        return _SKIPPED
-
-    names = [
-        registry.get_name(backend_id) or str(backend_id) for backend_id in backends
-    ]
-    tasks = [
-        asyncio.create_task(asyncio.to_thread(probe_launcher, backend))
-        for backend in backends.values()
-    ]
-    done, pending = await asyncio.wait(tasks, timeout=SNAKEDISPATCH_PROBE_TIMEOUT)
-
-    hung = sorted(
-        name for name, task in zip(names, tasks, strict=True) if task in pending
-    )
-    if hung:
-        for task in pending:
-            task.cancel()
-        logger.warning(
-            "snakedispatch health check exceeded its %.1fs budget, still "
-            "waiting on: %s",
-            SNAKEDISPATCH_PROBE_TIMEOUT,
-            ", ".join(hung),
-        )
-
-    probes: dict[str, SpawnerProbe] = {
-        name: task.result()
-        for name, task in zip(names, tasks, strict=True)
-        if task in done
-    }
-
-    unreachable = sorted(name for name, probe in probes.items() if not probe.reachable)
-    failures = [
-        f"unreachable: {', '.join(unreachable)}" if unreachable else "",
-        f"timed out: {', '.join(hung)}" if hung else "",
-    ]
-    if any(failures):
-        return _unhealthy("; ".join(part for part in failures if part))
-
-    degraded = sorted(
-        name
-        for name, probe in probes.items()
-        if probe.health is not None and probe.health.status != "ok"
-    )
-    if degraded:
-        return _unhealthy(f"degraded: {', '.join(degraded)}")
-
-    unsandboxed = sorted(
-        name
-        for name, probe in probes.items()
-        if probe.health is not None and probe.health.runtime == "unsafe-process"
-    )
-    if unsandboxed:
-        return _unsandboxed(f"unsandboxed: {', '.join(unsandboxed)}")
-
-    detail = ", ".join(
-        _snakedispatch_entry(name, probe.health)
-        for name, probe in sorted(probes.items())
-        if probe.health is not None
-    )
-    return _healthy(detail)
+    runtime = settings.resolved_run_runtime
+    if not settings.is_local and runtime == "unsafe-process":
+        return _unsandboxed(runtime)
+    return _healthy(runtime)
 
 
 async def check_health(
     settings: Settings,
     *,
     local_prefect: LocalPrefect | None,
-    backend_registry: BackendRegistry,
 ) -> HealthReport:
     """The report `/health` publishes, one status per dependency plus an overall status.
 
@@ -292,19 +210,18 @@ async def check_health(
     """
     database_check = await _check_database()
     cache_check = _check_cache(settings)
+    runs_check = _check_runs(settings)
     # Each of these carries its own ~3s outbound budget; run them concurrently
-    # so an unreachable agent and a hanging launcher don't sum past the
+    # so an unreachable agent and a hanging prefect API don't sum past the
     # compose healthcheck's own 5s client timeout.
     (
         prefect_check,
         worker_check,
         agent_check,
-        snakedispatch_check,
     ) = await asyncio.gather(
         _check_prefect(settings),
         _check_worker(settings, local_prefect),
         _check_agent(settings),
-        _check_snakedispatch(settings, backend_registry),
     )
     checks: dict[str, Check] = {
         "database": database_check,
@@ -312,7 +229,7 @@ async def check_health(
         "prefect": prefect_check,
         "worker": worker_check,
         "agent": agent_check,
-        "snakedispatch": snakedispatch_check,
+        "runs": runs_check,
     }
 
     if checks["database"]["status"] == "unhealthy":

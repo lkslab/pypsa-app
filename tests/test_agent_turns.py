@@ -42,6 +42,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import verify_turn_token
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -261,6 +262,7 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
     )
     with new_session() as db:
         _ready_model(db, monkeypatch, "m1")
+        project_id = str(add_project(db, admin_user(db)).id)
 
     captured: dict = {}
 
@@ -274,7 +276,10 @@ async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as client:
-        created = await client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+        created = await client.post(
+            f"{AGENT_PREFIX}/sessions/",
+            json={"name": "chat", "project_id": project_id},
+        )
         session_id = created.json()["id"]
         r = await client.post(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
@@ -305,6 +310,7 @@ async def test_interactive_start_failure_settles_the_row_to_interrupted(
     )
     with new_session() as db:
         _ready_model(db, monkeypatch, "m1")
+        project_id = str(add_project(db, admin_user(db)).id)
 
     def boom(spec: object) -> None:
         error_message = "registry blew up"
@@ -320,7 +326,10 @@ async def test_interactive_start_failure_settles_the_row_to_interrupted(
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as client:
-        created = await client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+        created = await client.post(
+            f"{AGENT_PREFIX}/sessions/",
+            json={"name": "chat", "project_id": project_id},
+        )
         session_id = uuid.UUID(created.json()["id"])
         r = await client.post(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
@@ -407,6 +416,7 @@ def test_build_turn_request_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
     monkeypatch.setattr(turns.settings, "agent_dryrun_timeout", 300)
+    monkeypatch.setattr(turns.settings, "report_run_timeout", 900)
     monkeypatch.setattr(
         turns.settings,
         "default_workflow",
@@ -420,6 +430,7 @@ def test_build_turn_request_exec_present_when_enabled(
         "output_cap": 32768,
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
+        "report_run_timeout": 900,
     }
     assert request.exec.default_repo_url == "https://github.com/PyPSA/pypsa-eur"
 

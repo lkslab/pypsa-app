@@ -22,7 +22,6 @@ const PROJECT: ProjectResponse = {
   description: null,
   effective_role: "owner",
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
@@ -93,6 +92,15 @@ describe("MembersPanel roles", () => {
     expect(within(alice).getByText("You")).toBeInTheDocument()
     expect(within(alice).getByText("Owner")).toBeInTheDocument()
     expect(within(bob).queryByText("You")).not.toBeInTheDocument()
+  })
+
+  it("offers Owner as a selectable role, never disabled", async () => {
+    renderPanel()
+    await screen.findByText("bob")
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Role for bob" }))
+    const owner = await screen.findByRole("option", { name: "Owner" })
+    expect(owner).not.toHaveAttribute("aria-disabled")
   })
 
   it("changes a role via PATCH and removes a member via DELETE", async () => {

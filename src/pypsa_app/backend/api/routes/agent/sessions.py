@@ -21,7 +21,7 @@ from pypsa_app.backend.api.deps import (
     get_db,
     get_turn_registry,
     resolve_access,
-    resolve_owner_project,
+    resolve_body_project,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
@@ -71,6 +71,7 @@ from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
     find_tool_call,
+    live_message_ids,
     transition_skill,
     validate_study_type,
 )
@@ -127,11 +128,14 @@ def list_sessions(
         {"project": FieldSpec(AgentSession.project_id, project_coercer)},
     )
     sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
-    monitors_by_session = active_monitors(db, [s.id for s in sessions])
+    session_ids = [s.id for s in sessions]
+    monitors_by_session = active_monitors(db, session_ids)
+    live_ids = live_message_ids(db, session_ids)
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
         response.monitors = monitors_by_session.get(session.id, [])
+        response.live_message_id = live_ids.get(session.id)
         responses.append(response)
     return responses
 
@@ -145,6 +149,7 @@ def get_session(
     session = _own_session(db, user, session_id)
     response = AgentSessionResponse.model_validate(session)
     response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
     return response
 
 
@@ -155,17 +160,17 @@ def create_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
-    """Create a session in ``body.project_id``, the caller's personal project
-    when omitted. Either way requires EDITOR there, a viewer of an explicit
-    project gets 403, a stranger's project id gets 404 -- both before
+    """Create a session in ``body.project_id``, which requires EDITOR there.
+
+    A viewer of it gets 403, a stranger's project id gets 404, both before
     ``body.report_id`` is looked at, so a viewer never learns whether a
     report id is valid.
 
     A set ``report_id`` is validated against the resolved project and bound
-    to the new session; a report from another project or an unknown id both
+    to the new session. A report from another project or an unknown id both
     get the same 404.
     """
-    project = resolve_owner_project(
+    project = resolve_body_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
     report_id = (

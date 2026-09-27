@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     BackendType,
+    ComputeBackendRow,
     MonitorKind,
     MonitorState,
     Project,
@@ -37,7 +38,6 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -339,10 +339,10 @@ def add_user(
 
 
 def _add_backend(
-    app: FastAPI, db: Session, name: str = "local", url: str | None = None
-) -> SnakedispatchBackend:
-    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
-    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
+    app: FastAPI, db: Session, name: str = "local", *, local: bool = True
+) -> ComputeBackendRow:
+    type_ = BackendType.LOCAL if local else BackendType.SLURM_SSH
+    backend = ComputeBackendRow(name=name, type=type_, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)
@@ -1078,7 +1078,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    _add_backend(app, db, name="remote", url="http://remote.invalid")
+    _add_backend(app, db, name="remote", local=False)
 
     with pytest.raises(DomainError, match="local backend"):
         await submit_bundle(
@@ -1237,7 +1237,7 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     token, session = _mint_turn(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    _add_backend(client.app, db, name="remote", url="http://remote.invalid")
+    _add_backend(client.app, db, name="remote", local=False)
 
     r = client.post(
         f"{AGENT_PREFIX}/bundle/submit",

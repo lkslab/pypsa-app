@@ -18,16 +18,8 @@ import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/stores/theme"
 import { ApiError } from "@/lib/api/client"
 import { DetailSkeleton } from "@/components/skeletons"
-import {
-  useRunConfig,
-  useRunConfigDeviations,
-  useRuns,
-  type RunListParams,
-} from "@/lib/api/queries"
+import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ConfigDeviations, LensToggle, type LensOption } from "@/features/changes"
-
-// Enough recent runs to find the owner's other snapshots to compare against.
-const CONFIG_COMPARE_PARAMS: RunListParams = { limit: 100, sort_by: "created_at", sort_dir: "desc" }
 
 const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.id.slice(0, 8)}`
 
@@ -41,11 +33,11 @@ const CONFIG_LENSES: LensOption<ConfigLens>[] = [
 /**
  * The config file captured when the run was created. Two lenses. The knobs that
  * deviate from stock defaults (the default) and the raw snapshot. Also diffs
- * against another snapshotted run the caller can see. A compare run overrides the
+ * against another snapshotted run of the same project. A compare run overrides the
  * lens. Clearing it restores the lens.
  * Runs from before snapshots existed answer 404 and get an empty state instead.
  */
-export function ConfigTab({ runId }: { runId: string }) {
+export function ConfigTab({ runId, projectId }: { runId: string; projectId: string }) {
   const { runsEnabled } = useAuth()
   const isDark = useIsDark()
   const [compareId, setCompareId] = useState<string | null>(null)
@@ -54,7 +46,7 @@ export function ConfigTab({ runId }: { runId: string }) {
   const current = useRunConfig(runId)
   const deviations = useRunConfigDeviations(runId)
   const compared = useRunConfig(compareId ?? undefined)
-  const { data: runs } = useRuns(CONFIG_COMPARE_PARAMS, runsEnabled)
+  const { data: runs } = useProjectRuns(projectId, runsEnabled)
 
   const candidates = (runs?.data ?? []).filter(
     (r) => r.has_config_snapshot && r.id !== runId,

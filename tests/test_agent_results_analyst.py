@@ -147,6 +147,7 @@ async def deps(workdir: Path):
                 output_cap=4096,
                 default_repo_url="x",
                 dryrun_timeout=300,
+                report_run_timeout=600,
             ),
             executor=RecordingExecutor(),
             events=asyncio.Queue(),

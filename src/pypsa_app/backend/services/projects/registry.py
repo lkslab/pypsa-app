@@ -20,19 +20,19 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Project,
     ProjectMember,
     ProjectRole,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
 from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from snakedispatch.control import APP_DIR
+from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -183,12 +183,12 @@ def _forget_replaced_checkout(
         return
     if registry is None:
         registry = BackendRegistry()
-        registry.load(db.scalars(select(SnakedispatchBackend)).all())
+        registry.load(db.scalars(select(ComputeBackendRow)).all())
     logger.info(
         "Forgetting project whose checkout was replaced",
         extra={"project_id": str(stale.id), "path": str(path)},
     )
-    delete_project_cascade(stale, db, registry)
+    delete_project_cascade_sync(stale, db, registry)
 
 
 def _stored_project_id(path: Path) -> uuid.UUID | None:

@@ -29,12 +29,12 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
+    ComputeBackendRow,
     MonitorKind,
     MonitorState,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -412,8 +412,10 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         fresh_monitor = fresh.get(AgentMonitor, monitor.id)
         assert fresh_monitor.state == MonitorState.FIRED
         assert fresh_monitor.delivered_at is not None
+        assert fresh_monitor.delivered_message_id is not None
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
+        assert monitors_module.active_monitors(fresh, [session.id]) == {}
 
 
 # --- lifespan wiring ---------------------------------------------------------
@@ -441,8 +443,8 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
     assert isinstance(registry, BackendRegistry)
     with new_session() as fresh:
         local_row = fresh.scalar(
-            select(SnakedispatchBackend).where(
-                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
+            select(ComputeBackendRow).where(
+                ComputeBackendRow.name == LOCAL_BACKEND_NAME
             )
         )
     assert local_row is not None

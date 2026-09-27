@@ -1,8 +1,4 @@
 backends:
-- name: launcher
-  type: launcher
-  url: http://snakedispatch:8000
-
 # The Slurm fixture cluster (tests/integration/fixtures/slurm/), reached over
 # ssh with the client keypair scripts/build_slurm_fixture.sh generates into
 # data/slurm-fixture/. The key and known_hosts arrive through the api/worker

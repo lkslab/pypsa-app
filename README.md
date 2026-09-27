@@ -12,8 +12,8 @@ and custom integrations.
 The frontend is served from the host: run `npm run build` once, or `npm run dev` for hot
 reload. See [Frontend](#frontend) below.
 
-The backend stack runs in Docker (Postgres, Redis, Prefect server + worker, Snakedispatch,
-and the Python API). Backend source is bind-mounted with `--reload`, so edits are live.
+The backend stack runs in Docker (Postgres, Redis, Prefect server + worker, and the Python
+API). Backend source is bind-mounted with `--reload`, so edits are live.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
 
@@ -37,46 +37,45 @@ make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
-The stack ships a stateless Snakedispatch launcher (process transport, `compose/snakedispatch.config.yaml`),
-so the runs feature is enabled by default (`compose/backends.yaml`, mounted into the `api`
-container and named by `BACKENDS_FILE` in `compose/compose.yaml`).
+Runs execute in-process on the `prefect-worker` container (`RUN_RUNTIME=unsafe-process` by
+default), so the runs feature is enabled out of the box (`compose/backends.yaml`, mounted into
+the `api` and `prefect-worker` containers and named by `BACKENDS_FILE` in `compose/compose.yaml`).
 
 ### Compute backends
 
-`BACKENDS_FILE` points at a YAML file with a top-level `backends` list declaring the
-clusters a deployment can run workflows on: a `launcher` entry (a remote Snakedispatch
-launcher reached over HTTP) or a `slurm-ssh` entry (a Slurm cluster's login node reached
-over the system `ssh`/`rsync` binaries). See [docs/backends.md](docs/backends.md) for the
-full field reference, boot sync semantics, `${VAR}` expansion, the sync excludes, and a
-compose example. `compose/backends.yaml` carries a commented `slurm-ssh` example with
-every field.
+`BACKENDS_FILE` points at a YAML file with a top-level `backends` list declaring the extra
+clusters a deployment can run workflows on, alongside the reserved `local` entry every stack
+gets for free: a `slurm-ssh` entry, a Slurm cluster's login node reached over the system
+`ssh`/`rsync` binaries. See [docs/backends.md](docs/backends.md) for the full field reference,
+boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose example.
+`compose/backends.yaml` carries a commented `slurm-ssh` example with every field.
 
 By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
 `compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute
-unsandboxed too (`local_runtime: unsafe-process` in `compose/snakedispatch.config.yaml`). On a
-host with `/dev/kvm`, `compose/compose.sandbox.yaml` is an opt-in overlay that switches both to
-per-call/per-run libkrun microVMs: it gives the `agent` and `snakedispatch` containers the KVM
-device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and `SNAKEDISPATCH_LOCAL_RUNTIME=microvm`,
-and points each container at the guest image(s) it needs — the agent's tool-call sandbox
-(`AGENT_SANDBOX_IMAGE`) plus, for both the launcher's runs and the agent's dry-run job class, the
-run VM guest (`AGENT_RUNNER_IMAGE` / `SNAKEDISPATCH_IMAGE`, `data/sandbox-images/runner.tar`, the
-Dockerfile's `runner` stage: pixi, git, CA certificates, no app code, no python interpreter).
+unsandboxed too (`RUN_RUNTIME=unsafe-process`, the same one-line-two-containers shape feeding
+the `api` and `prefect-worker` containers). On a host with `/dev/kvm`, `compose/compose.sandbox.yaml`
+is an opt-in overlay that switches both to per-call/per-run libkrun microVMs: it gives the `agent`
+and `prefect-worker` containers the KVM device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and
+`RUN_RUNTIME=microvm`, and points each container at the guest image(s) it needs: the agent's
+tool-call sandbox (`AGENT_SANDBOX_IMAGE`) plus, for both the worker's runs and the agent's dry-run
+job class, the run VM guest (`AGENT_RUNNER_IMAGE` / `RUN_VM_IMAGE`, `data/sandbox-images/runner.tar`,
+the Dockerfile's `runner` stage: pixi, git, CA certificates, no app code, no python interpreter).
 `make sandbox-images` builds both tarballs (`sandbox.tar` and `runner.tar`); `make dev` picks the
 overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the
 base stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`.
-`tests/snakedispatch/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
+`tests/runner/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
 
-The run VM's pixi and download caches (`AGENT_PIXI_CACHE_DIR`/`SNAKEDISPATCH_PIXI_CACHE_DIR`,
-bind-mounted from `data/snakedispatch/pixi-cache` on the host) must be warm before the first VM
-run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
-with `docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or
-just run once with `local_runtime: unsafe-process` first. microsandbox's own state
+The run VM's pixi and download caches (`AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`,
+bind-mounted from `data/runner/pixi-cache` on the host) must be warm before the first VM
+run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. A dev
+machine that warmed the old path keeps it with a one-time `mv data/snakedispatch data/runner`. Warm it
+with `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or
+just run once with `RUN_RUNTIME=unsafe-process` first. microsandbox's own state
 (`/home/appuser/.microsandbox` inside each spawner container) is not persisted, so it dies with the
-container: restarting `agent` or `snakedispatch` ends every run VM it held, and the reconcile
-poller then marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_USER` cap how many run VMs may
-exist on the host, and per user, at once; raising `RUN_VM_SLOTS` above a microvm launcher's own
-`SNAKEDISPATCH_MAX_VMS` refuses to boot rather than overcommit the host. See `CLAUDE.md`'s Common
-Commands section for more.
+container: restarting `agent` ends every tool-call VM it held and restarting `prefect-worker` ends
+every run VM it held, and the reconcile poller then marks those runs crashed. `RUN_VM_SLOTS` caps
+how many run VMs may exist on the host at once, and doubles as the library's own concurrency cap,
+so there is no separate knob to keep in sync. See `CLAUDE.md`'s Common Commands section for more.
 
 ### Local mode
 
@@ -289,16 +288,10 @@ that:
 - `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the sandbox-only tests instead of
   skipping them when the stack turns out not to be sandboxed — set it when
   you expect a sandboxed stack and want a silent fallback to fail loudly.
-- `PYPSA_APP_TEST_LAUNCHER_CONTAINER=<container name>` opts into the
-  docker-driven launcher-restart test, which restarts the named container
-  with `docker restart` and expects the affected run to settle as CRASHED
-  with a reason, then a fresh run in the same project to complete
-  afterwards. It is skipped unless this is set, since it manages the stack
-  directly rather than only talking to it over HTTP.
 
 ```bash
 make test-stack-up
-PYPSA_APP_TEST_REQUIRE_SANDBOX=1 PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch make test-integration
+PYPSA_APP_TEST_REQUIRE_SANDBOX=1 make test-integration
 make test-e2e
 make test-stack-down
 ```

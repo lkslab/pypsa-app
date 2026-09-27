@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -52,6 +52,8 @@ from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.failures import failed_jobs_block
+from pypsa_app.backend.services.runs.record import exception_line, failed_jobs_of
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
 
 if TYPE_CHECKING:
@@ -69,7 +71,7 @@ RUN_FIRE_STATUSES = frozenset(
 # mirrors reconcile's own batching for the same reason.
 _FLOW_RUN_QUERY_BATCH = 200
 
-_LOG_TAIL_LINES = 100
+_LOG_TAIL_LINES = 30
 _LOG_TAIL_MAX_BYTES = 4000
 _LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
 _LOGS_UNAVAILABLE = "logs unavailable"
@@ -235,19 +237,34 @@ def to_response(
         name=monitor.name,
         state=monitor.state,
         started_at=monitor.created_at,
+        settled_at=monitor.settled_at,
         run_status=run_status,
         child_session_id=child_session_id,
     )
 
 
+# A monitor is "pending" once settled (fired or expired) but not yet carried
+# into a resume turn; a cleared monitor is settled but never pending, and an
+# armed one hasn't settled at all. ``active_monitors`` returns armed plus
+# pending rows, the session response's whole monitors list.
+_ARMED_OR_PENDING = or_(
+    AgentMonitor.state == MonitorState.ARMED,
+    and_(
+        AgentMonitor.state.in_((MonitorState.FIRED, MonitorState.EXPIRED)),
+        AgentMonitor.delivered_message_id.is_(None),
+    ),
+)
+
+
 def active_monitors(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[MonitorResponse]]:
-    """Every armed monitor for ``session_ids``, one query left-joined to
-    ``runs.status`` and to the subject message's ``session_id`` so a
-    run-kind monitor's row carries its subject's current status and a
-    subagent-kind one carries its child session's id, grouped by session and
-    ordered by arming time.
+    """Every armed or pending monitor for ``session_ids`` (see
+    ``_ARMED_OR_PENDING``), one query left-joined to ``runs.status`` and to
+    the subject message's ``session_id`` so a run-kind monitor's row carries
+    its subject's current status and a subagent-kind one carries its child
+    session's id, grouped by session and ordered by arming time. A cleared or
+    delivered row never appears.
     """
     if not session_ids:
         return {}
@@ -257,7 +274,7 @@ def active_monitors(
         .outerjoin(AgentMessage, AgentMessage.id == AgentMonitor.subject_id)
         .where(
             AgentMonitor.session_id.in_(session_ids),
-            AgentMonitor.state == MonitorState.ARMED,
+            _ARMED_OR_PENDING,
         )
         .order_by(AgentMonitor.created_at)
     ).all()
@@ -590,28 +607,44 @@ async def evaluate_monitors() -> None:
     )
 
 
-def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
-    """Atomically stamp one monitor's ``delivered_at``, true only if this call
-    won the race.
+def _claim_delivered(
+    db: Session,
+    monitor_id: uuid.UUID,
+    now: datetime,
+    *,
+    delivered_message_id: uuid.UUID | None = None,
+) -> bool:
+    """Atomically stamp one monitor's ``delivered_at`` (and, when the caller
+    has one in hand, ``delivered_message_id``), true only if this call won
+    the race.
 
     A conditional ``UPDATE ... WHERE delivered_at IS NULL``, not a
     select-then-write, since ``claim_deliveries`` (the reconcile tick) and
     ``monitor_context`` (a turn opening) can both reach the same settled row
     at once, and only whichever's UPDATE lands first may actually claim it.
     The other sees ``rowcount == 0`` and leaves the row alone, so a monitor
-    is never delivered twice.
+    is never delivered twice. ``claim_deliveries`` stamps only ``delivered_at``
+    here (its own ``delivered_message_id`` follows once ``resume.py`` knows
+    which event row carried the note); ``monitor_context`` already has that
+    id -- the turn's own freshly flushed prompt row -- and stamps both in the
+    same write, so an inline-claimed row leaves the pending list for good
+    instead of waiting on a resume turn that will never come.
     """
+    values: dict[str, Any] = {"delivered_at": now}
+    if delivered_message_id is not None:
+        values["delivered_message_id"] = delivered_message_id
     result = db.execute(
         update(AgentMonitor)
         .where(AgentMonitor.id == monitor_id, AgentMonitor.delivered_at.is_(None))
-        .values(delivered_at=now)
+        .values(**values)
     )
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
 def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
-    """Reset ``delivered_at`` back to NULL for exactly ``monitor_ids``, the
-    failure-path mirror of ``_claim_delivered``.
+    """Reset ``delivered_at`` and ``delivered_message_id`` back to NULL for
+    exactly ``monitor_ids``, the failure-path mirror of ``_claim_delivered``
+    (and of ``_prepare_delivery``'s own ``delivered_message_id`` write).
 
     Narrowed to this delivery's own ids, same as the claim it undoes, so a
     monitor another delivery has since claimed in the meantime is left
@@ -620,7 +653,7 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     db.execute(
         update(AgentMonitor)
         .where(AgentMonitor.id.in_(monitor_ids))
-        .values(delivered_at=None)
+        .values(delivered_at=None, delivered_message_id=None)
     )
 
 
@@ -736,11 +769,13 @@ def log_tail(run: Run) -> str:
 
 def _run_fired_text(db: Session, run: Run) -> str:
     """The status line, imported networks, an optional bundle verdict with its
-    handover line, and a failure log tail for one fired run monitor.
+    handover line, and for a failed run its failed jobs, closing on a pointer
+    to the diagnose tool.
 
     A bundle run settles, and may hand the study over, before the imported
     networks are read: the handover promotes them, and ``run.networks`` is a
-    view over ``Network.source_run_id`` that reloads after its commit.
+    view over ``Network.source_run_id`` that reloads after its commit. The
+    console tail only shows when no failed job carries an exception.
     """
     bundle_lines: list[str] = []
     if run.kind == "bundle":
@@ -760,7 +795,16 @@ def _run_fired_text(db: Session, run: Run) -> str:
         status_line += f" (exit code {run.exit_code})"
     lines = [f"{status_line}.", f"Imported networks: {listed}", *bundle_lines]
     if run.status in FAILURE_STATUSES:
-        lines += ["", "Recent logs:", log_tail(run)]
+        failed = failed_jobs_of(run)
+        block = failed_jobs_block(run.project, failed)
+        if block is not None:
+            lines += ["", block]
+        if not any(exception_line(job.traceback) for job in failed):
+            lines += ["", "Recent logs:", log_tail(run)]
+        lines += [
+            "",
+            f"Call diagnose_run({run.id}) for each failed job's details.",
+        ]
     return "\n".join(lines)
 
 
@@ -863,7 +907,12 @@ def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     return _task_outcome_text(monitor)
 
 
-def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
+def monitor_context(
+    db: Session,
+    session: AgentSession,
+    *,
+    delivered_message_id: uuid.UUID | None,
+) -> dict[str, Any]:
     """The turn-opening ``MonitorContext`` shape for ``session``, every still
     armed row plus one note per row that settled since the last turn and no
     event message has yet carried.
@@ -871,11 +920,15 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     Each settled, undelivered row is atomically claimed through
     ``_claim_delivered`` first (the same guard ``claim_deliveries`` uses), so
     a row the reconcile tick claims in the same window is skipped here
-    rather than turned into a duplicate note. A cleared row's note reuses
-    ``outcome_text``'s CLEARED wording, which already names what happened
-    (cancelled, deleted, revoked) instead of one generic phrase. Does not
-    commit -- the caller's own commit (opening the turn this context feeds)
-    covers these claims too.
+    rather than turned into a duplicate note. ``delivered_message_id``, when
+    given, is stamped on every row this call claims -- ``open_spec`` passes
+    its freshly flushed prompt row's id, so an inline claim settles the row
+    for good instead of leaving ``delivered_message_id`` null forever (only
+    ``claim_deliveries``'s tick-phase claim, which has no message id yet,
+    ever leaves it unset). A cleared row's note reuses ``outcome_text``'s
+    CLEARED wording, which already names what happened (cancelled, deleted,
+    revoked) instead of one generic phrase. Does not commit -- the caller's
+    own commit (opening the turn this context feeds) covers these claims too.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)
@@ -912,7 +965,9 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     notes = [
         outcome_text(db, monitor)
         for monitor in undelivered
-        if _claim_delivered(db, monitor.id, now)
+        if _claim_delivered(
+            db, monitor.id, now, delivered_message_id=delivered_message_id
+        )
     ]
 
     return {"armed": armed, "notes": notes}

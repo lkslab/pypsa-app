@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from dataclasses import dataclass
@@ -9,9 +10,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload, selectinload
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.audit import audit_event
-from pypsa_app.backend.errors import DomainError, SharingDisabledError
+from pypsa_app.backend.errors import SharingDisabledError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentSession,
@@ -44,6 +46,7 @@ from pypsa_app.backend.services.networks.queries import delete_network_and_recor
 from pypsa_app.backend.services.projects.workdir import (
     delete_project_dir,
     delete_report_file,
+    delete_report_outputs,
     ensure_app_dir,
 )
 from pypsa_app.backend.services.runs import control
@@ -56,22 +59,10 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
+    from pypsa_app.backend.services.report_runs import ReportRunRegistry
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
-
-
-class PersonalProjectError(DomainError):
-    """Raised when a personal project is asked to rename or delete.
-
-    A personal project cascades away with the account, so there is nothing
-    for the caller to rename or remove separately.
-    """
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("The personal project cannot be deleted or renamed")
 
 
 @dataclass(frozen=True)
@@ -125,32 +116,37 @@ def project_contents(
     )
 
 
-def delete_project_cascade(
+def _delete_project_contents_sync(
     project: Project,
     db: Session,
     registry: BackendRegistry,
-    *,
-    allow_personal: bool = False,
+    contents: ProjectContents,
 ) -> None:
-    """Delete a project and everything attached to it.
+    """The cascade's synchronous remainder: every network, then each report's
+    file and row, then sessions and runs, then the workdir tree and the
+    project row itself.
 
-    Runs go last because deleting one talks to the backend, and a network's
-    source_run_id is SET NULL anyway, so nothing here depends on the order.
-    A personal project refuses unless ``allow_personal`` is set: it cascades
-    away with the account (``users_service.delete_user``), never on its own.
+    Runs entirely off the event loop -- `delete_project_cascade` reaches this
+    through `run_in_threadpool` -- since it can carry a Prefect cancel that
+    blocks a thread pool for its own result
+    (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
+    and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
+    which would otherwise freeze the whole API process for the request's
+    duration. Every affected report's lock is held by the async caller for
+    this whole call (see `delete_project_cascade`), so touching a report's row
+    and files here never races a `start_run` queued behind it. Runs go last
+    because deleting one talks to the backend, and a network's source_run_id
+    is SET NULL anyway, so nothing here depends on the order.
     """
-    if project.is_personal and not allow_personal:
-        raise PersonalProjectError
-
-    contents = project_contents(db, project)
-
     for network in contents.networks:
         delete_network_and_record(network, db)
     for report in contents.reports:
         # Even for a registered directory, whose own tree `delete_project_dir`
-        # never touches: a report's file lives in the app-owned `.pypsa-app/`
-        # regardless, and would otherwise outlive its row.
+        # never touches: a report's file (and its run sidecar) live in the
+        # app-owned `.pypsa-app/` regardless, and would otherwise outlive its
+        # row.
         delete_report_file(project, report.id)
+        delete_report_outputs(project, report.id)
         db.delete(report)
     db.commit()
     for session in contents.sessions:
@@ -162,6 +158,78 @@ def delete_project_cascade(
     delete_project_dir(project)
     db.delete(project)
     db.commit()
+
+
+async def delete_project_cascade(
+    project: Project,
+    db: Session,
+    registry: BackendRegistry,
+    report_run_registry: ReportRunRegistry | None = None,
+) -> None:
+    """Delete a project and everything attached to it.
+
+    Only a report's live cell run gets cancelled here, on the event loop
+    (`report_run_registry.cancel`, under the report's own lock). Everything
+    else -- every network, report row/file, session and run delete, the
+    Prefect cancel a run's own delete can block on, launcher HTTP calls, and
+    the workdir's `shutil.rmtree` -- runs off it, in one `run_in_threadpool`
+    call (`_delete_project_contents_sync`), so a single project delete can
+    never freeze the whole API process the way running that on the event loop
+    directly would.
+
+    ``report_run_registry`` is optional: every route that reaches this passes
+    its process-wide registry, so each report's live cell run is cancelled
+    before its files go (otherwise the run's own task keeps writing into a
+    workdir that is being removed, recreating `.pypsa-app/` after
+    `delete_project_dir` for a provisioned project). ``None`` only covers a
+    caller with no registry of its own to pass (there is none today; a future
+    CLI-side delete would be one) -- it skips cancellation and lets the
+    synchronous remainder remove each report's files unguarded, same as
+    before this parameter existed.
+
+    Every affected report's lock is acquired up front and held for the whole
+    call, not just the cancel: a `start_run` queued on the same lock (a
+    request racing this delete) would otherwise be free to run between the
+    cancel and the report's row/file removal below, scheduling a fresh run
+    for a report this call is in the middle of deleting. Holding every lock
+    through the synchronous phase (`contextlib.AsyncExitStack`, since
+    `run_in_threadpool` itself can't acquire or hold an asyncio lock from its
+    worker thread) makes such a request wait until the report is actually
+    gone; `start_run` re-checks under its own lock that the report still
+    exists before doing anything else, so a queued start that reaches the
+    front of the queue after this returns refuses cleanly instead of
+    resurrecting the report's files. Locks are acquired in sorted report-id
+    order, not `contents.reports`'s own `created_at desc`, so two concurrent
+    cascades over an overlapping report set can never deadlock on a tie.
+
+    A cancelled request unwinds the `AsyncExitStack` and releases every lock
+    it holds while `_delete_project_contents_sync` keeps running in its
+    threadpool -- `run_in_threadpool` has no cancellation hook back into the
+    worker thread, so the delete finishes regardless; a queued `start_run` is
+    then free to race the tail of a delete no longer holding its lock. Left
+    as an accepted edge rather than papering over it with `asyncio.shield`,
+    since the caller observes the request as failed either way.
+    """
+    contents = project_contents(db, project)
+
+    async with contextlib.AsyncExitStack() as stack:
+        if report_run_registry is not None:
+            for report_id in sorted(report.id for report in contents.reports):
+                await stack.enter_async_context(report_run_registry.lock(report_id))
+                await report_run_registry.cancel(report_id, mark="stopped")
+        await run_in_threadpool(
+            _delete_project_contents_sync, project, db, registry, contents
+        )
+
+
+def delete_project_cascade_sync(
+    project: Project, db: Session, registry: BackendRegistry
+) -> None:
+    """`delete_project_cascade` for a sync caller with no report-run registry.
+
+    No live cell run is cancelled first, same as passing none to the async one.
+    """
+    _delete_project_contents_sync(project, db, registry, project_contents(db, project))
 
 
 def _build_project_field_map() -> FieldMap:
@@ -298,7 +366,6 @@ def list_all_projects_page(
         AdminProjectResponse(
             id=project.id,
             name=project.name,
-            is_personal=project.is_personal,
             instance_visible=project.instance_visible,
             owners=[
                 UserPublicResponse.model_validate(u)
@@ -354,14 +421,13 @@ def create_project(
     owner: User,
     name: str | None,
     description: str | None,
-    is_personal: bool = False,
 ) -> Project:
     """Create a project and its owner membership row in one commit.
 
     ``name=None`` assigns the next free "Untitled project N" and marks
     ``name_is_default`` so a later turn-stream step can rename it; any name
-    given (including by ``ensure_personal_project`` and
-    ``project_registry.register_project_dir``) leaves the flag clear.
+    given (including by ``project_registry.register_project_dir``) leaves the
+    flag clear.
 
     Takes no ``path``, a registered project needs its workflow_url/sha set
     atomically with the row, so ``project_registry.register_project_dir``
@@ -376,7 +442,6 @@ def create_project(
     project = Project(
         name=resolved_name,
         description=description,
-        is_personal=is_personal,
         name_is_default=name_is_default,
     )
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
@@ -386,29 +451,6 @@ def create_project(
     if project.path is None:
         ensure_app_dir(project)
     return project
-
-
-def ensure_personal_project(db: Session, user: User) -> Project:
-    """The user's personal project, created on first call. Idempotent.
-
-    Called from every path that can create a user, so every user is
-    guaranteed one.
-    """
-    existing = db.scalar(
-        select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .options(selectinload(Project.members))
-        .where(
-            ProjectMember.user_id == user.id,
-            ProjectMember.role == ProjectRole.OWNER,
-            Project.is_personal.is_(True),
-        )
-    )
-    if existing is not None:
-        return existing
-    return create_project(
-        db, owner=user, name="Personal", description=None, is_personal=True
-    )
 
 
 def update_project(
@@ -429,8 +471,6 @@ def update_project(
     fires only when the flag actually flips, not on a same-value resend.
     """
     if body.name is not None:
-        if project.is_personal:
-            raise PersonalProjectError
         project.name = body.name
         project.name_is_default = False
 
@@ -524,7 +564,6 @@ def project_response(
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
-        is_personal=project.is_personal,
         name_is_default=project.name_is_default,
         effective_role=role,
         via_admin=access.via_admin,

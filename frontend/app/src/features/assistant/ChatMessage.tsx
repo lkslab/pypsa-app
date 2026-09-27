@@ -12,7 +12,7 @@ import {
   Unplug,
   Workflow,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
@@ -52,7 +52,11 @@ function tokenTooltip(usage: AgentUsage): string {
   )
 }
 
-export function ChatMessage({
+/** Memoized so a stream flush that only changes the live turn's props leaves
+ * every other message's subtree untouched - the caller (ChatPane, SubagentView)
+ * is responsible for handing it the same `view`/`onRetry` identity across
+ * renders where nothing about that message changed. */
+export const ChatMessage = memo(function ChatMessage({
   view,
   onRetry,
   isLast,
@@ -79,7 +83,7 @@ export function ChatMessage({
   }
 
   return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} label={label} />
-}
+})
 
 /** An assistant turn: its parts, then the tools it used, folded. The header
  * names every subagent the turn dispatched in-process; a tag unfolds the tool

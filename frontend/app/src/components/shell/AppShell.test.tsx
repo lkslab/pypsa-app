@@ -27,11 +27,6 @@ describe("ShellBreadcrumbs", () => {
     expect(root).toHaveAttribute("href", "/projects")
   })
 
-  it("roots the runs section at Runs", () => {
-    renderCrumbs("/runs")
-    expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs")
-  })
-
   it("falls back to Home for unknown sections", () => {
     renderCrumbs("/whatever")
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
@@ -75,11 +70,11 @@ describe("ShellBreadcrumbs", () => {
     expect(list?.className).toContain("min-w-0")
   })
 
-  it("gives only the first trailing crumb room to shrink and truncate, a run's long chain included", () => {
+  it("gives only the first trailing crumb room to shrink and truncate, a long chain included", () => {
     useBreadcrumbStore.setState({
       segments: [
         { label: "A very long project name that would overflow a narrow viewport", href: "/projects/p1" },
-        { label: "Runs", href: "/runs?project=p1" },
+        { label: "Settings", href: "/settings" },
         { label: "config.validator.yaml" },
       ],
     })
@@ -94,8 +89,8 @@ describe("ShellBreadcrumbs", () => {
     expect(projectItem?.className).not.toContain("grow")
     expect(projectItem?.className).toContain("min-w-0")
 
-    const runsItem = screen.getByRole("link", { name: "Runs" }).closest("li")
-    expect(runsItem?.className).toContain("shrink-0")
+    const middleItem = screen.getByRole("link", { name: "Settings" }).closest("li")
+    expect(middleItem?.className).toContain("shrink-0")
 
     const currentItem = screen.getByText("config.validator.yaml").closest("li")
     expect(currentItem?.className).toContain("shrink-0")

@@ -1,9 +1,9 @@
 """Startup backend-sync: the DB half (`sync_backends`) and the registry it
 feeds (`BackendRegistry.load`), plus dispatch by type (`compute_backend_for`).
 
-The startup health probe over the registry is `verify_launcher_runtimes`
-(`tests/test_spawners.py`); it used to be a separate `probe_backends` pass
-here, folded away to stop probing every backend twice at boot.
+Boot does not probe any compute backend. `/health`'s `checks["runs"]`
+(`tests/test_health.py`) reports the resolved run runtime straight from
+config, no round trip.
 
 The lifespan assertion (a real `create_app` run populating
 `app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
@@ -25,12 +25,10 @@ from pypsa_app.backend.services.runs.backend_registry import (
     sync_backends,
 )
 from pypsa_app.backend.services.runs.backends_file import (
-    LauncherBackendSpec,
     LocalBackendSpec,
     SlurmSshBackendSpec,
 )
 from pypsa_app.backend.services.runs.compute import ComputeError, compute_backend_for
-from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
@@ -45,20 +43,13 @@ def add_backend(
     db: Session,
     name: str,
     *,
-    type_: BackendType = BackendType.LAUNCHER,
-    url: str | None = "http://one.invalid",
+    type_: BackendType = BackendType.LOCAL,
     is_active: bool = True,
-) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=is_active)
+) -> ComputeBackendRow:
+    backend = ComputeBackendRow(name=name, type=type_, is_active=is_active)
     db.add(backend)
     db.commit()
     return backend
-
-
-def launcher_spec(
-    name: str = "one", url: str = "http://one.invalid"
-) -> LauncherBackendSpec:
-    return LauncherBackendSpec(name=name, type="launcher", url=url)
 
 
 def slurm_spec(name: str = "cluster") -> SlurmSshBackendSpec:
@@ -76,64 +67,50 @@ def slurm_spec(name: str = "cluster") -> SlurmSshBackendSpec:
 # --- sync_backends -----------------------------------------------------------
 
 
-def test_sync_backends_inserts_a_launcher_spec(app: FastAPI, db: Session) -> None:
-    rows = sync_backends(db, [launcher_spec()])
-
-    assert [r.name for r in rows] == ["one"]
-    assert rows[0].type == BackendType.LAUNCHER
-    assert rows[0].url == "http://one.invalid"
-    assert rows[0].is_active is True
-
-
-def test_sync_backends_inserts_the_local_spec_with_a_null_url(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_inserts_the_local_spec(app: FastAPI, db: Session) -> None:
     rows = sync_backends(db, [LocalBackendSpec()])
 
     assert [r.name for r in rows] == [LOCAL_BACKEND_NAME]
     assert rows[0].type == BackendType.LOCAL
-    assert rows[0].url is None
     assert rows[0].is_active is True
 
 
-def test_sync_backends_inserts_a_slurm_ssh_spec_with_a_null_url(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_inserts_a_slurm_ssh_spec(app: FastAPI, db: Session) -> None:
     rows = sync_backends(db, [slurm_spec()])
 
     assert [r.name for r in rows] == ["cluster"]
     assert rows[0].type == BackendType.SLURM_SSH
-    assert rows[0].url is None
     assert rows[0].is_active is True
 
 
 def test_sync_backends_deactivates_a_row_no_longer_configured(
     app: FastAPI, db: Session
 ) -> None:
-    add_backend(db, "stale", url="http://stale.invalid")
+    add_backend(db, "stale")
 
-    rows = sync_backends(db, [launcher_spec("fresh", "http://fresh.invalid")])
+    rows = sync_backends(db, [slurm_spec("fresh")])
 
     by_name = {r.name: r for r in rows}
     assert by_name["stale"].is_active is False
     assert by_name["fresh"].is_active is True
 
 
-def test_sync_backends_updates_a_changed_url(app: FastAPI, db: Session) -> None:
-    add_backend(db, "one", url="http://old.invalid")
+def test_sync_backends_reactivates_a_row_configured_again(
+    app: FastAPI, db: Session
+) -> None:
+    add_backend(db, "cluster", is_active=False)
 
-    rows = sync_backends(db, [launcher_spec("one", "http://new.invalid")])
+    rows = sync_backends(db, [slurm_spec("cluster")])
 
-    assert [r.name for r in rows] == ["one"]
-    assert rows[0].url == "http://new.invalid"
     assert rows[0].is_active is True
+    assert rows[0].type == BackendType.SLURM_SSH
 
 
 def test_sync_backends_commits(app: FastAPI, db: Session) -> None:
-    sync_backends(db, [launcher_spec()])
+    sync_backends(db, [slurm_spec("cluster")])
 
-    with_fresh_read = db.scalars(select(SnakedispatchBackend)).all()
-    assert [r.name for r in with_fresh_read] == ["one"]
+    with_fresh_read = db.scalars(select(ComputeBackendRow)).all()
+    assert [r.name for r in with_fresh_read] == ["cluster"]
 
 
 def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
@@ -143,7 +120,7 @@ def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
     second = sync_backends(db, [LocalBackendSpec()])
 
     assert first[0].id == second[0].id
-    rows = db.scalars(select(SnakedispatchBackend)).all()
+    rows = db.scalars(select(ComputeBackendRow)).all()
     assert len(rows) == 1
 
 
@@ -153,12 +130,10 @@ def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
 def test_is_local_backend_true_only_for_the_local_type(
     app: FastAPI, db: Session
 ) -> None:
-    local = add_backend(db, "local", type_=BackendType.LOCAL, url=None)
-    launcher = add_backend(db, "launcher", type_=BackendType.LAUNCHER)
-    slurm = add_backend(db, "slurm", type_=BackendType.SLURM_SSH, url=None)
+    local = add_backend(db, "local", type_=BackendType.LOCAL)
+    slurm = add_backend(db, "slurm", type_=BackendType.SLURM_SSH)
 
     assert is_local_backend(local) is True
-    assert is_local_backend(launcher) is False
     assert is_local_backend(slurm) is False
     assert is_local_backend(None) is False
 
@@ -167,17 +142,9 @@ def test_is_local_backend_true_only_for_the_local_type(
 
 
 def test_compute_backend_for_local_returns_the_local_adapter() -> None:
-    row = SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None)
+    row = ComputeBackendRow(name="local", type=BackendType.LOCAL)
 
     assert isinstance(compute_backend_for(row), LocalComputeBackend)
-
-
-def test_compute_backend_for_launcher_returns_the_http_adapter() -> None:
-    row = SnakedispatchBackend(
-        name="cluster", type=BackendType.LAUNCHER, url="http://cluster.invalid"
-    )
-
-    assert isinstance(compute_backend_for(row), HttpComputeBackend)
 
 
 def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
@@ -187,7 +154,7 @@ def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
     `tmp_path`, so no `backends.yaml` exists and the row's name matches
     nothing.
     """
-    row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, url=None)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
 
     with pytest.raises(ComputeError) as exc_info:
         compute_backend_for(row)
@@ -209,7 +176,7 @@ backends:
     known_hosts: /keys/known_hosts
     remote_root: /scratch/pypsa-app
 """)
-    row = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, url=None)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
 
     backend = compute_backend_for(row)
 
@@ -220,10 +187,8 @@ backends:
 
 
 def test_load_registers_only_active_rows(app: FastAPI, db: Session) -> None:
-    active = add_backend(db, "active", url="http://active.invalid")
-    inactive = add_backend(
-        db, "inactive", url="http://inactive.invalid", is_active=False
-    )
+    active = add_backend(db, "active")
+    inactive = add_backend(db, "inactive", is_active=False)
     registry = BackendRegistry()
 
     registry.load([active, inactive])
@@ -243,7 +208,7 @@ def test_load_raises_for_a_slurm_ssh_row_not_declared_in_the_backends_file(
     (`compute_backend_for` raises 500, not 501) -- `register` re-raises it
     rather than silently skipping the row.
     """
-    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH, url=None)
+    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH)
     registry = BackendRegistry()
 
     with pytest.raises(ComputeError) as exc_info:
@@ -266,7 +231,7 @@ backends:
     known_hosts: /keys/known_hosts
     remote_root: /scratch/pypsa-app
 """)
-    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH, url=None)
+    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH)
     registry = BackendRegistry()
 
     registry.load([slurm])
@@ -274,19 +239,9 @@ backends:
     assert isinstance(registry.get_backend(slurm.id), SlurmSshComputeBackend)
 
 
-def test_load_raises_for_a_launcher_row_with_no_url(app: FastAPI, db: Session) -> None:
-    broken = add_backend(db, "cluster", type_=BackendType.LAUNCHER, url=None)
-    registry = BackendRegistry()
-
-    with pytest.raises(ComputeError) as exc_info:
-        registry.load([broken])
-
-    assert exc_info.value.status_code == 500
-
-
 def test_load_drops_previous_entries(app: FastAPI, db: Session) -> None:
-    first = add_backend(db, "first", url="http://first.invalid")
-    second = add_backend(db, "second", url="http://second.invalid")
+    first = add_backend(db, "first")
+    second = add_backend(db, "second")
     registry = BackendRegistry()
     registry.load([first])
     assert registry.get_backend(first.id) is not None

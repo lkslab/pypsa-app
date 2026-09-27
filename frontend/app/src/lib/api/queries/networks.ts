@@ -100,8 +100,8 @@ export function useDeleteNetwork() {
 /** What an import task reports back. The id is what lets us open the network. */
 type ImportResult = { data?: { network_id?: string } } | null
 
-/** What `useImportNetwork` takes, a file or a URL, both optionally scoped to a project. */
-export type ImportSource = { file: File; projectId?: string } | { url: string; projectId?: string }
+/** What `useImportNetwork` takes, a file or a URL, both scoped to a project. */
+export type ImportSource = { file: File; projectId: string } | { url: string; projectId: string }
 
 /**
  * Groups every `useImportNetwork` call under one key, so `usePendingImports`
@@ -136,12 +136,14 @@ export function useImportNetwork() {
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
-        if (source.projectId) form.append("project_id", source.projectId)
+        form.append("project_id", source.projectId)
         return runTask<ImportResult>(async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
             // carrying it; openapi-fetch passes a FormData body through untouched.
-            await api.POST("/api/v1/networks/", { body: form as unknown as { file: string } }),
+            await api.POST("/api/v1/networks/", {
+              body: form as unknown as { file: string; project_id: string },
+            }),
           ),
         )
       }
@@ -243,7 +245,7 @@ export function useRegisterNetworks() {
       onProgress,
     }: {
       files: RegisterFile[]
-      projectId?: string
+      projectId: string
       onProgress?: (outcome: RegisterOutcome) => void
     }) => {
       const outcomes: RegisterOutcome[] = []

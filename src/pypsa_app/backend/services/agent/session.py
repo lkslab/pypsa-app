@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
@@ -34,6 +34,7 @@ from pypsa_app.backend.services.agent.playground import (
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
@@ -371,3 +372,24 @@ def list_sessions_page(
         data=[AgentSessionAdminResponse.model_validate(s) for s in sessions],
         meta=list_meta(total, filters, len(sessions)),
     )
+
+
+def live_message_ids(
+    db: Session, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Each of ``session_ids`` currently streaming assistant message id, for
+    the session response's ``live_message_id``.
+
+    The partial unique index on ``agent_messages`` guarantees at most one
+    streaming row per session, so the mapping is unambiguous; a session with
+    no streaming row is simply absent from the result.
+    """
+    if not session_ids:
+        return {}
+    rows = db.execute(
+        select(AgentMessage.session_id, AgentMessage.id).where(
+            AgentMessage.session_id.in_(session_ids),
+            AgentMessage.status == "streaming",
+        )
+    ).all()
+    return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))

@@ -19,7 +19,7 @@ from click.testing import CliRunner
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.networks.registration import (
-    register_network_path as real_register_network_path,
+    register_single_file as real_register_single_file,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
@@ -57,7 +57,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "pypsa_app.backend.services.projects.registry.register_project_dir"
         ) as register_dir,
         patch(
-            "pypsa_app.backend.services.networks.registration.register_network_path"
+            "pypsa_app.backend.services.networks.registration.register_single_file"
         ) as register_nc,
     ):
         register_dir.return_value = SimpleNamespace(name="proj")
@@ -238,12 +238,12 @@ def test_nonexistent_target_exits_nonzero_without_serving(cli, tmp_path: Path):
 def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path):
     """A missing `.nc` is the service's refusal to relay, not a usage error.
 
-    Uses the real `register_network_path`, whose path validation fires before it
+    Uses the real `register_single_file`, whose path validation fires before it
     touches the session, so the stubbed session stays untouched.
     """
     with patch(
-        "pypsa_app.backend.services.networks.registration.register_network_path",
-        real_register_network_path,
+        "pypsa_app.backend.services.networks.registration.register_single_file",
+        real_register_single_file,
     ):
         calls = cli(tmp_path / "gone.nc", exit_code=1)
     assert "not found" in calls.result.output.lower()

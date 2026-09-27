@@ -1,12 +1,10 @@
 """Generate .env.example and markdown docs from Pydantic settings.
 
-Renders three settings classes: the app's own `Settings` (grouped by its
-per-field `category`), then `agent.settings.AgentSettings` under
-one `Agent service` heading with `AGENT_<FIELD>` names, then
-`snakedispatch.config.LauncherConfig` under one `Snakedispatch launcher`
-heading with `SNAKEDISPATCH_<FIELD>` names. Those two sections render every
-line commented, since they configure separate processes, not the app's own
-env file, except `AGENT_EXEC_RUNTIME`, which the app section already
+Renders two settings classes: the app's own `Settings` (grouped by its
+per-field `category`), then `agent.settings.AgentSettings` under one
+`Agent service` heading with `AGENT_<FIELD>` names. That section renders
+every line commented, since it configures a separate process, not the app's
+own env file, except `AGENT_EXEC_RUNTIME`, which the app section already
 renders once (it must equal the agent service's own setting).
 """
 
@@ -20,13 +18,11 @@ from pydantic_core import PydanticUndefined
 
 from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
-from snakedispatch.config import LauncherConfig
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
 AGENT_SERVICE_HEADING = "Agent service"
-SNAKEDISPATCH_HEADING = "Snakedispatch launcher"
 
 # exec_runtime is rendered once already, as the app's own AGENT_EXEC_RUNTIME
 # (Settings.agent_exec_runtime), which must equal this value.
@@ -98,14 +94,6 @@ def agent_service_fields() -> list[tuple[str, FieldInfo]]:
     ]
 
 
-def snakedispatch_fields() -> list[tuple[str, FieldInfo]]:
-    """LauncherConfig fields as (env name, field), SNAKEDISPATCH_-prefixed."""
-    return [
-        (f"SNAKEDISPATCH_{name.upper()}", field)
-        for name, field in LauncherConfig.model_fields.items()
-    ]
-
-
 def render_env_field(
     lines: list[str], env_name: str, field: FieldInfo, *, force_commented: bool
 ) -> None:
@@ -154,10 +142,7 @@ def generate_env() -> str:
         for name, field in fields:
             render_env_field(lines, name.upper(), field, force_commented=False)
 
-    for heading, fields in (
-        (AGENT_SERVICE_HEADING, agent_service_fields()),
-        (SNAKEDISPATCH_HEADING, snakedispatch_fields()),
-    ):
+    for heading, fields in ((AGENT_SERVICE_HEADING, agent_service_fields()),):
         lines += [f"# {heading}", "# " + "-" * len(heading), ""]
         for env_name, field in fields:
             render_env_field(lines, env_name, field, force_commented=True)
@@ -174,9 +159,8 @@ def generate_docs() -> str:
         (
             "The Mode column reads `both` or `server` for the app's own settings "
             "(read from the app's own env file); `agent` marks a variable read by "
-            "the separate agent service (`AGENT_` prefix) and `snakedispatch` one "
-            "read by the separate launcher process (`SNAKEDISPATCH_` prefix) — "
-            "neither is set through the app's env file."
+            "the separate agent service (`AGENT_` prefix), not set through the "
+            "app's env file."
         ),
         "",
     ]
@@ -194,13 +178,6 @@ def generate_docs() -> str:
     lines += render_doc_section(
         AGENT_SERVICE_HEADING,
         [(env_name, field, "agent") for env_name, field in agent_service_fields()],
-    )
-    lines += render_doc_section(
-        SNAKEDISPATCH_HEADING,
-        [
-            (env_name, field, "snakedispatch")
-            for env_name, field in snakedispatch_fields()
-        ],
     )
     return "\n".join(lines)
 

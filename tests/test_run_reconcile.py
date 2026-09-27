@@ -30,16 +30,17 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
     utcnow,
 )
 from pypsa_app.backend.services.runs import reconcile
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.runs.backends_file import BackendsFileError
 from pypsa_app.backend.services.runs.callback import PendingCallback
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
@@ -50,7 +51,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from snakedispatch.models import HealthResponse, JobStatusResponse
+from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -124,13 +125,12 @@ def add_run(
     return run
 
 
-def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]:
+def add_project_and_backend(db: Session) -> tuple[Project, ComputeBackendRow]:
     """A project (for the probe's workdir) and a backend row to resolve."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
-    backend = SnakedispatchBackend(
+    backend = ComputeBackendRow(
         name=f"b-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add_all([project, backend])
@@ -705,7 +705,7 @@ async def test_reconcile_stale_heartbeat_with_dead_probe_crashes_worker_lost(
 async def test_reconcile_transient_probe_error_leaves_the_row_for_the_next_pass(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A probe failing transiently (a launcher still booting after the very
+    """A probe failing transiently (a backend still booting after the very
     restart that made the heartbeat stale) proves nothing about the process:
     the row is neither crashed nor adopted, and the still-stale heartbeat
     makes the next pass probe again."""
@@ -982,28 +982,6 @@ def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
         pass
 
 
-def test_lifespan_refuses_to_boot_on_a_launcher_capacity_mismatch(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`verify_launcher_runtimes` raising during the lifespan (right after
-    `verify_agent_runtime`) must stop the app from ever serving, the same
-    `RuntimeError` idiom the spawner-mismatch check already uses."""
-    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
-
-    def _raise(_settings: object, _registry: object) -> None:
-        msg = "RUN_VM_SLOTS=2 exceeds the hard cap max_vms=1 of compute backend cluster"
-        raise SpawnerMismatchError(msg)
-
-    monkeypatch.setattr(main_module, "verify_launcher_runtimes", _raise)
-
-    app = create_app(settings_module.settings)
-    with (
-        pytest.raises(RuntimeError, match="RUN_VM_SLOTS"),
-        TestClient(app),
-    ):
-        pass
-
-
 def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
@@ -1019,7 +997,14 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     """
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: fake\n    type: launcher\n    url: http://backend.invalid\n"
+        "backends:\n"
+        "  - name: fake\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(
         mode="server",
@@ -1054,17 +1039,24 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         pass
 
 
-def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
+def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backend(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     tmp_path: Path,
 ) -> None:
-    """A one-entry BACKENDS_FILE syncs into a single launcher row, and the
+    """A one-entry BACKENDS_FILE syncs into a single slurm-ssh row, and the
     registry the lifespan builds carries exactly that row."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+        "backends:\n"
+        "  - name: cluster\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(
         mode="server",
@@ -1092,9 +1084,9 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "cluster")
+            select(ComputeBackendRow).where(ComputeBackendRow.name == "cluster")
         ).one()
-        assert row.type == BackendType.LAUNCHER
+        assert row.type == BackendType.SLURM_SSH
         assert row.is_active is True
 
 
@@ -1112,11 +1104,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         ratelimit_enabled=False,
     )
     with new_session() as db:
-        db.add(
-            SnakedispatchBackend(
-                name="stale", type=BackendType.LAUNCHER, url="http://stale.invalid"
-            )
-        )
+        db.add(ComputeBackendRow(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
     monkeypatch.setattr(
         main_module,
@@ -1131,20 +1119,27 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
 
     with new_session() as db:
         row = db.scalars(
-            select(SnakedispatchBackend).where(SnakedispatchBackend.name == "stale")
+            select(ComputeBackendRow).where(ComputeBackendRow.name == "stale")
         ).one()
         assert row.is_active is False
 
 
-def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_launcher(
+def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_ssh(
     app_factory,
     tmp_path: Path,
 ) -> None:
-    """Local mode's sentinel and a file-configured launcher are not mutually
-    exclusive, both land in the registry."""
+    """Local mode's sentinel and a file-configured slurm-ssh backend are not
+    mutually exclusive, both land in the registry."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
-        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
+        "backends:\n"
+        "  - name: cluster\n"
+        "    type: slurm-ssh\n"
+        "    host: cluster.invalid\n"
+        "    user: runner\n"
+        "    key_path: /keys/id_ed25519\n"
+        "    known_hosts: /keys/known_hosts\n"
+        "    remote_root: /scratch/pypsa-app\n"
     )
     app_factory(backends_file=str(backends_path))
 
@@ -1155,6 +1150,89 @@ def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_launche
             for backend_id in app.state.backend_registry.all_backends()
         }
     assert names == {"local", "cluster"}
+
+
+def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+) -> None:
+    """A configured RUN_RUNTIME (not a backends file) is enough to register
+    the `local` sentinel in server mode too, mirroring local mode: the
+    worker executes those runs directly on its own host, no separate
+    run container needed."""
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+        run_runtime="unsafe-process",
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+
+    async def _noop_run_limits(**_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+
+    app = create_app(settings_module.settings)
+    with TestClient(app):
+        names = {
+            app.state.backend_registry.get_name(backend_id)
+            for backend_id in app.state.backend_registry.all_backends()
+        }
+    assert names == {LOCAL_BACKEND_NAME}
+
+    with new_session() as db:
+        row = db.scalars(
+            select(ComputeBackendRow).where(
+                ComputeBackendRow.name == LOCAL_BACKEND_NAME
+            )
+        ).one()
+        assert row.type == BackendType.LOCAL
+        assert row.is_active is True
+
+
+def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_disabled(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+) -> None:
+    """Turning RUN_RUNTIME off retires the sentinel row through the same
+    absent-name deactivation a removed backends-file entry gets."""
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+        run_runtime="unsafe-process",
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+
+    async def _noop_run_limits(**_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+
+    with TestClient(create_app(settings_module.settings)):
+        pass
+
+    monkeypatch.setattr(settings_module.settings, "run_runtime", "disabled")
+
+    with TestClient(create_app(settings_module.settings)):
+        pass
+
+    with new_session() as db:
+        row = db.scalars(
+            select(ComputeBackendRow).where(
+                ComputeBackendRow.name == LOCAL_BACKEND_NAME
+            )
+        ).one()
+        assert row.is_active is False
 
 
 def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(

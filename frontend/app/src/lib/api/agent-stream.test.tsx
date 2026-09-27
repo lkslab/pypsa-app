@@ -4,21 +4,21 @@
  * covers folding events into ordered parts, resetting on reconnect, and telling
  * a cancel apart from a failure and from a transport drop.
  */
-import type { ReactNode } from "react"
 import { act, renderHook } from "@testing-library/react"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "./queries/keys"
-import { queryClient } from "./query-client"
 import { useAgentTurn } from "./agent-stream"
+import type { ToolEffectContext } from "./tool-effects"
 
-// The hook reads the provider's QueryClient for the title cache writes.
-const hookWrapper = ({ children }: { children: ReactNode }) => (
-  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-)
-
-const renderTurn = (sessionId: string | null = "s1", messageId: string | null = "m1") =>
-  renderHook(() => useAgentTurn(sessionId, messageId), { wrapper: hookWrapper })
+/** A fresh client per test — `useAgentTurn` reads it through context
+ * (`useQueryClient`), not the app's module-level singleton, so a test can
+ * spy on invalidations without touching shared state. */
+let queryClient: QueryClient
+function wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+}
 
 /** Minimal stand-in, since jsdom ships no EventSource and named events need driving. */
 class MockEventSource {
@@ -65,6 +65,9 @@ class MockEventSource {
 beforeEach(() => {
   MockEventSource.instances = []
   vi.stubGlobal("EventSource", MockEventSource)
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+  })
 })
 
 afterEach(() => {
@@ -74,7 +77,7 @@ afterEach(() => {
 describe("useAgentTurn", () => {
   it("folds deltas and tool calls into ordered parts", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -100,7 +103,7 @@ describe("useAgentTurn", () => {
   it("folds every findings update of a turn into one report link and refreshes the report", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -123,7 +126,7 @@ describe("useAgentTurn", () => {
 
   it("folds a change-card event into a change-card part", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -147,9 +150,48 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("invalidates the project's workdir when a change-card event carries a project ctx", () => {
+    // A tool other than write_file/edit_file (run_shell, run_python, …) can
+    // still touch the tree, and only shows up as a change-card event.
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1", projectId: "p1" }), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("change-card", {
+        type: "change-card",
+        files: [{ path: "results/output.txt", status: "added", additions: 1, deletions: 0 }],
+        from_tree: "aaa",
+        to_tree: "bbb",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectWorkdirRoot("p1") })
+    invalidateSpy.mockRestore()
+  })
+
+  it("invalidates nothing for a change-card event without a project in ctx", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1" }), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("change-card", { type: "change-card", files: [], from_tree: "aaa", to_tree: "bbb" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    invalidateSpy.mockRestore()
+  })
+
   it("folds a figure event into a figure part", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -176,7 +218,7 @@ describe("useAgentTurn", () => {
 
   it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -212,7 +254,7 @@ describe("useAgentTurn", () => {
 
   it("folds a plot event into a plot part, always appending", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -241,7 +283,7 @@ describe("useAgentTurn", () => {
   it("replaces a custom-figure part with the same figure_id and invalidates its report cache on every event", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -278,26 +320,139 @@ describe("useAgentTurn", () => {
     invalidateSpy.mockRestore()
   })
 
-  it("does not invalidate the report cache for an unrelated tool call", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    renderTurn()
-    const source = MockEventSource.last()
+  describe("tool-effects table", () => {
+    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
 
-    act(() => {
-      source.emitOpen()
-      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
-      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      vi.advanceTimersByTime(200)
+    /** Streams one tool-call/tool-result pair for `name` and returns every key
+     * `invalidateQueries` was called with, as plain arrays for `toEqual`. */
+    function fireTool(name: string, extraCtx: Partial<ToolEffectContext> = {}) {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1", { ...ctx, ...extraCtx }), { wrapper })
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name, args: {} })
+        source.emit("tool-result", { id: "t1", name, summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+
+      const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
+      invalidateSpy.mockRestore()
+      return calls
+    }
+
+    it("invalidates runs, admin runs, this session and the project's contents for a run-dispatch tool", () => {
+      expect(fireTool("snakemake")).toEqual([
+        keys.runs(),
+        keys.adminRuns(),
+        keys.agentSession("s1"),
+        keys.projectContents("p1"),
+      ])
     })
 
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
-    invalidateSpy.mockRestore()
+    it("invalidates the workflow status and this session for clone_workflow", () => {
+      expect(fireTool("clone_workflow")).toEqual([keys.workflowStatus("p1"), keys.agentSession("s1")])
+    })
+
+    it("invalidates the project's whole workdir for write_file and edit_file", () => {
+      expect(fireTool("write_file")).toEqual([keys.projectWorkdirRoot("p1")])
+      expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
+    })
+
+    it("invalidates the bound report and the project's contents when save_report settles on a bound session", () => {
+      expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.projectContents("p1")])
+    })
+
+    it("invalidates the bound report and the project's contents for each Findings tool", () => {
+      for (const name of ["add_finding", "replace_finding", "remove_finding"]) {
+        expect(fireTool(name)).toEqual([keys.report("r1"), keys.projectContents("p1")])
+      }
+    })
+
+    it("invalidates the report root and the project's contents when write_artifact settles on an unbound session", () => {
+      expect(fireTool("write_artifact", { boundReportId: null })).toEqual([
+        keys.reportRoot(),
+        keys.projectContents("p1"),
+      ])
+    })
+
+    it("invalidates the project's figure list for create_figure, regenerate_figure and attach_figure", () => {
+      expect(fireTool("create_figure")).toEqual([keys.projectFigures("p1")])
+      expect(fireTool("regenerate_figure")).toEqual([keys.projectFigures("p1")])
+      expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
+    })
+
+    it("invalidates both network lists and the project's contents for promote_network", () => {
+      expect(fireTool("promote_network")).toEqual([
+        keys.networks(),
+        keys.adminNetworks(),
+        keys.projectContents("p1"),
+      ])
+    })
+
+    it("invalidates this session for activate_skill and monitor", () => {
+      expect(fireTool("activate_skill")).toEqual([keys.agentSession("s1")])
+      expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
+    })
+
+    it("invalidates nothing for an unknown tool name", () => {
+      expect(fireTool("list_networks")).toEqual([])
+    })
+
+    it("invalidates nothing without a ctx", () => {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "snakemake", args: {} })
+        source.emit("tool-result", { id: "t1", name: "snakemake", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      invalidateSpy.mockRestore()
+    })
+
+    it("applies a tool-result's row only once when a reconnect replays the same buffer", () => {
+      vi.useFakeTimers()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
+        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+        keys.networks(),
+        keys.adminNetworks(),
+        keys.projectContents("p1"),
+      ])
+      invalidateSpy.mockClear()
+
+      // A reconnect replays the whole buffer from the top - the fired-ids set
+      // survives `onopen`, so the same call id must not invalidate again.
+      act(() => {
+        source.emitOpen()
+        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
+        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        vi.advanceTimersByTime(200)
+      })
+      expect(invalidateSpy).not.toHaveBeenCalled()
+      invalidateSpy.mockRestore()
+    })
   })
 
   it("patches each tool call's summary by id when results arrive out of order", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -323,7 +478,7 @@ describe("useAgentTurn", () => {
 
   it("surfaces the usage event's token counts", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => source.emit("usage", { input_tokens: 1200, output_tokens: 340 }))
@@ -332,7 +487,7 @@ describe("useAgentTurn", () => {
 
   it("reports a cancelled turn as cancelled rather than as a failure", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -353,7 +508,7 @@ describe("useAgentTurn", () => {
    */
   it("ends a failed turn in error status, surviving the backend's terminal done", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -371,7 +526,7 @@ describe("useAgentTurn", () => {
 
   it("tolerates a single payload-less transport error", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -388,7 +543,7 @@ describe("useAgentTurn", () => {
 
   it("errors immediately on a payload-less error once the source has fatally closed", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -404,7 +559,7 @@ describe("useAgentTurn", () => {
 
   it("gives up after the reconnect cap of consecutive transport errors", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -419,7 +574,7 @@ describe("useAgentTurn", () => {
 
   it("resets the transport error count on a reconnect open", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -436,7 +591,7 @@ describe("useAgentTurn", () => {
 
   it("reports a malformed text-delta frame as an error and closes the source", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -451,7 +606,7 @@ describe("useAgentTurn", () => {
 
   it("reports a malformed usage frame as an error", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -466,7 +621,7 @@ describe("useAgentTurn", () => {
 
   it("drops the previous connection's parts on reconnect open", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -485,7 +640,7 @@ describe("useAgentTurn", () => {
   })
 
   it("stays idle and opens no connection without a session or message id", () => {
-    const { result } = renderTurn(null)
+    const { result } = renderHook(() => useAgentTurn(null, "m1"), { wrapper })
     expect(result.current.status).toBe("idle")
     expect(result.current.parts).toEqual([])
     expect(MockEventSource.instances).toHaveLength(0)
@@ -493,7 +648,7 @@ describe("useAgentTurn", () => {
 
   it("finishes on done, holds the stream for a title, and closes quietly on the server's drop", () => {
     vi.useFakeTimers()
-    const { result } = renderTurn()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
 
     act(() => {
@@ -518,7 +673,7 @@ describe("useAgentTurn", () => {
 
   it("closes the connection and stops the flush timer on unmount", () => {
     vi.useFakeTimers()
-    const { unmount } = renderTurn()
+    const { unmount } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
     unmount()
     expect(source.closed).toBe(true)

@@ -1,8 +1,7 @@
 /**
- * Deleting a user cascades their personal project away with the account, but
- * shared projects and networks they could reach stay, and a project they own
- * alone (other than the personal one) refuses the delete with a 409. These
- * tests pin that wording and the refusal path.
+ * Deleting a user removes their memberships and chats. Content they created
+ * elsewhere stays, unattributed. A project they own alone refuses the delete
+ * with a 409. These tests pin that wording and the refusal path.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -39,9 +38,7 @@ const deleted = () => http.requests.find((r) => r.method === "DELETE")
 describe("DeleteUserConfirm", () => {
   it("states what deleting the account removes and keeps", () => {
     setup()
-    expect(
-      screen.getByText(/personal project and everything in it will be deleted/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/memberships and chats are removed/)).toBeInTheDocument()
     expect(screen.getByText(/transferred or deleted/)).toBeInTheDocument()
   })
 

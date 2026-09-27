@@ -22,12 +22,10 @@ const ROLES: ProjectRole[] = ["viewer", "editor", "owner"]
 function RoleSelect({
   value,
   onChange,
-  ownerDisabled,
   "aria-label": ariaLabel,
 }: {
   value: ProjectRole
   onChange: (role: ProjectRole) => void
-  ownerDisabled: boolean
   "aria-label": string
 }) {
   return (
@@ -37,7 +35,7 @@ function RoleSelect({
       </SelectTrigger>
       <SelectContent>
         {ROLES.map((r) => (
-          <SelectItem key={r} value={r} disabled={r === "owner" && ownerDisabled}>
+          <SelectItem key={r} value={r}>
             {ROLE_LABEL[r]}
           </SelectItem>
         ))}
@@ -54,8 +52,6 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
   const changeRole = useChangeMemberRole(project.id)
   const removeMember = useRemoveMember(project.id)
 
-  // A personal project has one member, its account, so it never grows an owner.
-  const ownerDisabled = project.is_personal
   const [role, setRole] = useState<ProjectRole>("viewer")
   const [picked, setPicked] = useState<UserPublicResponse | null>(null)
   // Remounts the picker after a successful add, clearing its query/selection
@@ -80,7 +76,7 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
     <div className="flex flex-col gap-4">
       {isOwner && (
         <div className="flex items-center gap-2">
-          <RoleSelect value={role} onChange={setRole} ownerDisabled={ownerDisabled} aria-label="Role to add" />
+          <RoleSelect value={role} onChange={setRole} aria-label="Role to add" />
           <MemberPicker
             key={pickerKey}
             projectId={project.id}
@@ -123,7 +119,6 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
                   <RoleSelect
                     value={m.role}
                     onChange={(r) => changeRole.mutate({ userId: m.user.id, role: r })}
-                    ownerDisabled={ownerDisabled}
                     aria-label={`Role for ${m.user.username}`}
                   />
                   <IconButton

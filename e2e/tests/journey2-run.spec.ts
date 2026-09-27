@@ -3,7 +3,7 @@
  * state on the run page.
  *
  * The one journey that drives the whole execution chain from the browser, the
- * one-click project launcher, then snakedispatch, pixi and snakemake underneath,
+ * one-click project launcher, then runner, pixi and snakemake underneath,
  * watched as it reaches a terminal status on the run page. Provisioning the
  * workflow and submitting the run are agent-driven in the app now (no manual
  * run form), so the test drives those two through the API and keeps the
@@ -84,15 +84,16 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
     )
     .toBe("ready")
 
-  // The test stack registers exactly one backend (compose/backends.yaml).
-  // Resolve its id so the run names the backend the way the API expects.
+  // The app registers its own `local` backend sentinel regardless of what
+  // compose/backends.yaml declares. Resolve its id so the run names the
+  // backend the way the API expects.
   const backendsRes = await page.request.get("/api/v1/runs/backends")
   expect(backendsRes.ok(), await backendsRes.text()).toBeTruthy()
   const backends = (await backendsRes.json()) as { id: string; name: string }[]
-  const localBackend = backends.find((b) => b.name === "launcher")
+  const localBackend = backends.find((b) => b.name === "local")
   expect(
     localBackend,
-    `no 'launcher' backend among ${backends.map((b) => b.name).join(", ")}`,
+    `no 'local' backend among ${backends.map((b) => b.name).join(", ")}`,
   ).toBeTruthy()
 
   // The project already has its workflow, so the run needs only its config and backend.

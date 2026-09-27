@@ -19,10 +19,16 @@ from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, ProjectRole
+from pypsa_app.backend.models import Network, ProjectRole
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import await_task, imported_network, upload
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    authenticate_as,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,11 +62,12 @@ def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
 
 @pytest.mark.parametrize("suffix", [".nc", ".h5", ".xlsx"])
 def test_each_accepted_format_imports_into_a_readable_record(
-    app: FastAPI, sources: dict[str, Path], suffix: str
+    app: FastAPI, sources: dict[str, Path], suffix: str, db: Session
 ) -> None:
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    body = imported_network(client, sources[suffix])
+    body = imported_network(client, sources[suffix], str(project.id))
 
     assert body["filename"] == f"grid{suffix}"
     # The sample network carries no name of its own, so the stem labels it.
@@ -78,18 +85,19 @@ def test_each_accepted_format_imports_into_a_readable_record(
 
 
 def test_the_uploaded_source_file_does_not_outlive_the_import(
-    app: FastAPI, sources: dict[str, Path]
+    app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    body = imported_network(client, sources[".nc"])
+    body = imported_network(client, sources[".nc"], str(project.id))
 
     assert body["record_missing"] is False
     assert list(settings.networks_path.rglob("_upload_*")) == []
 
 
 def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
-    app: FastAPI, sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, sources: dict[str, Path], db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A 503 while the task backend is still starting up must not leak a temp file."""
     from pypsa_app.backend.api.routes import network_ingest
@@ -101,6 +109,7 @@ def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
 
     monkeypatch.setattr(network_ingest, "queue_task", failing_queue_task)
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
     res = client.post(
         "/networks/",
@@ -111,6 +120,7 @@ def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
                 "application/octet-stream",
             )
         },
+        data={"project_id": str(project.id)},
     )
 
     assert res.status_code == 503
@@ -118,12 +128,13 @@ def test_a_queueing_failure_does_not_orphan_the_uploaded_temp_file(
 
 
 def test_two_identical_uploads_are_two_networks(
-    app: FastAPI, sources: dict[str, Path]
+    app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    first = imported_network(client, sources[".nc"])
-    second = imported_network(client, sources[".nc"])
+    first = imported_network(client, sources[".nc"], str(project.id))
+    second = imported_network(client, sources[".nc"], str(project.id))
 
     assert first["id"] != second["id"]
     with new_session() as db:
@@ -132,27 +143,31 @@ def test_two_identical_uploads_are_two_networks(
 
 
 def test_an_unsupported_extension_is_refused_before_a_task_is_queued(
-    app: FastAPI, tmp_path: Path
+    app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     archive = tmp_path / "grid.zip"
     archive.write_bytes(b"PK\x03\x04")
+    project = add_project(db, admin_user(db))
 
     res = TestClient(app).post(
-        "/networks/", files={"file": (archive.name, archive.read_bytes())}
+        "/networks/",
+        files={"file": (archive.name, archive.read_bytes())},
+        data={"project_id": str(project.id)},
     )
 
     assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"
-    with new_session() as db:
-        assert not db.scalars(select(Network)).all()
+    with new_session() as fresh:
+        assert not fresh.scalars(select(Network)).all()
 
 
 def test_an_upload_over_the_limit_is_a_413_and_leaves_no_temp_file(
-    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
     oversized = tmp_path / "big.nc"
     oversized.write_bytes(b"x" * (2 * 1024 * 1024))
+    project = add_project(db, admin_user(db))
 
     res = TestClient(app).post(
         "/networks/",
@@ -163,6 +178,7 @@ def test_an_upload_over_the_limit_is_a_413_and_leaves_no_temp_file(
                 "application/octet-stream",
             )
         },
+        data={"project_id": str(project.id)},
     )
 
     assert res.status_code == 413, res.text
@@ -170,25 +186,26 @@ def test_an_upload_over_the_limit_is_a_413_and_leaves_no_temp_file(
 
 
 def test_a_corrupt_source_fails_the_task_and_files_no_network(
-    app: FastAPI, tmp_path: Path
+    app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     corrupt = tmp_path / "broken.nc"
     corrupt.write_bytes(b"not netCDF at all")
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    result = await_task(client, upload(client, corrupt))
+    result = await_task(client, upload(client, corrupt, str(project.id)))
 
     assert result["status"] == "error", result
     # The message names the file the user knows, not the internal temp name.
     assert "broken.nc" in result["error"]
-    with new_session() as db:
-        assert not db.scalars(select(Network)).all()
+    with new_session() as fresh:
+        assert not fresh.scalars(select(Network)).all()
     # No orphan record directory either: the user dir holds no subdirectory.
     assert not [p for p in settings.networks_path.rglob("*/*") if p.is_dir()]
 
 
 def test_a_failed_import_tells_the_client_nothing_about_the_storage(
-    app: FastAPI, tmp_path: Path
+    app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     """The reader's own message would name the file it choked on, path and all.
 
@@ -199,8 +216,9 @@ def test_a_failed_import_tells_the_client_nothing_about_the_storage(
     corrupt = tmp_path / "broken.nc"
     corrupt.write_bytes(b"not netCDF at all")
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    error = await_task(client, upload(client, corrupt))["error"]
+    error = await_task(client, upload(client, corrupt, str(project.id)))["error"]
 
     assert error
     assert "/" not in error
@@ -209,7 +227,7 @@ def test_a_failed_import_tells_the_client_nothing_about_the_storage(
 
 
 def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
-    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A file pypsa reads happily but datarecord cannot store.
 
@@ -225,18 +243,22 @@ def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
 
     monkeypatch.setattr("pypsa_app.backend.services.record.write_record", refuse)
     client = TestClient(app)
+    project = add_project(db, admin_user(db))
 
-    result = await_task(client, upload(client, tmp_path / "toy.nc"))
+    result = await_task(client, upload(client, tmp_path / "toy.nc", str(project.id)))
 
     assert result["status"] == "error", result
     assert "/" not in result["error"]
-    with new_session() as db:
-        assert not db.scalars(select(Network)).all()
+    with new_session() as fresh:
+        assert not fresh.scalars(select(Network)).all()
 
 
-def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
+def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+
     res = TestClient(app).post(
-        "/networks/from-url", json={"url": "https://example.com/grid.zip"}
+        "/networks/from-url",
+        json={"url": "https://example.com/grid.zip", "project_id": str(project.id)},
     )
 
     assert res.status_code == 422
@@ -248,15 +270,23 @@ def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_upload_without_project_id_lands_in_the_personal_project(
+def test_upload_without_project_id_is_422(
     app: FastAPI, sources: dict[str, Path]
 ) -> None:
-    body = imported_network(TestClient(app), sources[".nc"])
+    res = TestClient(app).post(
+        "/networks/",
+        files={"file": (sources[".nc"].name, sources[".nc"].read_bytes())},
+    )
 
-    with new_session() as db:
-        network = db.get(Network, uuid.UUID(body["id"]))
-        project = db.get(Project, network.project_id)
-        assert project.is_personal is True
+    assert res.status_code == 422
+
+
+def test_from_url_without_project_id_is_422(app: FastAPI) -> None:
+    res = TestClient(app).post(
+        "/networks/from-url", json={"url": "https://example.com/grid.nc"}
+    )
+
+    assert res.status_code == 422
 
 
 def test_upload_with_project_id_where_the_caller_is_viewer_is_403(

@@ -103,6 +103,27 @@ export function useAgentSubagents(sessionId: string | undefined) {
   })
 }
 
+// How old a pending monitor's (fired/expired, undelivered) `settled_at` must
+// be before the poll backs off from 2s to 10s - the tick loop resumes most
+// turns well inside a minute, so a fresher poll matters most early.
+const PENDING_BACKOFF_MS = 60_000
+
+/**
+ * How often to re-read one session's own detail while nothing is streaming:
+ * every 2s with an armed or freshly-pending monitor and no live turn, 10s once
+ * any pending monitor has sat undelivered for over a minute, and no polling
+ * at all once a live turn is attached or the monitor list is empty - an idle
+ * chat makes no requests of its own.
+ */
+function sessionRefetchInterval(session: AgentSessionResponse | undefined): number | false {
+  const monitors = session?.monitors ?? []
+  if (!session || session.live_message_id || monitors.length === 0) return false
+  const anyStale = monitors.some(
+    (m) => m.settled_at != null && Date.now() - Date.parse(m.settled_at) > PENDING_BACKOFF_MS,
+  )
+  return anyStale ? 10_000 : 2000
+}
+
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
   return useQuery({
@@ -114,7 +135,13 @@ export function useAgentSessions(filterQ?: string, enabled = true) {
   })
 }
 
-/** One session's own detail, monitors included - the child-transcript view's source. */
+/**
+ * One session's own detail: monitors, the live turn's message id, and the
+ * child-transcript view's source. Polls itself while a monitor is armed or
+ * pending and no turn is streaming - see `sessionRefetchInterval` - so a run,
+ * task or subagent settling surfaces without any caller of its own driving a
+ * poll loop.
+ */
 export function useAgentSession(sessionId: string | undefined) {
   return useQuery({
     queryKey: keys.agentSession(sessionId),
@@ -126,6 +153,7 @@ export function useAgentSession(sessionId: string | undefined) {
       ),
     enabled: !!sessionId,
     staleTime: 5000,
+    refetchInterval: (query) => sessionRefetchInterval(query.state.data),
   })
 }
 

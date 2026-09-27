@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import type { AgentTurnStatus, AgentUsage } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 
@@ -59,4 +60,42 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, err
           }
         : null,
   }
+}
+
+interface TurnViewCacheEntry {
+  message: AgentMessageResponse
+  error: string | undefined
+  view: TurnView
+}
+
+/**
+ * Builds one `TurnView` per persisted message, keeping the same object across
+ * renders unless that message's own data or error text changed. `ChatMessage`
+ * is memoized on these views, so a stream flush that only touches the live
+ * turn - the caller filters that one out of `messages` - never hands a
+ * persisted message a fresh prop and re-renders it. The map is keyed by
+ * message id and rebuilt each call, so an id that drops out of `messages`
+ * (never happens today, but would if one were ever deleted) drops out here too.
+ */
+export function useCachedTurnViews(
+  messages: AgentMessageResponse[],
+  sessionId: string,
+  errorFor: (message: AgentMessageResponse, index: number) => string | undefined,
+): TurnView[] {
+  const cacheRef = useRef<Map<string, TurnViewCacheEntry>>(new Map())
+  const next = new Map<string, TurnViewCacheEntry>()
+
+  const views = messages.map((message, index) => {
+    const error = errorFor(message, index)
+    const cached = cacheRef.current.get(message.id)
+    const entry: TurnViewCacheEntry =
+      cached && cached.message === message && cached.error === error
+        ? cached
+        : { message, error, view: toTurnView(message, sessionId, error) }
+    next.set(message.id, entry)
+    return entry.view
+  })
+
+  cacheRef.current = next
+  return views
 }

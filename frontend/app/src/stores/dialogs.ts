@@ -8,8 +8,8 @@ import { create } from "zustand"
 export type DialogRequest =
   /**
    * `file` preloads the upload from a drop onto the networks list. `projectId`
-   * files the new network under that project when opened inside a workspace,
-   * and is omitted otherwise so the server defaults to the caller's personal one.
+   * files the new network under that project when opened inside a workspace.
+   * Omitted otherwise, the dialog creates a project of its own to import into.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
   /** The id and current name are all a sidebar row holds; the dialog reads the rest by id. */
@@ -47,7 +47,7 @@ export type DialogRequest =
   | { kind: "deleteSession"; id: string; label: string; admin?: boolean }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
-  /** Admin-only: edit which users may use a snakedispatch backend. */
+  /** Admin-only: edit which users may use a compute backend. */
   | { kind: "backendAllowlist"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }

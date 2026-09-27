@@ -1,4 +1,4 @@
-"""Admin Snakedispatch-backend management."""
+"""Admin compute-backend management."""
 
 from collections.abc import Sequence
 from typing import Annotated
@@ -13,7 +13,7 @@ from pypsa_app.backend.api.deps import (
     get_db,
     require_permission,
 )
-from pypsa_app.backend.models import Permission, SnakedispatchBackend, User
+from pypsa_app.backend.models import ComputeBackendRow, Permission, User
 from pypsa_app.backend.schemas.backend import BackendAllowlistUpdate, BackendResponse
 from pypsa_app.backend.services import users as users_service
 
@@ -24,21 +24,21 @@ router = APIRouter()
 def list_backends(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.BACKENDS_MANAGE))],  # noqa: ARG001 auth dependency gates the route
-) -> Sequence[SnakedispatchBackend]:
-    """List all registered Snakedispatch backends."""
+) -> Sequence[ComputeBackendRow]:
+    """List all registered compute backends."""
     return db.scalars(
-        select(SnakedispatchBackend)
-        .options(selectinload(SnakedispatchBackend.allowlist_users))
-        .order_by(SnakedispatchBackend.name)
+        select(ComputeBackendRow)
+        .options(selectinload(ComputeBackendRow.allowlist_users))
+        .order_by(ComputeBackendRow.name)
     ).all()
 
 
 @router.get("/backends/{backend_id}", response_model=BackendResponse)
 def get_backend_detail(
     backend: Annotated[
-        SnakedispatchBackend, Depends(get_backend(Permission.BACKENDS_MANAGE))
+        ComputeBackendRow, Depends(get_backend(Permission.BACKENDS_MANAGE))
     ],
-) -> SnakedispatchBackend:
+) -> ComputeBackendRow:
     """Get a single backend by ID."""
     return backend
 
@@ -47,11 +47,11 @@ def get_backend_detail(
 def set_backend_allowlist(
     body: BackendAllowlistUpdate,
     backend: Annotated[
-        SnakedispatchBackend, Depends(get_backend(Permission.BACKENDS_MANAGE))
+        ComputeBackendRow, Depends(get_backend(Permission.BACKENDS_MANAGE))
     ],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> SnakedispatchBackend:
+) -> ComputeBackendRow:
     """Replace a backend's whole allowlist atomically."""
     return users_service.set_backend_allowlist(
         db, backend, user_ids=body.user_ids, actor=admin

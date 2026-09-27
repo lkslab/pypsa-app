@@ -111,6 +111,7 @@ def _exec_request(
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=project
         or ProjectDirInfo(
@@ -792,6 +793,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=ProjectDirInfo(
             project_id=project_id,
@@ -860,6 +862,7 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=ProjectDirInfo(
             project_id=project_id,

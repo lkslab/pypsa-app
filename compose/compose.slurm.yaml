@@ -46,9 +46,9 @@ services:
       retries: 20
       start_period: 30s
 
-  # Points the app at the slurm-ssh backend instead of the base file's single
-  # launcher entry (compose merges volumes by container target, so this
-  # replaces the base mount).
+  # Points the app at the slurm-ssh backend instead of the base file's empty
+  # list (compose merges volumes by container target, so this replaces the
+  # base mount).
   api:
     volumes:
     - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro

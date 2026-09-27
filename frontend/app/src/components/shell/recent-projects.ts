@@ -11,7 +11,6 @@ export interface RecentProject {
   id: string
   name: string
   role: ProjectRole
-  isPersonal: boolean
 }
 
 const RECENTS_CAP = 5
@@ -28,9 +27,7 @@ export function useRecentProjects(urlProjectId?: string): {
   const { data, isPending } = useProjects(PROJECT_NAME_LOOKUP)
 
   const rows = new Map(
-    (data?.data ?? []).map(
-      (p) => [p.id, { name: p.name, role: p.effective_role, isPersonal: p.is_personal }] as const,
-    ),
+    (data?.data ?? []).map((p) => [p.id, { name: p.name, role: p.effective_role }] as const),
   )
   // Ids the query no longer returns are deleted projects, so they are dropped.
   const resolve = (ids: string[]): RecentProject[] =>
