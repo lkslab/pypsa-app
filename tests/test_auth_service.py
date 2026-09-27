@@ -158,7 +158,7 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
 
     assert result.user.status == UserStatus.PENDING
     assert result.user.role == UserRole.MEMBER
-    # A pending account still gets zero projects.
+    # A pending account gets zero projects too.
     assert _owned_project(db, result.user) is None
 
 
