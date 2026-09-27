@@ -1,6 +1,5 @@
 import { Globe, Loader2 } from "lucide-react"
 import { useNavigate } from "react-router"
-import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
@@ -92,7 +91,6 @@ export function ProjectsTab() {
               />
             )}
             <span className="truncate font-medium">{p.name}</span>
-            {p.is_personal && <Badge variant="outline">Personal</Badge>}
           </div>
         )}
         empty={

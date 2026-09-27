@@ -52,7 +52,7 @@ export interface CommandCtx {
   inWorkspace?: boolean
   /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
-  /** False falls back Import network to the caller's personal project rather than naming one they can't write to. */
+  /** False, or no active project, opens Import network with no project so the dialog creates one instead of naming one the caller can't write to. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void

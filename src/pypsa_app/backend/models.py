@@ -283,11 +283,6 @@ class Project(Base):
     instance_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False, index=True
     )
-    # The one project every user gets for free, created alongside the account.
-    # It cannot be deleted directly, it only cascades away with the user.
-    is_personal: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
-    )
     # True while `name` is still the app-assigned placeholder, cleared once a
     # user rename or the auto-naming turn writes one.
     name_is_default: Mapped[bool] = mapped_column(

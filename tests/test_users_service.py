@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -27,11 +26,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
-from pypsa_app.backend.services.projects.project import ensure_personal_project
-from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
-from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project
 
 GOOD_PASSWORD = "correct-horse"
@@ -173,7 +167,7 @@ def test_create_user_succeeds_with_member_role_and_is_active(db: Session) -> Non
     assert verify_password(GOOD_PASSWORD, user.password_hash)
 
 
-def test_create_user_also_creates_their_personal_project(db: Session) -> None:
+def test_create_user_leaves_zero_projects(db: Session) -> None:
     actor = _system_admin(db)
 
     user = users_service.create_user(
@@ -182,18 +176,15 @@ def test_create_user_also_creates_their_personal_project(db: Session) -> None:
         actor=actor,
     )
 
-    project = db.scalar(
+    owned = db.scalar(
         select(Project)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .where(
             ProjectMember.user_id == user.id,
             ProjectMember.role == ProjectRole.OWNER,
-            Project.is_personal.is_(True),
         )
     )
-    assert project is not None
-    assert project.is_personal is True
-    assert project.name == "Personal"
+    assert owned is None
 
 
 # --- update_role ------------------------------------------------------------
@@ -357,7 +348,7 @@ def test_delete_user_self_raises_400(db: Session) -> None:
     admin = _system_admin(db)
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, admin, actor=admin, registry=BackendRegistry())
+        users_service.delete_user(db, admin, actor=admin)
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot delete yourself"
@@ -368,44 +359,10 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
     user = _seed_user(db, "alice", email="alice@example.com")
     user_id = user.id
 
-    username = users_service.delete_user(
-        db, user, actor=admin, registry=BackendRegistry()
-    )
+    username = users_service.delete_user(db, user, actor=admin)
 
     assert username == "alice"
     assert db.get(User, user_id) is None
-
-
-def test_delete_user_removes_the_personal_project_and_its_workdir(
-    db: Session,
-) -> None:
-    admin = _system_admin(db)
-    user = _seed_user(db, "alice", email="alice@example.com")
-    personal = ensure_personal_project(db, user)
-    personal_id = personal.id
-    workdir = project_dir(personal)
-    assert workdir.exists()
-
-    users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
-
-    assert db.get(Project, personal_id) is None
-    assert not workdir.exists()
-
-
-def test_delete_user_removes_a_network_record_inside_the_personal_project(
-    db: Session, make_record
-) -> None:
-    admin = _system_admin(db)
-    user = _seed_user(db, "alice", email="alice@example.com")
-    personal = ensure_personal_project(db, user)
-    record_path = make_record(settings.networks_path / "alice-doomed")
-    network = add_network(db, personal, record_path=str(record_path))
-    network_id = network.id
-
-    users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
-
-    assert db.get(Network, network_id) is None
-    assert not record_path.exists()
 
 
 def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
@@ -413,17 +370,17 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
 ) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
-    personal = ensure_personal_project(db, user)
-    add_project(db, user, name="one")
-    add_project(db, user, name="two")
+    one = add_project(db, user, name="one")
+    two = add_project(db, user, name="two")
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+        users_service.delete_user(db, user, actor=admin)
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 2 project(s)"
-    # The refusal happens before the cascade even loads the personal project.
-    assert db.get(Project, personal.id) is not None
+    # The refusal happens before the delete touches any project row.
+    assert db.get(Project, one.id) is not None
+    assert db.get(Project, two.id) is not None
 
 
 def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
@@ -459,7 +416,6 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
         db,
         db.get(User, user_id),
         actor=db.get(User, admin_id),
-        registry=BackendRegistry(),
     )
 
     assert username == "alice"
@@ -485,9 +441,7 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     project = add_project(db, admin, name="shared")
     add_member(db, project, user, ProjectRole.OWNER)
 
-    username = users_service.delete_user(
-        db, user, actor=admin, registry=BackendRegistry()
-    )
+    username = users_service.delete_user(db, user, actor=admin)
 
     assert username == "alice"
     assert db.get(Project, project.id) is not None
@@ -500,14 +454,14 @@ def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     her OWNER membership row, and that alone is enough to block the delete."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
-    project = Project(name="shared", is_personal=False)
+    project = Project(name="shared")
     db.add(project)
     db.commit()
     db.refresh(project)
     add_member(db, project, user, ProjectRole.OWNER)
 
     with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, user, actor=admin, registry=BackendRegistry())
+        users_service.delete_user(db, user, actor=admin)
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 1 project(s)"

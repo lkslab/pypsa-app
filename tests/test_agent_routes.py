@@ -55,7 +55,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
@@ -189,14 +188,14 @@ def _create_report(agent_client: TestClient, token: str) -> dict:
 
 
 def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
-    """A report written without an explicit project lands in the personal project."""
+    """A report written through the back channel lands in the session's project."""
     test_user = add_user(db)
-    personal = ensure_personal_project(db, test_user)
-    body = _create_report(agent_client, _mint_turn(db, test_user, personal))
+    project = _add_project(db, test_user)
+    body = _create_report(agent_client, _mint_turn(db, test_user, project))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
-    assert report.project_id == personal.id
-    assert read_report_file(personal, report.id) == "## Findings\nWind dominates."
+    assert report.project_id == project.id
+    assert read_report_file(project, report.id) == "## Findings\nWind dominates."
     assert body["ref"] == f':report{{id="{report.id}"}}'
 
 
@@ -531,8 +530,10 @@ def test_backchannel_lists_only_the_sessions_project(
     assert names == {"inside"}
 
 
-def _create_session(agent_client) -> str:
-    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+def _create_session(agent_client, project_id: str) -> str:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "project_id": project_id}
+    )
     assert r.status_code == 201
     return r.json()["id"]
 
@@ -542,15 +543,22 @@ def test_session_create_rejects_a_model_outside_the_allowed_list(
 ) -> None:
     stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
     seed_agent_models(db, "model-a")
+    project = _add_project(db, _caller(db))
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "model": "not-allowed"}
+        f"{AGENT_PREFIX}/sessions/",
+        json={
+            "name": "chat",
+            "model": "not-allowed",
+            "project_id": str(project.id),
+        },
     )
     assert r.status_code == 422
     assert r.json()["detail"] == "Model is not in the allowed list"
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "model": "model-a"}
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "model": "model-a", "project_id": str(project.id)},
     )
     assert r.status_code == 201
     assert r.json()["model"] == "model-a"
@@ -559,8 +567,12 @@ def test_session_create_rejects_a_model_outside_the_allowed_list(
 def test_session_model_selection(agent_client, db: Session, monkeypatch) -> None:
     stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}, {"id": "model-b"}]})
     seed_agent_models(db, "model-a", "model-b")
+    project = _add_project(db, _caller(db))
 
-    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "project_id": str(project.id)},
+    )
     assert r.status_code == 201
     assert r.json()["model"] is None
 
@@ -589,21 +601,26 @@ def test_session_model_selection(agent_client, db: Session, monkeypatch) -> None
     assert r.json()["model"] is None
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/", json={"name": "x", "model": "not-allowed"}
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "x", "model": "not-allowed", "project_id": str(project.id)},
     )
     assert r.status_code == 422
 
 
-def test_update_other_users_session_is_404(agent_client, other_user_client) -> None:
-    session_id = _create_session(agent_client)
+def test_update_other_users_session_is_404(
+    agent_client, other_user_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = other_user_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
     )
     assert r.status_code == 404
 
 
-def test_activate_skill(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_activate_skill(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
@@ -615,9 +632,10 @@ def test_activate_skill(agent_client) -> None:
 
 
 def test_activate_skill_on_other_users_session_is_404(
-    agent_client, other_user_client
+    agent_client, other_user_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = other_user_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
@@ -627,8 +645,9 @@ def test_activate_skill_on_other_users_session_is_404(
     assert r.status_code == 404
 
 
-def test_activate_unknown_skill_is_422(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_activate_unknown_skill_is_422(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
@@ -638,8 +657,9 @@ def test_activate_unknown_skill_is_422(agent_client) -> None:
     assert r.status_code == 422
 
 
-def test_reactivating_skill_is_idempotent(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_reactivating_skill_is_idempotent(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
@@ -659,17 +679,20 @@ def test_create_session_creates_its_dir_eagerly(
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
     with no clone gate. report.md/tracker.yaml are usable from turn one."""
-    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+    project = _add_project(db, _caller(db))
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "project_id": str(project.id)},
+    )
     assert r.status_code == 201, r.text
     session_id = uuid.UUID(r.json()["id"])
-    admin = db.scalars(select(User).where(User.username == "system")).one()
-    project = ensure_personal_project(db, admin)
 
     assert session_dir(project, session_id).is_dir()
 
 
-def test_session_crud(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_session_crud(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
     assert [s["id"] for s in listed] == [session_id]
     assert (
@@ -684,7 +707,7 @@ def test_deleting_a_session_keeps_its_report(
     """A report is a project deliverable, not scratch space that dies with
     its chat: the FK is SET NULL, so the row survives its session's delete."""
     admin = db.scalars(select(User).where(User.username == "system")).one()
-    project = ensure_personal_project(db, admin)
+    project = _add_project(db, admin)
     token = _mint_turn(db, admin, project)
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
@@ -707,8 +730,9 @@ def test_deleting_a_session_keeps_its_report(
     assert report.project_id == project.id
 
 
-def test_get_session_returns_own_session(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_get_session_returns_own_session(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 200
     body = r.json()
@@ -720,7 +744,8 @@ def test_get_session_returns_own_session(agent_client) -> None:
 def test_get_session_live_message_id_tracks_the_streaming_message(
     agent_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     message = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
     )
@@ -735,7 +760,8 @@ def test_get_session_live_message_id_tracks_the_streaming_message(
 def test_list_sessions_live_message_id_tracks_the_streaming_message(
     agent_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     message = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
     )
@@ -746,7 +772,8 @@ def test_list_sessions_live_message_id_tracks_the_streaming_message(
 
 
 def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     monitor = monitors_module.arm_monitor(
         db,
@@ -762,8 +789,11 @@ def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
     assert [m["id"] for m in body["monitors"]] == [str(monitor.id)]
 
 
-def test_get_other_users_session_is_404(agent_client, other_user_client) -> None:
-    session_id = _create_session(agent_client)
+def test_get_other_users_session_is_404(
+    agent_client, other_user_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 404
 
@@ -805,15 +835,19 @@ def _session_row(agent_client, session_id: str) -> dict:
     return next(s for s in rows if s["id"] == session_id)
 
 
-def test_session_monitors_empty_without_armed_monitors(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_session_monitors_empty_without_armed_monitors(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     assert _session_row(agent_client, session_id)["monitors"] == []
 
 
 def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
     agent_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(agent_client.app, db, session_id, status=RunStatus.RUNNING)
     run_monitor = monitors_module.arm_monitor(
@@ -850,7 +884,8 @@ def test_session_monitors_shows_a_fired_monitor_as_pending_until_delivered(
     settled state and ``settled_at``, until ``delivered_message_id`` is set --
     it disappears only once the resume turn's event message actually claims
     it, never merely on settling."""
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(agent_client.app, db, session_id, status=RunStatus.COMPLETED)
     monitor = monitors_module.arm_monitor(
@@ -890,7 +925,8 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
         app.state.turns, "start", lambda spec: started.update(monitors=spec.monitors)
     )
 
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(app, db, session_id, status=RunStatus.COMPLETED)
     monitor = monitors_module.arm_monitor(
@@ -933,7 +969,8 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
 
 
 def test_session_monitors_drops_a_cleared_monitor(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(agent_client.app, db, session_id, status=RunStatus.COMPLETED)
     monitor = monitors_module.arm_monitor(
@@ -960,7 +997,8 @@ def test_agent_session_response_model_validate_does_not_select_monitor_rows(
     ``from_attributes`` had already loaded them, one query per session in
     ``list_sessions``.
     """
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     session = db.get(AgentSession, uuid.UUID(session_id))
     monitors_module.arm_monitor(
         db,
@@ -1016,7 +1054,8 @@ def test_agent_session_response_explicit_monitors_kwarg_survives_validation() ->
 
 
 def test_event_role_message_serializes(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     db.add(
         AgentMessage(
             session_id=uuid.UUID(session_id),
@@ -1039,8 +1078,11 @@ def test_event_role_message_serializes(agent_client, db: Session) -> None:
     assert [p["type"] for p in msg["parts"]["parts"]] == ["text", "run-ref"]
 
 
-def test_other_users_session_is_404(agent_client, other_user_client) -> None:
-    session_id = _create_session(agent_client)
+def test_other_users_session_is_404(
+    agent_client, other_user_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert r.status_code == 404
 
@@ -1076,9 +1118,10 @@ def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> Non
 
 
 def test_a_stranger_is_404_on_every_route_of_someone_elses_session(
-    agent_client, other_user_client
+    agent_client, other_user_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _assert_every_route_is_404(other_user_client, session_id)
 
 
@@ -1104,7 +1147,8 @@ def test_an_admin_is_404_on_someone_elses_session(
     door is routes/admin/sessions.py instead of a widened ordinary route."""
     stranger = add_user(db)
     authenticate_as(app, stranger)
-    session_id = _create_session(agent_client)
+    project = _add_project(db, stranger)
+    session_id = _create_session(agent_client, str(project.id))
     authenticate_as(app, _caller(db))
 
     _assert_every_route_is_404(agent_client, session_id)
@@ -1130,7 +1174,8 @@ def test_a_strangers_session_stays_hidden_even_in_a_public_project(
 ) -> None:
     """``instance_visible`` only ever widens project access, never who may
     reach someone else's session."""
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
@@ -1140,7 +1185,8 @@ def test_a_strangers_session_stays_hidden_even_in_a_public_project(
 def test_session_in_a_private_project_stays_hidden(
     agent_client, other_user_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=False)
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
@@ -1150,7 +1196,8 @@ def test_session_in_a_private_project_stays_hidden(
 def test_a_stranger_never_sees_another_s_session_in_their_list(
     agent_client, other_user_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
 
     assert other_user_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
@@ -1170,27 +1217,43 @@ def _add_project(db: Session, owner: User) -> Project:
     return project
 
 
-def test_session_created_with_instructions_returns_them(agent_client) -> None:
+def test_session_created_with_instructions_returns_them(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "Answer in French."},
+        json={
+            "name": "chat",
+            "instructions": "Answer in French.",
+            "project_id": str(project.id),
+        },
     )
     assert r.status_code == 201
     assert r.json()["instructions"] == "Answer in French."
 
 
-def test_session_created_with_blank_instructions_stores_null(agent_client) -> None:
+def test_session_created_with_blank_instructions_stores_null(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "instructions": ""}
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "instructions": "", "project_id": str(project.id)},
     )
     assert r.status_code == 201
     assert r.json()["instructions"] is None
 
 
-def test_session_patch_null_clears_instructions(agent_client) -> None:
+def test_session_patch_null_clears_instructions(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "Answer in French."},
+        json={
+            "name": "chat",
+            "instructions": "Answer in French.",
+            "project_id": str(project.id),
+        },
     )
     session_id = r.json()["id"]
 
@@ -1202,10 +1265,17 @@ def test_session_patch_null_clears_instructions(agent_client) -> None:
     assert cleared.json()["instructions"] is None
 
 
-def test_session_patch_without_instructions_keeps_them(agent_client) -> None:
+def test_session_patch_without_instructions_keeps_them(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "Answer in French."},
+        json={
+            "name": "chat",
+            "instructions": "Answer in French.",
+            "project_id": str(project.id),
+        },
     )
     session_id = r.json()["id"]
 
@@ -1217,10 +1287,17 @@ def test_session_patch_without_instructions_keeps_them(agent_client) -> None:
     assert r.json()["instructions"] == "Answer in French."
 
 
-def test_session_patch_blank_instructions_stores_null(agent_client) -> None:
+def test_session_patch_blank_instructions_stores_null(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "Answer in French."},
+        json={
+            "name": "chat",
+            "instructions": "Answer in French.",
+            "project_id": str(project.id),
+        },
     )
     session_id = r.json()["id"]
 
@@ -1232,8 +1309,9 @@ def test_session_patch_blank_instructions_stores_null(agent_client) -> None:
     assert r.json()["instructions"] is None
 
 
-def test_session_rename(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_session_rename(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
@@ -1243,8 +1321,9 @@ def test_session_rename(agent_client) -> None:
     assert r.json()["name"] == "Q1 scenarios"
 
 
-def test_null_name_patch_is_a_no_op(agent_client) -> None:
-    session_id = _create_session(agent_client)
+def test_null_name_patch_is_a_no_op(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
     )
@@ -1260,7 +1339,8 @@ def test_empty_patch_leaves_name_and_model_alone(
 ) -> None:
     stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
     seed_agent_models(db, "model-a")
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}",
         json={"name": "Q1 scenarios", "model": "model-a"},
@@ -1278,7 +1358,8 @@ def test_patching_only_the_model_keeps_the_name(
 ) -> None:
     stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
     seed_agent_models(db, "model-a")
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}
     )
@@ -1292,8 +1373,11 @@ def test_patching_only_the_model_keeps_the_name(
     assert r.json()["model"] == "model-a"
 
 
-def test_renaming_another_users_session_is_404(agent_client, other_user_client) -> None:
-    session_id = _create_session(agent_client)
+def test_renaming_another_users_session_is_404(
+    agent_client, other_user_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = other_user_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "mine now"}
@@ -1302,15 +1386,10 @@ def test_renaming_another_users_session_is_404(agent_client, other_user_client) 
     assert r.status_code == 404
 
 
-def test_omitted_project_id_lands_in_the_personal_project(
-    agent_client, db: Session
-) -> None:
-    personal = ensure_personal_project(db, _caller(db))
-
+def test_omitted_project_id_is_422(agent_client) -> None:
     res = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "c"})
 
-    assert res.status_code == 201
-    assert res.json()["project_id"] == str(personal.id)
+    assert res.status_code == 422
 
 
 def test_a_session_can_be_created_inside_a_project(agent_client, db: Session) -> None:
@@ -1451,9 +1530,10 @@ def test_viewer_with_a_report_id_is_403_before_the_report_is_looked_at(
 
 
 def test_creating_a_session_without_a_report_id_leaves_it_null(
-    agent_client,
+    agent_client, db: Session
 ) -> None:
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
 
@@ -1465,7 +1545,8 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
     inside = agent_client.post(
         f"{AGENT_PREFIX}/sessions/", json={"name": "in", "project_id": str(project.id)}
     ).json()["id"]
-    _create_session(agent_client)
+    other_project = _add_project(db, _caller(db))
+    _create_session(agent_client, str(other_project.id))
 
     in_project = agent_client.get(
         f"{AGENT_PREFIX}/sessions/",
@@ -1477,7 +1558,9 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
     assert [s["id"] for s in in_project.json()] == [inside]
 
 
-def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> None:
+def test_post_message_starts_turn(
+    agent_client, app: FastAPI, db: Session, monkeypatch
+) -> None:
     started: dict = {}
 
     def fake_start_turn(spec) -> None:
@@ -1485,7 +1568,8 @@ def test_post_message_starts_turn(agent_client, app: FastAPI, monkeypatch) -> No
         started["history"] = spec.history
 
     monkeypatch.setattr(app.state.turns, "start", fake_start_turn)
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hello"}
     )
@@ -1504,9 +1588,9 @@ def stub_turn(app: FastAPI, monkeypatch) -> None:
     monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
 
 
-def _default_session(agent_client) -> str:
+def _default_session(agent_client, project_id: str) -> str:
     """A session left at the default name, the one titling is allowed to rename."""
-    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={})
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"project_id": project_id})
     assert r.status_code == 201
     assert r.json()["name"] == "New session"
     return r.json()["id"]
@@ -1543,14 +1627,16 @@ def _name(agent_client, session_id: str) -> str:
     return next(s["name"] for s in listed if s["id"] == session_id)
 
 
-def test_first_message_titles_session(agent_client, stub_turn) -> None:
-    session_id = _default_session(agent_client)
+def test_first_message_titles_session(agent_client, stub_turn, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _default_session(agent_client, str(project.id))
     _post(agent_client, session_id, "  What is\n the peak   load?  ")
     assert _name(agent_client, session_id) == "What is the peak load?"
 
 
-def test_long_first_message_is_truncated(agent_client, stub_turn) -> None:
-    session_id = _default_session(agent_client)
+def test_long_first_message_is_truncated(agent_client, stub_turn, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _default_session(agent_client, str(project.id))
     _post(agent_client, session_id, "x" * 300)
     name = _name(agent_client, session_id)
     assert len(name) == 80
@@ -1558,7 +1644,8 @@ def test_long_first_message_is_truncated(agent_client, stub_turn) -> None:
 
 
 def test_second_message_keeps_title(agent_client, stub_turn, db: Session) -> None:
-    session_id = _default_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _default_session(agent_client, str(project.id))
     _post(agent_client, session_id, "first")
     for message in db.scalars(select(AgentMessage)):
         message.status = "complete"
@@ -1572,7 +1659,8 @@ def test_untitled_session_is_not_retitled_by_a_later_message(
     agent_client, stub_turn, db: Session
 ) -> None:
     """A blank first message leaves the default name, no later message fills it."""
-    session_id = _default_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _default_session(agent_client, str(project.id))
     assert _post(agent_client, session_id, "   ").status_code == 200
     assert _name(agent_client, session_id) == "New session"
 
@@ -1584,20 +1672,28 @@ def test_untitled_session_is_not_retitled_by_a_later_message(
     assert _name(agent_client, session_id) == "New session"
 
 
-def test_custom_session_name_survives_first_message(agent_client, stub_turn) -> None:
-    session_id = _create_session(agent_client)
+def test_custom_session_name_survives_first_message(
+    agent_client, stub_turn, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _post(agent_client, session_id, "hello")
     assert _name(agent_client, session_id) == "chat"
 
 
 def test_post_message_passes_session_instructions_to_start_turn(
-    agent_client, app: FastAPI, monkeypatch
+    agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
     calls: list[object] = []
     monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
+    project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "Answer in French."},
+        json={
+            "name": "chat",
+            "instructions": "Answer in French.",
+            "project_id": str(project.id),
+        },
     )
     session_id = r.json()["id"]
 
@@ -1607,7 +1703,8 @@ def test_post_message_passes_session_instructions_to_start_turn(
 
 
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
-    session_id = _default_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _default_session(agent_client, str(project.id))
     r = _post(agent_client, session_id, "hello")
     assistant = db.get(AgentMessage, uuid.UUID(r.json()["message_id"]))
     assistant.input_tokens = 120
@@ -1620,10 +1717,11 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
 
 
 def test_second_message_while_streaming_conflicts(
-    agent_client, app: FastAPI, monkeypatch
+    agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
     monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
     )
@@ -1634,10 +1732,11 @@ def test_second_message_while_streaming_conflicts(
 
 
 def test_events_for_finished_turn_replays_done(
-    agent_client, app: FastAPI, monkeypatch
+    agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
     monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
     )
@@ -1655,7 +1754,8 @@ def test_events_for_orphaned_streaming_message_self_heals(
     """No buffer and no start_turn means the process restarted mid-turn: the row
     would otherwise stay "streaming" forever and a resuming client would re-arm
     the same dead id on every load."""
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     orphan = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
     )
@@ -1679,7 +1779,8 @@ def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
 ) -> None:
     """A stranger 404s outright and never touches the orphaned row, which
     stays for its owner to heal."""
-    session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
     orphan = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
@@ -1703,7 +1804,8 @@ def test_events_cannot_tail_another_users_live_buffer(
     """A live buffer is keyed only by message id (process-global); the route
     must still reject subscribing to it through a session the caller does not
     own, even while the turn is actively streaming (not yet orphaned)."""
-    a_session_id = _create_session(agent_client)
+    project = _add_project(db, _caller(db))
+    a_session_id = _create_session(agent_client, str(project.id))
     a_message = AgentMessage(
         session_id=uuid.UUID(a_session_id),
         role="assistant",
@@ -1724,8 +1826,11 @@ def test_events_cannot_tail_another_users_live_buffer(
 
     monkeypatch.setattr(app.state.turns, "get_buffer", fake_get_buffer)
 
+    stranger = db.scalars(select(User).where(User.username != "system")).one()
+    stranger_project = _add_project(db, stranger)
     b_session_id = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/", json={"name": "b-chat"}
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "b-chat", "project_id": str(stranger_project.id)},
     ).json()["id"]
 
     r = other_user_client.get(

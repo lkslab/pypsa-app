@@ -61,7 +61,6 @@ from pypsa_app.backend.services.figure_bundles import (
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
 from pypsa_app.backend.services.projects.project import (
-    PersonalProjectError,
     create_project,
     delete_project_cascade,
     list_projects_page,
@@ -162,11 +161,7 @@ def update_project_endpoint(
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectResponse:
-    """Update project properties. Owner (or admin) only.
-
-    A personal project's name cannot be changed, only its description and
-    instance_visible.
-    """
+    """Update project properties. Owner (or admin) only."""
     visible_enabled = settings.sharing_instance_visible_enabled
     project = update_project(
         db,
@@ -189,13 +184,9 @@ def delete_project(
     """Delete a project and everything in it.
 
     A registered project's directory is the user's, so deleting one only
-    forgets it, the rows go and nothing inside the directory is touched. A
-    personal project refuses instead, since it cascades away with the user
-    rather than being deleted on its own.
+    forgets it, the rows go and nothing inside the directory is touched.
     """
     project = auth.model
-    if project.is_personal:
-        raise PersonalProjectError
     project_id = project.id
     registered = project.path is not None
     try:

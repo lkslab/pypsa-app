@@ -8,8 +8,12 @@
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
- * lets an outside trigger open that composer directly. When the project's
- * subagent pointer is set, the whole header/chat block is swapped for
+ * lets an outside trigger open that composer directly. A project born from the
+ * zero-projects landing composer arrives with its first session already made.
+ * This panel adopts that session and its pending message from
+ * `first-chat-handoff.ts` on mount instead of starting its own empty
+ * composer. When the
+ * project's subagent pointer is set, the whole header/chat block is swapped for
  * SubagentView, and the session list and write-back effects underneath keep
  * naming the parent, so closing the child lands back on it.
  */
@@ -50,6 +54,7 @@ import { modelsPath } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 export default function ProjectAssistantPanel({
@@ -66,6 +71,8 @@ export default function ProjectAssistantPanel({
   const subagentId = useWorkspaceLayout((s) => s.subagentSessions[projectId])
   const intentProjectId = useNewChatIntent((s) => s.projectId)
   const clearNewChatIntent = useNewChatIntent((s) => s.clear)
+  const firstChatHandoff = useFirstChatHandoff((s) => s.handoff)
+  const clearFirstChatHandoff = useFirstChatHandoff((s) => s.clear)
   // startingNew reaches the empty composer, since clearing the opened pointer
   // alone would fall back to the latest session. pendingMessage carries the first
   // message to the pane the created session mounts.
@@ -132,6 +139,18 @@ export default function ProjectAssistantPanel({
       if (canStartSession) startNewChat()
     }
   }, [intentProjectId, projectId, canStartSession, clearNewChatIntent, startNewChat])
+
+  // The zero-projects landing composer already created this project's first
+  // session before this panel existed to hold it. Pick it up once, matched by
+  // project id so a handoff meant for a different project (or a stale one left
+  // over from an abandoned navigation) is never adopted here.
+  useEffect(() => {
+    if (firstChatHandoff?.projectId === projectId) {
+      setActiveSession(projectId, firstChatHandoff.sessionId)
+      setPendingMessage(firstChatHandoff.message)
+      clearFirstChatHandoff()
+    }
+  }, [firstChatHandoff, projectId, setActiveSession, clearFirstChatHandoff])
 
   if (mode === "loading") return null
 

@@ -23,9 +23,11 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from tests.helpers.networks import imported_network
+from tests.helpers.users import add_project, admin_user
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
 
@@ -40,11 +42,14 @@ def app(app_factory) -> FastAPI:
 
 
 @pytest.fixture
-def uploaded(app: FastAPI, sample_network: pypsa.Network, tmp_path: Path) -> dict:
+def uploaded(
+    app: FastAPI, sample_network: pypsa.Network, tmp_path: Path, db: Session
+) -> dict:
     """The sample network, uploaded through the API as a fresh record."""
     nc = tmp_path / "grid.nc"
     sample_network.export_to_netcdf(nc)
-    return imported_network(TestClient(app), nc)
+    project = add_project(db, admin_user(db))
+    return imported_network(TestClient(app), nc, str(project.id))
 
 
 def test_export_round_trips_the_uploaded_fixture(

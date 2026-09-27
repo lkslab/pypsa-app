@@ -9,8 +9,8 @@ import type { NetworkResponse } from "@/lib/api/client"
 export type DialogRequest =
   /**
    * `file` preloads the upload from a drop onto the networks list. `projectId`
-   * files the new network under that project when opened inside a workspace,
-   * and is omitted otherwise so the server defaults to the caller's personal one.
+   * files the new network under that project when opened inside a workspace.
+   * Omitted otherwise, the dialog creates a project of its own to import into.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
   | { kind: "renameNetwork"; network: NetworkResponse }

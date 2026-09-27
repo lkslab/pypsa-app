@@ -163,9 +163,6 @@ def _register(target: Path) -> None:
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
         registry as project_registry,
     )
-    from pypsa_app.backend.services.projects.project import (  # noqa: PLC0415
-        ensure_personal_project,
-    )
     from pypsa_app.backend.services.record import (  # noqa: PLC0415
         ACCEPTED_SOURCE_SUFFIXES,
         SUPPORTED_SOURCE_SUFFIXES,
@@ -192,10 +189,7 @@ def _register(target: Path) -> None:
                 project = project_registry.register_project_dir(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
             else:
-                personal_project = ensure_personal_project(db, user)
-                imported = registration.register_network_path(
-                    db, target, user, personal_project
-                )
+                imported = registration.register_single_file(db, target, user)
                 click.echo(f"   Network: {imported.name} ({target})")
         except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc

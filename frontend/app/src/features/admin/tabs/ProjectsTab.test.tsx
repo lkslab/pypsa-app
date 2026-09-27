@@ -15,7 +15,6 @@ const PROJECT_ID = "33333333-3333-3333-3333-333333333333"
 const project = {
   id: PROJECT_ID,
   name: "Nordics 2040",
-  is_personal: false,
   instance_visible: false,
   owners: [{ id: "u1", username: "maggie" }],
   member_count: 3,
@@ -71,16 +70,15 @@ describe("ProjectsTab", () => {
     expect(await screen.findByText("maggie, bob")).toBeInTheDocument()
   })
 
-  it("shows the Personal badge and the globe for the matching flags", async () => {
-    setup([{ ...project, is_personal: true, instance_visible: true }])
-    expect(await screen.findByText("Personal")).toBeInTheDocument()
+  it("shows the globe for an instance-visible project", async () => {
+    setup([{ ...project, instance_visible: true }])
+    await screen.findByText("Nordics 2040")
     expect(screen.getByLabelText("Visible to everyone on this instance")).toBeInTheDocument()
   })
 
-  it("shows neither badge nor globe when the flags are unset", async () => {
+  it("shows no globe when the project isn't instance-visible", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByText("Personal")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Visible to everyone on this instance")).not.toBeInTheDocument()
   })
 

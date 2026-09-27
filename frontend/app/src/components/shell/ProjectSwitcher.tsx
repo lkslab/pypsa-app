@@ -5,14 +5,13 @@
  * single "Open a project" trigger opens the same menu. Collapsed, both
  * collapse into the initials tile alone. The menu lists the URL project plus
  * recents, up to five (recent-projects.ts). Each item navigates on click,
- * the URL one marked and the personal one badged. On a project route the
- * menu also gets a Project settings item that opens the edit dialog on its
+ * the URL one marked. On a project route the menu also gets a Project
+ * settings item that opens the edit dialog on its
  * own default tab (EditProjectTabs' own General/Members split by role), then
  * an escape hatch to the full list and a way to start a new one.
  */
 import { Check, ChevronsUpDown, FolderPlus, Loader2 } from "lucide-react"
 import { matchPath, useLocation, useNavigate } from "react-router"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -79,11 +78,6 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
         >
           {p.id === urlProjectId ? <Check className="size-4" /> : <span className="size-4" />}
           <span className="truncate">{p.name}</span>
-          {p.isPersonal && (
-            <Badge variant="secondary" className="ml-auto">
-              Personal
-            </Badge>
-          )}
         </DropdownMenuItem>
       ))}
       {menuProjects.length > 0 && <DropdownMenuSeparator />}

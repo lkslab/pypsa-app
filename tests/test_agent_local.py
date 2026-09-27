@@ -23,6 +23,7 @@ from pypsa_app.backend.utils.agent_token import (
     verify_turn_token,
 )
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -83,7 +84,11 @@ def test_local_empty_models_turn_start_returns_409(
     client: TestClient, db: Session
 ) -> None:
     _configure(db)
-    created = client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "c"})
+    project = add_project(db, admin_user(db))
+    created = client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "c", "project_id": str(project.id)},
+    )
     session_id = created.json()["id"]
     r = client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
@@ -91,10 +96,14 @@ def test_local_empty_models_turn_start_returns_409(
     assert r.status_code == 409
 
 
-def test_local_unconfigured_turn_start_returns_409(client: TestClient) -> None:
-    session_id = client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "c"}).json()[
-        "id"
-    ]
+def test_local_unconfigured_turn_start_returns_409(
+    client: TestClient, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    session_id = client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "c", "project_id": str(project.id)},
+    ).json()["id"]
     r = client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
     )
