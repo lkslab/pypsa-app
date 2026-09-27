@@ -4564,6 +4564,8 @@ export interface components {
          * @description One run's own progress/outcome, the sidecar's ``run`` key.
          */
         ReportRun: {
+            /** Current */
+            current?: number | null;
             /** Finished */
             finished: string | null;
             /** Index */
