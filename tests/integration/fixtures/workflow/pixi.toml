@@ -14,9 +14,8 @@ python = ">=3.12"
 connection_pool = "*"
 immutables = "*"
 
-# ponytail: git pin to the snakemake fork carrying the between-workflow cache
-# fixes, kept equal to workflows/pypsa-eur's pin (test_workflow_catalog.py checks
-# it). Back to conda snakemake-minimal once a release carries them.
+# ponytail: git pin to the snakemake fork with the cache fixes, kept equal to
+# workflows/pypsa-eur's pin, back to conda snakemake-minimal once a release has them.
 [pypi-dependencies]
 snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "3230abfdb2ffe14d7a0880254f7b29c233286d2f" }
 snakemake-executor-plugin-slurm = ">=1,<2"
