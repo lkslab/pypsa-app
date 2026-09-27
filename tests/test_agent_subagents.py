@@ -6,15 +6,24 @@ uses for its registry. No I/O, no app machinery, just the pure dataclasses
 and the in-memory config registry.
 """
 
+import httpx
 import pytest
 
+from agent.deps import TurnDeps
+from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.subagents import (
     DEFAULT_REQUEST_LIMIT,
     DEPTH_CAP,
+    ArtifactsGrant,
+    DispatchGrant,
+    FiguresGrant,
+    KnowledgeGrant,
+    ShellGrant,
     SubagentConfig,
     WorkdirReadGrant,
     WorkdirWriteGrant,
     get_config,
+    grant_satisfied,
     register,
     registered,
     render_prompt,
@@ -162,3 +171,58 @@ def test_workdir_read_grant_empty_tuple_is_still_unrestricted() -> None:
 
 def test_workdir_write_grant_accepts_a_real_prefix() -> None:
     assert WorkdirWriteGrant(prefixes=("results/",)).prefixes == ("results/",)
+
+
+# --- grant_satisfied ---------------------------------------------------------
+
+_PROJECT = ProjectDirInfo(project_id="p1", workdir="/fake")
+_EXEC = ExecConfig(
+    python="python3",
+    timeout=30,
+    output_cap=4096,
+    default_repo_url="http://repo",
+    dryrun_timeout=300,
+    report_run_timeout=600,
+)
+_KNOWLEDGE = KnowledgeConfig(root="/fake-knowledge")
+
+
+def _deps(**overrides: object) -> TurnDeps:
+    defaults: dict[str, object] = {
+        "app_base_url": "http://app",
+        "turn_token": "tok",
+        "http": httpx.AsyncClient(),
+    }
+    defaults.update(overrides)
+    return TurnDeps(**defaults)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("grant", "deps_kwargs", "expected"),
+    [
+        (KnowledgeGrant(), {"knowledge": _KNOWLEDGE}, True),
+        (KnowledgeGrant(), {}, False),
+        (WorkdirReadGrant(), {"project": _PROJECT}, True),
+        (WorkdirReadGrant(), {}, False),
+        (WorkdirWriteGrant(), {"project": _PROJECT}, True),
+        (WorkdirWriteGrant(), {}, False),
+        (ArtifactsGrant(), {"project": _PROJECT}, True),
+        (ArtifactsGrant(), {}, False),
+        (FiguresGrant(), {"project": _PROJECT}, True),
+        (FiguresGrant(), {}, False),
+        (ShellGrant(), {"project": _PROJECT, "exec_config": _EXEC}, True),
+        (ShellGrant(), {"project": _PROJECT}, False),
+        (ShellGrant(), {"exec_config": _EXEC}, False),
+        (ShellGrant(), {}, False),
+        (DispatchGrant(), {}, True),
+        (
+            DispatchGrant(),
+            {"project": _PROJECT, "exec_config": _EXEC, "knowledge": _KNOWLEDGE},
+            True,
+        ),
+    ],
+)
+def test_grant_satisfied_matrix(
+    grant: object, deps_kwargs: dict[str, object], *, expected: bool
+) -> None:
+    assert grant_satisfied(grant, _deps(**deps_kwargs)) is expected  # type: ignore[arg-type]

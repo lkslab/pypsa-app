@@ -1,6 +1,7 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -69,7 +70,7 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
-    active_skill: str | None = None,
+    active_agent: str | None = None,
     monitors: MonitorContext | None = None,
 ) -> TurnRequest:
     return TurnRequest(
@@ -79,7 +80,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
-        active_skill=active_skill,
+        active_agent=active_agent,
         monitors=monitors,
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -91,14 +92,14 @@ def _request(
 
 
 def _exec_request(
-    project: ProjectDirInfo | None = None, active_skill: str | None = None
+    project: ProjectDirInfo | None = None, active_agent: str | None = None
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
-        active_skill=active_skill,
+        active_agent=active_agent,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -396,7 +397,7 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
 
 @respx.mock
 async def test_consultant_instructions_reach_every_request() -> None:
-    """CONSULTANT and the skill-description floor are always on."""
+    """The root prose and the agent-switch list are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -410,7 +411,8 @@ async def test_consultant_instructions_reach_every_request() -> None:
     assert len(received) == 2
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
-        assert "/study" in messages[-1].instructions
+        assert "Agents the user can switch to:" in messages[-1].instructions
+        assert "- study:" in messages[-1].instructions
 
 
 @respx.mock
@@ -422,7 +424,7 @@ async def test_study_instructions_reach_the_model_request_when_study_active() ->
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request(active_skill="study"))]
+        [e async for e in turn_events(_exec_request(active_agent="study"))]
 
     assert received
     instructions = received[0][-1].instructions
@@ -432,7 +434,7 @@ async def test_study_instructions_reach_the_model_request_when_study_active() ->
 
 @respx.mock
 async def test_study_instructions_absent_in_light_mode() -> None:
-    """STUDY stays off without the active_skill flag, even with a project."""
+    """STUDY stays off without the active_agent flag, even with a project."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -446,6 +448,35 @@ async def test_study_instructions_absent_in_light_mode() -> None:
     instructions = received[0][-1].instructions
     assert "check_artifacts" not in instructions
     assert "submit_bundle" not in instructions
+
+
+@respx.mock
+async def test_unknown_active_agent_degrades_to_the_default(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stale `active_agent` runs as the default agent instead of erroring."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with (
+        caplog.at_level(logging.WARNING, logger="agent.loop"),
+        agent.override(model=FunctionModel(stream_function=stream_model)),
+    ):
+        events = [e async for e in turn_events(_request(active_agent="ghost"))]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "PyPSA study consultant" in instructions
+    # The study body would carry submit_bundle; the default agent's does not.
+    assert "submit_bundle" not in instructions
+    assert "error" not in [n for n, _ in events]
+    assert events[-1] == ("done", {})
+    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
+    assert record.session_id == "s1"
+    assert record.active_agent == "ghost"
 
 
 @respx.mock
@@ -757,7 +788,7 @@ async def test_ensure_baseline_emits_no_run_created() -> None:
             yield "Baseline is running."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
+        events = [e async for e in turn_events(_exec_request(active_agent="study"))]
 
     names = [n for n, _ in events]
     assert "tool-result" in names
@@ -791,7 +822,7 @@ async def test_submit_bundle_emits_no_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
+        events = [e async for e in turn_events(_exec_request(active_agent="study"))]
 
     result = next(d for n, d in events if n == "tool-result")
     assert run_id in result["summary"]

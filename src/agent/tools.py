@@ -6,11 +6,26 @@ unless the turn carries both an exec config and a project. clone_workflow and
 list_workflow_configs are the exceptions, since they only call the app's own
 back channel, not unsandboxed exec, so they are hidden only for lack of a
 project.
+
+`TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
+is the one gate every toolset is wrapped in, folding the halt check and the
+active agent's own tool list into a single filter, so a toolset's tools show
+up only for an agent whose context-tree config names it. Instructions are
+composed from the packaged context tree (`agent.context.TREE`) instead of a
+Python string constant. `agent_instructions` renders the active agent's root
+prose plus body and the list of agents the user can switch to,
+`project_instructions` and `monitor_notice` render the tree's fragments
+around the values only code has (paths, workflow urls, monitor state). The
+tree's skills reach the model as pydantic-ai deferred capabilities
+(`agent.context.skill_capabilities`), so a skill's body arrives only once the
+model calls `load_capability`. The packaged tree ships no skill, so that list
+is empty and no `load_capability` tool appears here.
 """
 
 import logging
 import re
 import tempfile
+from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -18,18 +33,23 @@ from typing import Any, Literal
 import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
+from agent.context import (
+    LOAD_TOOL_NAME,
+    TOOLSET_NAMES,
+    TREE,
+    ContextTree,
+    skill_capabilities,
+)
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
-from agent.figure_guide import FIGURE_GUIDE
 from agent.figure_tools import figure_toolset
-from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
@@ -44,75 +64,108 @@ from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
 from agent.schemas import ExecConfig
-from agent.skills import skill_descriptions, study_active
 from agent.subagents import dispatch_toolset
 
 logger = logging.getLogger(__name__)
-
-INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
 
 # Per-turn ceiling on tool calls (loop.py wires this into UsageLimits), a
 # backstop against a model stuck re-calling tools instead of ending its turn.
 TOOL_CALL_BUDGET = 25
 
-_EXEC_DISABLED = (
-    "Code execution is disabled on this deployment. Never imply you ran "
-    "code or state results only running it would give."
-)
-
-_EXEC_WORKFLOW_GUIDANCE = """\
-Check `git status` and `git diff` first, the tree may carry edits from
-earlier turns. A full workflow runs through the `snakemake` tool (dry-run
-with execute=False, then execute=True to dispatch) or, for a one-off run of
-a chosen config, the `run_config` tool; never the shell, where it is
-rejected and would time out anyway. A dispatched run finishes later and the
-conversation resumes automatically when it does, so never wait or poll for
-it. After a failed run, diagnose
-it, then prepare and dry-run-validate a fix, and wait for the user's
-confirmation before redispatching. Once a run has solved a network,
-`promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
-network in the app. `attach_figure` shows a `.png` or `.svg` file from the
-project directory in the chat as a static image; a chart instead follows
-the figure guide below, through `create_figure`.
-"""
-
 
 core_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
+# Toolset name (agents/*.md's own `tools:` list) -> the toolset object.
+# Keyed by `TOOLSET_NAMES`, checked below at import time.
+TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
+    "core": core_toolset,
+    "knowledge": knowledge_toolset,
+    "policy": policy_toolset,
+    "plot": plot_toolset,
+    "figure": figure_toolset,
+    "dispatch": dispatch_toolset,
+    "artifact": artifact_toolset,
+    "baseline": baseline_toolset,
+    "bundle": bundle_toolset,
+    "check": check_toolset,
+}
 
-async def _tools_available(
-    ctx: RunContext[TurnDeps],
-    tool_def: ToolDefinition,  # noqa: ARG001 filter signature
-) -> bool:
-    """Hide every tool once a halt fires, for the rest of the turn.
+if TOOLSETS.keys() != TOOLSET_NAMES:
+    msg = (
+        f"TOOLSETS' keys {sorted(TOOLSETS)} do not match "
+        f"TOOLSET_NAMES {sorted(TOOLSET_NAMES)}"
+    )
+    raise RuntimeError(msg)
 
-    A tool that finds a pending or not-ready result on a monitored subject
-    calls `halt_turn`, so the model gets exactly one more request (tools
-    stripped) to write its message and the run ends there instead of
-    polling.
+
+def _function_toolset_tool_names(toolset: AbstractToolset[TurnDeps]) -> set[str]:
+    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds.
+
+    Unwraps a `WrapperToolset` chain (e.g. `dispatch_toolset`'s own
+    `.filtered()` wrapper) down to the underlying `FunctionToolset`.
     """
-    return ctx.deps.halt is None
+    if isinstance(toolset, FunctionToolset):
+        return set(toolset.tools)
+    if isinstance(toolset, WrapperToolset):
+        return _function_toolset_tool_names(toolset.wrapped)
+    return set()
+
+
+def _every_tool_name() -> set[str]:
+    names: set[str] = set()
+    for toolset in TOOLSETS.values():
+        names |= _function_toolset_tool_names(toolset)
+    return names
+
+
+if LOAD_TOOL_NAME in _every_tool_name():
+    msg = f"a tool is named {LOAD_TOOL_NAME!r}, pydantic-ai's reserved load-tool name"
+    raise RuntimeError(msg)
+
+
+def _visible(
+    name: str,
+) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
+    """The gate every `TOOLSETS` entry is wrapped in.
+
+    True once a turn has not halted and the active agent's context-tree
+    config names `name` among its `tools`. Folds in the old `_tools_available`
+    halt check, so a toolset carries exactly one filter instead of two.
+    """
+
+    async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+        del tool_def
+        return (
+            ctx.deps.halt is None and name in TREE.primary(ctx.deps.active_agent).tools
+        )
+
+    return visible
 
 
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
-    instructions=INSTRUCTIONS,
-    toolsets=[
-        ts.filtered(_tools_available)
-        for ts in (
-            core_toolset,
-            knowledge_toolset,
-            policy_toolset,
-            artifact_toolset,
-            baseline_toolset,
-            bundle_toolset,
-            check_toolset,
-            dispatch_toolset,
-            plot_toolset,
-            figure_toolset,
-        )
-    ],
+    instructions=None,
+    toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
+    capabilities=skill_capabilities(TREE),
 )
+
+
+def switch_options(tree: ContextTree) -> str:
+    """One line per primary agent the user can switch a session to."""
+    lines = ["Agents the user can switch to:"]
+    lines += [f"- {spec.name}: {spec.description}" for spec in tree.primaries()]
+    return "\n".join(lines)
+
+
+@agent.instructions
+def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The active agent's root prose plus its own body, then the switch list.
+
+    Registered first, so the root and the active agent's body lead every
+    request, ahead of the project, session and monitor instructions below.
+    """
+    spec = TREE.primary(ctx.deps.active_agent)
+    return f"{TREE.prompt(spec)}\n{switch_options(TREE)}"
 
 
 @core_toolset.tool
@@ -157,41 +210,25 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone. The code-execution workflow lines (dispatch, promote,
     attach_figure, the figure guide) only apply when the turn also carries
-    an exec config, light mode or study. The .pypsa-app/ artifact-tools
-    clause only applies while the study skill is active, so light-mode
-    project guidance stays uncluttered.
+    an exec config. The study agent's own body (`agents/study.md`) carries
+    the .pypsa-app/ artifact-tools clause instead.
     """
     deps = ctx.deps
     if deps.project is None:
         return ""
     root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url
-    checkout_clause = (
-        f"a checkout of {workflow}" if workflow else "an empty project directory"
+    checkout = (
+        TREE.render("checkout", workflow=workflow)
+        if workflow
+        else TREE.render("no-checkout")
     )
-    empty_clause = (
-        "If the directory is empty, call clone_workflow. It halts the turn "
-        "until the clone lands, or tells you a clone is already in progress."
-    )
-    if study_active(deps):
-        pypsa_app_clause = (
-            " .pypsa-app/ inside it is app state, not workflow content; "
-            "report.md, tracker.yaml and bundle.yaml there are managed "
-            "through the artifact tools, direct writes under .pypsa-app/ "
-            "remain off limits."
-        )
-    else:
-        pypsa_app_clause = ""
-    project_context = (
-        f"This session works in {root}, {checkout_clause}; tool paths "
-        f"are relative to it.{pypsa_app_clause} {empty_clause}"
-    )
+    project_context = TREE.render("project", root=str(root), checkout=checkout)
+    empty_clause = TREE.render("empty-directory")
+    text = f"{project_context} {empty_clause}"
     if deps.exec_config is None:
-        return f"{project_context} {_EXEC_DISABLED}"
-    return f"{project_context}\n\n{_EXEC_WORKFLOW_GUIDANCE}\n{FIGURE_GUIDE}"
-
-
-agent.instructions(study_instructions)
+        return f"{text}\n\n{TREE.render('exec-disabled')}"
+    return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('figure-guide')}"
 
 
 @agent.instructions
@@ -215,22 +252,17 @@ def monitor_notice(deps: TurnDeps) -> str:
     lines: list[str] = []
     if monitors is not None and (monitors.armed or monitors.notes):
         if monitors.armed:
-            lines.append(
-                "Armed monitors, already waking this session, never re-arm one:"
-            )
+            lines.append(TREE.render("armed-monitors"))
             lines += [
                 f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
                 f"armed {m.started_at}, deadline {m.deadline or 'none'}"
                 for m in monitors.armed
             ]
         if monitors.notes:
-            lines.append("Since your last turn:")
+            lines.append(TREE.render("since-last-turn"))
             lines += [f"- {note}" for note in monitors.notes]
     if deps.halt is not None:
-        lines.append(
-            f"Tools are off for the rest of this turn: {deps.halt}. "
-            "Tell the user what is running and end your reply."
-        )
+        lines.append(TREE.render("halt", reason=deps.halt))
     return "\n".join(lines)
 
 
@@ -353,16 +385,16 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": detail}
 
 
-async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
-    """Turn on a skill for the rest of the session through the app."""
+async def activate_agent_impl(deps: TurnDeps, agent: str) -> dict[str, Any]:
+    """Turn on a different agent for the rest of the session through the app."""
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/activate-skill",
+            f"{deps.app_base_url}/api/v1/agent/activate-agent",
             headers=_headers(deps),
-            json={"skill": skill},
+            json={"agent": agent},
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not activate the skill: {e}"}
+        return {"error": f"Could not activate the agent: {e}"}
     if response.is_success:
         return json_dict(response)
     return {"error": _back_channel_error(response)}
@@ -700,14 +732,14 @@ async def save_report(
 
 
 @core_toolset.tool
-async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
-    """Turn on a guided skill (e.g. "study") for the rest of the session.
+async def activate_agent(ctx: RunContext[TurnDeps], agent: str) -> dict[str, Any]:
+    """Turn on a different agent (e.g. `study`) for the rest of the session.
 
     Call this ONLY after the user has confirmed they want the guided study,
     never on your own initiative from a suggestion you made in prose. It
     takes effect starting the next turn.
     """
-    return await activate_skill_impl(ctx.deps, skill)
+    return await activate_agent_impl(ctx.deps, agent)
 
 
 @core_toolset.tool(prepare=_project_present)

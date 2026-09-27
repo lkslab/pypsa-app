@@ -11,8 +11,8 @@ import respx
 from pydantic_ai import ModelRetry
 
 from agent import tools
+from agent.context import TREE
 from agent.executor import LocalExecutor
-from agent.figure_guide import FIGURE_GUIDE
 from agent.figure_tools import (
     attach_figure_impl,
     create_figure_impl,
@@ -31,6 +31,8 @@ _WRITE_SPEC_SCRIPT = (
     "import json, sys\n"
     "json.dump({'version': 1, 'option': {}}, open(sys.argv[1], 'w'))\n"
 )
+
+FIGURE_GUIDE = TREE.render("figure-guide")
 
 
 @pytest.fixture

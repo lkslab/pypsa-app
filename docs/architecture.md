@@ -72,6 +72,7 @@ Agent routes (chat sessions and the service back-channel).
 
 Endpoints the agent service calls with a turn token.
 
+- `agents.py`: Model-proposed agent activation, only after the user confirms in chat.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `baseline.py`: Agent baseline run lookup and creation.
@@ -84,7 +85,6 @@ Endpoints the agent service calls with a turn token.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `reports.py`: Agent report read and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
-- `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
 - `workflow.py`: Agent workflow clone and status.
 
@@ -306,13 +306,12 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `executor.py`: Command execution seam for the agent service.
-- `figure_guide.py`: The chart figure guide, appended to the consultant's instructions.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `interview.py`: The assistant's instruction text, identity plus the interview method.
 - `knowledge.py`: Resolver for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
@@ -327,11 +326,10 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
-- `skills.py`: The skill registry, what is available beyond the always-on floor.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
-- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
+- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent and its tools.
 
 ## src/runner

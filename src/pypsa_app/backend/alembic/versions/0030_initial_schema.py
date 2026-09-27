@@ -2,7 +2,7 @@
 
 Revision ID: 0030
 Revises:
-Create Date: 2026-09-27 17:32:29.620839
+Create Date: 2026-09-27 18:17:34.023492
 
 """
 
@@ -236,7 +236,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("instructions", sa.Text(), nullable=True),
-        sa.Column("active_skill", sa.String(length=255), nullable=True),
+        sa.Column("active_agent", sa.String(length=255), nullable=True),
         sa.Column("subagent_name", sa.String(length=255), nullable=True),
         sa.Column("report_id", sa.Uuid(), nullable=True),
         sa.Column("parent_message_id", sa.Uuid(), nullable=True),

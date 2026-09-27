@@ -207,7 +207,7 @@ def test_saving_a_report_on_a_subagent_session_is_409(
     assert r.status_code == 409
 
 
-def test_patch_and_activate_skill_on_a_child_session_still_work(
+def test_patch_and_activate_agent_on_a_child_session_still_work(
     agent_client, db: Session
 ) -> None:
     """Inert but allowed, neither writes anything the model relies on."""
@@ -228,10 +228,10 @@ def test_patch_and_activate_skill_on_a_child_session_still_work(
     assert r.json()["subagent_name"] == "fixture"
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{child.id}/activate-skill", json={"skill": "study"}
+        f"{AGENT_PREFIX}/sessions/{child.id}/activate-agent", json={"agent": "study"}
     )
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
 
 
 # --- listing ---------------------------------------------------------------
@@ -634,7 +634,7 @@ def test_dispatch_starts_the_child_turn_with_the_expected_spec(
     assert spec.prompt == ""
     assert spec.model == "gpt-test"
     assert spec.instructions is None
-    assert spec.active_skill is None
+    assert spec.active_agent is None
     assert spec.monitors == {"armed": [], "notes": []}
     assert spec.subagent == {
         "name": "fixture_scout",

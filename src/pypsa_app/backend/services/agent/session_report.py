@@ -1,7 +1,7 @@
 """A session's own report: one row, created lazily on first write.
 
 report.md used to be a session-dir file; it is now the session's `Report`
-row (`AgentSession.report_id`), so the study skill's report artifact and a
+row (`AgentSession.report_id`), so the study agent's report artifact and a
 saved report are the same document. A subagent's own child session never
 gets one of its own -- it is scratch space for the dispatching turn, not a
 project deliverable.

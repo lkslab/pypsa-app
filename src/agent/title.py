@@ -2,8 +2,8 @@
 assistant text in, a short title out, no tools and no conversation state
 carried across calls. `TitleRequest.kind` picks the instruction and the
 module-level `Agent` `generate_title` dispatches to: `"session"` (the
-default, `title_agent`/`interview.TITLE`) or `"project"`
-(`project_title_agent`/`interview.PROJECT_TITLE`).
+default, `title_agent`, the context tree's `title` fragment) or `"project"`
+(`project_title_agent`, the `project-title` fragment).
 """
 
 from typing import Literal
@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
-from agent import interview
+from agent.context import TREE
 from agent.llm import build_model
 from agent.schemas import ModelConfig
 
@@ -42,8 +42,8 @@ class TitleResponse(BaseModel):
     title: str
 
 
-title_agent: Agent[None, str] = Agent(instructions=interview.TITLE)
-project_title_agent: Agent[None, str] = Agent(instructions=interview.PROJECT_TITLE)
+title_agent: Agent[None, str] = Agent(instructions=TREE.render("title"))
+project_title_agent: Agent[None, str] = Agent(instructions=TREE.render("project-title"))
 
 _AGENTS_BY_KIND: dict[TitleKind, Agent[None, str]] = {
     "session": title_agent,
