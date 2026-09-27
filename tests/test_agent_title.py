@@ -12,6 +12,7 @@ from agent.schemas import ModelConfig
 from agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
+    accept_title,
     clean_title,
     generate_title,
     project_title_agent,
@@ -93,6 +94,43 @@ async def test_generate_title_project_kind_uses_the_project_agent() -> None:
         title = await generate_title(request)
 
     assert title == "Storage Study"
+
+
+async def test_generate_title_rejects_an_echoed_reply() -> None:
+    """A model that answers the exchange instead of naming it yields the
+    empty string, which both name writers skip."""
+    reply = (
+        "I appreciate the ask, but I don't have the ability to write and run "
+        "arbitrary Python scripts:"
+    )
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="Can you write a short python test script and run it?",
+        assistant_text=reply,
+        kind="project",
+    )
+    with project_title_agent.override(model=TestModel(custom_output_text=reply)):
+        assert await generate_title(request) == ""
+
+
+async def test_generate_title_rejects_a_multi_line_reply() -> None:
+    """A multi-line echo with a short opening line is rejected before
+    clean_title can shrink it to that line."""
+    reply = "Sure, I can help.\nHere's a Python script that prints a greeting."
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="Can you write a short python test script and run it?",
+        assistant_text=reply,
+        kind="project",
+    )
+    with project_title_agent.override(model=TestModel(custom_output_text=reply)):
+        assert await generate_title(request) == ""
+
+
+def test_accept_title_bounds() -> None:
+    assert accept_title("one two three four five six seven eight") != ""
+    assert accept_title("one two three four five six seven eight nine") == ""
+    assert accept_title("x" * 61) == ""
 
 
 async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
