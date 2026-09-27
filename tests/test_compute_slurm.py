@@ -608,6 +608,31 @@ def test_collect_excludes_fixed_and_pull_exclude_patterns(
     assert not (workdir / "secrets" / "token.txt").exists()
 
 
+def test_push_carries_git_but_collect_never_pulls_it_back(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    mirror = Path(backend.mirror(str(workdir)))
+    assert (mirror / ".git" / "HEAD").exists()
+    hub_config = (workdir / ".git" / "config").read_text()
+    future = int(time.time()) + 1000
+    (mirror / ".git" / "config").write_text("[core]\n\tfsmonitor = planted\n")
+    os.utime(mirror / ".git" / "config", (future, future))
+    (mirror / ".git" / "planted").write_text("planted")
+    output = mirror / "results" / "output.txt"
+    output.parent.mkdir(parents=True)
+    output.write_text("mirror output")
+
+    backend.collect(JOB_ID, str(workdir), None)
+
+    assert (workdir / ".git" / "config").read_text() == hub_config
+    assert not (workdir / ".git" / "planted").exists()
+    assert (workdir / "results" / "output.txt").read_text() == "mirror output"
+
+
 def test_collect_with_pull_patterns_restricts_what_arrives(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
