@@ -144,15 +144,15 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
 
 
 def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
-    """Switch the session's primary agent for the rest of the session, one-way
-    and sticky.
+    """Switch the session's primary agent, in either direction, and it stays
+    active until switched again.
 
     Shared by the deterministic session route (the composer's `/study`
     control) and the model-proposed back channel, so both refuse an unknown
     agent through the same `UnknownAgentError` identity. Re-activating the
-    same agent is an idempotent no-op; this never clears one. `is_known_agent`
-    only accepts a primary agent's own name, so a subagent name is refused
-    the same as any other unknown one.
+    same agent is an idempotent no-op. `is_known_agent` only accepts a
+    primary agent's own name, so a subagent name is refused the same as any
+    other unknown one.
     """
     if not is_known_agent(agent):
         msg = f"Unknown agent: {agent!r}"

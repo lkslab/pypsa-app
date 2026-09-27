@@ -27,12 +27,12 @@ def activate_agent(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentActivatedResponse:
-    """Switch the session's primary agent for the rest of the session,
-    one-way and sticky.
+    """Switch the session's primary agent, in either direction, and it stays
+    active until switched again.
 
-    The model calls this only after the user has confirmed they want the
-    guided flow, so a VIEWER's turn token is enough here, same as every
-    other read the assistant does on the caller's behalf.
+    The model calls this only after the user has confirmed the switch, so a
+    VIEWER's turn token is enough here, same as every other read the
+    assistant does on the caller's behalf.
     """
     activate_agent_service(db, context.turn.session, body.agent)
     return AgentActivatedResponse(active_agent=body.agent)

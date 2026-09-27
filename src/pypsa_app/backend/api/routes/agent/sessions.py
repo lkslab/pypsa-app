@@ -218,9 +218,9 @@ def activate_agent(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
     """Deterministic, app-called activation (e.g. the composer's `/study`
-    control), never routed through the model. One-way, this only sets a
-    known agent and never clears one, so re-activating the same agent is an
-    idempotent no-op.
+    control), never routed through the model. Switches to any known primary
+    agent and stays active until switched again, so re-activating the same
+    agent is an idempotent no-op.
     """
     session = _own_session(db, user, session_id)
     activate_agent_service(db, session, body.agent)

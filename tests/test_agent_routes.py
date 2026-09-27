@@ -78,7 +78,10 @@ from runner.models import JobStatusResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
+from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, authenticate_as
+
+__all__ = ["registered_fixture"]
 
 pytestmark = pytest.mark.prefect
 
@@ -674,6 +677,23 @@ def test_activate_unknown_agent_is_422(agent_client, db: Session) -> None:
 
     assert r.status_code == 422
     assert r.json()["detail"] == "Unknown agent: 'nope'"
+
+
+def test_activate_subagent_name_is_422(
+    registered_fixture, agent_client, db: Session
+) -> None:
+    """`is_known_agent` only accepts a primary agent's own name, so a
+    registered subagent is refused the same as any other unknown one."""
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": registered_fixture.name},
+    )
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"Unknown agent: {registered_fixture.name!r}"
 
 
 def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:

@@ -9072,7 +9072,7 @@
   },
   "/api/v1/agent/activate-agent": {
    "post": {
-    "description": "Switch the session's primary agent for the rest of the session,\none-way and sticky.\n\nThe model calls this only after the user has confirmed they want the\nguided flow, so a VIEWER's turn token is enough here, same as every\nother read the assistant does on the caller's behalf.",
+    "description": "Switch the session's primary agent, in either direction, and it stays\nactive until switched again.\n\nThe model calls this only after the user has confirmed the switch, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf.",
     "operationId": "activate_agent_api_v1_agent_activate_agent_post",
     "parameters": [
      {
@@ -10527,7 +10527,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/activate-agent": {
    "post": {
-    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. One-way, this only sets a\nknown agent and never clears one, so re-activating the same agent is an\nidempotent no-op.",
+    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. Switches to any known primary\nagent and stays active until switched again, so re-activating the same\nagent is an idempotent no-op.",
     "operationId": "activate_agent_api_v1_agent_sessions__session_id__activate_agent_post",
     "parameters": [
      {
