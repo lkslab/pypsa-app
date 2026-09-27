@@ -1,0 +1,206 @@
+[
+ {
+  "route": "/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7cf049c3_1f2b_4fab_99a6_8f471c1709ec-1280-light.png"
+ },
+ {
+  "route": "/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7cf049c3_1f2b_4fab_99a6_8f471c1709ec-1280-dark.png"
+ },
+ {
+  "route": "/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7cf049c3_1f2b_4fab_99a6_8f471c1709ec-375-light.png"
+ },
+ {
+  "route": "/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7cf049c3-1f2b-4fab-99a6-8f471c1709ec",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7cf049c3_1f2b_4fab_99a6_8f471c1709ec-375-dark.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-1280-light.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-1280-dark.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-375-light.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-375-dark.png"
+ },
+ {
+  "route": "/",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "root-1280-light.png"
+ },
+ {
+  "route": "/",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "root-1280-dark.png"
+ },
+ {
+  "route": "/",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "root-375-light.png"
+ },
+ {
+  "route": "/",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "root-375-dark.png"
+ }
+]
