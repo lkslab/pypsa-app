@@ -1,6 +1,7 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -450,7 +451,9 @@ async def test_study_instructions_absent_in_light_mode() -> None:
 
 
 @respx.mock
-async def test_unknown_active_agent_degrades_to_the_default() -> None:
+async def test_unknown_active_agent_degrades_to_the_default(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A stale `active_agent` runs as the default agent instead of erroring."""
     received: list[list] = []
 
@@ -458,13 +461,22 @@ async def test_unknown_active_agent_degrades_to_the_default() -> None:
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
+    with (
+        caplog.at_level(logging.WARNING, logger="agent.loop"),
+        agent.override(model=FunctionModel(stream_function=stream_model)),
+    ):
         events = [e async for e in turn_events(_request(active_agent="ghost"))]
 
     assert received
-    assert "PyPSA study consultant" in received[0][-1].instructions
+    instructions = received[0][-1].instructions
+    assert "PyPSA study consultant" in instructions
+    # The study body would carry submit_bundle; the default agent's does not.
+    assert "submit_bundle" not in instructions
     assert "error" not in [n for n, _ in events]
     assert events[-1] == ("done", {})
+    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
+    assert record.session_id == "s1"
+    assert record.active_agent == "ghost"
 
 
 @respx.mock
