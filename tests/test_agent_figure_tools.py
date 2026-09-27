@@ -144,9 +144,7 @@ async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
     outside.write_bytes(b"secret")
     root = _project_path(deps)
     (root / "chart.png").symlink_to(outside)
-    monkeypatch.setattr(
-        figure_tools_module, "_safe_path", lambda _root, p: root / p
-    )
+    monkeypatch.setattr(figure_tools_module, "_safe_path", lambda _root, p: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await attach_figure_impl(deps, "chart.png", "Chart")

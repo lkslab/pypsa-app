@@ -817,9 +817,7 @@ async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
 
     assert result.exit_code == 0
     assert result.stdout.startswith("staged content")
-    assert not (tmp_path / APP_DIR).exists() or not list(
-        (tmp_path / APP_DIR).iterdir()
-    )
+    assert not (tmp_path / APP_DIR).exists() or not list((tmp_path / APP_DIR).iterdir())
 
 
 async def test_write_text_lands_on_the_host_at_the_right_path(

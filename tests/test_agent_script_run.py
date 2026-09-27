@@ -113,9 +113,7 @@ async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
     to read back; that must come back as the wrote-nothing refusal, not an
     unhandled FileNotFoundError."""
     script = (
-        "import os, sys\n"
-        "open(sys.argv[1], 'w').write('x')\n"
-        "os.unlink(sys.argv[1])\n"
+        "import os, sys\nopen(sys.argv[1], 'w').write('x')\nos.unlink(sys.argv[1])\n"
     )
 
     result = await run_script(
@@ -353,9 +351,7 @@ async def test_stream_script_stages_script_and_input_and_writes_nothing_itself(
     assert isinstance(items[-1], ExecResult)
     [call] = recorder.calls
     staged = call["stage"]
-    assert sorted(v for v in staged.values()) == sorted(
-        [script, '{"cells": []}']
-    )
+    assert sorted(v for v in staged.values()) == sorted([script, '{"cells": []}'])
     assert all(rel.startswith(".pypsa-app/") for rel in staged)
     script_rel = next(rel for rel, v in staged.items() if v == script)
     input_rel = next(rel for rel, v in staged.items() if v == '{"cells": []}')
