@@ -557,7 +557,7 @@ def test_build_turn_request_instructions_forwarded(
     assert request.instructions == "Answer in French."
 
 
-def test_build_turn_request_active_skill_none_by_default(
+def test_build_turn_request_active_agent_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -566,12 +566,12 @@ def test_build_turn_request_active_skill_none_by_default(
     assert request.active_agent is None
 
 
-def test_build_turn_request_active_skill_forwarded(
+def test_build_turn_request_active_agent_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    request = build_turn_request(db, make_turn_spec(active_skill="study"))
+    request = build_turn_request(db, make_turn_spec(active_agent="study"))
     assert request.active_agent == "study"
 
 
@@ -935,12 +935,12 @@ async def test_start_turn_passes_session_instructions_into_payload(
     assert captured["instructions"] == "Answer in French."
 
 
-async def test_start_turn_passes_session_active_skill_into_payload(
+async def test_start_turn_passes_session_active_agent_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
     _ready_model(db, monkeypatch)
-    session.active_skill = "study"
+    session.active_agent = "study"
     db.commit()
     db.refresh(session)
 
@@ -964,7 +964,7 @@ async def test_start_turn_passes_session_active_skill_into_payload(
             prompt="hi",
             project_id=session.project_id,
             workdir=Path("/data/x"),
-            active_skill=session.active_skill,
+            active_agent=session.active_agent,
         )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
@@ -1067,15 +1067,15 @@ async def test_start_turn_with_subagent_sends_block_and_child_token(
     assert token_data.turn_id == msg.id
 
 
-def test_agent_session_response_serializes_active_skill(db: Session) -> None:
+def test_agent_session_response_serializes_active_agent(db: Session) -> None:
     _, session, _ = seed_streaming_message(db)
-    session.active_skill = "study"
+    session.active_agent = "study"
     db.commit()
     db.refresh(session)
 
     response = AgentSessionResponse.model_validate(session)
 
-    assert response.active_skill == "study"
+    assert response.active_agent == "study"
 
 
 async def test_run_turn_persists_message(

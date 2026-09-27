@@ -1,4 +1,4 @@
-"""Model-proposed skill activation, only after the user confirms in chat."""
+"""Model-proposed agent activation, only after the user confirms in chat."""
 
 from typing import Annotated
 
@@ -11,27 +11,28 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
 )
 from pypsa_app.backend.schemas.agent import (
-    AgentSkillActivatedResponse,
-    SkillActivate,
+    AgentActivate,
+    AgentActivatedResponse,
 )
 from pypsa_app.backend.services.agent.session import (
-    activate_skill as activate_skill_service,
+    activate_agent as activate_agent_service,
 )
 
 router = APIRouter()
 
 
-@router.post("/activate-skill")
-def activate_skill(
-    body: SkillActivate,
+@router.post("/activate-agent")
+def activate_agent(
+    body: AgentActivate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> AgentSkillActivatedResponse:
-    """Turn on a skill for the rest of the session, one-way and sticky.
+) -> AgentActivatedResponse:
+    """Switch the session's primary agent for the rest of the session,
+    one-way and sticky.
 
     The model calls this only after the user has confirmed they want the
     guided flow, so a VIEWER's turn token is enough here, same as every
     other read the assistant does on the caller's behalf.
     """
-    activate_skill_service(db, context.turn.session, body.skill)
-    return AgentSkillActivatedResponse(active_skill=body.skill)
+    activate_agent_service(db, context.turn.session, body.agent)
+    return AgentActivatedResponse(active_agent=body.agent)

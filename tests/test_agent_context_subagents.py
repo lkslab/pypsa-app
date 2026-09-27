@@ -22,7 +22,13 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from agent.context import ContextTree, load_tree, register_subagents, subagent_configs
 from agent.deps import TurnDeps
 from agent.loop import turn_events
-from agent.schemas import AppConfig, ExecConfig, ModelConfig, ProjectDirInfo, TurnRequest
+from agent.schemas import (
+    AppConfig,
+    ExecConfig,
+    ModelConfig,
+    ProjectDirInfo,
+    TurnRequest,
+)
 from agent.subagents import (
     ShellGrant,
     SubagentConfig,

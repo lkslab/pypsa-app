@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0029
+Revision ID: 0030
 Revises:
-Create Date: 2026-09-27 10:08:00.454252
+Create Date: 2026-09-27 18:17:34.023492
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0029"
+revision: str = "0030"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -236,7 +236,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("instructions", sa.Text(), nullable=True),
-        sa.Column("active_skill", sa.String(length=255), nullable=True),
+        sa.Column("active_agent", sa.String(length=255), nullable=True),
         sa.Column("subagent_name", sa.String(length=255), nullable=True),
         sa.Column("report_id", sa.Uuid(), nullable=True),
         sa.Column("parent_message_id", sa.Uuid(), nullable=True),

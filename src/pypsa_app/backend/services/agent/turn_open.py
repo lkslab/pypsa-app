@@ -155,7 +155,7 @@ def open_spec(
         workdir=project_dir(project),
         model=session.model,
         instructions=session.instructions,
-        active_skill=session.active_skill,
+        active_agent=session.active_agent,
         monitors=monitor_context(db, session, delivered_message_id=prompt_row.id),
         subagent=subagent_block(db, session),
     )

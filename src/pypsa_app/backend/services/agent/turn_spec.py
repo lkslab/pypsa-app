@@ -87,7 +87,7 @@ class TurnSpec:
     workdir: Path
     model: str | None
     instructions: str | None
-    active_skill: str | None
+    active_agent: str | None
     monitors: dict[str, Any]
     subagent: dict[str, Any] | None
 
@@ -162,7 +162,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         subagent=spec.subagent,
         history=spec.history,
         instructions=spec.instructions,
-        active_agent=spec.active_skill,
+        active_agent=spec.active_agent,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),
         app={

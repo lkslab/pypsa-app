@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import is_known_agent
+from agent.contract import agent_options, is_known_agent
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, AgentSession
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
+    AgentOptionResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
@@ -39,8 +40,8 @@ _MAX_DESCENDANT_DEPTH = 20
 TITLE_MAX_LENGTH = 80
 
 
-class UnknownSkillError(DomainError):
-    """Refused: activation named a skill the app does not know."""
+class UnknownAgentError(DomainError):
+    """Refused: activation named an agent the app does not know."""
 
     status_code = 422
 
@@ -142,19 +143,28 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
     return new_title
 
 
-def activate_skill(db: Session, session: AgentSession, skill: str) -> None:
-    """Turn on a skill for the rest of the session, one-way and sticky.
+def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
+    """Switch the session's primary agent for the rest of the session, one-way
+    and sticky.
 
     Shared by the deterministic session route (the composer's `/study`
     control) and the model-proposed back channel, so both refuse an unknown
-    skill through the same `UnknownSkillError` identity. Re-activating the
-    same skill is an idempotent no-op; this never clears one.
+    agent through the same `UnknownAgentError` identity. Re-activating the
+    same agent is an idempotent no-op; this never clears one. `is_known_agent`
+    only accepts a primary agent's own name, so a subagent name is refused
+    the same as any other unknown one.
     """
-    if not is_known_agent(skill):
-        msg = f"Unknown skill: {skill!r}"
-        raise UnknownSkillError(msg)
-    session.active_skill = skill
+    if not is_known_agent(agent):
+        msg = f"Unknown agent: {agent!r}"
+        raise UnknownAgentError(msg)
+    session.active_agent = agent
     db.commit()
+
+
+def agent_option_rows() -> list[AgentOptionResponse]:
+    """Every primary agent the user can switch a session to, for the session
+    response's ``agent_options``."""
+    return [AgentOptionResponse.model_validate(option) for option in agent_options()]
 
 
 def _direct_children(db: Session, session: AgentSession) -> list[AgentSession]:

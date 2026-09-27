@@ -389,8 +389,9 @@ class AgentSession(Base):
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
-    # Null means light mode, else the name of the skill governing this session.
-    active_skill: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Null means the default agent, else the name of the primary agent governing
+    # this session.
+    active_agent: Mapped[str | None] = mapped_column(String(255), default=None)
     # The dispatched subagent's registered name, model-facing, set only on a
     # subagent's own child session.
     subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)

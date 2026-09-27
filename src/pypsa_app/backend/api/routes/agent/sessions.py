@@ -32,13 +32,13 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
+    AgentActivate,
     AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
     AgentSessionCreate,
     AgentSessionResponse,
     AgentSessionUpdate,
-    SkillActivate,
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
@@ -51,9 +51,10 @@ from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
-    activate_skill as activate_skill_service,
+    activate_agent as activate_agent_service,
 )
 from pypsa_app.backend.services.agent.session import (
+    agent_option_rows,
     cancel_session_turns,
     delete_agent_session,
     live_message_ids,
@@ -89,6 +90,17 @@ def _validated_model(db: Session, model: str | None) -> str | None:
     return model
 
 
+def _session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
+    """One session's full response: the ORM fields plus what only the route
+    knows -- its currently armed/pending monitors, its live message if any,
+    and the primary agents the caller may switch it to."""
+    response = AgentSessionResponse.model_validate(session)
+    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
+    response.agent_options = agent_option_rows()
+    return response
+
+
 @router.get("/sessions/")
 def list_sessions(
     db: Annotated[Session, Depends(get_db)],
@@ -113,11 +125,13 @@ def list_sessions(
     session_ids = [s.id for s in sessions]
     monitors_by_session = active_monitors(db, session_ids)
     live_ids = live_message_ids(db, session_ids)
+    options = agent_option_rows()
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
         response.monitors = monitors_by_session.get(session.id, [])
         response.live_message_id = live_ids.get(session.id)
+        response.agent_options = options
         responses.append(response)
     return responses
 
@@ -129,19 +143,16 @@ def get_session(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
     session = _own_session(db, user, session_id)
-    response = AgentSessionResponse.model_validate(session)
-    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
-    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
-    return response
+    return _session_response(db, session)
 
 
-@router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
+@router.post("/sessions/", status_code=201)
 def create_session(
     body: AgentSessionCreate,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
+) -> AgentSessionResponse:
     """Create a session in ``body.project_id``, which requires EDITOR there.
 
     A viewer of it gets 403, a stranger's project id gets 404, both before
@@ -172,16 +183,16 @@ def create_session(
     db.commit()
     db.refresh(session)
     create_session_dir(project, session.id)
-    return session
+    return _session_response(db, session)
 
 
-@router.patch("/sessions/{session_id}", response_model=AgentSessionResponse)
+@router.patch("/sessions/{session_id}")
 def update_session(
     session_id: uuid.UUID,
     body: AgentSessionUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
+) -> AgentSessionResponse:
     session = _own_session(db, user, session_id)
     # A null name means nothing here, so only a real value renames.
     if "name" in body.model_fields_set and body.name is not None:
@@ -196,27 +207,25 @@ def update_session(
         session.instructions = body.instructions or None
     db.commit()
     db.refresh(session)
-    return session
+    return _session_response(db, session)
 
 
-@router.post(
-    "/sessions/{session_id}/activate-skill", response_model=AgentSessionResponse
-)
-def activate_skill(
+@router.post("/sessions/{session_id}/activate-agent")
+def activate_agent(
     session_id: uuid.UUID,
-    body: SkillActivate,
+    body: AgentActivate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
+) -> AgentSessionResponse:
     """Deterministic, app-called activation (e.g. the composer's `/study`
     control), never routed through the model. One-way, this only sets a
-    known skill and never clears one, so re-activating the same skill is an
+    known agent and never clears one, so re-activating the same agent is an
     idempotent no-op.
     """
     session = _own_session(db, user, session_id)
-    activate_skill_service(db, session, body.skill)
+    activate_agent_service(db, session, body.agent)
     db.refresh(session)
-    return session
+    return _session_response(db, session)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

@@ -72,6 +72,7 @@ Agent routes (chat sessions and the service back-channel).
 
 Endpoints the agent service calls with a turn token.
 
+- `agents.py`: Model-proposed agent activation, only after the user confirms in chat.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `baseline.py`: Agent baseline run lookup and creation.
@@ -84,7 +85,6 @@ Endpoints the agent service calls with a turn token.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `reports.py`: Agent report read and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
-- `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
 - `workflow.py`: Agent workflow clone and status.
 
