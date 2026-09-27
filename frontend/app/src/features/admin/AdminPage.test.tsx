@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { AuthContext, type AuthState } from "@/stores/auth"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
 
 const AUTH: AuthState = {
@@ -29,8 +29,9 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-function renderAt(path: string) {
-  stubFetch()
+function renderAt(path: string, routes?: (http: FetchStub) => void): FetchStub {
+  const http = stubFetch()
+  routes?.(http)
   const client = testQueryClient()
   render(
     <AuthContext.Provider value={AUTH}>
@@ -43,6 +44,7 @@ function renderAt(path: string) {
       </QueryClientProvider>
     </AuthContext.Provider>,
   )
+  return http
 }
 
 describe("AdminPage", () => {
@@ -50,5 +52,13 @@ describe("AdminPage", () => {
     renderAt("/admin/models")
     expect(await screen.findByLabelText("Base URL")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("renders the Feedback tab at /admin/feedback", async () => {
+    renderAt("/admin/feedback", (http) =>
+      http.route("/api/v1/admin/feedback", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } }),
+    )
+    expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("aria-selected", "true")
   })
 })

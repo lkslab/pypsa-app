@@ -99,6 +99,15 @@ describe("ListBody", () => {
     expect(screen.getByText("2 / 3")).toBeInTheDocument()
   })
 
+  it("hides the search box when no placeholder is given", () => {
+    render(
+      <ListBody list={baseList} setList={vi.fn()} filtered={false} clearFilters={vi.fn()} total={0} noun="row">
+        <div />
+      </ListBody>,
+    )
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+  })
+
   it("keeps the noun singular for exactly one result", () => {
     render(
       <ListBody
