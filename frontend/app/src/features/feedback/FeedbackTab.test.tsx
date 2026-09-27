@@ -42,6 +42,27 @@ const rating: FeedbackAdminResponse = {
   created_at: "2026-01-01T00:00:00Z",
 }
 
+const partlessRating: FeedbackAdminResponse = {
+  id: "f3",
+  user_id: "u3",
+  username: "carol",
+  kind: "rating" as const,
+  message_id: "m3",
+  rating: 1,
+  tags: [],
+  comment: "Interrupted turn",
+  context: {},
+  snapshot: {
+    version: 1,
+    model: "gpt-test",
+    messages: [
+      { role: "user", status: "complete", parts: { version: 1, parts: [{ type: "text", text: "Hi" }] } },
+      { role: "assistant", status: "interrupted", parts: {} },
+    ],
+  },
+  created_at: "2026-01-03T00:00:00Z",
+}
+
 const bugReport: FeedbackAdminResponse = {
   id: "f2",
   user_id: "u2",
@@ -111,5 +132,11 @@ describe("FeedbackTab", () => {
     await userEvent.click(await screen.findByText("The map is blank"))
     expect(await screen.findAllByText("The map is blank")).not.toHaveLength(0)
     expect(screen.getByText(/\/projects\/p1/)).toBeInTheDocument()
+  })
+
+  it("opens the sheet on a rating row whose message has no parts array, without crashing", async () => {
+    setup([partlessRating])
+    await userEvent.click(await screen.findByText("Interrupted turn"))
+    expect(await screen.findByText("Hi")).toBeInTheDocument()
   })
 })

@@ -42,11 +42,11 @@ const chipLabel = (tag: string): string => FEEDBACK_CHIPS.find((c) => c.id === t
 interface SnapshotMessage {
   role: string
   status: string
-  parts: { version: number; parts: MessagePart[] }
+  parts: { version: number; parts?: MessagePart[] }
 }
 interface Snapshot {
   version: number
-  model: string
+  model: string | null
   messages: SnapshotMessage[]
 }
 
@@ -54,6 +54,7 @@ const FEEDBACK_COLUMNS: ListColumn<FeedbackAdminResponse>[] = [
   {
     value: "rating",
     label: "Rating",
+    sortField: "rating",
     cell: (f) =>
       f.rating === 1 ? (
         <ThumbsUp className="size-3.5 fill-current text-muted-foreground" />
@@ -97,7 +98,7 @@ function SnapshotTurns({ snapshot }: { snapshot: Snapshot }) {
       {snapshot.messages.map((m, i) => (
         <div key={i} className="flex flex-col gap-1 border-b pb-3 last:border-b-0">
           <span className="text-xs font-medium text-muted-foreground">{humanize(m.role)}</span>
-          {m.parts.parts.map((part, j) => {
+          {(m.parts.parts ?? []).map((part, j) => {
             if (part.type === "text")
               return part.text ? (
                 <p key={j} className="whitespace-pre-wrap text-sm">
@@ -165,7 +166,7 @@ function FeedbackDetail({
           {shown.comment && <p className="text-sm">{shown.comment}</p>}
           {shown.kind === "rating" && snapshot ? (
             <>
-              <p className="text-xs text-muted-foreground">Model: {snapshot.model}</p>
+              <p className="text-xs text-muted-foreground">Model: {snapshot.model ?? "instance default"}</p>
               <SnapshotTurns snapshot={snapshot} />
             </>
           ) : (
