@@ -7,7 +7,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
@@ -31,13 +31,16 @@ vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
   showApiError: vi.fn(),
   useReport: vi.fn(),
+  useCreateProject: vi.fn(),
 }))
 
 const created = vi.mocked(createAgentSession)
 const errored = vi.mocked(showApiError)
 const reportQuery = vi.mocked(useReport)
+const createProjectQuery = vi.mocked(useCreateProject)
 
 const PROJECT = "p1"
+const NEW_PROJECT = "p9"
 const REPORT_ID = "r1"
 
 const session = { id: "s9", name: "New session", model: null, project_id: PROJECT }
@@ -53,12 +56,18 @@ function focusReportTab(reportId: string) {
   })
 }
 
+/** No composer test drives the project-create mutation's own pending/error
+ *  state through anything but `mutateAsync`, so only that is stubbed. */
+const createProjectMutateAsync = vi.fn()
+
 beforeEach(() => {
   agentModels = ["model-a", "model-b"]
   canAdminister = false
   deploymentMode = "server"
   created.mockResolvedValue(session as never)
   reportQuery.mockReturnValue({ data: undefined } as never)
+  createProjectMutateAsync.mockReset().mockResolvedValue({ id: NEW_PROJECT })
+  createProjectQuery.mockReturnValue({ mutateAsync: createProjectMutateAsync } as never)
 })
 
 afterEach(() => {
@@ -98,7 +107,8 @@ describe("NewChatComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
-    expect(onStarted).toHaveBeenCalledWith("s9", "First question")
+    expect(onStarted).toHaveBeenCalledWith("s9", "First question", PROJECT)
+    expect(createProjectMutateAsync).not.toHaveBeenCalled()
   })
 
   it("passes a non-default model chosen before the first message", async () => {
@@ -181,5 +191,71 @@ describe("NewChatComposer", () => {
       "href",
       "/admin/models",
     )
+  })
+})
+
+/** The zero-projects landing composer: no `projectId` prop at all. */
+describe("NewChatComposer with no project yet", () => {
+  it("creates a project before the session, and hands its id back on start", async () => {
+    const onStarted = vi.fn()
+    renderComposer({ onStarted })
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "First question")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(createProjectMutateAsync).toHaveBeenCalledWith({}))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith("s9", "First question", NEW_PROJECT)
+  })
+
+  it("reports a failed project create without also trying to create a session", async () => {
+    createProjectMutateAsync.mockRejectedValueOnce(new Error("boom"))
+    const onStarted = vi.fn()
+    renderComposer({ onStarted })
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Kept text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    // The project-create mutation's own onError already reports this failure,
+    // so the composer itself must not report it a second time.
+    await waitFor(() => expect(box).toBeEnabled())
+    expect(created).not.toHaveBeenCalled()
+    expect(errored).not.toHaveBeenCalled()
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(box).toHaveValue("Kept text")
+  })
+
+  it("reports a failed session create once the project it just made exists", async () => {
+    created.mockRejectedValueOnce(new Error("boom"))
+    const onStarted = vi.fn()
+    renderComposer({ onStarted })
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Kept text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(errored).toHaveBeenCalled())
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(box).toHaveValue("Kept text")
+  })
+
+  it("retries the session create after a failure without making a second project", async () => {
+    created.mockRejectedValueOnce(new Error("boom"))
+    const onStarted = vi.fn()
+    renderComposer({ onStarted })
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Kept text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(errored).toHaveBeenCalled())
+
+    // The retry reuses the project the first attempt already made.
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", "Kept text", NEW_PROJECT))
+    expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
+    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null)
   })
 })

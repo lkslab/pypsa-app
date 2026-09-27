@@ -10,9 +10,17 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import {
+  VERSION,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+  type RecordedRequest,
+} from "@/test/query-harness"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -122,33 +130,22 @@ describe("EditProjectDialog", () => {
     selectSpy.mockRestore()
   })
 
-  it("disables rename for a personal project", async () => {
+  it("enables rename for an owner and sends the new name", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, {
-      ...PROJECT,
-      effective_role: "owner",
-      is_personal: true,
-    })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
-
-    expect(await screen.findByLabelText("Name")).toBeDisabled()
-  })
-
-  it("saves a personal project without name, since the backend 409s any name on one", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, is_personal: true })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
 
-    await screen.findByLabelText("Name")
-    await userEvent.type(screen.getByLabelText("Description"), "notes")
+    const input = await screen.findByLabelText("Name")
+    expect(input).toBeEnabled()
+    await userEvent.clear(input)
+    await userEvent.type(input, "  Nordics 2040  ")
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toEqual({ description: "notes", instance_visible: false })
+      expect(patch?.body).toMatchObject({ name: "Nordics 2040" })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
@@ -156,22 +153,26 @@ describe("EditProjectDialog", () => {
 
 const HOME = "/home/ada"
 
+// A create/register response routed with an explicit status regardless, since
+// the harness's own schema check on "/api/v1/projects/" would check the GET
+// (list) shape rather than this one, `satisfies` is what keeps this fixture
+// itself honest instead.
 const PROJECT = {
   id: PROJECT_ID,
   name: "wf",
   description: null,
   effective_role: "owner" as const,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-}
+} satisfies components["schemas"]["ProjectResponse"]
 
-/** A local-mode app with a browsable home directory holding one checkout. */
-const localSetup = (): FetchStub => {
+/** A local-mode app with a browsable home directory holding one checkout,
+ *  plus base.nc and any `extraFiles` named. */
+const localSetup = (extraFiles: string[] = []): FetchStub => {
   const http = stubFetch()
   http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
   http.route("/api/v1/projects/browse", (request) => {
@@ -184,6 +185,12 @@ const localSetup = (): FetchStub => {
           ? [
               { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
               { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
+              ...extraFiles.map((name) => ({
+                name,
+                path: `${HOME}/${name}`,
+                kind: "file" as const,
+                is_git_repo: false,
+              })),
             ]
           : [],
     }
@@ -208,7 +215,7 @@ describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    http.route(`/api/v1/projects/register`, PROJECT, 201)
+    http.route(`/api/v1/projects/register`, PROJECT)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
@@ -218,18 +225,93 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("registers a picked .nc file as a network and closes", async () => {
+  it("creates a project named after a picked .nc file's stem, then registers into it", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
+    // A minimal, schema-incomplete stub: kept on the explicit-status overload
+    // (skipping the check) rather than padding it out to a full NetworkResponse
+    // this test has no use for.
     http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
-    await waitFor(() => expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc` }))
+    await waitFor(() => {
+      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      expect(post?.body).toEqual({ name: "base" })
+    })
+    await waitFor(() =>
+      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
+    )
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
+  })
+
+  it("retries the register after a failure without making a second project", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
+    http.route("/api/v1/networks/register", { detail: "boom" }, 500)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    // The first register fails, so the dialog stays open rather than closing.
+    await waitFor(() => expect(registerNetworkPost(http)).toBeDefined())
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    // Retry, this time the register succeeds.
+    http.route("/api/v1/networks/register", { id: "n1" }, 201)
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(1)
+    const registers = http.requests.filter(
+      (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
+    )
+    expect(registers).toHaveLength(2)
+    expect(registers[1]?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" })
+  })
+
+  it("makes a fresh stem project for a different file, rather than reusing the first file's", async () => {
+    const http = localSetup(["other.nc"])
+    const onOpenChange = vi.fn()
+    http.route(
+      "/api/v1/projects/",
+      (request: RecordedRequest) => {
+        const name = (request.body as { name: string }).name
+        return { ...PROJECT, id: name === "base" ? "p9" : "p10", name }
+      },
+      201,
+    )
+    http.route("/api/v1/networks/register", { id: "n1" }, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await waitFor(() =>
+      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
+    )
+
+    // A different file, picked in the same dialog instance.
+    await userEvent.click(screen.getByRole("option", { name: /other\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => {
+      const registers = http.requests.filter(
+        (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
+      )
+      expect(registers).toHaveLength(2)
+      expect(registers[1]?.body).toEqual({ path: `${HOME}/other.nc`, project_id: "p10" })
+    })
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(2)
   })
 
   it("closes via Cancel without registering anything", async () => {

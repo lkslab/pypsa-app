@@ -7,9 +7,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
-    get_backend_registry,
     get_db,
-    get_report_run_registry,
     get_user,
     require_permission,
 )
@@ -28,8 +26,6 @@ from pypsa_app.backend.schemas.auth import (
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services import users as users_service
 from pypsa_app.backend.services.email import send_account_approved_email
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 router = APIRouter()
 
@@ -126,19 +122,11 @@ def enable_user(
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(
+def delete_user(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
-    report_run_registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
 ) -> MessageResponse:
-    """Delete a user, taking their personal project along with it."""
-    username = await users_service.delete_user(
-        db,
-        user,
-        actor=admin,
-        registry=registry,
-        report_run_registry=report_run_registry,
-    )
+    """Delete a user."""
+    username = users_service.delete_user(db, user, actor=admin)
     return MessageResponse(message=f"User {username} deleted successfully")

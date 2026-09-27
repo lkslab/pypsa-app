@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0025
+Revision ID: 0028
 Revises:
-Create Date: 2026-09-26 12:25:23.522072
+Create Date: 2026-09-27 01:16:23.828951
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0025"
+revision: str = "0028"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -47,9 +47,6 @@ def upgrade() -> None:
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
         sa.Column(
             "instance_visible", sa.Boolean(), server_default=sa.false(), nullable=False
-        ),
-        sa.Column(
-            "is_personal", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
         sa.Column(
             "name_is_default", sa.Boolean(), server_default=sa.false(), nullable=False
@@ -92,7 +89,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("type", sa.String(length=32), nullable=False),
-        sa.Column("url", sa.String(length=512), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column(
             "created_at",
@@ -108,7 +104,6 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
-        sa.UniqueConstraint("url"),
     )
     op.create_table(
         "users",
@@ -342,10 +337,17 @@ def upgrade() -> None:
         ),
         sa.Column("settled_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("delivered_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("delivered_message_id", sa.Uuid(), nullable=True),
         sa.ForeignKeyConstraint(
             ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_delivered_message_id"),
+        "agent_monitors",
+        ["delivered_message_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_agent_monitors_session_id"),

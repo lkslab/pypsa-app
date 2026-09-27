@@ -1,15 +1,19 @@
 /**
- * The assistant as a side panel of a project workspace. Same chat as the global
- * page, but every session it opens or starts belongs to this project, which is
- * also what the agent is allowed to reach. The open session lives in the layout
+ * The assistant as a side panel of a project workspace. Every session it opens
+ * or starts belongs to this project, which is also what the agent is allowed to
+ * reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on, and a write-back
  * effect keeps that pointer naming whatever session is actually on screen, so an
  * outside reader (the command palette) can tell which one is open.
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
- * lets an outside trigger open that composer directly. When the project's
- * subagent pointer is set, the whole header/chat block is swapped for
+ * lets an outside trigger open that composer directly. A project born from the
+ * zero-projects landing composer arrives with its first session already made.
+ * This panel adopts that session and its pending message from
+ * `first-chat-handoff.ts` on mount instead of starting its own empty
+ * composer. When the
+ * project's subagent pointer is set, the whole header/chat block is swapped for
  * SubagentView, and the session list and write-back effects underneath keep
  * naming the parent, so closing the child lands back on it.
  */
@@ -39,11 +43,18 @@ import { NewChatComposer } from "./NewChatComposer"
 import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
-import { projectFilterQ, useAgentSessions, useProject, useUpdateAgentSession } from "@/lib/api/queries"
+import {
+  projectFilterQ,
+  useAgentSession,
+  useAgentSessions,
+  useProject,
+  useUpdateAgentSession,
+} from "@/lib/api/queries"
 import { modelsPath } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 export default function ProjectAssistantPanel({
@@ -60,6 +71,8 @@ export default function ProjectAssistantPanel({
   const subagentId = useWorkspaceLayout((s) => s.subagentSessions[projectId])
   const intentProjectId = useNewChatIntent((s) => s.projectId)
   const clearNewChatIntent = useNewChatIntent((s) => s.clear)
+  const firstChatHandoff = useFirstChatHandoff((s) => s.handoff)
+  const clearFirstChatHandoff = useFirstChatHandoff((s) => s.clear)
   // startingNew reaches the empty composer, since clearing the opened pointer
   // alone would fall back to the latest session. pendingMessage carries the first
   // message to the pane the created session mounts.
@@ -82,10 +95,16 @@ export default function ProjectAssistantPanel({
   const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
-  // The header badges the open session's armed monitors, a run monitor by its
-  // status when known, or a plain spinner covering it or an armed task since
-  // the joined run row can be gone.
-  const activeMonitors = active?.monitors ?? []
+  // The active session's own detail - the same query ChatPane polls below, so
+  // this costs no extra request - rather than the list item: only the detail
+  // poll picks up a monitor arming or settling mid-turn and a title the
+  // assistant assigns after the first message, and the list itself is no
+  // longer invalidated on either. The list stays the history popover's own
+  // source, and the picked session's id/name fall back to the list item while
+  // the detail hasn't loaded yet.
+  const { data: activeSession } = useAgentSession(active?.id)
+  const activeName = activeSession?.name ?? active?.name
+  const activeMonitors = activeSession?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
   const hasTaskMonitor = activeMonitors.some((m) => m.kind === "task")
@@ -120,6 +139,18 @@ export default function ProjectAssistantPanel({
       if (canStartSession) startNewChat()
     }
   }, [intentProjectId, projectId, canStartSession, clearNewChatIntent, startNewChat])
+
+  // The zero-projects landing composer already created this project's first
+  // session before this panel existed to hold it. Pick it up once, matched by
+  // project id so a handoff meant for a different project (or a stale one left
+  // over from an abandoned navigation) is never adopted here.
+  useEffect(() => {
+    if (firstChatHandoff?.projectId === projectId) {
+      setActiveSession(projectId, firstChatHandoff.sessionId)
+      setPendingMessage(firstChatHandoff.message)
+      clearFirstChatHandoff()
+    }
+  }, [firstChatHandoff, projectId, setActiveSession, clearFirstChatHandoff])
 
   if (mode === "loading") return null
 
@@ -183,19 +214,19 @@ export default function ProjectAssistantPanel({
           {active && renaming ? (
             <RenameInput
               key={active.id}
-              initial={active.name}
+              initial={activeSession?.name ?? active.name}
               label="Session name"
               onDone={(value) => {
                 setRenaming(false)
                 const name = value?.trim()
-                if (name && name !== active.name) renameSession.mutate({ name })
+                if (name && name !== (activeSession?.name ?? active.name)) renameSession.mutate({ name })
               }}
             />
           ) : (
             <ChatHistoryPopover
               sessions={sessions ?? []}
               activeId={active?.id}
-              title={active?.name ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
+              title={activeName ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
               canEdit={canStartSession}
               onSelect={(id) => setActiveSession(projectId, id)}
             />
@@ -228,7 +259,13 @@ export default function ProjectAssistantPanel({
                 Rename
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => showDialog({ kind: "deleteSession", id: active.id, label: active.name })}
+                onClick={() =>
+                  showDialog({
+                    kind: "deleteSession",
+                    id: active.id,
+                    label: activeSession?.name ?? active.name,
+                  })
+                }
               >
                 <Trash2 className="size-4" />
                 Delete

@@ -75,7 +75,7 @@ pre-commit run --all-files
 
 ### Run the full stack (Docker)
 ```bash
-make dev     # start everything (API :8000 + postgres/redis/prefect/snakedispatch), wait until it answers
+make dev     # start everything (API :8000 + postgres/redis/prefect), wait until it answers
 make down    # stop the stack and the frontend watcher
 make logs    # tail .compose.log
 make check   # every check: ruff + mypy + pytest + oxlint + checked frontend build; run before committing
@@ -99,11 +99,14 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 
 `AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
-defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
-(`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
-way for runs. The `agent` container also bind-mounts `data/networks` read-only, at the same
-absolute path `record_path` stores, so every exec tool call and the figure-script runner can read
-a project's promoted network records without ever writing to them.
+defaults to `unsafe-process` (tool calls run unsandboxed). `RUN_RUNTIME` is the same shape for
+runs, one line feeding the `api` and `prefect-worker` containers so the api's own `/health` reflects
+the worker's resolved runtime; `Settings` itself defaults it to `disabled` (fail-safe, mirroring
+`AGENT_EXEC_RUNTIME`), but `compose/.env.local` sets it to `unsafe-process` for the dev and test
+stacks, explicit on the preview overlay instead. The `agent` container also bind-mounts
+`data/networks` read-only, at the same absolute path `record_path` stores, so every exec tool call
+and the figure-script runner can read a project's promoted network records without ever writing to
+them.
 `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
@@ -114,29 +117,28 @@ override always wins — `KVM_GID= make dev` forces the base stack even on a KVM
 where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
 also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
 per target so a tarball that already reflects the current Dockerfile and pinned requirements isn't
-rebuilt on every invocation. The overlay gives the `agent` and `snakedispatch` containers `/dev/kvm`
+rebuilt on every invocation. The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm`
 and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the
 host's doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox
 runtime opens the device without the container running as root or gaining capabilities. It refuses
 to boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
 appuser in root.
 
-Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`SNAKEDISPATCH_PIXI_CACHE_DIR`
+Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`
 (and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
 `data/snakedispatch/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
 workflow's conda env than a warm one in the spike this replaced. Warm it once with
-`docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or by
-running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
-state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
-`snakedispatch` silently ends every run VM it held; the tick loop (`run_sync_interval`) is
-what notices and marks those runs crashed. `RUN_VM_SLOTS` (`Settings`, server-only) caps
-concurrent run VMs host-wide, mirrored into a Prefect global concurrency limit
-(`services/runs/limits.py`) the run flow acquires before launching. Every run, on any runtime,
-also holds its project's size-1 `project-run-<id>` limit, so a second run on the same project
-waits QUEUED instead of hitting the launcher's workdir-busy refusal.
-`RUN_VM_SLOTS` must not exceed a microvm launcher's own `SNAKEDISPATCH_MAX_VMS`: the app refuses
-to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
-boot failure, not a silent overcommit.
+`docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by
+running a workflow once under `RUN_RUNTIME=unsafe-process` first. microsandbox itself keeps no
+state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` ends
+every tool-call VM it held and restarting `prefect-worker` (the spawner for runs now) ends every
+run VM it held; the tick loop (`run_sync_interval`) is what notices and marks those runs crashed.
+`RUN_VM_SLOTS` (`Settings`, server-only) caps concurrent run VMs host-wide, mirrored into a Prefect
+global concurrency limit (`services/runs/limits.py`) the run flow acquires before launching, and
+doubles as the library's own `max_vms` cap, so one setting feeds both and there is no cross-knob
+mismatch to check at boot. Every run, on any runtime, also holds its project's size-1
+`project-run-<id>` limit, so a second run on the same project waits QUEUED instead of hitting a
+workdir-busy refusal.
 
 ### Test suites
 
@@ -157,18 +159,12 @@ black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
 `unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
-`test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
-`test_launcher_restart.py` skips there too, but because it's opt-in via
-`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the `Integration (KVM)` job the
-stack comes up sandboxed and the `sandboxed_stack` tests run for real.
-Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
+`test_sandbox_runs.py`, each also has "any stack" tests that run in both shapes) skip. On the
+`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+One env var keys the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
 `sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
-(set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
-and
-`PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch` opts into the docker-driven launcher
-restart test, `tests/integration/test_launcher_restart.py`, the one sanctioned exception to the
-suite's no-stack-management rule (it shells out to `docker restart` on the named container). The
-stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service `fakellm`)
+(set on the KVM job so a regression there fails loudly instead of quietly skipping back to green).
+The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service `fakellm`)
 instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay: the
 `Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it, `COMPOSE` (the dev stack) and the
 preview stacks never do, so only test stacks ever talk to the fake instead of a configured
@@ -195,7 +191,7 @@ protection is configured out of band, not in this repo.
 The `slurm-ssh` compute backend has its own opt-in stack shape, alongside the KVM one:
 `SLURM_STACK=1 make test-stack-up` adds the Slurm fixture cluster (a single-node
 slurmctld/slurmd/slurmdbd container, `tests/integration/fixtures/slurm/`) alongside the
-base launcher backend, and `make test-integration-slurm` runs just the tests carrying
+base local backend, and `make test-integration-slurm` runs just the tests carrying
 `pytest.mark.slurm` against it (`-m "integration and slurm"`). `PYPSA_APP_TEST_REQUIRE_SLURM=1`,
 mirroring `PYPSA_APP_TEST_REQUIRE_SANDBOX`, turns the `slurm_backend_id` fixture's skip into
 a failure when the stack under test was booted without `SLURM_STACK=1`; the
@@ -322,9 +318,12 @@ Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. 
 HPC, is one Prefect flow run — the flow-run id is the run id, so the flow loads its own row
 instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
 finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
-the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
-its in-process `ProcessTransport` for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
-for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
+the launcher's own pydantic models: `LocalComputeBackend` wraps snakedispatch's `ShellBackend`,
+built from the app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm`
+transport (the same `/dev/kvm` mechanism the agent container uses) in both deployment modes now.
+The api process only ever constructs the adapter; the worker's own per-flow instance lazily starts
+the shell, and so pays any guest-image boot probe, on its first `create`. `monitor` tails the
+backend's console and event streams by byte offset, appending
 console text to the app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs`
 rows (`services/runs/record.py`); `finalize` is the catch-all for every non-monitor way the flow
 ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
@@ -335,7 +334,7 @@ and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produc
 ## Config
 
 - `compose/.env.local` — tracked dev config for the compose stack: Docker infrastructure vars and local overrides only.
-- `compose/backends.yaml`: the compose stack's compute backends (`launcher` | `slurm-ssh` entries), mounted at `BACKENDS_FILE` and synced into typed `snakedispatch_backends` rows at boot. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
+- `compose/backends.yaml`: the compose stack's compute backends (`slurm-ssh` entries, alongside the reserved `local` sentinel every stack gets for free), mounted at `BACKENDS_FILE` and synced into typed `snakedispatch_backends` rows at boot. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
 - `.env.example` and settings docs are generated by `scripts/generate_settings_docs.py`; regenerate after editing `settings.py`.
 
 ### Creating runs via API

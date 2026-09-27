@@ -3,8 +3,8 @@ remove, and search for a user to add.
 
 The membership guard reuses ``require_project``, so the role ladder itself is
 covered by test_project_routes.py; this file covers the membership-specific
-refusals (last owner, personal-project second owner, unknown/duplicate user)
-and the audit trail each write leaves.
+refusals (last owner, unknown/duplicate user) and the audit trail each write
+leaves.
 """
 
 import logging
@@ -206,43 +206,37 @@ def test_patch_or_delete_on_a_non_member_is_404(app: FastAPI, db: Session) -> No
     assert deleted.json()["detail"] == "Not a member"
 
 
-def test_second_owner_on_personal_project_is_409_editor_is_201(
+def test_adding_a_second_owner_succeeds_on_any_project(
     app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
-    personal = add_project(db, owner, is_personal=True)
+    project = add_project(db, owner)
     other = add_user(db)
     authenticate_as(app, owner)
     client = TestClient(app)
 
     res = client.post(
-        f"/projects/{personal.id}/members",
+        f"/projects/{project.id}/members",
         json={"user_id": str(other.id), "role": "owner"},
     )
-    assert res.status_code == 409
-    assert res.json()["detail"] == "A personal project has exactly one owner"
-
-    res = client.post(
-        f"/projects/{personal.id}/members",
-        json={"user_id": str(other.id), "role": "editor"},
-    )
     assert res.status_code == 201
+    assert res.json()["role"] == "owner"
 
 
-def test_promoting_a_member_to_owner_on_a_personal_project_is_409(
+def test_promoting_a_member_to_owner_succeeds_on_any_project(
     app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
-    personal = add_project(db, owner, is_personal=True)
+    project = add_project(db, owner)
     other = add_user(db)
-    add_member(db, personal, other, ProjectRole.EDITOR)
+    add_member(db, project, other, ProjectRole.EDITOR)
     authenticate_as(app, owner)
 
     res = TestClient(app).patch(
-        f"/projects/{personal.id}/members/{other.id}", json={"role": "owner"}
+        f"/projects/{project.id}/members/{other.id}", json={"role": "owner"}
     )
-    assert res.status_code == 409
-    assert res.json()["detail"] == "A personal project has exactly one owner"
+    assert res.status_code == 200
+    assert res.json()["role"] == "owner"
 
 
 def test_lookup_exact_email_and_exact_username_case_insensitive(

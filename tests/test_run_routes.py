@@ -41,6 +41,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
@@ -71,9 +72,7 @@ def backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(select(SnakedispatchBackend))
     if existing:
         return existing
-    b = SnakedispatchBackend(
-        name="local", type=BackendType.LAUNCHER, url="http://backend.invalid"
-    )
+    b = SnakedispatchBackend(name="local", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     return b
@@ -413,8 +412,7 @@ def test_get_run_monitored_matches_the_list_value(app: FastAPI, db: Session) -> 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
         name=f"hpc-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://hpc.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add(b)
@@ -609,9 +607,7 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 
 
 def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name="local", type=BackendType.LOCAL, url=None, is_active=True
-    )
+    b = SnakedispatchBackend(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -724,7 +720,7 @@ def test_inactive_backend_stays_hidden_regardless_of_allowlist(
     app: FastAPI, db: Session
 ) -> None:
     backend = SnakedispatchBackend(
-        name="off", type=BackendType.LAUNCHER, url="http://off.invalid", is_active=False
+        name="off", type=BackendType.SLURM_SSH, is_active=False
     )
     db.add(backend)
     db.commit()
@@ -898,9 +894,7 @@ def add_slurm_ssh_backend(db: Session) -> SnakedispatchBackend:
     exercises neither path, only the simpler "never registered at all" gap a
     run request against an unknown backend id hits either way.
     """
-    b = SnakedispatchBackend(
-        name="cluster", type=BackendType.SLURM_SSH, url=None, is_active=True
-    )
+    b = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
     return b
@@ -932,12 +926,10 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
 def add_hpc_backend(
     app: FastAPI, db: Session, name: str = "hpc"
 ) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name=name,
-        type=BackendType.LAUNCHER,
-        url=f"http://{name}.invalid",
-        is_active=True,
-    )
+    """Registers through the live registry, so `compute_backend_for` must
+    already be patched (`backend_registry_module`, not just `run_flow`'s own
+    import of it) by the time a caller reaches this."""
+    b = SnakedispatchBackend(name=name, type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -956,7 +948,6 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
     project = add_pinned_project(db, owner, workflow)
-    backend = add_hpc_backend(app, db)
     submitted = threading.Event()
     release = threading.Event()
 
@@ -978,6 +969,13 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         health_response=None,
     )
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: blocking_client)
+    # This row is not the local sentinel, so register() resolves it through
+    # `backend_registry_module`'s own import, and that is patched too, ahead
+    # of `add_hpc_backend`'s own registration call below.
+    monkeypatch.setattr(
+        backend_registry_module, "compute_backend_for", lambda _b: blocking_client
+    )
+    backend = add_hpc_backend(app, db)
 
     res = TestClient(app).post(
         "/runs/",
@@ -1355,9 +1353,10 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
 
 
 def remote_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
-        name="cluster", type=BackendType.LAUNCHER, url="http://cluster.invalid"
-    )
+    """Registers through the live registry, so a caller must already have
+    patched `backend_registry_module.compute_backend_for` (this row is not
+    the local sentinel, and no backends file declares it)."""
+    b = SnakedispatchBackend(name="cluster", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
     app.state.backend_registry.register(b)
@@ -1450,9 +1449,14 @@ def test_registered_project_rejects_extra_files(
 
 
 def test_registered_project_rejects_a_non_local_backend(
-    app: FastAPI, db: Session, tmp_path: Path
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A path on this machine means nothing to a remote executor."""
+    monkeypatch.setattr(
+        backend_registry_module,
+        "compute_backend_for",
+        lambda _row: FakeComputeBackend(),
+    )
     remote_backend(app, db)
     project = registered_project(db, admin_user(db), tmp_path / "study")
 

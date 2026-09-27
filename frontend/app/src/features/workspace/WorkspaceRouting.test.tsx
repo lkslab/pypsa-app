@@ -1,7 +1,7 @@
 /**
- * URL <-> tab store routing through the real UrlSync bridge. Workspace pages
- * (the run route) never become tabs, and the URL stays put while one is on
- * screen, exactly like an unresolvable route does today.
+ * URL <-> tab store routing through the real UrlSync bridge. A run URL becomes
+ * a run tab like any other artifact, and an unresolvable route keeps its URL
+ * and shows "not found".
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
@@ -11,8 +11,10 @@ import { EditorArea } from "@/components/shell/EditorArea"
 import type { RunSummary } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
-import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, RUN as RUN_DETAIL, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ProjectUrlSync } from "./WorkspaceShell"
+// Warm the run tab's lazy chunk, whose on-demand transform would blow the findBy budget.
+import "@/features/runs/RunPage"
 
 const RUN: RunSummary = {
   id: "r1",
@@ -55,7 +57,6 @@ beforeEach(() => {
     name: "Alpha",
     effective_role: "owner",
     instance_visible: false,
-    is_personal: false,
     via_admin: false,
     path_missing: false,
     name_is_default: false,
@@ -119,7 +120,8 @@ describe("workspace page routing", () => {
     expect(router.state.location.pathname).toBe("/projects/A/overview")
   })
 
-  it("shows the run page instead of an open network tab when navigating there, and back restores the tab", async () => {
+  it("opens a run URL as a tab beside an open network tab, and back restores the network", async () => {
+    fetchStub.route("/api/v1/runs/r1", { ...RUN_DETAIL, id: "r1", project_id: "A" })
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
@@ -130,10 +132,10 @@ describe("workspace page routing", () => {
       await router.navigate("/projects/A/runs/r1")
     })
 
-    // AUTH disables runs, so the run page settles on this state rather than
+    // AUTH disables runs, so the run tab settles on this state rather than
     // the run itself.
     expect(await screen.findByText("Runs unavailable")).toBeInTheDocument()
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(screen.getAllByRole("tab")).toHaveLength(2)
     expect(router.state.location.pathname).toBe("/projects/A/runs/r1")
 
     await act(async () => {
@@ -141,7 +143,22 @@ describe("workspace page routing", () => {
     })
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/networks/n1"))
-    expect(await screen.findByRole("tab")).toBeInTheDocument()
+    expect(screen.queryByText("Runs unavailable")).not.toBeInTheDocument()
+  })
+
+  it("shows not found for a run the project does not hold and nobody can read", async () => {
+    fetchStub.route("/api/v1/runs/r9", { detail: "Run not found" }, 404)
+    const router = renderAt("/projects/A")
+    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    await screen.findByRole("tab")
+
+    await act(async () => {
+      await router.navigate("/projects/A/runs/r9")
+    })
+
+    expect(await screen.findByText(/not found/i)).toBeInTheDocument()
+    expect(screen.getAllByRole("tab")).toHaveLength(1)
+    expect(router.state.location.pathname).toBe("/projects/A/runs/r9")
   })
 
   it("still canonicalizes the bare project route to the focused tab", async () => {

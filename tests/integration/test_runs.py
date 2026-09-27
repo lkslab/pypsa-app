@@ -1,9 +1,9 @@
 """The run lifecycle end to end: submit, poll to terminal, read logs and outputs.
 
-These drive the real snakedispatch backend against the fixture workflow the
+These drive the real `local` compute backend against the fixture workflow the
 compose test overlay serves, so a green run here means the whole chain (API,
-the Prefect worker executing the run flow, backend registry, snakedispatch,
-pixi, snakemake, the shared project tree) actually works together.
+the Prefect worker executing the run flow in-process, backend registry,
+snakedispatch, pixi, snakemake, the shared project tree) actually works together.
 """
 
 from typing import Any
@@ -126,6 +126,15 @@ def test_failing_run_reaches_a_failed_status(
     assert failed_job is not None, body
     assert failed_job["rule"] == "write_output", failed_job
     assert failed_job["error_message"], failed_job
+    # A shell exit pairs no traceback, so the event falls back to this log.
+    assert failed_job["traceback"] is None, failed_job
+    assert failed_job["log_path"] == "logs/write_output.log", failed_job
+    job_log = api.get(
+        f"/api/v1/projects/{project['id']}/workdir/{failed_job['log_path']}",
+        params={"format": "text"},
+    )
+    assert job_log.status_code == 200, job_log.text
+    assert "fixture workflow: failing on purpose" in job_log.text, job_log.text
 
     jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
     assert jobs.status_code == 200, jobs.text

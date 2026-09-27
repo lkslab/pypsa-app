@@ -26,6 +26,7 @@ from prefect.settings import (
     temporary_settings,
 )
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
@@ -37,6 +38,7 @@ from pypsa_app.backend.tasks import dispatch
 from pypsa_app.backend.tasks.flows import import_network_from_file_flow
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, LocalPrefect
 from tests.helpers.networks import upload
+from tests.helpers.users import add_project, admin_user
 
 pytestmark = pytest.mark.prefect
 
@@ -254,6 +256,7 @@ def test_network_import_task_end_to_end_through_the_serve_loop(
     app: FastAPI,
     sample_network: pypsa.Network,
     tmp_path: Path,
+    db: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The real local path: serve loop, run_deployment, subprocess, status poll."""
@@ -280,8 +283,9 @@ def test_network_import_task_end_to_end_through_the_serve_loop(
     # the environment. The status poll reads in this thread, where the session
     # harness's settings context would win, so align it explicitly.
     storage = os.environ["PREFECT_LOCAL_STORAGE_PATH"]
+    project = add_project(db, admin_user(db))
     with temporary_settings(updates={PREFECT_LOCAL_STORAGE_PATH: storage}):
-        task_id = upload(client, grid)
+        task_id = upload(client, grid, str(project.id))
 
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:

@@ -26,7 +26,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
@@ -199,22 +198,17 @@ def require_project(
     return _dep
 
 
-def resolve_owner_project(
+def resolve_body_project(
     db: Session,
     user: User,
-    project_id: UUID | None,
+    project_id: UUID,
     minimum: ProjectRole,
     *,
     request: Request,
 ) -> Project:
-    """The project an optional body field names, defaulting to the caller's own.
-
-    An absent ``project_id`` resolves to the caller's personal project, where
-    they're always at least an EDITOR, an explicit one goes through the same
-    ladder ``require_project`` uses.
+    """The project a required body field names, through the same ladder
+    ``require_project`` uses for a path-bound one.
     """
-    if project_id is None:
-        return ensure_personal_project(db, user)
     project = load_project(db, project_id)
     resolve_access(
         user, project, minimum, not_found="Project not found", request=request
@@ -479,6 +473,6 @@ __all__ = [
     "require_report",
     "require_run",
     "resolve_access",
-    "resolve_owner_project",
+    "resolve_body_project",
     "viewable_network",
 ]

@@ -247,12 +247,13 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `callback.py`: Notifying an external system that a run changed status.
 - `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `failures.py`: Summarises a failed run's jobs for the assistant.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
-- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
+- `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
 - `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
@@ -261,7 +262,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
-- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
@@ -338,17 +338,14 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 ### src/snakedispatch
 
-snakedispatch - FastAPI microservice for dispatching workflows.
+snakedispatch - a library for dispatching workflow runs.
 
 - `backend.py`: `ShellBackend`, the launcher's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
-- `config.py`: The launcher's one settings class, env over YAML, env always wins.
+- `config.py`: The launcher's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
-- `deps.py`: FastAPI dependency wiring for the launcher.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
-- `main.py`: The launcher's ASGI app, a small standalone FastAPI service.
-- `models.py`: Pydantic request/response schemas for the launcher's stateless API.
-- `routes.py`: The launcher's six routes and its one error-translation seam.
+- `models.py`: Pydantic models for a job's request and status shapes.
 - `transport.py`: The abstract execution boundary every launcher command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
@@ -371,14 +368,14 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 ## frontend/app/src/features
 
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `assistant`: The assistant domain's public surface is the project workspace's chat panel.
+- `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
-- `runs`: The runs domain's public surface is the runs list page, the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting.
+- `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).
 - `settings`: The settings domain's public surface, the one routed page plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.

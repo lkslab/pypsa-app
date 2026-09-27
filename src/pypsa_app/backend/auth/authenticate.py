@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_store
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 logger = logging.getLogger(__name__)
@@ -67,7 +66,6 @@ def ensure_system_user(db: Session) -> User:
         db.add(system_user)
         db.commit()
         db.refresh(system_user)
-        ensure_personal_project(db, system_user)
     return system_user
 
 

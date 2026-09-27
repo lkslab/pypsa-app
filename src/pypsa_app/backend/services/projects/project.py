@@ -13,7 +13,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.audit import audit_event
-from pypsa_app.backend.errors import DomainError, SharingDisabledError
+from pypsa_app.backend.errors import SharingDisabledError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentSession,
@@ -63,19 +63,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
-
-
-class PersonalProjectError(DomainError):
-    """Raised when a personal project is asked to rename or delete.
-
-    A personal project cascades away with the account, so there is nothing
-    for the caller to rename or remove separately.
-    """
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("The personal project cannot be deleted or renamed")
 
 
 @dataclass(frozen=True)
@@ -178,8 +165,6 @@ async def delete_project_cascade(
     db: Session,
     registry: BackendRegistry,
     report_run_registry: ReportRunRegistry | None = None,
-    *,
-    allow_personal: bool = False,
 ) -> None:
     """Delete a project and everything attached to it.
 
@@ -191,9 +176,6 @@ async def delete_project_cascade(
     call (`_delete_project_contents_sync`), so a single project delete can
     never freeze the whole API process the way running that on the event loop
     directly would.
-
-    A personal project refuses unless ``allow_personal`` is set: it cascades
-    away with the account (``users_service.delete_user``), never on its own.
 
     ``report_run_registry`` is optional: every route that reaches this passes
     its process-wide registry, so each report's live cell run is cancelled
@@ -228,9 +210,6 @@ async def delete_project_cascade(
     as an accepted edge rather than papering over it with `asyncio.shield`,
     since the caller observes the request as failed either way.
     """
-    if project.is_personal and not allow_personal:
-        raise PersonalProjectError
-
     contents = project_contents(db, project)
 
     async with contextlib.AsyncExitStack() as stack:
@@ -377,7 +356,6 @@ def list_all_projects_page(
         AdminProjectResponse(
             id=project.id,
             name=project.name,
-            is_personal=project.is_personal,
             instance_visible=project.instance_visible,
             owners=[
                 UserPublicResponse.model_validate(u)
@@ -433,14 +411,13 @@ def create_project(
     owner: User,
     name: str | None,
     description: str | None,
-    is_personal: bool = False,
 ) -> Project:
     """Create a project and its owner membership row in one commit.
 
     ``name=None`` assigns the next free "Untitled project N" and marks
     ``name_is_default`` so a later turn-stream step can rename it; any name
-    given (including by ``ensure_personal_project`` and
-    ``project_registry.register_project_dir``) leaves the flag clear.
+    given (including by ``project_registry.register_project_dir``) leaves the
+    flag clear.
 
     Takes no ``path``, a registered project needs its workflow_url/sha set
     atomically with the row, so ``project_registry.register_project_dir``
@@ -455,7 +432,6 @@ def create_project(
     project = Project(
         name=resolved_name,
         description=description,
-        is_personal=is_personal,
         name_is_default=name_is_default,
     )
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
@@ -465,29 +441,6 @@ def create_project(
     if project.path is None:
         ensure_app_dir(project)
     return project
-
-
-def ensure_personal_project(db: Session, user: User) -> Project:
-    """The user's personal project, created on first call. Idempotent.
-
-    Called from every path that can create a user, so every user is
-    guaranteed one.
-    """
-    existing = db.scalar(
-        select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .options(selectinload(Project.members))
-        .where(
-            ProjectMember.user_id == user.id,
-            ProjectMember.role == ProjectRole.OWNER,
-            Project.is_personal.is_(True),
-        )
-    )
-    if existing is not None:
-        return existing
-    return create_project(
-        db, owner=user, name="Personal", description=None, is_personal=True
-    )
 
 
 def update_project(
@@ -508,8 +461,6 @@ def update_project(
     fires only when the flag actually flips, not on a same-value resend.
     """
     if body.name is not None:
-        if project.is_personal:
-            raise PersonalProjectError
         project.name = body.name
         project.name_is_default = False
 
@@ -603,7 +554,6 @@ def project_response(
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
-        is_personal=project.is_personal,
         name_is_default=project.name_is_default,
         effective_role=role,
         via_admin=access.via_admin,

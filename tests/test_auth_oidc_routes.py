@@ -295,7 +295,8 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
         )
         assert identity is not None
         assert identity.user_id == user.id
-        project = s.scalar(
+        # JIT provisioning leaves the user with zero projects.
+        owned = s.scalar(
             select(Project)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .where(
@@ -303,8 +304,7 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
                 ProjectMember.role == ProjectRole.OWNER,
             )
         )
-        assert project is not None
-        assert project.is_personal is True
+        assert owned is None
 
 
 @respx.mock

@@ -60,7 +60,6 @@ const project = {
   name: "Alpha",
   effective_role: "owner" as const,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,

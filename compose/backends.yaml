@@ -1,11 +1,9 @@
-backends:
-- name: launcher
-  type: launcher
-  url: http://snakedispatch:8000
+backends: []
 
-# A slurm-ssh backend runs a workflow on a Slurm cluster's login node over
-# the system ssh/rsync binaries. Kept commented so the test stack keeps its
-# single launcher backend. See docs/backends.md for field semantics.
+# The app registers its own `local` backend sentinel ahead of whatever this
+# file declares (see settings.py's `resolved_run_runtime`/`RUN_*` fields), so
+# an empty list here still leaves the test stack with one runnable backend.
+# See docs/backends.md for field semantics of a real entry, e.g.:
 # - name: hpc
 #   type: slurm-ssh
 #   host: login.hpc.example.org

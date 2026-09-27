@@ -208,7 +208,7 @@ describe("useImportNetwork", () => {
       record_missing: false,
     })
     const { result, invalidated } = setupWithLocation(() => useImportNetwork())
-    result.current.hook.mutate({ url: "https://example.org/grid.nc" })
+    result.current.hook.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
 
     await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
     expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
@@ -235,7 +235,7 @@ describe("useImportNetwork", () => {
 
     const client = testQueryClient()
     const { result, unmount } = renderHook(() => useImportNetwork(), { wrapper: wrapper(client) })
-    result.current.mutate({ url: "https://example.org/grid.nc" })
+    result.current.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
     unmount()
 
     release({ data: { network_id: "n9" } })

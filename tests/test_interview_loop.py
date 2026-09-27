@@ -140,6 +140,7 @@ def app(app_factory) -> FastAPI:
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
         knowledge_root=KNOWLEDGE_ROOT,
+        run_runtime="unsafe-process",
     )
 
 
@@ -197,9 +198,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(
-        name="local", type=BackendType.LOCAL, url=None, is_active=True
-    )
+    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
     app.state.backend_registry.register(backend)

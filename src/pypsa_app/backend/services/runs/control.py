@@ -24,9 +24,11 @@ from prefect.states import Cancelling
 
 from pypsa_app.backend.models import RunStatus, utcnow
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.callback import PendingCallback, pending_callback
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.services.runs.storage import delete_run_storage
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -84,14 +86,30 @@ def _best_effort_prefect_cancel(run_id: uuid.UUID) -> None:
         logger.warning("Prefect cancel failed for run %s", run_id, exc_info=True)
 
 
+def _skip_local_backend_in_server_mode(run: Run) -> bool:
+    """True when this row runs on the `local` sentinel and this process is
+    server mode's API, not the worker.
+
+    In server mode the local sentinel's job lives in the worker container's
+    own pid/VM namespace, not this process's, so cancelling or deleting by a
+    stale pid here could hit an unrelated process on this host. Prefect's own
+    `Cancelling` state, chased by the flow's own `finally`, is the whole
+    teardown, so a deleted run's control directory is left behind, one per
+    deleted run, growing without bound. Accepted by design since the leftover
+    directories are dot-hidden and small.
+    """
+    return not settings.is_local and is_local_backend(run.backend)
+
+
 def _best_effort_backend_cancel(run: Run, registry: BackendRegistry) -> None:
     """Ask the run's compute backend to stop its job, swallowing any failure.
 
     A no-op once the run's project is gone (nothing left to compute the
-    workdir from) or its backend was never registered (an unreachable
-    backend, or a run whose backend row was since deleted).
+    workdir from), its backend was never registered (an unreachable
+    backend, or a run whose backend row was since deleted), or the backend
+    is the local sentinel in server mode (see `_skip_local_backend_in_server_mode`).
     """
-    if run.project is None:
+    if run.project is None or _skip_local_backend_in_server_mode(run):
         return
     backend = registry.get_backend(run.backend_id)
     if backend is None:
@@ -103,8 +121,12 @@ def _best_effort_backend_cancel(run: Run, registry: BackendRegistry) -> None:
 
 
 def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
-    """Ask the run's compute backend to remove its job, swallowing any failure."""
-    if run.project is None:
+    """Ask the run's compute backend to remove its job, swallowing any failure.
+
+    Skips the local sentinel in server mode, see
+    `_skip_local_backend_in_server_mode`.
+    """
+    if run.project is None or _skip_local_backend_in_server_mode(run):
         return
     backend = registry.get_backend(run.backend_id)
     if backend is None:

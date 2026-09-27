@@ -38,10 +38,6 @@
       "title": "Instance Visible",
       "type": "boolean"
      },
-     "is_personal": {
-      "title": "Is Personal",
-      "type": "boolean"
-     },
      "member_count": {
       "title": "Member Count",
       "type": "integer"
@@ -82,7 +78,6 @@
     "required": [
      "id",
      "name",
-     "is_personal",
      "instance_visible",
      "owners",
      "member_count",
@@ -1201,6 +1196,13 @@
        }
       ]
      },
+     "failed_jobs": {
+      "items": {
+       "$ref": "#/components/schemas/RunJobFailure"
+      },
+      "title": "Failed Jobs",
+      "type": "array"
+     },
      "jobs_finished": {
       "anyOf": [
        {
@@ -1302,7 +1304,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the assistant's saves land there.",
+    "description": "A session always names its project explicitly.\n\nA set ``report_id`` must name a report already in that project. It binds\nthe new session to it so the assistant's saves land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -1336,16 +1338,9 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "report_id": {
       "anyOf": [
@@ -1360,6 +1355,9 @@
       "title": "Report Id"
      }
     },
+    "required": [
+     "project_id"
+    ],
     "title": "AgentSessionCreate",
     "type": "object"
    },
@@ -1416,6 +1414,18 @@
        }
       ],
       "title": "Instructions"
+     },
+     "live_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Live Message Id"
      },
      "model": {
       "anyOf": [
@@ -1775,7 +1785,7 @@
     "type": "object"
    },
    "BackendPublicResponse": {
-    "description": "Backend info visible to regular users (no internal URL).",
+    "description": "Backend info visible to regular users.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -1839,24 +1849,12 @@
        }
       ],
       "title": "Updated At"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Url"
      }
     },
     "required": [
      "id",
      "name",
      "is_active",
-     "url",
      "created_at",
      "allowlist_user_ids"
     ],
@@ -1893,16 +1891,9 @@
    "Body_create_network_from_url_api_v1_networks_from_url_post": {
     "properties": {
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      },
      "url": {
       "format": "uri",
@@ -1913,7 +1904,8 @@
      }
     },
     "required": [
-     "url"
+     "url",
+     "project_id"
     ],
     "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
     "type": "object"
@@ -1965,20 +1957,14 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      }
     },
     "required": [
-     "file"
+     "file",
+     "project_id"
     ],
     "title": "Body_upload_network_api_v1_networks__post",
     "type": "object"
@@ -3675,6 +3661,18 @@
        }
       ]
      },
+     "settled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Settled At"
+     },
      "started_at": {
       "format": "date-time",
       "title": "Started At",
@@ -3764,20 +3762,14 @@
       "type": "string"
      },
      "project_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Id"
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      }
     },
     "required": [
-     "path"
+     "path",
+     "project_id"
     ],
     "title": "NetworkRegisterRequest",
     "type": "object"
@@ -4781,11 +4773,6 @@
      "instance_visible": {
       "default": false,
       "title": "Instance Visible",
-      "type": "boolean"
-     },
-     "is_personal": {
-      "default": false,
-      "title": "Is Personal",
       "type": "boolean"
      },
      "name": {
@@ -8721,7 +8708,7 @@
   },
   "/api/v1/admin/users/{user_id}": {
    "delete": {
-    "description": "Delete a user, taking their personal project along with it.",
+    "description": "Delete a user.",
     "operationId": "delete_user_api_v1_admin_users__user_id__delete",
     "parameters": [
      {
@@ -10338,7 +10325,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404 -- both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session; a report from another project or an unknown id both\nget the same 404.",
+    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404, both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session. A report from another project or an unknown id both\nget the same 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -11422,7 +11409,7 @@
     ]
    },
    "post": {
-    "description": "Accept a network file upload and enqueue import as a background task.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
+    "description": "Accept a network file upload and enqueue import as a background task.\n\n``project_id`` must name a project the caller can edit.",
     "operationId": "upload_network_api_v1_networks__post",
     "requestBody": {
      "content": {
@@ -11464,7 +11451,7 @@
   },
   "/api/v1/networks/from-url": {
    "post": {
-    "description": "Enqueue a task to download ``url`` and import it as a network.\n\nLands in the caller's personal project unless ``project_id`` names another\none the caller can edit.",
+    "description": "Enqueue a task to download ``url`` and import it as a network.\n\n``project_id`` must name a project the caller can edit.",
     "operationId": "create_network_from_url_api_v1_networks_from_url_post",
     "requestBody": {
      "content": {
@@ -11506,7 +11493,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one.\n``project_id`` must name a project the caller can edit.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -12689,7 +12676,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched. A\npersonal project refuses instead, since it cascades away with the user\nrather than being deleted on its own.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {
@@ -12777,7 +12764,7 @@
     ]
    },
    "patch": {
-    "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
+    "description": "Update project properties. Owner (or admin) only.",
     "operationId": "update_project_endpoint_api_v1_projects__project_id__patch",
     "parameters": [
      {

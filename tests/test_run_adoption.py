@@ -99,8 +99,7 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}", path=str(workdir))
     backend_row = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}",
-        type=BackendType.LAUNCHER,
-        url="http://backend.invalid",
+        type=BackendType.SLURM_SSH,
         is_active=True,
     )
     db.add_all([project, backend_row])
