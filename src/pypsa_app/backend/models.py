@@ -575,6 +575,50 @@ class AgentMonitor(Base):
     )
 
 
+class Feedback(Base):
+    """One rating or report, plain string ``kind`` for the same reason as
+    ``AgentMessage.role``.
+
+    A rating (``kind="rating"``) carries ``message_id``, ``rating`` and a
+    ``snapshot`` of the conversation at rating time; a report (``bug``,
+    ``idea``, ``other``) carries neither ``rating`` nor ``snapshot`` and
+    ``message_id`` is null. ``message_id`` also goes null for a rating whose
+    message was later deleted, orphaning the row rather than the rating
+    itself. The unique constraint caps one row per user per message, so a
+    changed rating updates the existing row instead of inserting another.
+    """
+
+    __tablename__ = "feedback"
+    __table_args__ = (
+        UniqueConstraint("user_id", "message_id", name="uq_feedback_user_message"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_messages.id", ondelete="SET NULL"),
+        index=True,
+        default=None,
+    )
+    rating: Mapped[int | None] = mapped_column(Integer, default=None)
+    tags: Mapped[Any] = mapped_column(JSON, default=list)
+    comment: Mapped[str | None] = mapped_column(Text, default=None)
+    context: Mapped[Any] = mapped_column(JSON, default=dict)
+    snapshot: Mapped[Any | None] = mapped_column(JSON, default=None)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=utcnow,
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+
+
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 

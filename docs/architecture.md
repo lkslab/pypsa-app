@@ -146,6 +146,7 @@ Pydantic schemas for API request/response models.
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
 - `common.py`: Common response schemas shared across routes
+- `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
 - `plots.py`: Plot registry schemas: discovery, render request/response.

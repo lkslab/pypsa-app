@@ -2787,6 +2787,8 @@ export interface components {
             /** Output Tokens */
             output_tokens?: number | null;
             parts: components["schemas"]["AgentMessageParts"];
+            /** Rating */
+            rating?: (1 | -1) | null;
             /**
              * Role
              * @enum {string}
