@@ -153,7 +153,8 @@ def study_type_text(name: str | None) -> str:
         )
     return (
         f"{head} When you scope, pass topic_id='{study_type.topic}' to "
-        "`scope_question` so the scoper starts from that card.\n"
+        "`scope_question` so the scoper starts from that card; the tile "
+        "settles topic_card.\n"
     )
 
 

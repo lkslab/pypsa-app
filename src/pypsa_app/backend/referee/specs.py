@@ -33,8 +33,9 @@ _SCHEMA_VERSION = "1"
 _WHY_MAX_WORDS = 20
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _SCAFFOLD_NOTE = (
-    "confirmed study framing only. Write a key the moment the user "
-    "confirms it, value plus a one-line why, and never before. Open "
+    "settled study framing only. Write a key the moment it is settled, by "
+    "the user or by their words, the landing tile or the geography, value "
+    "plus a one-line why, said in the chat, and never before. Open "
     "questions live in the conversation, not here."
 )
 
