@@ -19,6 +19,11 @@ from agent.schemas import ModelConfig
 # so a long first exchange never blows the title prompt's budget.
 TITLE_INPUT_BUDGET = 2000
 
+# Past these, the model answered the exchange instead of naming it. The
+# prompts ask for six words, so this leaves slack without truncating.
+TITLE_MAX_WORDS = 8
+TITLE_MAX_CHARS = 60
+
 _TRAILING_PUNCTUATION = ".!?…:"
 _QUOTE_CHARS = "\"'\u2018\u2019\u201c\u201d`"
 
@@ -54,11 +59,21 @@ def clean_title(raw: str) -> str:
     return stripped.rstrip(_TRAILING_PUNCTUATION)
 
 
+def accept_title(title: str) -> str:
+    """The title, or the empty string when it is too long to be one. Empty
+    means no write, so the default name stays and a later exchange retries."""
+    if len(title) > TITLE_MAX_CHARS or len(title.split()) > TITLE_MAX_WORDS:
+        return ""
+    return title
+
+
 async def generate_title(request: TitleRequest) -> str:
     model = build_model(request.model)
     user_text = request.user_text[:TITLE_INPUT_BUDGET]
     assistant_text = request.assistant_text[:TITLE_INPUT_BUDGET]
-    prompt = f"User: {user_text}\n\nAssistant: {assistant_text}"
+    prompt = (
+        f"<user>\n{user_text}\n</user>\n<assistant>\n{assistant_text}\n</assistant>"
+    )
     agent = _AGENTS_BY_KIND[request.kind]
     result = await agent.run(prompt, model=model)
-    return clean_title(result.output)
+    return accept_title(clean_title(result.output))
