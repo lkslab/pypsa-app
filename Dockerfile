@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
 
+# Pinned once, re-declared in every stage that installs pixi, so the app and the
+# guest image share one version.
+ARG PIXI_VERSION=0.69.0
+
 # Stage 1: Frontend stage (builds the SPA the image serves)
 FROM node:26-slim@sha256:14bf3eac4bf209d906d3c41256597d3ab1f926b2e93a79e9bdfe1efd32454239 AS frontend
 
@@ -52,6 +56,8 @@ RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
 
+ARG PIXI_VERSION
+
 WORKDIR /app
 
 # openssh-client and rsync are the binaries the slurm-ssh compute backend
@@ -80,7 +86,8 @@ COPY --from=frontend --chown=appuser:appuser /app/src/pypsa_app/backend/static/a
 
 # Pixi resolves the conda env of dispatched Snakemake workflows (pypsa-eur et al).
 ADD https://pixi.sh/install.sh /pixi-installer.sh
-RUN PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local sh /pixi-installer.sh && rm /pixi-installer.sh
+RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
+    sh /pixi-installer.sh && rm /pixi-installer.sh
 
 COPY --chown=appuser:appuser alembic.ini ./
 COPY entrypoint.sh /app/entrypoint.sh
@@ -128,7 +135,7 @@ CMD ["sleep", "infinity"]
 # so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runner
 
-ARG PIXI_VERSION=0.69.0
+ARG PIXI_VERSION
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
