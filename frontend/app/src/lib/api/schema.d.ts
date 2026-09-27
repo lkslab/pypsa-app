@@ -330,7 +330,7 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description Delete a user, taking their personal project along with it.
+         * @description Delete a user.
          */
         delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
         options?: never;
@@ -904,9 +904,8 @@ export interface paths {
         put?: never;
         /**
          * Create Session
-         * @description Create a session in ``body.project_id``, the caller's personal project
-         *     when omitted. Either way requires EDITOR there, a viewer of an explicit
-         *     project gets 403, a stranger's project id gets 404 -- both before
+         * @description Create a session in ``body.project_id``, which requires EDITOR there:
+         *     a viewer of it gets 403, a stranger's project id gets 404 -- both before
          *     ``body.report_id`` is looked at, so a viewer never learns whether a
          *     report id is valid.
          *
@@ -1323,8 +1322,7 @@ export interface paths {
          * Upload Network
          * @description Accept a network file upload and enqueue import as a background task.
          *
-         *     Lands in the caller's personal project unless ``project_id`` names another
-         *     one the caller can edit.
+         *     ``project_id`` must name a project the caller can edit.
          */
         post: operations["upload_network_api_v1_networks__post"];
         delete?: never;
@@ -1346,8 +1344,7 @@ export interface paths {
          * Create Network From Url
          * @description Enqueue a task to download ``url`` and import it as a network.
          *
-         *     Lands in the caller's personal project unless ``project_id`` names another
-         *     one the caller can edit.
+         *     ``project_id`` must name a project the caller can edit.
          */
         post: operations["create_network_from_url_api_v1_networks_from_url_post"];
         delete?: never;
@@ -1370,9 +1367,8 @@ export interface paths {
          * @description Adopt a network file on this machine, reading it where it lies.
          *
          *     Registering a path already known re-reads the file onto its existing row,
-         *     so the same call both adds a network and picks up an edit to one. Lands in
-         *     the caller's personal project unless ``project_id`` names another one the
-         *     caller can edit.
+         *     so the same call both adds a network and picks up an edit to one.
+         *     ``project_id`` must name a project the caller can edit.
          */
         post: operations["register_network_api_v1_networks_register_post"];
         delete?: never;
@@ -1744,9 +1740,7 @@ export interface paths {
          * @description Delete a project and everything in it.
          *
          *     A registered project's directory is the user's, so deleting one only
-         *     forgets it, the rows go and nothing inside the directory is touched. A
-         *     personal project refuses instead, since it cascades away with the user
-         *     rather than being deleted on its own.
+         *     forgets it, the rows go and nothing inside the directory is touched.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1754,9 +1748,6 @@ export interface paths {
         /**
          * Update Project Endpoint
          * @description Update project properties. Owner (or admin) only.
-         *
-         *     A personal project's name cannot be changed, only its description and
-         *     instance_visible.
          */
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
@@ -2513,8 +2504,6 @@ export interface components {
             id: string;
             /** Instance Visible */
             instance_visible: boolean;
-            /** Is Personal */
-            is_personal: boolean;
             /** Member Count */
             member_count: number;
             /** Name */
@@ -3008,7 +2997,7 @@ export interface components {
         };
         /**
          * AgentSessionCreate
-         * @description A null ``project_id`` lands the session in the caller's personal project.
+         * @description A session always names its project explicitly.
          *
          *     A set ``report_id`` must name a report already in that project; it binds
          *     the new session to it so the assistant's saves land there.
@@ -3023,8 +3012,11 @@ export interface components {
              * @default New session
              */
             name: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Report Id */
             report_id?: string | null;
         };
@@ -3242,8 +3234,11 @@ export interface components {
         };
         /** Body_create_network_from_url_api_v1_networks_from_url_post */
         Body_create_network_from_url_api_v1_networks_from_url_post: {
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /**
              * Url
              * Format: uri
@@ -3268,8 +3263,11 @@ export interface components {
         Body_upload_network_api_v1_networks__post: {
             /** File */
             file: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /** Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post */
         Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post: {
@@ -3875,8 +3873,11 @@ export interface components {
         NetworkRegisterRequest: {
             /** Path */
             path: string;
-            /** Project Id */
-            project_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * NetworkResponse
@@ -4294,11 +4295,6 @@ export interface components {
              * @default false
              */
             instance_visible: boolean;
-            /**
-             * Is Personal
-             * @default false
-             */
-            is_personal: boolean;
             /** Name */
             name: string;
             /**

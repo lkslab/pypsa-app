@@ -53,7 +53,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
     if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
-    else registerNetwork.mutate({ path: pick.path }, { onSuccess: close })
+    // A picked file has no project of its own yet to register the network into.
   }
 
   return (
@@ -150,9 +150,6 @@ function EditProjectForm({
 }) {
   const update = useUpdateProject(project.id)
   const isOwner = canOwn(project.effective_role)
-  // Only an owner may change these at all; a personal project's name is the
-  // account's own on top of that, not even its owner's to rename.
-  const canRename = isOwner && !project.is_personal
   // The instance-visible switch only exists when sharing is on for the
   // instance — local mode and a server with it off both answer false.
   const canShare = useAuth().sharing.instanceVisible
@@ -169,11 +166,10 @@ function EditProjectForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // Never send a personal project's name, the backend 409s on any non-null value since renaming it is forbidden.
-    if (canRename && !form.name.trim()) return
+    if (isOwner && !form.name.trim()) return
     update.mutate(
       {
-        ...(canRename ? { name: form.name.trim() } : {}),
+        ...(isOwner ? { name: form.name.trim() } : {}),
         description: form.description.trim() || null,
         instance_visible: form.instanceVisible,
       },
@@ -189,7 +185,7 @@ function EditProjectForm({
           id="edit-project-name"
           autoFocus
           value={form.name}
-          disabled={!canRename}
+          disabled={!isOwner}
           onChange={(e) => set({ name: e.target.value })}
           onFocus={(e) => {
             if (selectedOnce.current) return
@@ -226,7 +222,7 @@ function EditProjectForm({
         <Button
           type="submit"
           className="min-w-24"
-          disabled={!isOwner || (canRename && !form.name.trim()) || update.isPending}
+          disabled={!isOwner || !form.name.trim() || update.isPending}
         >
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save

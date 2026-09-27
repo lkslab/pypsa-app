@@ -25,7 +25,9 @@ interface DialogProps {
 
 /**
  * `initialFile` preloads the file tab, which is what a drop onto the list starts.
- * `projectId` files the new network under that project, omitted the server defaults to the caller's personal project.
+ * `projectId` files the new network under that project; every import needs one,
+ * so a caller without one yet (nothing selects a project without one) leaves the
+ * dialog inert.
  */
 export function UploadNetworkDialog({
   open,
@@ -45,6 +47,7 @@ export function UploadNetworkDialog({
    * unmounting here.
    */
   const start = (source: { file: File } | { url: string }) => {
+    if (!projectId) return
     importNetwork.mutate({ ...source, projectId })
     onOpenChange(false)
   }
@@ -78,7 +81,7 @@ export function UploadNetworkDialog({
         <DialogClose render={<Button variant="outline" className="min-w-24" />}>
           Cancel
         </DialogClose>
-        <Button type="submit" className="min-w-24" disabled={!url.trim()}>
+        <Button type="submit" className="min-w-24" disabled={!url.trim() || !projectId}>
           Import
         </Button>
       </DialogFooter>
@@ -124,7 +127,7 @@ export function UploadNetworkDialog({
                   </DialogClose>
                   {/* Enabled with nothing chosen, the click used to be a silent
                       no-op, which reads as a broken button. */}
-                  <Button type="submit" className="min-w-24" disabled={!file}>
+                  <Button type="submit" className="min-w-24" disabled={!file || !projectId}>
                     Import
                   </Button>
                 </DialogFooter>

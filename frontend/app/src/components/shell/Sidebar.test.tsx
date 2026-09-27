@@ -33,7 +33,7 @@ vi.mock("@/stores/auth", () => ({
 }))
 
 let activeRunCount = { active: 0, failed: false }
-let projectRows: { id: string; name: string; effective_role: string; is_personal?: boolean }[] = []
+let projectRows: { id: string; name: string; effective_role: string }[] = []
 
 const { useActiveRunCount } = vi.hoisted(() => ({ useActiveRunCount: vi.fn() }))
 
@@ -266,7 +266,7 @@ describe("Sidebar collapsed rail", () => {
       mode: "authenticated",
       user: { username: "ada", email: "ada@example.com", avatar_url: null },
     }
-    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner", is_personal: false }]
+    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
     useWorkspaceLayout.setState({ sidebar: false, currentProjectId: "A", recentProjects: [] })
     renderSidebar("/projects/A")
 

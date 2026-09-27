@@ -122,33 +122,20 @@ describe("EditProjectDialog", () => {
     selectSpy.mockRestore()
   })
 
-  it("disables rename for a personal project", async () => {
+  it("enables rename for an owner and sends the new name", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, {
-      ...PROJECT,
-      effective_role: "owner",
-      is_personal: true,
-    })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
-
-    expect(await screen.findByLabelText("Name")).toBeDisabled()
-  })
-
-  it("saves a personal project without name, since the backend 409s any name on one", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, is_personal: true })
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
 
-    await screen.findByLabelText("Name")
-    await userEvent.type(screen.getByLabelText("Description"), "notes")
+    const input = await screen.findByLabelText("Name")
+    expect(input).toBeEnabled()
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toEqual({ description: "notes", instance_visible: false })
+      expect(patch?.body).toMatchObject({ name: PROJECT.name })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
@@ -162,7 +149,6 @@ const PROJECT = {
   description: null,
   effective_role: "owner" as const,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
@@ -218,7 +204,7 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("registers a picked .nc file as a network and closes", async () => {
+  it("does not yet register a picked .nc file, since it has no project to register into", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
@@ -227,9 +213,9 @@ describe("OpenLocalDialog", () => {
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
-    await waitFor(() => expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc` }))
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(registerNetworkPost(http)).toBeUndefined()
     expect(registerPost(http)).toBeUndefined()
+    expect(onOpenChange).not.toHaveBeenCalled()
   })
 
   it("closes via Cancel without registering anything", async () => {

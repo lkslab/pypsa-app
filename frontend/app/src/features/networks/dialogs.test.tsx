@@ -27,12 +27,14 @@ beforeEach(() => {
   http = stubFetch()
 })
 
+const PROJECT_ID = "p1"
+
 const setup = () => {
   const onOpenChange = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
-      <UploadNetworkDialog open onOpenChange={onOpenChange} />
+      <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />
     </Wrapper>,
   )
   return { onOpenChange }
@@ -139,6 +141,20 @@ describe("UploadNetworkDialog", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(http.requests.some((r) => r.method === "POST")).toBe(false)
+  })
+
+  it("keeps Import disabled without a project, since every import needs one", async () => {
+    const onOpenChange = vi.fn()
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <UploadNetworkDialog open onOpenChange={onOpenChange} />
+      </Wrapper>,
+    )
+    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
+    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
+
+    expect(importButton()).toBeDisabled()
   })
 })
 

@@ -27,7 +27,6 @@ const projectList = (id: string, role: "owner" | "editor" | "viewer") => ({
       name: "Alpha",
       effective_role: role,
       instance_visible: false,
-      is_personal: false,
       via_admin: false,
       path_missing: false,
       name_is_default: false,

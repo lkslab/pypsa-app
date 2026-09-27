@@ -14,10 +14,10 @@ export function DeleteUserConfirm({
   onOpenChange: (open: boolean) => void
 }) {
   const remove = useDeleteUser()
-  // The personal project cascades away with the account; shared projects and
-  // networks the user could reach stay. A project they own alone (not their
-  // personal one) refuses the delete instead (the 409 below).
-  const consequence = `“${request.label}”’s personal project and everything in it will be deleted. Projects they share with others stay, and a project they own alone blocks the delete until it is transferred or deleted.`
+  // Memberships and sessions elsewhere follow FK cascades; content the user
+  // created stays, now unattributed. A project they own alone refuses the
+  // delete instead (the 409 below).
+  const consequence = `“${request.label}”’s memberships and chats are removed. Content they created elsewhere stays, now unattributed, but a project they own alone blocks the delete until it is transferred or deleted.`
   // A sole-owner refusal's 409 detail renders in the dialog, not a toast, since the dialog stays open.
   const [refusal, setRefusal] = useState<string | null>(null)
 

@@ -35,7 +35,6 @@ const project = (id: string, name: string, effective_role: "owner" | "editor" | 
   description: null,
   effective_role,
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   path_missing: false,
   name_is_default: false,
