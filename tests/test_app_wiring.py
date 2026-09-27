@@ -342,6 +342,27 @@ def test_browse_is_mounted_before_the_project_id_route() -> None:
     )
 
 
+FEEDBACK_MESSAGE_PATH = (
+    f"{API_V1_PREFIX}/agent/sessions/{{session_id}}/messages/{{message_id}}/feedback"
+)
+
+
+def test_local_mode_omits_the_feedback_routes() -> None:
+    """Feedback is server-mode only; local mode stores nothing."""
+    server_paths = paths(build())
+
+    assert f"{API_V1_PREFIX}/feedback" not in server_paths
+    assert FEEDBACK_MESSAGE_PATH not in server_paths
+
+
+def test_server_mode_mounts_the_feedback_routes() -> None:
+    server_paths = paths(build_authenticated())
+
+    assert f"{API_V1_PREFIX}/feedback" in server_paths
+    assert FEEDBACK_MESSAGE_PATH in server_paths
+    assert f"{API_V1_PREFIX}/admin/feedback" in server_paths
+
+
 @pytest.mark.parametrize("attribute", ["cors_origins"], ids=["cors"])
 def test_app_reads_the_settings_it_was_given(
     attribute: str, monkeypatch: pytest.MonkeyPatch
