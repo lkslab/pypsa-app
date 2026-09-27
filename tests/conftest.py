@@ -36,6 +36,7 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
+from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 
 # Repo root, used to resolve the default guest test image path below.
@@ -218,13 +219,18 @@ def _no_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_developer_dotenv():
     """Settings() built inside tests must not read a developer .env.
 
-    The env_file is disabled on the class, so every construction resolves from
-    explicit kwargs and the env vars a test sets, nothing else.
+    The env_file is disabled on the classes, so every construction resolves
+    from explicit kwargs and the env vars a test sets, nothing else.
+    `VmSettings` reads the same .env, including inside Settings' validators,
+    so it is disabled alongside.
     """
     previous = settings_module.Settings.model_config.get("env_file")
+    vm_previous = VmSettings.model_config.get("env_file")
     settings_module.Settings.model_config["env_file"] = None
+    VmSettings.model_config["env_file"] = None
     yield
     settings_module.Settings.model_config["env_file"] = previous
+    VmSettings.model_config["env_file"] = vm_previous
 
 
 def _engine_params() -> list:
@@ -553,7 +559,6 @@ async def microvm_runtime(
     """
     from agent.settings import AgentSettings
     from agent.vm import MicroVMRuntime
-    from runner.settings import VmSettings
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
     settings = AgentSettings(exec_runtime="microvm", vm_admission_wait=1.0)
