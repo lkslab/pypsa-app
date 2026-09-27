@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useCreateProject, useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
 
 interface DialogProps {
@@ -24,12 +25,12 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** A file or URL's stem, the last path segment with its final extension, if
- *  any, stripped, mirroring the backend's own `path.stem` naming for a
- *  single-file registration. `undefined` when nothing survives (e.g. a URL
- *  reduced to nothing but slashes, or one with an empty path). Parsed with
- *  `URL` rather than a hand-rolled split, so a query string, fragment, or a
- *  bare host never falls back into naming the project. */
+/** A file or URL's stem, the last path segment stemmed the same way the
+ *  backend names a single-file registration's project. `undefined` when
+ *  nothing survives (e.g. a URL reduced to nothing but slashes, or one with
+ *  an empty path). Parsed with `URL` rather than a hand-rolled split, so a
+ *  query string, fragment, or a bare host never falls back into naming the
+ *  project. */
 function pickedStem(source: { file: File } | { url: string }): string | undefined {
   const raw =
     "file" in source
@@ -44,10 +45,7 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
             return undefined
           }
         })()
-  if (!raw) return undefined
-  const dot = raw.lastIndexOf(".")
-  const stem = dot > 0 ? raw.slice(0, dot) : raw
-  return stem || undefined
+  return raw ? stemOf(raw) : undefined
 }
 
 /**

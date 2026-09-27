@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
@@ -188,6 +189,10 @@ describe("AppRoutes", () => {
 
 /** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
 describe("AppRoutes zero-projects landing", () => {
+  afterEach(() => {
+    useFirstChatHandoff.setState({ handoff: null })
+  })
+
   it("shows the project-less composer when there are no projects and the assistant is ready", async () => {
     setup("/", (h) => {
       h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
@@ -330,8 +335,21 @@ describe("AppRoutes zero-projects landing", () => {
       screen.getByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
     expect(location()).toBe("/")
+    expect(useFirstChatHandoff.getState().handoff).toBeNull()
 
     releaseSession()
+
+    // Checked as early as possible: once the workspace mounts behind the
+    // navigate below, ProjectAssistantPanel consumes and clears this same
+    // handoff, so the assertion has to catch onStarted's own write rather
+    // than waiting on the location change it triggers.
+    await waitFor(() =>
+      expect(useFirstChatHandoff.getState().handoff).toEqual({
+        projectId: NEW_ID,
+        sessionId: SESSION_ID,
+        message: "Let's get started",
+      }),
+    )
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
     expect(

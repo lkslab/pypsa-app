@@ -13,7 +13,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import {
+  VERSION,
+  stubFetch,
+  testQueryClient,
+  wrapper,
+  type FetchStub,
+  type RecordedRequest,
+} from "@/test/query-harness"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -163,8 +170,9 @@ const PROJECT = {
   updated_at: "2026-01-01T00:00:00Z",
 } satisfies components["schemas"]["ProjectResponse"]
 
-/** A local-mode app with a browsable home directory holding one checkout. */
-const localSetup = (): FetchStub => {
+/** A local-mode app with a browsable home directory holding one checkout,
+ *  plus base.nc and any `extraFiles` named. */
+const localSetup = (extraFiles: string[] = []): FetchStub => {
   const http = stubFetch()
   http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
   http.route("/api/v1/projects/browse", (request) => {
@@ -177,6 +185,12 @@ const localSetup = (): FetchStub => {
           ? [
               { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
               { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
+              ...extraFiles.map((name) => ({
+                name,
+                path: `${HOME}/${name}`,
+                kind: "file" as const,
+                is_git_repo: false,
+              })),
             ]
           : [],
     }
@@ -262,6 +276,42 @@ describe("OpenLocalDialog", () => {
     )
     expect(registers).toHaveLength(2)
     expect(registers[1]?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" })
+  })
+
+  it("makes a fresh stem project for a different file, rather than reusing the first file's", async () => {
+    const http = localSetup(["other.nc"])
+    const onOpenChange = vi.fn()
+    http.route(
+      "/api/v1/projects/",
+      (request: RecordedRequest) => {
+        const name = (request.body as { name: string }).name
+        return { ...PROJECT, id: name === "base" ? "p9" : "p10", name }
+      },
+      201,
+    )
+    http.route("/api/v1/networks/register", { id: "n1" }, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await waitFor(() =>
+      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
+    )
+
+    // A different file, picked in the same dialog instance.
+    await userEvent.click(screen.getByRole("option", { name: /other\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => {
+      const registers = http.requests.filter(
+        (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
+      )
+      expect(registers).toHaveLength(2)
+      expect(registers[1]?.body).toEqual({ path: `${HOME}/other.nc`, project_id: "p10" })
+    })
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(2)
   })
 
   it("closes via Cancel without registering anything", async () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef } from "react"
+import { lazy, Suspense, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { CloudOff } from "lucide-react"
@@ -67,25 +67,26 @@ function RootLayout() {
 }
 
 /**
- * `showComposer` is a ref, not state, so it latches once the zero-projects
- * composer shows. The first send's own project creation invalidates this
- * query, and without latching, that refetch would flip total to one and
- * unmount the composer mid-send.
+ * The zero-projects composer shows once `useProjects` + agent readiness say
+ * so, freshly re-derived every render — except while a send is in flight
+ * (`sending`, lifted from the composer itself): the first send's own project
+ * creation invalidates the projects query, and without that latch the refetch
+ * would flip total to one and unmount the composer mid-send.
  */
 function IndexRoute() {
   const { agent } = useAuth()
   const navigate = useNavigate()
   const { data, isLoading, isError } = useProjects()
   const setHandoff = useFirstChatHandoff((s) => s.set)
-  const showComposer = useRef(false)
+  const [sending, setSending] = useState(false)
 
-  if (!showComposer.current && !isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0) {
-    showComposer.current = true
-  }
+  const showComposer =
+    sending || (!isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0)
 
-  if (showComposer.current) {
+  if (showComposer) {
     return (
       <NewChatComposer
+        onSendingChange={setSending}
         onStarted={(sessionId, message, projectId) => {
           setHandoff({ projectId, sessionId, message })
           navigate(`/projects/${projectId}`)

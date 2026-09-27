@@ -159,7 +159,7 @@ describe("ProjectsListPage", () => {
     expect(screen.queryByRole("menuitem", { name: /delete/i })).not.toBeInTheDocument()
   })
 
-  it("offers Members, Settings and Delete to an owner, every row now offering Delete", async () => {
+  it("offers Members, Settings and Delete to an owner", async () => {
     setup()
     await screen.findByText("Nordics 2040")
     await userEvent.click(screen.getByRole("button", { name: /project actions/i }))
