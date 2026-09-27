@@ -73,11 +73,11 @@ def safe_path(root: Path, user_path: str) -> Path:
 def safe_write_path(root: Path, user_path: str) -> Path:
     """Resolve a model-supplied write target, refusing dot-prefixed segments.
 
-    Mirrors the app's `_resolve_visible`, which the agent cannot import, and
-    unlinks a symlink leaf so no write goes through a link.
+    Mirrors the app's `_resolve_visible`, which the agent cannot import. The
+    fully resolved path is returned, so a write never goes through a link.
     """
     resolved = safe_path(root, user_path)
-    lexical = Path(user_path).parts
+    lexical = [part for part in Path(user_path).parts if part != ".."]
     rel = resolved.relative_to(root.resolve()).parts
     if any(part.startswith(".") for part in (*lexical, *rel)):
         msg = (
@@ -85,10 +85,7 @@ def safe_write_path(root: Path, user_path: str) -> Path:
             "app-internal and not writable, pick a visible path."
         )
         raise ModelRetry(msg)
-    target = (root / user_path).parent.resolve() / Path(user_path).name
-    if target.is_symlink():
-        target.unlink()
-    return target
+    return resolved
 
 
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:

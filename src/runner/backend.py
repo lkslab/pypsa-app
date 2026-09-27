@@ -36,7 +36,7 @@ _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
-# Mirrors `_GIT_HARDENING_ENV` in pypsa_app/backend/process/command.py, which
+# Mirrors `_GIT_HARDENING` in pypsa_app/backend/process/command.py, which
 # the runner cannot import.
 _GIT_ENV = (
     "GIT_CONFIG_COUNT=2"

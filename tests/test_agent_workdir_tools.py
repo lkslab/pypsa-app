@@ -318,16 +318,24 @@ async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
     assert git_config.read_text() == "[core]\n"
 
 
-async def test_write_file_replaces_a_visible_symlink_leaf(deps: TurnDeps) -> None:
+async def test_write_tools_follow_a_visible_symlink_to_its_target(
+    deps: TurnDeps,
+) -> None:
     path = _project_path(deps)
     (path / "real.yaml").write_text("original")
     (path / "alias.yaml").symlink_to(path / "real.yaml")
 
-    await tools.write_file_impl(deps, "alias.yaml", "new")
+    await tools.write_file_impl(deps, "alias.yaml", "new value")
+    await tools.edit_file_impl(deps, "alias.yaml", "new", "edited")
 
-    assert not (path / "alias.yaml").is_symlink()
-    assert (path / "alias.yaml").read_text() == "new"
-    assert (path / "real.yaml").read_text() == "original"
+    assert (path / "alias.yaml").is_symlink()
+    assert (path / "real.yaml").read_text() == "edited value"
+
+
+async def test_write_file_accepts_a_dotdot_that_stays_visible(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "config/../note.txt", "ok")
+
+    assert (_project_path(deps) / "note.txt").read_text() == "ok"
 
 
 async def test_write_file_nests_and_read_file_still_reads_dot_paths(

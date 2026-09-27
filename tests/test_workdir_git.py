@@ -587,3 +587,22 @@ def test_host_git_ignores_a_planted_fsmonitor_and_hooks(
 
     assert not fsmonitor_marker.exists()
     assert not hook_marker.exists()
+
+
+def test_host_git_hardening_keeps_caller_config_entries(
+    project: tuple[Project, Path],
+) -> None:
+    _, wd = project
+    env = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://example.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": "Authorization: Basic abc",
+    }
+
+    header = run_git(
+        ["config", "--get", "http.https://example.com/.extraheader"], cwd=wd, env=env
+    )
+    fsmonitor = run_git(["config", "--get", "core.fsmonitor"], cwd=wd, env=env)
+
+    assert header.stdout.strip() == "Authorization: Basic abc"
+    assert fsmonitor.stdout.strip() == "false"
