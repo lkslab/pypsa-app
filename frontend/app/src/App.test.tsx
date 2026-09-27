@@ -214,6 +214,146 @@ describe("AppRoutes zero-projects landing", () => {
 
     await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
   })
+
+  it("still redirects when the assistant is unconfigured, even with no projects", async () => {
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
+    })
+
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+  })
+
+  it("still redirects when the assistant is unavailable, even with no projects", async () => {
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "unavailable" })
+    })
+
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+  })
+
+  it("falls through to the projects redirect when the project-list fetch errors, rather than showing the composer", async () => {
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      h.route("/api/v1/projects/", { detail: "Server error" }, 500)
+    })
+
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+  })
+
+  /**
+   * The Major regression this gate must never reintroduce: the first send's
+   * own project creation invalidates the project list this same route reads
+   * for its gate, and — before this fix — the resulting refetch flipped the
+   * count to one and unmounted the composer while the session create it just
+   * kicked off was still in flight, stranding the reader on /projects with an
+   * orphan project and their typed message gone. The project-list refetch
+   * here is the real one createProject's own (unmocked) invalidation
+   * triggers, not a simulated one, and the session create is held open on
+   * purpose so the refetch has every chance to land first.
+   */
+  it("keeps the composer mounted through the first send, handing off only once the session lands", async () => {
+    const NEW_ID = "66666666-6666-6666-6666-666666666666"
+    const SESSION_ID = "session-1"
+    let listCalls = 0
+
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      // The mount fetch sees zero projects, which is the gate's own condition
+      // for the composer; the refetch the send's own project creation
+      // triggers sees the project it just created — the real race the gate
+      // must survive.
+      h.route("/api/v1/projects/", () => {
+        listCalls += 1
+        return listCalls === 1
+          ? { data: [], meta: { ...LIST_META, total: 0 } }
+          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
+      })
+      h.route(`/api/v1/projects/${NEW_ID}`, {
+        ...POPULATED_PROJECT,
+        id: NEW_ID,
+        name: "Untitled project 1",
+        name_is_default: true,
+      })
+      h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
+      h.route("/api/v1/agent/sessions/", (request) =>
+        request.method === "POST"
+          ? {
+              id: SESSION_ID,
+              name: null,
+              model: "model-a",
+              project_id: NEW_ID,
+              live_message_id: null,
+              monitors: [],
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            }
+          : [],
+      )
+    })
+
+    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
+
+    // Hold the session create in flight, so the project-list refetch
+    // createProject's own invalidation triggers gets every chance to land —
+    // and flip total to one — while the send is still pending.
+    let releaseSession!: () => void
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve
+    })
+    const inner = globalThis.fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const request = typeof input === "string" ? new Request(input, init) : input
+        if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/agent/sessions/") {
+          await sessionGate
+        }
+        return inner(input, init)
+      }),
+    )
+
+    http.reply({
+      id: NEW_ID,
+      name: "Untitled project 1",
+      effective_role: "owner" as const,
+      instance_visible: false,
+      via_admin: false,
+      path_missing: false,
+      name_is_default: true,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    })
+
+    const { default: userEvent } = await import("@testing-library/user-event")
+    await userEvent.type(screen.getByRole("textbox"), "Let's get started")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    // The refetch lands — total flips to one — while the session create is
+    // still gated open: the moment the bug used to unmount the composer.
+    await waitFor(() =>
+      expect(
+        http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/"),
+      ).toHaveLength(2),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(
+      screen.getByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+    expect(location()).toBe("/")
+
+    releaseSession()
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(1)
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
+    ).toHaveLength(1)
+  })
 })
 
 /** A minimal project row, named for the switcher, list-endpoint shaped. */

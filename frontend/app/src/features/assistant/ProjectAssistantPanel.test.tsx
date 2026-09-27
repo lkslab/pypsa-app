@@ -13,10 +13,11 @@ import { AppShell } from "@/components/shell/AppShell"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { requestNewChat, useFirstChatHandoff, useNewChatIntent } from "./new-chat"
+import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
 vi.mock("sonner", () => ({

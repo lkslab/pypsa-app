@@ -27,15 +27,22 @@ interface DialogProps {
 /** A file or URL's stem — the last path segment with its final extension, if
  *  any, stripped — mirroring the backend's own `path.stem` naming for a
  *  single-file registration. `undefined` when nothing survives (e.g. a URL
- *  reduced to nothing but slashes). */
+ *  reduced to nothing but slashes, or one with an empty path). Parsed with
+ *  `URL` rather than a hand-rolled split, so a query string, fragment, or a
+ *  bare host never falls back into naming the project. */
 function pickedStem(source: { file: File } | { url: string }): string | undefined {
   const raw =
     "file" in source
       ? source.file.name
       : (() => {
-          const bare = source.url.split(/[?#]/)[0].replace(/\/+$/, "")
-          const idx = bare.lastIndexOf("/")
-          return idx === -1 ? bare : bare.slice(idx + 1)
+          try {
+            const segment = new URL(source.url).pathname.replace(/\/+$/, "").split("/").pop()
+            return segment ? decodeURIComponent(segment) : undefined
+          } catch {
+            // Not a parseable absolute URL (e.g. reduced to nothing but
+            // slashes) — no stem to name the project after.
+            return undefined
+          }
         })()
   if (!raw) return undefined
   const dot = raw.lastIndexOf(".")

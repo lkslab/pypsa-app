@@ -40,7 +40,7 @@ import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
 import { SubagentView } from "./SubagentView"
-import { useFirstChatHandoff, useNewChatIntent } from "./new-chat"
+import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
 import {
   projectFilterQ,
@@ -53,6 +53,7 @@ import { modelsPath } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 export default function ProjectAssistantPanel({

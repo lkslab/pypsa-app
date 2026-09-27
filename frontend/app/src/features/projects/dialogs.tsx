@@ -61,11 +61,20 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const registerProject = useRegisterProject()
   const registerNetwork = useRegisterNetwork()
   const busy = createProject.isPending || registerProject.isPending || registerNetwork.isPending
+  // A retry after a failed register (the dialog stays open, since `close`
+  // only fires on that call's own success) must not make a second project:
+  // once a picked file's own create succeeds, its id is kept here and reused
+  // rather than asking createProject again.
+  const createdProjectId = useRef<string | null>(null)
 
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
     if (pick.kind === "dir") {
       registerProject.mutate({ path: pick.path }, { onSuccess: close })
+      return
+    }
+    if (createdProjectId.current) {
+      registerNetwork.mutate({ path: pick.path, projectId: createdProjectId.current }, { onSuccess: close })
       return
     }
     // A picked file has no project of its own yet: create one named after its
@@ -74,8 +83,10 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
     createProject.mutate(
       { name: fileStem(pick.path) },
       {
-        onSuccess: (project) =>
-          registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close }),
+        onSuccess: (project) => {
+          createdProjectId.current = project.id
+          registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close })
+        },
       },
     )
   }

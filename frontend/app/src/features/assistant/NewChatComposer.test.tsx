@@ -240,4 +240,22 @@ describe("NewChatComposer with no project yet", () => {
     expect(onStarted).not.toHaveBeenCalled()
     expect(box).toHaveValue("Kept text")
   })
+
+  it("retries the session create after a failure without making a second project", async () => {
+    created.mockRejectedValueOnce(new Error("boom"))
+    const onStarted = vi.fn()
+    renderComposer({ onStarted })
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Kept text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(errored).toHaveBeenCalled())
+
+    // The retry reuses the project the first attempt already made.
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", "Kept text", NEW_PROJECT))
+    expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
+    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null)
+  })
 })

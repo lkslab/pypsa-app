@@ -10,6 +10,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
 import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -145,6 +146,10 @@ describe("EditProjectDialog", () => {
 
 const HOME = "/home/ada"
 
+// A create/register response routed with an explicit status regardless, since
+// the harness's own schema check on "/api/v1/projects/" would check the GET
+// (list) shape rather than this one — `satisfies` is what keeps this fixture
+// itself honest instead.
 const PROJECT = {
   id: PROJECT_ID,
   name: "wf",
@@ -156,7 +161,7 @@ const PROJECT = {
   name_is_default: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-}
+} satisfies components["schemas"]["ProjectResponse"]
 
 /** A local-mode app with a browsable home directory holding one checkout. */
 const localSetup = (): FetchStub => {
@@ -196,7 +201,7 @@ describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    http.route(`/api/v1/projects/register`, PROJECT, 201)
+    http.route(`/api/v1/projects/register`, PROJECT)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
@@ -210,6 +215,9 @@ describe("OpenLocalDialog", () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
+    // A minimal, schema-incomplete stub: kept on the explicit-status overload
+    // (skipping the check) rather than padding it out to a full NetworkResponse
+    // this test has no use for.
     http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
@@ -225,6 +233,35 @@ describe("OpenLocalDialog", () => {
     )
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
+  })
+
+  it("retries the register after a failure without making a second project", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
+    http.route("/api/v1/networks/register", { detail: "boom" }, 500)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    // The first register fails, so the dialog stays open rather than closing.
+    await waitFor(() => expect(registerNetworkPost(http)).toBeDefined())
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    // Retry: this time the register succeeds.
+    http.route("/api/v1/networks/register", { id: "n1" }, 201)
+    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(
+      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toHaveLength(1)
+    const registers = http.requests.filter(
+      (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
+    )
+    expect(registers).toHaveLength(2)
+    expect(registers[1]?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" })
   })
 
   it("closes via Cancel without registering anything", async () => {

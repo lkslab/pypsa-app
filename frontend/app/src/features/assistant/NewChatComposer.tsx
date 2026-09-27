@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { X } from "lucide-react"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
@@ -30,6 +30,10 @@ export function NewChatComposer({
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const createProject = useCreateProject()
+  // A retry after a failed session create must not make a second project:
+  // once the first send's own create succeeds, its id is kept here and
+  // reused rather than asking createProject again.
+  const createdProjectId = useRef<string | null>(null)
 
   // The id most recently dismissed by this composer instance. Comparing it
   // against the currently focused report (rather than clearing it on an
@@ -42,9 +46,12 @@ export function NewChatComposer({
 
   const submit = async (text: string) => {
     setSending(true)
-    let resolvedProjectId = projectId
+    let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
     try {
-      if (!resolvedProjectId) resolvedProjectId = (await createProject.mutateAsync({})).id
+      if (!resolvedProjectId) {
+        resolvedProjectId = (await createProject.mutateAsync({})).id
+        createdProjectId.current = resolvedProjectId
+      }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
       const session = boundReportId
         ? await createAgentSession(resolvedProjectId, model, boundReportId)
@@ -53,8 +60,9 @@ export function NewChatComposer({
       onStarted(session.id, text, resolvedProjectId)
     } catch (error) {
       // A failed project create is already reported by that mutation's own
-      // onError; resolvedProjectId only lands once that step has succeeded, so
-      // its presence here means the session create is what failed.
+      // onError; resolvedProjectId only lands once that step has succeeded (or
+      // a prior attempt's project is being reused), so its presence here means
+      // the session create is what failed.
       if (resolvedProjectId) showApiError(error)
       setSending(false)
     }
