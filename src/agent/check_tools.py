@@ -1,7 +1,7 @@
 """The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
 
 Thin wrapper over the artifacts/check back-channel. Visible only to an
-agent whose context-tree config names the "check" toolset (today just
+agent whose context-tree config names the `check` toolset (today just
 study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the same
 as the artifact and bundle tools. Returns a flat fix list built from both
 verdicts' FAIL findings, so there is one list to work down instead of two

@@ -1,4 +1,4 @@
-"""Tests for markdown subagents: the context tree's `mode: subagent` entries
+"""Tests for markdown subagents, the context tree's `mode: subagent` entries
 turned into `SubagentConfig`s and registered into `agent.subagents`' shared
 registry.
 
@@ -165,7 +165,7 @@ async def test_dispatch_posts_task_input_and_halts(
 
     from agent.tools import agent
 
-    # `helper` carries a workdir-read grant and a shell grant; the shell
+    # `helper` carries a workdir-read grant and a shell grant. The shell
     # grant needs both a project and an exec config to be satisfied, so both
     # are set here or the dispatcher tool would never be offered.
     request = _request()

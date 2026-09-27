@@ -6,7 +6,7 @@ reused by every figure that compares against it. `ensure_baseline` finds or
 dispatches it and returns immediately, `get_baseline` reads its current status
 without dispatching anything.
 
-Visible only to an agent whose context-tree config names the "baseline"
+Visible only to an agent whose context-tree config names the `baseline`
 toolset (today just study), gated through `tools.TOOLSETS`'s `_visible`
 filter alone, same as the artifact tools.
 """

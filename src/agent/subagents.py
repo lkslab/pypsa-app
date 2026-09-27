@@ -108,7 +108,7 @@ def grant_satisfied(grant: Grant, deps: TurnDeps) -> bool:
     """Whether `grant`'s capability is actually available this turn.
 
     A markdown subagent's visibility gate is the conjunction of this check
-    over its own grants: a knowledge grant needs `deps.knowledge`, the
+    over its own grants. A knowledge grant needs `deps.knowledge`, the
     workdir/artifacts/figures grants need `deps.project`, a shell grant needs
     both `deps.project` and `deps.exec_config`, and a dispatch grant is always
     satisfied since the dispatch toolset itself degrades to no peers rather
@@ -168,7 +168,7 @@ class SubagentConfig[InputT: BaseModel]:
 
 
 class TaskInput(BaseModel):
-    """The input model for a markdown subagent: one free-text task."""
+    """The input model for a markdown subagent, one free-text task."""
 
     task: str
 

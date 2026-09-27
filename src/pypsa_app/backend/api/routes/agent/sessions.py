@@ -91,9 +91,12 @@ def _validated_model(db: Session, model: str | None) -> str | None:
 
 
 def _session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
-    """One session's full response: the ORM fields plus what only the route
-    knows -- its currently armed/pending monitors, its live message if any,
-    and the primary agents the caller may switch it to."""
+    """One session's full response.
+
+    Adds to the ORM fields what only the route knows, its currently
+    armed/pending monitors, its live message if any, and the primary
+    agents the caller may switch it to.
+    """
     response = AgentSessionResponse.model_validate(session)
     response.monitors = active_monitors(db, [session.id]).get(session.id, [])
     response.live_message_id = live_message_ids(db, [session.id]).get(session.id)

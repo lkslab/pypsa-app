@@ -1,6 +1,6 @@
-"""activate_agent: the back-channel tool the model calls after the user
-confirms they want a different agent. No prepare gate beyond the always-on
-core toolset, since the whole point is moving a session into one.
+"""Tests for activate_agent, the back-channel tool the model calls after the
+user confirms they want a different agent. No prepare gate beyond the
+always-on core toolset, since the whole point is moving a session into one.
 """
 
 import json

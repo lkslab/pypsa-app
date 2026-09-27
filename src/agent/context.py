@@ -1,11 +1,11 @@
 """Loader for the assistant's context tree, the markdown source of every
 instruction the model reads.
 
-The tree lives under `src/agent/context/`, shipped as package data: a root
+The tree lives under `src/agent/context/`, shipped as package data. It has a root
 `SYSTEM.md`, agent configs under `agents/*.md` (each frontmatter plus body),
 skill capabilities under `skills/<name>/SKILL.md`, and composable text
 fragments under `fragments/*.md`. `load_tree` parses and validates a tree
-directory into a `ContextTree`; `TREE` is the packaged tree, loaded eagerly
+directory into a `ContextTree`. `TREE` is the packaged tree, loaded eagerly
 so a malformed tree fails at import time rather than at first use. Tests
 point `load_tree` at fixture trees instead, so the validation rules below
 are exercised without touching the packaged content.
@@ -18,7 +18,7 @@ list is empty and `tools.py`'s agent carries no `load_capability` tool.
 
 Frontmatter is the YAML block between a file's first two `---` lines,
 validated against a strict (`extra="forbid"`) schema before anything else
-runs; a file that fails validation raises `ContextError` naming the file and
+runs. A file that fails validation raises `ContextError` naming the file and
 the rule it broke.
 
 `subagent_configs` turns every `mode: subagent` entry in a tree into a
@@ -60,7 +60,7 @@ from agent.subagents import (
 CONTEXT_ROOT = Path(__file__).parent / "context"
 
 # pydantic-ai's own reserved tool name for loading a deferred capability
-# (`pydantic_ai._deferred_capabilities`); a skill cannot be named this.
+# (`pydantic_ai._deferred_capabilities`). A skill cannot be named this.
 LOAD_TOOL_NAME = "load_capability"
 
 TOOLSET_NAMES: frozenset[str] = frozenset(
@@ -111,7 +111,7 @@ class ContextError(Exception):
 
 
 class AgentSpec(BaseModel, frozen=True):
-    """One parsed `agents/*.md` file: a primary agent or a subagent config."""
+    """One parsed `agents/*.md` file, a primary agent or a subagent config."""
 
     name: str
     description: str
@@ -169,7 +169,7 @@ class ContextTree:
         """The full instruction text for `agent`.
 
         A primary agent's prompt is the root system prose plus its own body,
-        joined by a single blank line; an empty body (a legitimate primary
+        joined by a single blank line. An empty body (a legitimate primary
         shape, e.g. the default consultant, whose whole prose lives in
         SYSTEM.md) collapses to the system prose alone rather than leaving a
         dangling join. A subagent's prompt is its body alone, since it never
@@ -255,7 +255,7 @@ def _parse_grants(mapping: dict[str, dict[str, Any]], path: Path) -> tuple[Grant
     Each grant's kwargs are validated through a pydantic `TypeAdapter` over
     its dataclass, so a wrong-typed value (a string for `prefixes`, an int
     for a str field) fails to load instead of building a grant that
-    misbehaves later. A `prefixes` kwarg arrives as a YAML list; the
+    misbehaves later. A `prefixes` kwarg arrives as a YAML list, and the
     adapter converts it to the tuple the grant dataclasses require.
     """
     grants: list[Grant] = []
@@ -398,7 +398,7 @@ def _load_fragments(fragments_dir: Path) -> dict[str, str]:
 def load_tree(root: Path) -> ContextTree:
     """Parse and validate the context tree rooted at `root`.
 
-    Raises `ContextError` on the first rule the tree breaks; see this
+    Raises `ContextError` on the first rule the tree breaks. See this
     module's docstring and the individual helpers for the rules checked.
     """
     system_path = root / "SYSTEM.md"
@@ -496,7 +496,7 @@ def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
 
     A skill's name is both its `Capability.id` (the key `load_capability` takes)
     and, since `load_tree` already requires directory names to be unique, a
-    stable one across a run. `description` feeds the model-facing catalog;
+    stable one across a run. `description` feeds the model-facing catalog, and
     `instructions` is the skill's body, withheld until the model loads it.
     """
     return [

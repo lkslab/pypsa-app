@@ -7,18 +7,18 @@ list_workflow_configs are the exceptions, since they only call the app's own
 back channel, not unsandboxed exec, so they are hidden only for lack of a
 project.
 
-`TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object; `_visible`
+`TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
 is the one gate every toolset is wrapped in, folding the halt check and the
 active agent's own tool list into a single filter, so a toolset's tools show
 up only for an agent whose context-tree config names it. Instructions are
 composed from the packaged context tree (`agent.context.TREE`) instead of a
-Python string constant: `agent_instructions` renders the active agent's root
+Python string constant. `agent_instructions` renders the active agent's root
 prose plus body and the list of agents the user can switch to,
 `project_instructions` and `monitor_notice` render the tree's fragments
 around the values only code has (paths, workflow urls, monitor state). The
 tree's skills reach the model as pydantic-ai deferred capabilities
 (`agent.context.skill_capabilities`), so a skill's body arrives only once the
-model calls `load_capability`; the packaged tree ships no skill, so that list
+model calls `load_capability`. The packaged tree ships no skill, so that list
 is empty and no `load_capability` tool appears here.
 """
 
@@ -728,7 +728,7 @@ async def save_report(
 
 @core_toolset.tool
 async def activate_agent(ctx: RunContext[TurnDeps], agent: str) -> dict[str, Any]:
-    """Turn on a different agent (e.g. "study") for the rest of the session.
+    """Turn on a different agent (e.g. `study`) for the rest of the session.
 
     Call this ONLY after the user has confirmed they want the guided study,
     never on your own initiative from a suggestion you made in prose. It

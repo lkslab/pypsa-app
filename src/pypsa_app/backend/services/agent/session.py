@@ -41,7 +41,7 @@ TITLE_MAX_LENGTH = 80
 
 
 class UnknownAgentError(DomainError):
-    """Refused: activation named an agent the app does not know."""
+    """Refused, activation named an agent the app does not know."""
 
     status_code = 422
 

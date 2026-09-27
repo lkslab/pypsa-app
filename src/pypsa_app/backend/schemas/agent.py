@@ -246,7 +246,7 @@ class AgentSessionResponse(BaseModel):
     # the immediate ``TurnStartedResponse.message_id`` from its own post --
     # the messages list itself is history only.
     live_message_id: UUID | None = None
-    # Set by the route, not the ORM: every primary agent the caller may
+    # Set by the route, not the ORM, every primary agent the caller may
     # switch this session to, from ``contract.agent_options()``.
     agent_options: list[AgentOptionResponse] = Field(default_factory=list)
 

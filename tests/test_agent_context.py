@@ -1,4 +1,4 @@
-"""Tests for the context tree loader: fixture trees and the packaged tree."""
+"""Tests for the context tree loader, over fixture trees and the packaged tree."""
 
 from pathlib import Path
 

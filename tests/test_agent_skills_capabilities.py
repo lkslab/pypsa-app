@@ -1,20 +1,21 @@
 """Tests for exposing a context tree's skills as pydantic-ai deferred capabilities.
 
 `skill_capabilities` (in `agent.context`) turns each `SkillSpec` into a
-`Capability(defer_loading=True)`; a throwaway agent built the same way
+`Capability(defer_loading=True)`. A throwaway agent built the same way
 `tools.py` builds its own, over `tests/fixtures/context/valid` (one skill,
 `demo`), is driven by `FunctionModel` to exercise the framework's real
 runtime behavior instead of assuming a shape for it.
 
-pydantic-ai's own behavior, verified here rather than assumed: a deferred
+pydantic-ai's own behavior, verified here rather than assumed. A deferred
 capability's `instructions=` text never joins the agent's persistent system
 prompt (`CombinedCapability.get_instructions` skips every `defer_loading`
 capability unconditionally, by design, to keep the catalog's prompt-cache
 prefix stable). It reaches the model exactly once, embedded in the
 `load_capability` tool's own return value, which then rides in message
-history like any other tool result. "Starts loaded" from history is
+history like any other tool result. That it starts loaded from history is
 observable because a second `load_capability("demo")` call is bounced with
-an "already available" `ModelRetry` instead of returning the body again.
+a `ModelRetry` carrying `already available` instead of returning the body
+again.
 """
 
 from pathlib import Path
@@ -94,8 +95,8 @@ async def test_loading_demo_returns_its_body_as_the_tool_return() -> None:
 
 async def test_second_run_over_the_load_history_starts_loaded() -> None:
     """A second run whose `message_history` carries the load call/return pair
-    starts with `demo` already loaded: a model that (redundantly) calls
-    `load_capability("demo")` again gets bounced with an "already available"
+    starts with `demo` already loaded. A model that (redundantly) calls
+    `load_capability("demo")` again gets bounced with an `already available`
     retry rather than the body a second time, since the framework reconstructs
     loaded-capability state from that pair in history rather than from any
     app-tracked flag.
@@ -150,10 +151,9 @@ async def test_packaged_agent_exposes_no_load_capability_tool() -> None:
     async with httpx.AsyncClient() as client:
         deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=client)
         with packaged_agent.override(model=FunctionModel(call_model)):
-            # infer_name=False: this module-level agent has no explicit `name`, so
-            # pydantic-ai would otherwise cache "packaged_agent" (this frame's local
-            # variable) onto the shared singleton, permanently renaming its
-            # `invoke_agent` span for every other test in the session.
+            # infer_name=False, or pydantic-ai caches this frame's local variable
+            # name onto the shared singleton, renaming its `invoke_agent` span
+            # for every other test in the session.
             await packaged_agent.run("hi", deps=deps, infer_name=False)
 
     assert captured, "the model was never called"

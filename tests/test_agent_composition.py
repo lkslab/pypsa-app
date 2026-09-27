@@ -207,7 +207,7 @@ async def test_study_body_precedes_the_project_block_in_a_real_turn(
 
 
 async def test_consultant_golden_switch_list_has_one_blank_line() -> None:
-    """Golden text over a real turn: the default consultant carries an empty
+    """Golden text over a real turn. The default consultant carries an empty
     body (its whole prose lives in SYSTEM.md), so `ContextTree.prompt` must
     collapse to the system prose alone rather than leave a stray blank line
     before the switch list.
@@ -243,7 +243,7 @@ async def test_consultant_golden_switch_list_has_one_blank_line() -> None:
 async def test_study_golden_exec_figure_join_has_one_blank_line(
     project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    """Golden text over a real turn: the exec-workflow fragment and the
+    """Golden text over a real turn. The exec-workflow fragment and the
     figure-guide fragment must read as two paragraphs, not one paragraph
     running the two together.
     """
