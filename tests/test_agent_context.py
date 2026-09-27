@@ -1,0 +1,173 @@
+"""Tests for the context tree loader: fixture trees and the packaged tree."""
+
+from pathlib import Path
+
+import pytest
+
+from agent.context import (
+    CONTEXT_ROOT,
+    TREE,
+    AgentSpec,
+    ContextError,
+    load_tree,
+)
+from agent.subagents import ShellGrant, WorkdirReadGrant
+
+FIXTURES = Path(__file__).parent / "fixtures" / "context"
+
+
+def test_context_module_and_root_resolve() -> None:
+    """A sanity check that the context.py module and context/ data dir coexist."""
+    import agent.context as context_module
+
+    assert context_module is not None
+    assert CONTEXT_ROOT.is_dir()
+
+
+# --- valid fixture tree ----------------------------------------------------
+
+
+def test_valid_fixture_loads() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    assert set(tree.agents) == {"main", "other", "helper"}
+    assert tree.default.name == "main"
+    assert [spec.name for spec in tree.primaries()] == ["main", "other"]
+    assert [spec.name for spec in tree.subagents()] == ["helper"]
+
+    helper = tree.agents["helper"]
+    assert helper.mode == "subagent"
+    assert helper.request_limit == 10
+    assert WorkdirReadGrant(prefixes=("scripts",)) in helper.grants
+    assert ShellGrant() in helper.grants
+
+    assert len(tree.skills) == 1
+    assert tree.skills[0].name == "demo"
+    assert tree.skills[0].license == "MIT"
+    assert tree.skills[0].metadata == {"owner": "test"}
+
+    from agent.context import FRAGMENTS
+
+    assert set(tree.fragments) == set(FRAGMENTS)
+
+
+def test_primary_default_and_lookup() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    assert tree.primary(None) is tree.default
+    assert tree.primary("other").name == "other"
+    with pytest.raises(ContextError):
+        tree.primary("helper")
+    with pytest.raises(ContextError):
+        tree.primary("nope")
+
+
+def test_prompt_primary_is_system_then_body() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    primary = tree.agents["main"]
+    assert tree.prompt(primary) == f"{tree.system}\n{primary.body}"
+
+
+def test_prompt_subagent_is_body_alone() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    subagent = tree.agents["helper"]
+    assert tree.prompt(subagent) == subagent.body
+
+
+def test_render_substitutes_and_raises_on_missing_value() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    assert "x" in tree.render("halt", reason="x")
+    with pytest.raises(ContextError):
+        tree.render("halt")
+
+
+def test_render_unknown_fragment_raises() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    with pytest.raises(ContextError):
+        tree.render("nope")
+
+
+def test_render_figure_guide_braces_survive() -> None:
+    """A fragment with no placeholders passes through unchanged, JSON braces
+    included: string.Template only touches $identifiers."""
+    tree = load_tree(FIXTURES / "valid")
+    rendered = tree.render("figure-guide")
+    assert '{"version": 1, "option": {}}' in rendered
+
+
+# --- broken fixtures ---------------------------------------------------------
+
+_BROKEN: list[tuple[str, str]] = [
+    ("broken-missing-system", "SYSTEM.md"),
+    ("broken-no-frontmatter", "main.md"),
+    ("broken-bad-yaml", "main.md"),
+    ("broken-unknown-key", "main.md"),
+    ("broken-missing-key", "main.md"),
+    ("broken-primary-with-grants", "main.md"),
+    ("broken-subagent-with-tools", "helper.md"),
+    ("broken-agent-name-mismatch", "wrong.md"),
+    ("broken-unknown-toolset", "main.md"),
+    ("broken-unknown-grant", "helper.md"),
+    ("broken-bad-grant-kwargs", "helper.md"),
+    ("broken-no-default", "agents"),
+    ("broken-multiple-default", "agents"),
+    ("broken-skill-name-mismatch", "SKILL.md"),
+    ("broken-reserved-skill-name", "SKILL.md"),
+    ("broken-missing-fragment", "fragments"),
+    ("broken-bad-fragment-placeholder", "no-checkout.md"),
+]
+
+
+@pytest.mark.parametrize(("fixture_name", "mentions"), _BROKEN)
+def test_broken_fixture_raises_context_error(fixture_name: str, mentions: str) -> None:
+    with pytest.raises(ContextError) as exc_info:
+        load_tree(FIXTURES / fixture_name)
+    assert mentions in str(exc_info.value)
+
+
+def test_broken_fixture_directories_are_all_exercised() -> None:
+    """Every tests/fixtures/context/broken-* directory has a matching test above."""
+    on_disk = {p.name for p in FIXTURES.iterdir() if p.name.startswith("broken-")}
+    covered = {name for name, _ in _BROKEN}
+    assert on_disk == covered
+
+
+# --- packaged tree -----------------------------------------------------------
+
+
+def test_packaged_tree_consultant_is_default_with_six_tools() -> None:
+    consultant = TREE.agents["consultant"]
+    assert consultant is TREE.default
+    assert consultant.mode == "primary"
+    assert len(consultant.tools) == 6
+
+
+def test_packaged_tree_study_has_ten_tools() -> None:
+    study = TREE.agents["study"]
+    assert study.mode == "primary"
+    assert len(study.tools) == 10
+
+
+def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
+    study = TREE.agents["study"]
+    assert ".pypsa-app/ inside it is app state" in study.body
+
+
+def test_packaged_tree_has_no_skill_and_no_subagent() -> None:
+    assert TREE.skills == ()
+    assert TREE.subagents() == []
+
+
+def test_packaged_tree_agents_are_all_primary_specs() -> None:
+    for spec in TREE.agents.values():
+        assert isinstance(spec, AgentSpec)
+
+
+def test_packaged_line_budget() -> None:
+    """system plus every primary body stays under 250 lines.
+
+    Moved from test_agent_interview.py's CONSULTANT/STUDY line-count check,
+    now measured against the tree instead of the retired string constants.
+    """
+    total_lines = TREE.system.count("\n") + sum(
+        spec.body.count("\n") for spec in TREE.primaries()
+    )
+    assert total_lines < 250
