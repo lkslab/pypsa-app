@@ -11,7 +11,7 @@
  * on screen. Authenticated by the `setup` project's storageState, which the
  * `chromium` project applies by default, so there is no sign-in step.
  */
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Locator, type Page, test } from "@playwright/test"
 
 /** The fixture workflow's happy-path config. `config/fail.yaml` is the other one. */
 const CONFIGFILE = "config/config.yaml"
@@ -31,10 +31,13 @@ const RUN_TIMEOUT_MS = 10 * 60_000
 /** How long the workflow clone (a small fixture, no solve) gets to land. */
 const WORKFLOW_TIMEOUT_MS = 2 * 60_000
 
-/** Every label `RUN_STATUS_LABEL` can put in the badge (features/runs/status.tsx). */
-const RUN_STATUS = /^(Queued|Preparing|Running|Completed|Failed|Error|Cancelled)$/
+/**
+ * Every label `RUN_STATUS_LABEL` can put on the strip tab's status glyph
+ * (components/shell/TabStrip.tsx), optionally followed by `: <status reason>`.
+ */
+const RUN_STATUS = /^(Queued|Preparing|Running|Completed|Failed|Error|Cancelled)(: .*)?$/
 
-/** How often the badge is re-read while the run works. */
+/** How often the glyph is re-read while the run works. */
 const POLL_INTERVAL_MS = 2_000
 
 // The workflow clone and then the run both dwarf the 60s default from
@@ -108,6 +111,27 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
   return { projectId: projectId!, runId }
 }
 
+/**
+ * The active strip tab's status glyph (RunStatusDot), the run pane's only
+ * status indicator. Scoped to the tab strip: the sidebar explorer lists the
+ * same run with its own glyph.
+ */
+function runStatusGlyph(page: Page): Locator {
+  return page
+    .locator('[data-tabstrip] [role="tab"][aria-selected="true"] svg[role="img"]')
+    .and(page.getByRole("img", { name: RUN_STATUS }))
+}
+
+/**
+ * The glyph's status label, its status reason stripped. A read that throws (the
+ * glyph detached mid-render) returns "" so the poll keeps going, as
+ * `toHaveText` would.
+ */
+async function readStatus(status: Locator): Promise<string> {
+  const label = await status.getAttribute("aria-label", { timeout: POLL_INTERVAL_MS }).catch(() => null)
+  return (label ?? "").split(":")[0].trim()
+}
+
 test("a run launched from a new project reaches completed", async ({ page }) => {
   const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
@@ -117,18 +141,10 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
 
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
 
-  // A live run opens on Logs. Overview is the section that stays quiet, which
-  // keeps the status badge below the only thing on screen reading as a status.
+  // A live run opens on Logs, the finished one on Overview.
   await page.getByRole("tab", { name: "Overview" }).click()
 
-  // The routed page, not the whole shell. The app nests a <main> for the routed
-  // outlet (components/shell/AppShell.tsx) inside the sidebar's own
-  // (components/ui/sidebar.tsx), and the inner one is the run's page.
-  const runPage = page.getByRole("main").last()
-  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
-  // an SVG <title> with the same label, so a bare getByText would match two nodes.
-  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
-
+  const status = runStatusGlyph(page)
   await expect(status).toBeVisible()
 
   // Polled rather than `toHaveText(..., { timeout: RUN_TIMEOUT_MS })`, which
@@ -139,10 +155,8 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await expect
     .poll(
       async () => {
-        // Only a terminal label may abort the poll via `.catch`. A read that throws
-        // (the badge detached mid-render, or the regex transiently matching two
-        // nodes while React swaps it) means keep polling, as `toHaveText` would.
-        const label = (await status.innerText().catch(() => "")).trim()
+        // Only a terminal label may abort the poll.
+        const label = await readStatus(status)
         if (terminalFailures.includes(label)) throw new Error(`the run ended ${label}, not Completed`)
         return label
       },
@@ -157,10 +171,11 @@ test("a failing run names the failing rule on the Overview", async ({ page }) =>
   await page.goto(`/projects/${projectId}/runs/${runId}`)
   await page.getByRole("tab", { name: "Overview" }).click()
 
+  // The routed page, not the whole shell. The app nests a <main> for the routed
+  // outlet (components/shell/AppShell.tsx) inside the sidebar's own
+  // (components/ui/sidebar.tsx), and the inner one is the run's page.
   const runPage = page.getByRole("main").last()
-  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
-  // an SVG <title> with the same label, so a bare getByText would match two nodes.
-  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
+  const status = runStatusGlyph(page)
 
   await expect(status).toBeVisible()
 
@@ -170,7 +185,7 @@ test("a failing run names the failing rule on the Overview", async ({ page }) =>
   await expect
     .poll(
       async () => {
-        const label = (await status.innerText().catch(() => "")).trim()
+        const label = await readStatus(status)
         if (wrongTerminals.includes(label)) throw new Error(`the run ended ${label}, not Failed`)
         return label
       },
