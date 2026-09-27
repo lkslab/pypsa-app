@@ -775,8 +775,8 @@ class MicroVMExecutor:
                     extra={"vm": vm_name},
                 )
                 msg = (
-                    f"The write to {path!r} was refused inside the VM; "
-                    "the path is read-only there. Pick a visible path "
+                    f"The write to {path!r} was refused inside the VM. "
+                    "If the path is read-only there, pick a visible path "
                     "inside the project directory."
                 )
                 raise WriteRefusedError(msg) from None

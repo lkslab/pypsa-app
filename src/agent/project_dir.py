@@ -99,12 +99,13 @@ def open_verified(resolved: Path) -> BinaryIO:
     """Open an already-resolved path for reading, so a symlink swapped in
     after the path check is refused instead of followed.
 
-    lstat first (a swap that already happened shows up as a non-regular
-    file), open with `O_NOFOLLOW` (a swap landing between the lstat and the
-    open fails with ELOOP), then confirm via fstat that the opened file is
-    the very inode the lstat saw (an intermediate directory swapped for a
-    symlink changes the resolved identity even though the final component
-    opens fine).
+    lstat first (a final-component swap that already happened shows up as a
+    non-regular file), open with `O_NOFOLLOW` (a swap landing between the
+    lstat and the open fails with ELOOP), then confirm via fstat that the
+    opened file is the very inode the lstat saw, which also catches an
+    intermediate directory swapped for a symlink in that same window. A swap
+    that fully lands before the lstat is out of this helper's reach and is
+    the caller's resolve-time check's job.
     """
     st = resolved.lstat()
     if not stat.S_ISREG(st.st_mode):
