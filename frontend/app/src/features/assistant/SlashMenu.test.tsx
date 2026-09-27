@@ -1,9 +1,11 @@
 /**
  * The composer's `/`-triggered command menu, exercised through ChatPane, the
- * only place it is wired up. Typing `/study` opens it, selecting the entry
- * calls the deterministic activation endpoint and clears the composer, an
- * already-active skill shows disabled, Escape closes it, and any other text
- * shows no menu at all.
+ * only place it is wired up. The session's `agent_options` are the switches
+ * the server's table allows from its current agent: Bob's session offers
+ * `/study` and `/playground`, the playground's `/study` and `/bob`, the
+ * study none. Typing `/study` opens the menu, selecting the entry calls the
+ * deterministic activation endpoint and clears the composer, Escape closes
+ * it, and any other text shows no menu at all.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -38,8 +40,13 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
-const ACTIVATE_PATH = "/api/v1/agent/sessions/s1/skill"
+const ACTIVATE_PATH = "/api/v1/agent/sessions/s1/activate-agent"
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+
+const STUDY = { name: "study", description: "a structured interview", default: false }
+const PLAYGROUND = { name: "playground", description: "concepts on toy models", default: false }
+const BOB = { name: "bob", description: "the main agent", default: true }
+const AGENT_OPTIONS: AgentSession["agent_options"] = [STUDY, PLAYGROUND]
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   id: "s1",
@@ -48,9 +55,10 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
-  skill_options: ["study", "playground"],
   monitors: [],
   live_message_id: null,
+  active_agent: null,
+  agent_options: AGENT_OPTIONS,
   ...over,
 })
 
@@ -60,7 +68,7 @@ const setup = (sessionOverrides: Partial<AgentSession> = {}) => {
   http.route("/api/v1/agent/sessions/s1", session(sessionOverrides), 200)
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/agent/sessions/s1/messages", [], 200)
-  http.route(ACTIVATE_PATH, session({ ...sessionOverrides, active_skill: "study" }))
+  http.route(ACTIVATE_PATH, session({ ...sessionOverrides, active_agent: "study" }))
 
   const client = testQueryClient()
   const Wrapper = wrapper(client)
@@ -84,6 +92,15 @@ describe("SlashMenu", () => {
     expect(screen.getByRole("option", { name: /\/study/ })).toBeTruthy()
   })
 
+  it("lists /study from the stubbed options when typing /stu", async () => {
+    setup()
+    await userEvent.type(await composer(), "/stu")
+
+    expect(await screen.findByRole("listbox", { name: "Slash commands" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: /\/study/ })).toBeTruthy()
+    expect(screen.queryByRole("option", { name: /\/playground/ })).toBeNull()
+  })
+
   it("shows no menu when the text does not start with /", async () => {
     setup()
     await userEvent.type(await composer(), "hello")
@@ -103,13 +120,13 @@ describe("SlashMenu", () => {
       ),
     )
     const activation = http.requests.find((r) => r.path === ACTIVATE_PATH)
-    expect(activation?.body).toEqual({ skill: "study" })
+    expect(activation?.body).toEqual({ agent: "study" })
     await waitFor(() => expect(box).toHaveValue(""))
   })
 
   it("keeps the composer text when activation fails", async () => {
     setup()
-    http.route(ACTIVATE_PATH, { detail: "Unknown skill" }, 422)
+    http.route(ACTIVATE_PATH, { detail: "Unknown agent" }, 422)
     const box = await composer()
     await userEvent.type(box, "/study")
     await userEvent.click(screen.getByRole("option", { name: /\/study/ }))
@@ -123,45 +140,27 @@ describe("SlashMenu", () => {
     expect(box).toHaveValue("/study")
   })
 
-  it("shows an already-active study as active and disabled, and does not re-activate it", async () => {
-    setup({ active_skill: "study", skill_options: [] })
+  it("offers no command once the study is on, since the study has no exit", async () => {
+    setup({ active_agent: "study", agent_options: [] })
     await userEvent.type(await composer(), "/study")
 
-    const option = await screen.findByRole("option", { name: /\/study/ })
-    expect(option).toHaveAttribute("aria-disabled", "true")
-    expect(option).toBeDisabled()
-
-    await userEvent.click(option)
+    expect(screen.queryByRole("listbox")).toBeNull()
     expect(http.requests.some((r) => r.path === ACTIVATE_PATH)).toBe(false)
   })
 
-  it("lists /playground and /analyse beside /study, /analyse disabled until the playground is on", async () => {
-    setup()
+  it("from the playground /bob switches back to the main agent", async () => {
+    setup({ active_agent: "playground", agent_options: [STUDY, BOB] })
     await userEvent.type(await composer(), "/")
 
-    await screen.findByRole("listbox", { name: "Slash commands" })
-    expect(screen.getByRole("option", { name: /\/playground/ })).not.toBeDisabled()
-    const analyse = screen.getByRole("option", { name: /\/analyse/ })
-    expect(analyse).toBeDisabled()
-
-    await userEvent.click(analyse)
-    expect(http.requests.some((r) => r.path === ACTIVATE_PATH)).toBe(false)
-  })
-
-  it("selecting /analyse in the playground posts a null skill", async () => {
-    setup({ active_skill: "playground", skill_options: ["study", null] })
-    // The placeholder follows the session once it has loaded.
-    const box = await screen.findByPlaceholderText("Ask about a concept…")
-    await userEvent.type(box, "/ana")
-    await userEvent.click(await screen.findByRole("option", { name: /\/analyse/ }))
-
+    expect(await screen.findByRole("option", { name: /\/study/ })).not.toBeDisabled()
+    await userEvent.click(screen.getByRole("option", { name: /\/bob/ }))
     await waitFor(() =>
       expect(http.requests.some((r) => r.method === "POST" && r.path === ACTIVATE_PATH)).toBe(
         true,
       ),
     )
-    expect(http.requests.find((r) => r.path === ACTIVATE_PATH)?.body).toEqual({ skill: null })
-    expect(screen.queryByRole("option", { name: /\/playground/ })).toBeNull()
+    const activation = http.requests.find((r) => r.path === ACTIVATE_PATH)
+    expect(activation?.body).toEqual({ agent: "bob" })
   })
 
   it("selects the highlighted entry on ArrowDown+Enter without submitting the composer", async () => {

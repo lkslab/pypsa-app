@@ -105,7 +105,7 @@ def _study_session(
     `stage`; the network there is the importable sample, since the promotion
     writes a record of it."""
     user, project, session = _system_session(db, tmp_path)
-    session.active_skill = "study"
+    session.active_agent = "study"
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
@@ -141,7 +141,7 @@ def test_a_passed_submission_promotes_its_solved_network_and_ends_the_study(
     assert network.project_id == project.id
     assert networks[0].source_path == SOLVED
     db.refresh(session)
-    assert session.active_skill is None
+    assert session.active_agent is None
 
 
 @pytest.mark.usefixtures("clean_asserts")
@@ -162,7 +162,7 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     assert len(calls) == 1
-    assert calls[0].active_skill is None
+    assert calls[0].active_agent is None
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
     assert "Bundle verdict: pass" in prompt_text
@@ -192,7 +192,7 @@ def test_a_pass_on_a_prepared_network_only_keeps_the_study_open(
     assert line == UNSOLVED_LINE.format(names="study")
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -212,7 +212,7 @@ def test_a_failed_run_hands_nothing_over(
     assert complete_study(db, run, settled) is None
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -235,7 +235,7 @@ def test_a_failed_promotion_keeps_the_study_active(
     assert line == PROMOTE_FAILED_LINE.format(path=SOLVED)
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -245,7 +245,7 @@ def test_a_session_outside_the_study_hands_nothing_over(
     _user, _project, session, run = _study_session(
         db, tmp_path, nc_file, stage="solved", path=SOLVED
     )
-    session.active_skill = None
+    session.active_agent = None
     db.commit()
 
     settled = settle_bundle_run(db, run)
@@ -264,4 +264,4 @@ def test_a_settlement_that_never_resolved_hands_nothing_over(
 
     assert complete_study(db, run, SettledBundleRun("infra", None)) is None
     db.refresh(session)
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"

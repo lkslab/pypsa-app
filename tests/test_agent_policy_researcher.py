@@ -320,6 +320,6 @@ def test_the_researcher_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["policy_researcher"]
 
     assert spec.agent is policy_agent
-    assert spec.source == "src/agent/policy_researcher.py"
+    assert spec.source == "src/agent/context/agents/policy_researcher.md"
     assert "directly relevant" in spec.instructions
     assert "background" in spec.instructions

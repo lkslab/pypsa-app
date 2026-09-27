@@ -34,7 +34,12 @@ def project(tmp_path: Path) -> ProjectDirInfo:
 async def deps(project: ProjectDirInfo):
     async with httpx.AsyncClient() as http:
         yield TurnDeps(
-            app_base_url="http://app:8000", turn_token="tok", http=http, project=project
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            # The consultant's turn: the plot tools are the study's.
+            active_agent="study",
+            project=project,
         )
 
 

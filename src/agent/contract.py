@@ -13,26 +13,34 @@ from __future__ import annotations
 
 from agent.inventory import ToolSpec
 from agent.schemas import TurnRequest
-from agent.skills import (
-    PLAYGROUND_SKILL,
-    STUDY_SKILL,
-    is_known_skill,
-    is_transition,
-    skill_targets,
-)
 from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
 from agent.study_types import is_known_study_type
 from agent.subagents import DEPTH_CAP
+from agent.switching import (
+    DEFAULT_AGENT,
+    PLAYGROUND_AGENT,
+    STUDY_AGENT,
+    AgentOption,
+    agent_options,
+    agent_targets,
+    is_known_agent,
+    is_switch,
+    stored_agent,
+)
 
 __all__ = [
+    "DEFAULT_AGENT",
     "DEPTH_CAP",
-    "PLAYGROUND_SKILL",
+    "PLAYGROUND_AGENT",
     "PLAYGROUND_TILE",
-    "STUDY_SKILL",
+    "STUDY_AGENT",
+    "AgentOption",
     "ToolSpec",
     "TurnRequest",
-    "is_known_skill",
+    "agent_options",
+    "agent_targets",
+    "is_known_agent",
     "is_known_study_type",
-    "is_transition",
-    "skill_targets",
+    "is_switch",
+    "stored_agent",
 ]

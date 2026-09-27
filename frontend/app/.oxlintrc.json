@@ -91,6 +91,15 @@
       }
     },
     {
+      // slashCommandsFor and matchSlashCommands are pure helpers ChatPane and
+      // this file's own tests both need, kept beside the SlashMenu component
+      // they exist for rather than split into a helper-only file.
+      "files": ["src/features/assistant/SlashMenu.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
       // no-restricted-imports also flags the dynamic import() calls these files use to lazy-load feature code for code-splitting.
       "files": [
         "src/App.tsx",

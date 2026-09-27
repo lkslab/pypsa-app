@@ -146,6 +146,8 @@ async def deps():
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
+            # The consultant's turn: compile_bundle is the study's.
+            active_agent="study",
             project=ProjectDirInfo(
                 project_id=PROJECT_ID,
                 workdir=f"/nonexistent/projects/{PROJECT_ID}",
@@ -649,7 +651,7 @@ def test_the_runner_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["runner"]
 
     assert spec.agent is runner_agent
-    assert spec.source == "src/agent/runner.py"
+    assert spec.source == "src/agent/context/agents/runner.md"
     assert "run-key-reserved" in spec.instructions
     assert "preview_submission" in spec.instructions
     assert "Never write run.*" in RUNNER_INSTRUCTIONS

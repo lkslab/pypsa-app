@@ -459,7 +459,7 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
 
     assert spec.agent is network_agent
     assert spec.instructions == NETWORK_INSTRUCTIONS
-    assert spec.source == "src/agent/network_analyst.py"
+    assert spec.source == "src/agent/context/agents/network_analyst.md"
     assert (
         list(SUBAGENTS).index("network_analyst")
         == list(SUBAGENTS).index("results_analyst") + 1

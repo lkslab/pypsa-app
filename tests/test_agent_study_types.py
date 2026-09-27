@@ -3,15 +3,14 @@
 import httpx
 
 from agent.deps import TurnDeps
+from agent.prompt import instruction_blocks
 from agent.study_types import (
     IMPORT_NETWORK,
     PLAYGROUND,
     STUDY_TYPES,
     is_known_study_type,
-    study_type_instructions,
     study_type_text,
 )
-from tests.helpers.agent import run_context
 
 TILE_ORDER = [
     "capacity-expansion",
@@ -76,7 +75,7 @@ def test_study_type_text_of_none_or_unknown_is_empty() -> None:
     assert study_type_text("nope") == ""
 
 
-def test_the_hook_reads_the_turns_study_type() -> None:
+def test_the_turn_carries_the_tile_it_was_opened_from() -> None:
     deps = TurnDeps(
         app_base_url="http://app:8000",
         turn_token="tok",
@@ -84,8 +83,6 @@ def test_the_hook_reads_the_turns_study_type() -> None:
         study_type="storage-dispatch",
     )
 
-    assert study_type_instructions(run_context(deps)) == study_type_text(
-        "storage-dispatch"
-    )
+    assert study_type_text("storage-dispatch") in instruction_blocks(deps)
     deps.study_type = None
-    assert study_type_instructions(run_context(deps)) == ""
+    assert not any("tile" in block for block in instruction_blocks(deps))

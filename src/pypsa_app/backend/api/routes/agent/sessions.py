@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from agent.contract import PLAYGROUND_SKILL, PLAYGROUND_TILE, ToolSpec
+from agent.contract import PLAYGROUND_AGENT, PLAYGROUND_TILE, ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -33,6 +33,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
+    AgentActivate,
     AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
@@ -40,7 +41,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionResponse,
     AgentSessionUpdate,
     FigureRenderFailure,
-    SkillSet,
     ToolCallDetail,
     TurnStartedResponse,
 )
@@ -72,7 +72,7 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     find_tool_call,
     live_message_ids,
-    transition_skill,
+    transition_agent,
     validate_study_type,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
@@ -105,6 +105,18 @@ def _validated_model(db: Session, model: str | None) -> str | None:
     if model is not None and model not in agent_capability(db).models:
         raise HTTPException(422, "Model is not in the allowed list")
     return model
+
+
+def _session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
+    """One session's full response.
+
+    Adds to the ORM fields what only the route knows, its currently
+    armed/pending monitors and its live message if any.
+    """
+    response = AgentSessionResponse.model_validate(session)
+    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
+    return response
 
 
 @router.get("/sessions/")
@@ -147,19 +159,16 @@ def get_session(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
     session = _own_session(db, user, session_id)
-    response = AgentSessionResponse.model_validate(session)
-    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
-    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
-    return response
+    return _session_response(db, session)
 
 
-@router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
+@router.post("/sessions/", status_code=201)
 def create_session(
     body: AgentSessionCreate,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
+) -> AgentSessionResponse:
     """Create a session in ``body.project_id``, which requires EDITOR there.
 
     A viewer of it gets 403, a stranger's project id gets 404, both before
@@ -186,7 +195,7 @@ def create_session(
         instructions=body.instructions or None,
         study_type=validate_study_type(body.study_type),
         # The playground tile is the one tile that is a mode, not context.
-        active_skill=PLAYGROUND_SKILL if body.study_type == PLAYGROUND_TILE else None,
+        active_agent=PLAYGROUND_AGENT if body.study_type == PLAYGROUND_TILE else None,
         report_id=report_id,
     )
     db.add(session)
@@ -194,16 +203,16 @@ def create_session(
     db.refresh(session)
     create_session_dir(project, session.id)
     ensure_specs(session)
-    return session
+    return _session_response(db, session)
 
 
-@router.patch("/sessions/{session_id}", response_model=AgentSessionResponse)
+@router.patch("/sessions/{session_id}")
 def update_session(
     session_id: uuid.UUID,
     body: AgentSessionUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
+) -> AgentSessionResponse:
     session = _own_session(db, user, session_id)
     # A null name means nothing here, so only a real value renames.
     if "name" in body.model_fields_set and body.name is not None:
@@ -218,26 +227,26 @@ def update_session(
         session.instructions = body.instructions or None
     db.commit()
     db.refresh(session)
-    return session
+    return _session_response(db, session)
 
 
-@router.post("/sessions/{session_id}/skill", response_model=AgentSessionResponse)
-def set_skill(
+@router.post("/sessions/{session_id}/activate-agent")
+def activate_agent(
     session_id: uuid.UUID,
-    body: SkillSet,
+    body: AgentActivate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSession:
-    """Deterministic, app-called skill move (the composer's `/study`,
-    `/playground` and `/analyse` controls), never routed through the model.
-    Validated against the transition table: an unknown skill is 422, a move
-    the table forbids 409, staying put an idempotent no-op. The response's
-    `skill_options` says what the session may move to next.
+) -> AgentSessionResponse:
+    """Deterministic, app-called agent switch (the composer's `/bob`,
+    `/study` and `/playground` controls), never routed through the model.
+    Validated against the switch table: an unknown agent is 422, a move the
+    table forbids 409, staying put an idempotent no-op. The response's
+    `agent_options` says what the session may switch to next.
     """
     session = _own_session(db, user, session_id)
-    transition_skill(db, session, body.skill)
+    transition_agent(db, session, body.agent)
     db.refresh(session)
-    return session
+    return _session_response(db, session)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

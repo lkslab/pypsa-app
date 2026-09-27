@@ -337,7 +337,7 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["scoper"]
 
     assert spec.agent is scoper_agent
-    assert spec.source == "src/agent/scoper.py"
+    assert spec.source == "src/agent/context/agents/scoper.md"
     assert "get_data_quality first" in spec.instructions
     assert "never a flag on its own" in spec.instructions
     assert "policy_relevant" not in spec.instructions

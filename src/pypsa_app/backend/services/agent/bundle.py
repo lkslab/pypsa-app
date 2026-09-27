@@ -571,7 +571,6 @@ async def submit_bundle(
         user=user,
         project=project,
         backend_id=backend_id,
-        extra_files=None,
         registry=registry,
     )
     if not is_local_backend(backend):

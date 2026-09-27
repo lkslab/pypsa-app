@@ -13,10 +13,10 @@ from pydantic_ai.models.test import TestModel
 from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.figure_tools import attach_figure_impl
-from agent.interview import project_instructions_text
+from agent.prompt import compose, project_instructions_text
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
-from tests.helpers.agent import run_context, tool_names
+from tests.helpers.agent import tool_names
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -166,6 +166,74 @@ async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) 
     with pytest.raises(ModelRetry):
         await workdir.write_file_impl(deps, "link.txt", "overwritten")
     assert outside.read_text() == "secret"
+
+
+@pytest.mark.parametrize(
+    "dot_path", [".git/config", ".pypsa-app/project.json", "config/.hidden"]
+)
+async def test_write_tools_refuse_dot_prefixed_paths(
+    deps: TurnDeps, dot_path: str
+) -> None:
+    target = _project_path(deps) / dot_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("original")
+
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await workdir.write_file_impl(deps, dot_path, "planted")
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await workdir.edit_file_impl(deps, dot_path, "original", "planted")
+    assert target.read_text() == "original"
+
+
+async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    git_config = path / ".git" / "config"
+    git_config.parent.mkdir()
+    git_config.write_text("[core]\n")
+    (path / "settings.yaml").symlink_to(git_config)
+    (path / "cfg").symlink_to(path / ".git")
+
+    for link_path in ("settings.yaml", "cfg/config"):
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await workdir.write_file_impl(deps, link_path, "planted")
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await workdir.edit_file_impl(deps, link_path, "[core]", "planted")
+    assert git_config.read_text() == "[core]\n"
+
+
+async def test_write_tools_follow_a_visible_symlink_to_its_target(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / "real.yaml").write_text("original")
+    (path / "alias.yaml").symlink_to(path / "real.yaml")
+
+    await workdir.write_file_impl(deps, "alias.yaml", "new value")
+    await workdir.edit_file_impl(deps, "alias.yaml", "new", "edited")
+
+    assert (path / "alias.yaml").is_symlink()
+    assert (path / "real.yaml").read_text() == "edited value"
+
+
+async def test_write_file_accepts_a_dotdot_that_stays_visible(deps: TurnDeps) -> None:
+    await workdir.write_file_impl(deps, "config/../note.txt", "ok")
+
+    assert (_project_path(deps) / "note.txt").read_text() == "ok"
+
+
+async def test_write_file_nests_and_read_file_still_reads_dot_paths(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    await workdir.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
+
+    assert (path / "config/sub/file.yaml").read_text() == "a: 1"
+    assert (
+        await workdir.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
+    )
 
 
 class RecordingExecutor:
@@ -1166,12 +1234,12 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
 
     assert names & EXEC_TOOLS == set()
     assert "clone_workflow" not in names
-    assert {"list_networks", "activate_skill"} <= names
+    assert {"list_networks", "activate_agent"} <= names
     assert "add_finding" not in names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:
-    names = await tool_names(deps)
+    names = await tool_names(deps, agent="study")
 
     assert EXEC_TOOLS <= names
     assert "clone_workflow" in names
@@ -1222,7 +1290,7 @@ async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
     guidance, since clone_workflow only queues an app-owned clone."""
     deps.exec_config = None
 
-    instructions = tools.project_instructions(run_context(deps))
+    instructions = compose(deps)
 
     assert str(_project_path(deps)) in instructions
     assert "clone_workflow" in instructions
@@ -1231,9 +1299,9 @@ async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
 async def test_project_instructions_empty_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    instructions = tools.project_instructions(run_context(deps))
+    instructions = compose(deps)
 
-    assert instructions == ""
+    assert "This session works in" not in instructions
 
 
 async def test_tools_require_a_project(deps: TurnDeps) -> None:
@@ -1322,6 +1390,6 @@ async def test_instructions_carry_the_failed_clone_reason(deps: TurnDeps) -> Non
     deps.project.workflow_status = "failed"
     deps.project.workflow_error = "fatal: could not read Username"
 
-    instructions = tools.project_instructions(run_context(deps))
+    instructions = compose(deps)
 
     assert "fatal: could not read Username" in instructions

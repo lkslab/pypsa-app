@@ -82,6 +82,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_CACHE_QUOTA_MIB` | Quota in MiB for a run VM's shared cache bind mount. | `512000` | server |
 | `RUN_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across run VMs. Required when run_runtime is 'microvm'. | - | server |
 | `RUN_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | server |
+| `RUN_VM_ENV` | Extra environment variables for every run VM, as a JSON object, e.g. a solver license path. Never overrides the guest's own keys. | `{}` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
 | `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |

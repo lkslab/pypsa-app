@@ -37,6 +37,7 @@ import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useCellRun } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
+import { ExecGate } from "./ExecGate"
 import { ReportProjectContext } from "./report-context"
 import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
@@ -85,7 +86,7 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
  *  `relative` root; only the padding/gap differ, sized for text and a Stop
  *  button rather than a row of icon buttons. */
 const RUN_PILL_CLASSES =
-  "absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
+  "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
 /**
  * The report pane's own body: identity bar (title, run/save controls, the
@@ -119,7 +120,7 @@ function ReportEditorBody({
   saveError: string | null
   retry: () => void
 }) {
-  const { run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
+  const { bindings, run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
   const clearOutputs = useClearReportOutputs()
 
   return (
@@ -128,11 +129,15 @@ function ReportEditorBody({
         className="print:hidden"
         actions={
           <>
-            {editable && (
-              <Button variant="ghost" size="sm" disabled={isRunning || isStarting} onClick={() => start()}>
-                <Play className="size-4" />
-                Run all
-              </Button>
+            {editable && bindings.length > 0 && (
+              <ExecGate>
+                {(off) => (
+                  <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
+                    <Play className="size-4" />
+                    Run all
+                  </Button>
+                )}
+              </ExecGate>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton label="More actions" />}>
@@ -235,7 +240,9 @@ function ReportEditorBody({
         <div className={RUN_PILL_CLASSES}>
           <Loader2 className="size-3.5 animate-spin" />
           <span>
-            Running cell {Math.min(run.index + 1, run.total)} of {run.total}
+            {run.current == null
+              ? "Starting…"
+              : `Running cell ${run.current + 1} of ${run.total}`}
           </span>
           <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop

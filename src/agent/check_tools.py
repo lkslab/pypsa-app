@@ -2,8 +2,8 @@
 
 Thin wrapper over the artifacts/check back-channel, which judges
 specs.yaml; `check_artifacts_impl` returns the verdict with a flat fix
-list. Visibility is gated on the session having a project with the study
-skill active, the same gate as the artifact and bundle tools.
+list. Visible to an agent whose context-tree config names the `check`
+toolset (today just study), with a project, like the artifact tools.
 """
 
 from typing import Any
@@ -16,7 +16,6 @@ from pydantic_ai.toolsets import FunctionToolset
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.schemas import Stage
-from agent.skills import study_active
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -24,10 +23,8 @@ check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _check_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the self-check tool unless the turn has a project with the study
-    skill active."""
-    deps = ctx.deps
-    return tool_def if deps.project is not None and study_active(deps) else None
+    """Hide the self-check tool unless the turn has a project."""
+    return tool_def if ctx.deps.project is not None else None
 
 
 def fail_lines(verdict: dict[str, Any]) -> list[str]:

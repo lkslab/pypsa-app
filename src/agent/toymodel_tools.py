@@ -2,7 +2,7 @@
 
 The toy models (`toymodels/` in the knowledge checkout) are small PyPSA
 networks with a card, the code, the solved numbers and committed figure.json
-charts. These tools let the playground agent (`agent.playground`) and Bob,
+charts. These tools let the playground agent (`agents/playground.md`) and Bob,
 once he has opened the playground mid-turn, read them and put their charts
 in front of the user: `list_toy_models` and `open_toy_model` read the index
 and a card, `read_toy_code` the model's code, `show_toy_figure` posts a
@@ -25,6 +25,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent import knowledge
+from agent.context import TREE
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.figure_tools import create_figure_impl
@@ -72,7 +73,7 @@ def toy_index_text(deps: TurnDeps) -> str:
         rows = knowledge.toymodel_index(root)
     except KnowledgeError:
         return ""
-    lines = [f"Toy models (toymodels directory: {toymodels}):"]
+    lines = [TREE.render("toy-index-heading", directory=str(toymodels))]
     for row in rows:
         concepts = ", ".join(str(c) for c in row.get("concepts") or [])
         title = row.get("title", "")

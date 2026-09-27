@@ -34,8 +34,10 @@ class SubagentSpec:
     name: str
     agent: Agent[Any, Any]
     instructions: str
-    # Where the instructions and tools live in this repo.
+    # Where the instructions live in this repo: the agent's context-tree file.
     source: str
+    # Where its tools live: the agent's own module.
+    tools_source: str
     # Stand-in deps for listing the tools; no request is ever made with them.
     stub_deps: Callable[[TurnDeps], Any]
 
@@ -45,7 +47,8 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         name="scoper",
         agent=scoper_agent,
         instructions=SCOPER_INSTRUCTIONS,
-        source="src/agent/scoper.py",
+        source="src/agent/context/agents/scoper.md",
+        tools_source="src/agent/scoper.py",
         stub_deps=lambda deps: ScoperDeps(
             turn=deps, question="", countries="all", model="pypsa-eur"
         ),
@@ -54,42 +57,48 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         name="policy_researcher",
         agent=policy_agent,
         instructions=POLICY_INSTRUCTIONS,
-        source="src/agent/policy_researcher.py",
+        source="src/agent/context/agents/policy_researcher.md",
+        tools_source="src/agent/policy_researcher.py",
         stub_deps=lambda deps: PolicyDeps(turn=deps, question="", countries="all"),
     ),
     "diagnostician": SubagentSpec(
         name="diagnostician",
         agent=diagnostician_agent,
         instructions=DIAGNOSTICIAN_INSTRUCTIONS,
-        source="src/agent/diagnostician.py",
+        source="src/agent/context/agents/diagnostician.md",
+        tools_source="src/agent/diagnostician.py",
         stub_deps=lambda deps: DiagnosticianDeps(turn=deps, run_id=""),
     ),
     "results_analyst": SubagentSpec(
         name="results_analyst",
         agent=results_agent,
         instructions=RESULTS_INSTRUCTIONS,
-        source="src/agent/results_analyst.py",
+        source="src/agent/context/agents/results_analyst.md",
+        tools_source="src/agent/results_analyst.py",
         stub_deps=lambda deps: ResultsDeps(turn=deps, run_id="", primary=None),
     ),
     "network_analyst": SubagentSpec(
         name="network_analyst",
         agent=network_agent,
         instructions=NETWORK_INSTRUCTIONS,
-        source="src/agent/network_analyst.py",
+        source="src/agent/context/agents/network_analyst.md",
+        tools_source="src/agent/network_analyst.py",
         stub_deps=lambda deps: NetworkDeps(turn=deps, network_ids=[], request=None),
     ),
     "runner": SubagentSpec(
         name="runner",
         agent=runner_agent,
         instructions=RUNNER_INSTRUCTIONS,
-        source="src/agent/runner.py",
+        source="src/agent/context/agents/runner.md",
+        tools_source="src/agent/runner.py",
         stub_deps=lambda deps: RunnerDeps(turn=deps, brief=""),
     ),
     "assumptions_planner": SubagentSpec(
         name="assumptions_planner",
         agent=planner_agent,
         instructions=PLANNER_INSTRUCTIONS,
-        source="src/agent/assumptions_planner.py",
+        source="src/agent/context/agents/assumptions_planner.md",
+        tools_source="src/agent/assumptions_planner.py",
         stub_deps=lambda deps: PlannerDeps(
             turn=deps, horizons=[], catalogue=[], default_plan={}
         ),

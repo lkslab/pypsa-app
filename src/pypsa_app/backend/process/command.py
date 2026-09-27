@@ -29,6 +29,9 @@ CLONE_TIMEOUT = 1800.0
 
 # The identity a handful of git commands insist on, harmless for the rest.
 _GIT_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
+# Forced off so a workdir's own `.git/` config never runs code on the host,
+# mirrored by `_GIT_ENV` in runner/backend.py.
+_GIT_HARDENING = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"))
 
 
 class CommandError(DomainError):
@@ -122,9 +125,17 @@ def run_git(
     """Run a git command in `cwd` under the app's fixed commit identity.
 
     Terminal prompts are always disabled, so a private url fails instead of
-    hanging a background flow on a credential prompt. Raises `GitError`.
+    hanging a background flow on a credential prompt, and fsmonitor and hooks
+    are always off, whatever `env` says. Raises `GitError`.
     """
     full_env = {"GIT_TERMINAL_PROMPT": "0", **(env or {})}
+    # Appended after the caller's own GIT_CONFIG_* entries, so those survive
+    # and the hardening, coming last, wins.
+    count = int(full_env.get("GIT_CONFIG_COUNT", "0"))
+    for offset, (key, value) in enumerate(_GIT_HARDENING):
+        full_env[f"GIT_CONFIG_KEY_{count + offset}"] = key
+        full_env[f"GIT_CONFIG_VALUE_{count + offset}"] = value
+    full_env["GIT_CONFIG_COUNT"] = str(count + len(_GIT_HARDENING))
     return run_command(
         ["git", *_GIT_IDENTITY, *args],
         cwd=cwd,

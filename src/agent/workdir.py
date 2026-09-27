@@ -25,6 +25,7 @@ from agent.project_dir import (
     WORKFLOW_NOT_READY_DETAIL,
     workflow_not_ready,
 )
+from agent.project_dir import safe_write_path as _safe_write_path
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -163,21 +164,21 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": detail}
 
 
-async def activate_skill_impl(
+async def activate_agent_impl(
     deps: TurnDeps,
-    skill: str | None,
+    agent: str,
     *,
     concepts: list[str] | None = None,
     toy_models: list[str] | None = None,
     suggested_topic: str | None = None,
 ) -> dict[str, Any]:
-    """Move the session to `skill` (None for the main mode) through the app.
+    """Switch the session to the primary agent `agent` through the app.
 
-    The app validates the move against the skill transition table; the
-    optional summary fields ride along so a playground that closes can leave
-    its handover note for the next agent.
+    The app validates the move against the switch table; the optional
+    summary fields ride along so a playground that closes can leave its
+    handover note for the next agent.
     """
-    body: dict[str, Any] = {"skill": skill}
+    body: dict[str, Any] = {"agent": agent}
     if concepts:
         body["concepts"] = concepts
     if toy_models:
@@ -186,12 +187,12 @@ async def activate_skill_impl(
         body["suggested_topic"] = suggested_topic
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/skill",
+            f"{deps.app_base_url}/api/v1/agent/activate-agent",
             headers=_headers(deps),
             json=body,
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not activate the skill: {e}"}
+        return {"error": f"Could not activate the agent: {e}"}
     if response.is_success:
         return json_dict(response)
     return {"error": _back_channel_error(response)}
@@ -426,9 +427,9 @@ def _check_scope(
 ) -> None:
     """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
 
-    `target` is already resolved (by `_safe_path`); this is the one place
-    that relativizes it against `root` for the scope check, instead of each
-    call site repeating the expression.
+    `target` is already resolved (by `_safe_path` or `_safe_write_path`); this
+    is the one place that relativizes it against `root` for the scope check,
+    instead of each call site repeating the expression.
     """
     if not scope:
         return
@@ -465,16 +466,33 @@ async def read_file_impl(
     return data.decode(errors="replace")
 
 
+def _write_target(root: Path, path: str, app_prefix: str | None) -> Path:
+    """The resolved write target: a visible path (`safe_write_path` refuses
+    dot-prefixed segments and never writes through a link), or, for the one
+    caller that owns an app-state directory, a path under `app_prefix`."""
+    if app_prefix is not None and path.startswith(app_prefix):
+        target = _safe_path(root, path)
+        if target.is_relative_to((root / app_prefix).resolve()):
+            return target
+    return _safe_write_path(root, path)
+
+
 async def write_file_impl(
-    deps: TurnDeps, path: str, content: str, *, scope: tuple[str, ...] = ()
+    deps: TurnDeps,
+    path: str,
+    content: str,
+    *,
+    scope: tuple[str, ...] = (),
+    app_prefix: str | None = None,
 ) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it.
 
     `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted.
+    Empty means unrestricted. Dot-prefixed paths are refused, except under
+    `app_prefix` (the results analyst's `.pypsa-app/charts/`).
     """
     _, root = _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _write_target(root, path, app_prefix)
     _check_scope(target, root, scope, kind="write")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
@@ -493,10 +511,10 @@ async def edit_file_impl(
     """Replace the single occurrence of old_string in a project-dir file.
 
     `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted.
+    Empty means unrestricted. Dot-prefixed paths are refused.
     """
     _, root = _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     try:
         content = target.read_text()

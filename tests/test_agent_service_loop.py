@@ -1,20 +1,19 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+import logging
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
-from agent.bob import LANDING_HEADING, bob_agent
 from agent.diagnostician import diagnostician_agent
 from agent.executor import ExecResult
-from agent.interview import STUDY_CORE, STUDY_STAGES
 from agent.loop import error_text, turn_events, turn_sse
 from agent.results_analyst import results_agent
 from agent.schemas import (
@@ -33,6 +32,12 @@ from agent.schemas import (
 )
 from agent.tools import agent
 from pypsa_app.backend.services.agent.handover import HANDOVER_LINE
+from tests.helpers.prompts import (
+    BOB_INSTRUCTIONS,
+    LANDING_HEADING,
+    STUDY_CORE,
+    STUDY_STAGES,
+)
 
 
 class _RecordingExecutor:
@@ -61,7 +66,7 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
-    active_skill: str | None = "study",
+    active_agent: str | None = "study",
     monitors: MonitorContext | None = None,
     study_type: str | None = None,
 ) -> TurnRequest:
@@ -74,7 +79,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
-        active_skill=active_skill,
+        active_agent=active_agent,
         study_type=study_type,
         monitors=monitors,
         model=ModelConfig(
@@ -89,7 +94,7 @@ def _request(
 def _exec_request(
     project: ProjectDirInfo | None = None,
     stage: Stage = "post-oracle",
-    active_skill: str | None = "study",
+    active_agent: str | None = "study",
 ) -> TurnRequest:
     """A consultant turn with exec and a project; post-oracle, where the exec
     tools show."""
@@ -98,7 +103,7 @@ def _exec_request(
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
-        active_skill=active_skill,
+        active_agent=active_agent,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -420,7 +425,7 @@ async def test_the_research_dispatches_reach_the_model_request() -> None:
 
 @respx.mock
 async def test_consultant_instructions_reach_every_request() -> None:
-    """CONSULTANT and the skill-description floor are always on."""
+    """The root prose and the agent-switch list are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -455,7 +460,7 @@ async def test_study_instructions_reach_the_model_request_at_the_projects_stage(
         [
             e
             async for e in turn_events(
-                _exec_request(stage="scoping", active_skill="study")
+                _exec_request(stage="scoping", active_agent="study")
             )
         ]
 
@@ -479,7 +484,7 @@ async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
         [
             e
             async for e in turn_events(
-                _exec_request(stage="pre-bundle", active_skill="study")
+                _exec_request(stage="pre-bundle", active_agent="study")
             )
         ]
 
@@ -499,9 +504,9 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
         received.append(list(messages))
         yield "ok"
 
-    request = _exec_request(active_skill=None)
+    request = _exec_request(active_agent=None)
     request.instructions = "Answer in German."
-    with bob_agent.override(model=FunctionModel(stream_function=stream_model)):
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(request)]
 
     assert received
@@ -513,6 +518,35 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
     assert "check_specs" not in instructions
     assert "submit_bundle" not in instructions
     assert events[-1][0] == "done"
+
+
+@respx.mock
+async def test_unknown_active_agent_degrades_to_the_default(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stale `active_agent` runs as the default agent instead of erroring."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with (
+        caplog.at_level(logging.WARNING, logger="agent.loop"),
+        agent.override(model=FunctionModel(stream_function=stream_model)),
+    ):
+        events = [e async for e in turn_events(_request(active_agent="ghost"))]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "You are Bob" in instructions
+    # The study body would carry submit_bundle; the default agent's does not.
+    assert "submit_bundle" not in instructions
+    assert "error" not in [n for n, _ in events]
+    assert events[-1] == ("done", {})
+    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
+    assert record.session_id == "s1"
+    assert record.active_agent == "ghost"
 
 
 @respx.mock
@@ -661,7 +695,7 @@ async def test_submit_bundle_emits_no_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
+        events = [e async for e in turn_events(_exec_request(active_agent="study"))]
 
     result = next(d for n, d in events if n == "tool-result")
     assert run_id in result["summary"]
@@ -780,7 +814,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="attach the chart",
-        active_skill="study",
+        active_agent="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -849,7 +883,7 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="show me the assumptions",
-        active_skill="study",
+        active_agent="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -945,7 +979,7 @@ async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
     respx.get("http://app:8000/api/v1/agent/artifacts/specs.yaml").mock(
         return_value=httpx.Response(404, json={"detail": "no"})
     )
-    request = _exec_request(_diagnose_project(tmp_path), active_skill=None)
+    request = _exec_request(_diagnose_project(tmp_path), active_agent=None)
     request.prompt = (
         "Run r1 finished with status completed.\n"
         "Imported networks: study (n1)\n\n"
@@ -954,9 +988,7 @@ async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
     request.history = [TextEntry(role="user", content="Let us study offshore wind.")]
 
     with (
-        bob_agent.override(
-            model=FunctionModel(stream_function=_bob_dispatches_analysis)
-        ),
+        agent.override(model=FunctionModel(stream_function=_bob_dispatches_analysis)),
         results_agent.override(model=FunctionModel(_analyst_returns_brief)),
     ):
         events = _parse([e async for e in turn_sse(request)])

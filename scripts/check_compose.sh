@@ -61,3 +61,15 @@ PREVIEW_NAME=$preview_name \
   -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
   -f "$compose_dir/compose.preview.yaml" -f "$compose_dir/compose.dev.yaml" \
   -f "$labels_file" --env-file "$compose_dir/.env.local"
+
+PYPSA_APP_IMAGE=ghcr.io/lkslab/pypsa-app:check \
+PREVIEW_HOST=$preview_host \
+PREVIEW_NAME=$preview_name \
+KVM_GID=0 \
+SANDBOX_TAG=check \
+  check preview-sandbox \
+  -p "pypsa-$preview_name" \
+  -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
+  -f "$compose_dir/compose.preview.yaml" -f "$compose_dir/compose.dev.yaml" \
+  -f "$compose_dir/compose.preview-sandbox.yaml" \
+  -f "$labels_file" --env-file "$compose_dir/.env.local"

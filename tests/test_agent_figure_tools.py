@@ -16,10 +16,10 @@ from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from agent.assumptions_planner import planner_agent, show_assumptions_planned
+from agent.context import TREE
 from agent.executor import LocalExecutor
-from agent.figure_guide import FIGURE_GUIDE
 from agent.figure_tools import attach_chart_impl
-from agent.interview import CONSULTANT
+from agent.prompt import agent_text
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
@@ -36,6 +36,8 @@ BUNDLE = {
     "title": "Chart",
     "directive": f'::figure{{id="{BUNDLE_ID}"}}',
 }
+
+FIGURE_GUIDE = TREE.render("figure-guide")
 
 
 @pytest.fixture
@@ -66,6 +68,8 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
+            # The consultant's turn: these are the study's tools.
+            active_agent="study",
             exec_config=exec_config,
             project=project,
             executor=LocalExecutor(),
@@ -242,7 +246,7 @@ async def test_the_figure_guide_rides_with_the_analyst_not_the_consultant() -> N
     """The consultant never authors a chart, so the ECharts contract is the
     analyst's instruction text, not part of every turn's."""
     assert FIGURE_GUIDE in RESULTS_INSTRUCTIONS
-    assert FIGURE_GUIDE not in CONSULTANT
+    assert FIGURE_GUIDE not in agent_text("study")
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:

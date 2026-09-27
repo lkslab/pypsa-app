@@ -1,10 +1,10 @@
 """The playground's handover: the note a session leaves for its next agent
 when it moves out of the playground.
 
-A session in the playground (`active_skill == "playground"`, see
-`agent.skills`) may move to the study or back to the main mode, by a slash
-command or by the model's `activate_skill` once the user confirmed. Either
-way `transition_skill` (`services/agent/session.py`) appends one `event`
+A session in the playground (`active_agent == "playground"`, see
+`agent.switching`) may move to the study or back to Bob, by a slash
+command or by the model's `activate_agent` once the user confirmed. Either
+way `transition_agent` (`services/agent/session.py`) appends one `event`
 message built here, so the consultant's or Bob's first turn reads what the
 user already covered as history instead of re-explaining it. The model's
 own summary (concepts, toy models, a suggested topic) is used when it gave
@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent.contract import STUDY_SKILL
+from agent.contract import STUDY_AGENT
 from agent.knowledge import KnowledgeError, topic_index, toymodel_index
 from pypsa_app.backend.settings import settings
 
@@ -218,7 +218,7 @@ def handover_note(
     what = ", ".join(concepts) if concepts else "PyPSA basics"
     where = ", ".join(toy_models) if toy_models else "none opened"
     covered = f"The user explored {what} on toy models ({where})."
-    if target == STUDY_SKILL:
+    if target == STUDY_AGENT:
         hint = topic_hint(chosen_topic(given.suggested_topic, concepts))
         return (
             f"Playground closed, study started.\n{covered} They now want to model "

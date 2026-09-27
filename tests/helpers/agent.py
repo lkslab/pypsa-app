@@ -7,11 +7,12 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
 from agent import tools
+from agent.switching import stored_agent
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
@@ -25,15 +26,23 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import Project, User
 
 
-async def tool_names(
-    deps: TurnDeps, *, agent: Agent[TurnDeps, str] = tools.agent
-) -> set[str]:
+_AS_GIVEN = object()
+
+
+async def tool_names(deps: TurnDeps, *, agent: Any = _AS_GIVEN) -> set[str]:
     """The names of the tools the model saw for this turn's dependencies.
 
-    The consultant by default; pass `agent=bob_agent` for Bob's.
+    The assistant agent runs as `deps.active_agent` says, or as the primary
+    agent `agent` names ("bob", "study", "playground") for this call only.
     """
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await agent.run("hi", deps=deps, model=model)
+    saved = deps.active_agent
+    if agent is not _AS_GIVEN:
+        deps.active_agent = stored_agent(agent)
+    try:
+        model = TestModel(call_tools=[], custom_output_text="ok")
+        await tools.agent.run("hi", deps=deps, model=model)
+    finally:
+        deps.active_agent = saved
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
@@ -81,7 +90,7 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "workdir": Path("/data/x"),
         "model": None,
         "instructions": None,
-        "active_skill": None,
+        "active_agent": None,
         "study_type": None,
         "monitors": {"armed": [], "notes": []},
         "subagent": None,

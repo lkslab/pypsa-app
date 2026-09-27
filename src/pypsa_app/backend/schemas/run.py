@@ -47,13 +47,6 @@ class RunCreate(BaseModel):
             "`--profile`."
         ),
     )
-    extra_files: dict[str, str] | None = Field(
-        default=None,
-        description=(
-            "Files written into the working directory before execution. "
-            "Keys are repo-relative paths, values are file contents."
-        ),
-    )
     backend_id: uuid.UUID | None = Field(
         default=None,
         description=(
@@ -200,7 +193,6 @@ class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
     snakemake_args: list[str] | None = None
-    extra_files: dict[str, str] | None = None
     pull: list[str] | None = None
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []

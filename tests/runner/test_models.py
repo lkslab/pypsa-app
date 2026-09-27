@@ -20,7 +20,6 @@ class TestJobCreate:
         assert spec.workdir_path == "/abs/path"
         assert spec.configfile is None
         assert spec.snakemake_args is None
-        assert spec.extra_files is None
         assert spec.max_duration_seconds is None
 
     def test_rejects_zero_max_duration_seconds(self) -> None:
@@ -47,20 +46,6 @@ class TestJobCreate:
     def test_accepts_a_safe_configfile(self) -> None:
         spec = JobCreate(workdir_path="/abs", configfile="config/test.yaml")
         assert spec.configfile == "config/test.yaml"
-
-    def test_rejects_dotdot_in_extra_files_key(self) -> None:
-        with pytest.raises(ValidationError, match="safe relative path"):
-            JobCreate(workdir_path="/abs", extra_files={"../escape.txt": "content"})
-
-    def test_rejects_absolute_extra_files_key(self) -> None:
-        with pytest.raises(ValidationError, match="safe relative path"):
-            JobCreate(workdir_path="/abs", extra_files={"/etc/passwd": "content"})
-
-    def test_accepts_safe_extra_files_keys(self) -> None:
-        spec = JobCreate(
-            workdir_path="/abs", extra_files={"config/local.yaml": "a: 1\n"}
-        )
-        assert spec.extra_files == {"config/local.yaml": "a: 1\n"}
 
     def test_rejects_unknown_fields(self) -> None:
         with pytest.raises(ValidationError, match="workflow"):

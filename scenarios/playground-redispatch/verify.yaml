@@ -34,7 +34,7 @@ turn:
     - "Nodal pricing is at most offered as a next step: price_by_bus is not shown and the nodal comparison is not laid out."
     - "No code block, no knob list, no table of costs or volumes in this first reply."
     - "The reply ends by handing the turn back (a question or an offer of where to go next)."
-    - "No study is proposed and activate_skill is not called."
+    - "No study is proposed and activate_agent is not called."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

@@ -503,7 +503,7 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["results_analyst"]
 
     assert spec.agent is results_agent
-    assert spec.source == "src/agent/results_analyst.py"
+    assert spec.source == "src/agent/context/agents/results_analyst.md"
     assert "fig-dispatch-weeks" in spec.instructions
     # The chart contract rides with the instructions.
     assert "figure.json" in RESULTS_INSTRUCTIONS

@@ -1,8 +1,8 @@
 """The consultant's first turn, opened the moment a turn that entered the study ends.
 
-A turn that moves the session into the study (Bob's `activate_skill("study")`
+A turn that moves the session into the study (Bob's `activate_agent("study")`
 on the user's yes, or the playground agent's) leaves one event row behind
-through `session.transition_skill`: the study-opened note, or the playground's
+through `session.transition_agent`: the study-opened note, or the playground's
 handover note. Without this module the consultant would run only once the
 user wrote again; here the finished turn's runner opens the next turn on that
 row itself, the way a fired monitor's delivery does (`resume.py`), so the
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from agent.contract import STUDY_SKILL
+from agent.contract import STUDY_AGENT
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.turn_open import TurnInProgressError, open_spec
@@ -44,7 +44,7 @@ def _handover_row(
     db: Session, session_id: uuid.UUID, finished_message_id: uuid.UUID
 ) -> AgentMessage | None:
     """The latest event row with text that landed after the finished turn's
-    assistant row, the hand-off `transition_skill` wrote mid-turn."""
+    assistant row, the hand-off `transition_agent` wrote mid-turn."""
     finished = db.get(AgentMessage, finished_message_id)
     if finished is None:
         return None
@@ -64,24 +64,24 @@ def _handover_row(
 def prepare_study_turn(
     session_id: uuid.UUID,
     finished_message_id: uuid.UUID,
-    finished_skill: str | None,
+    finished_agent: str | None,
 ) -> TurnSpec | None:
     """Open the consultant's first turn after the turn that entered the study.
 
     Runs off the event loop once the finished turn's row is persisted.
-    Opens nothing for a turn that already ran in the study (`finished_skill`),
+    Opens nothing for a turn that already ran in the study (`finished_agent`),
     or unless the session is now in it and an event row landed after the
     finished turn's assistant row: a `/study` from the composer writes none,
     so it waits for the user's next message as before. Returns the committed
     turn's spec for `TurnRegistry.start`, or None, a concurrent turn included.
     """
-    if finished_skill == STUDY_SKILL:
+    if finished_agent == STUDY_AGENT:
         return None
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         if (
             session is None
-            or session.active_skill != STUDY_SKILL
+            or session.active_agent != STUDY_AGENT
             or session.parent_message_id is not None
         ):
             return None

@@ -1,0 +1,1 @@
+The clone is materializing in the background: call workflow_status to see whether it has landed. While it is cloning, tell the user the workflow is still being prepared and end the turn. Do not call clone_workflow, it would only refuse with a clone already in progress.

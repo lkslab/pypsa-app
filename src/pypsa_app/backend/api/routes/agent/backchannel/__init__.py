@@ -7,6 +7,7 @@ without a session cookie or API key.
 from fastapi import APIRouter
 
 from pypsa_app.backend.api.routes.agent.backchannel import (
+    agents,
     artifacts,
     bundle,
     configs,
@@ -19,7 +20,6 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     networks,
     plots,
     runs,
-    skills,
     subagents,
     workflow,
 )
@@ -37,7 +37,7 @@ router.include_router(artifacts.router)
 router.include_router(bundle.router)
 router.include_router(files.router)
 router.include_router(configs.router)
-router.include_router(skills.router)
+router.include_router(agents.router)
 router.include_router(monitors.router)
 router.include_router(subagents.router)
 

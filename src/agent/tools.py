@@ -1,88 +1,175 @@
-"""The study consultant agent and its own tools.
+"""The assistant agent: one pydantic-ai `Agent` for every primary agent of the
+context tree, its toolsets and its instructions.
 
-Most tools call the pypsa-app API or dispatch a nested agent. The project
-floor (networks, the workflow clone, `read_file`, `activate_skill`) lives in
-`agent.project_tools`, a toolset shared with Bob (`agent.bob`); what stays
-here is study-flavoured: `show_assumptions` charts the workflow's cost
-config and needs an exec config and a project, and the two tools that
-hand a run's outputs to the app, `promote_network` and `attach_figure`,
-wait for post-oracle on top of that.
+A session runs Bob (`agents/bob.md`, the default), the study consultant
+(`agents/study.md`) or the playground (`agents/playground.md`), picked per
+request by `deps.active_agent`. `TOOLSETS` maps every `TOOLSET_NAMES` entry
+(the names an `agents/*.md` file's `tools:` lists) to its toolset. Three are
+filtered views of a shared toolset: `analyse` is the run tools' results
+analyst alone (Bob's: the diagnostician prepares a fix Bob cannot submit),
+`floor` the project floor's `list_networks` and `activate_agent` (the
+playground's), `figure` the scripted chart-of-your-own tools (the
+playground's, no static images). `study` holds the consultant's own tools:
+`show_assumptions` charts the workflow's cost config and needs an exec
+config and a project, and the two that hand a run's outputs to the app,
+`promote_network` and `attach_figure`, wait for post-oracle on top of that.
+
+`_visible` is the one gate every toolset is wrapped in: a tool shows only
+while the turn has not halted and the active agent's config names its
+toolset; per-tool `prepare` hooks (stage, project, exec, knowledge) stay on
+top of it. The instructions are `agent.prompt.compose`, re-read on every
+request, so the playground opened in Bob's turn (`activate_agent`) answers
+in that same turn with its own text and tools.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
 from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
+from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE, skill_capabilities
 from agent.deps import TurnDeps
-from agent.figure_tools import attach_figure_impl
+from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.findings_tools import findings_toolset
-from agent.interview import (
-    CONSULTANT,
-    chat_instructions,
-    project_instructions_text,
-    study_instructions,
-)
+from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset, workspace_enabled
+from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
-from agent.skills import skill_descriptions
-from agent.study_types import study_type_instructions
 from agent.subagents import dispatch_toolset
-from agent.workdir import (
-    _project_dir_path,
-    promote_network_impl,
-)
+from agent.toymodel_tools import toy_toolset
+from agent.workdir import promote_network_impl
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
+__all__ = ["TOOLSETS", "TOOL_CALL_BUDGET", "agent", "monitor_notice"]
 
 # Per-turn ceiling on tool calls (loop.py wires this into UsageLimits), a
 # backstop against a model stuck re-calling tools instead of ending its turn.
 TOOL_CALL_BUDGET = 25
 
+study_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
-async def tools_available(
-    ctx: RunContext[TurnDeps],
-    tool_def: ToolDefinition,  # noqa: ARG001 filter signature
-) -> bool:
-    """Hide every tool once a halt fires, for the rest of the turn.
+_FLOOR = frozenset({"list_networks", "activate_agent"})
+_OWN_FIGURES = frozenset({"create_figure", "regenerate_figure"})
 
-    A tool that finds a pending or not-ready result on a monitored subject
-    calls `halt_turn`, so the model gets exactly one more request (tools
-    stripped) to write its message and the run ends there instead of
-    polling. Shared with Bob (`agent.bob`), whose toolsets take the same gate.
+
+async def _analyse_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
+    """Of the run tools, Bob dispatches the results analyst only: the
+    diagnostician edits the checkout for a fix Bob cannot submit."""
+    return tool_def.name == "analyse_results"
+
+
+async def _floor_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
+    """Of the project floor, the playground keeps the two back-channel tools."""
+    return tool_def.name in _FLOOR
+
+
+async def _own_figures(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
+    """Of the figure tools, the scripted chart-of-your-own paths, no static images."""
+    return tool_def.name in _OWN_FIGURES
+
+
+# Toolset name (agents/*.md's own `tools:` list) -> the toolset object.
+# Keyed by `TOOLSET_NAMES`, checked below at import time.
+TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
+    "scope": scope_toolset,
+    "run": run_toolset,
+    "analyse": run_toolset.filtered(_analyse_only),
+    "network": network_toolset,
+    "artifact": artifact_toolset,
+    "bundle": bundle_toolset,
+    "runner": runner_toolset,
+    "check": check_toolset,
+    "findings": findings_toolset,
+    "project": project_toolset,
+    "floor": project_toolset.filtered(_floor_only),
+    "dispatch": dispatch_toolset,
+    "plot": plot_toolset,
+    "toy": toy_toolset,
+    "figure": figure_toolset.filtered(_own_figures),
+    "study": study_toolset,
+}
+
+if TOOLSETS.keys() != TOOLSET_NAMES:
+    msg = (
+        f"TOOLSETS' keys {sorted(TOOLSETS)} do not match "
+        f"TOOLSET_NAMES {sorted(TOOLSET_NAMES)}"
+    )
+    raise RuntimeError(msg)
+
+
+def _underlying(toolset: AbstractToolset[TurnDeps]) -> AbstractToolset[TurnDeps]:
+    """The toolset a `WrapperToolset` chain (a `.filtered()` view) wraps."""
+    while isinstance(toolset, WrapperToolset):
+        toolset = toolset.wrapped
+    return toolset
+
+
+def _function_toolset_tool_names(toolset: AbstractToolset[TurnDeps]) -> set[str]:
+    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds."""
+    inner = _underlying(toolset)
+    return set(inner.tools) if isinstance(inner, FunctionToolset) else set()
+
+
+def _every_tool_name() -> set[str]:
+    names: set[str] = set()
+    for toolset in TOOLSETS.values():
+        names |= _function_toolset_tool_names(toolset)
+    return names
+
+
+if LOAD_TOOL_NAME in _every_tool_name():
+    msg = f"a tool is named {LOAD_TOOL_NAME!r}, pydantic-ai's reserved load-tool name"
+    raise RuntimeError(msg)
+
+# Two views of one toolset on the same agent would offer a tool twice.
+for _spec in TREE.primaries():
+    _inner = [id(_underlying(TOOLSETS[name])) for name in _spec.tools]
+    if len(_inner) != len(set(_inner)):
+        msg = f"agent {_spec.name!r} lists two views of one toolset: {_spec.tools}"
+        raise RuntimeError(msg)
+
+
+def _visible(
+    name: str,
+) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
+    """The gate every `TOOLSETS` entry is wrapped in.
+
+    True once a turn has not halted and the active agent's context-tree
+    config names `name` among its `tools`.
     """
-    return ctx.deps.halt is None
+
+    async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+        del tool_def
+        return (
+            ctx.deps.halt is None and name in TREE.primary(ctx.deps.active_agent).tools
+        )
+
+    return visible
 
 
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
-    instructions=INSTRUCTIONS,
-    toolsets=[
-        ts.filtered(tools_available)
-        for ts in (
-            scope_toolset,
-            run_toolset,
-            artifact_toolset,
-            bundle_toolset,
-            runner_toolset,
-            check_toolset,
-            findings_toolset,
-            project_toolset,
-            dispatch_toolset,
-            plot_toolset,
-        )
-    ],
+    instructions=None,
+    toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
+    capabilities=skill_capabilities(TREE),
 )
+
+
+@agent.instructions
+def instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The turn's whole instruction text, block by block (`agent.prompt`)."""
+    return compose(ctx.deps)
 
 
 async def _exec_enabled(
@@ -103,77 +190,7 @@ async def _exec_enabled(
     return tool_def if active else None
 
 
-@agent.instructions
-def project_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model about the session's project working tree.
-
-    The working-directory and clone guidance applies whenever a project
-    exists, exec on or off, since clone_workflow only queues an app-owned
-    clone.
-    """
-    deps = ctx.deps
-    if deps.project is None:
-        return ""
-    return project_instructions_text(
-        _project_dir_path(deps.project),
-        deps.project.workflow_url,
-        deps.project.workflow_status,
-        deps.project.workflow_error,
-    )
-
-
-agent.instructions(study_instructions)
-agent.instructions(chat_instructions)
-agent.instructions(study_type_instructions)
-
-
-@agent.instructions
-def session_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Extra instructions the user set for this session."""
-    return ctx.deps.instructions or ""
-
-
-def monitor_notice(deps: TurnDeps) -> str:
-    """Tell the model what it is already watching and what settled since its
-    last turn, so it never re-arms a monitor already waking this session and
-    never misses a watch that cleared without its own delivery turn. Once a
-    tool has halted the turn, appends the halt notice that strips every tool
-    from the model's next (and last) request this turn.
-
-    Takes `TurnDeps` directly (not a `RunContext`) so a subagent's own
-    instructions function (`subagent_tools._monitor_instructions`) can call it
-    straight off `ctx.deps.turn` without fabricating a `RunContext`.
-    """
-    monitors = deps.monitors
-    lines: list[str] = []
-    if monitors is not None and (monitors.armed or monitors.notes):
-        if monitors.armed:
-            lines.append(
-                "Armed monitors, already waking this session, never re-arm one:"
-            )
-            lines += [
-                f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
-                f"armed {m.started_at}, deadline {m.deadline or 'none'}"
-                for m in monitors.armed
-            ]
-        if monitors.notes:
-            lines.append("Since your last turn:")
-            lines += [f"- {note}" for note in monitors.notes]
-    if deps.halt is not None:
-        lines.append(
-            f"Tools are off for the rest of this turn: {deps.halt}. "
-            "Tell the user what is running and end your reply."
-        )
-    return "\n".join(lines)
-
-
-@agent.instructions
-def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The consultant-side wiring for `monitor_notice`, see it for the wording."""
-    return monitor_notice(ctx.deps)
-
-
-@agent.tool(prepare=_exec_enabled)
+@study_toolset.tool(prepare=_exec_enabled)
 async def promote_network(
     ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
 ) -> dict[str, Any]:
@@ -185,7 +202,7 @@ async def promote_network(
     return await promote_network_impl(ctx.deps, path, run_id)
 
 
-@agent.tool(prepare=workspace_enabled)
+@study_toolset.tool(prepare=workspace_enabled)
 async def show_assumptions(
     ctx: RunContext[TurnDeps],
     technologies: list[str] | None = None,
@@ -213,7 +230,7 @@ async def show_assumptions(
     )
 
 
-@agent.tool(prepare=_exec_enabled)
+@study_toolset.tool(prepare=_exec_enabled)
 async def attach_figure(
     ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
 ) -> dict[str, Any]:

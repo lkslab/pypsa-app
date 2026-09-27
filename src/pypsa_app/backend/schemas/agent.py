@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 
-from agent.contract import skill_targets
+from agent.contract import agent_options
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
@@ -258,6 +258,17 @@ class SubagentDispatchResponse(BaseModel):
     status: Literal["dispatched"]
 
 
+class AgentOptionResponse(BaseModel):
+    """One primary agent the user can switch a session to, from
+    ``agent.contract.AgentOption``."""
+
+    name: str
+    description: str
+    default: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
@@ -265,7 +276,7 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
-    active_skill: str | None = None
+    active_agent: str | None = None
     study_type: str | None = None
     # Set only on a subagent's own child session.
     subagent_name: str | None = None
@@ -281,23 +292,26 @@ class AgentSessionResponse(BaseModel):
     # relationship (see its docstring) to avoid a lazy-load collision under
     # ``from_attributes``.
     monitors: list[MonitorResponse] = Field(default_factory=list)
-    # The skills this session may be moved to from its current one
-    # (`agent.skills.TRANSITIONS`), null meaning the main mode; what the
-    # composer's slash menu offers. Filled from ``active_skill`` on
-    # validation, so an ORM row and a hand-built response agree.
-    skill_options: list[str | None] = Field(default_factory=list)
     # Set by the route: the session's currently streaming assistant message,
     # if any. The only way a client finds a live turn to attach to besides
     # the immediate ``TurnStartedResponse.message_id`` from its own post --
     # the messages list itself is history only.
     live_message_id: UUID | None = None
+    # The primary agents this session may be switched to from its current one
+    # (`agent.switching.TRANSITIONS`); what the composer's slash menu offers.
+    # Filled from ``active_agent`` on validation, so an ORM row and a
+    # hand-built response agree.
+    agent_options: list[AgentOptionResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
     @model_validator(mode="after")
-    def _fill_skill_options(self) -> "AgentSessionResponse":
-        if not self.skill_options:
-            self.skill_options = skill_targets(self.active_skill)
+    def _fill_agent_options(self) -> "AgentSessionResponse":
+        if not self.agent_options:
+            self.agent_options = [
+                AgentOptionResponse.model_validate(option)
+                for option in agent_options(self.active_agent)
+            ]
         return self
 
 
@@ -333,19 +347,17 @@ class AgentSessionUpdate(BaseModel):
     instructions: str | None = Field(default=None, max_length=64_000)
 
 
-class SkillSet(BaseModel):
-    """Move the session to a skill, null for the skill-less main mode.
-
-    Validated against the registry (`is_known_skill`) and the transition
-    table (`is_transition`), never a hardcoded set, so a future skill slots
-    in without a schema change.
+class AgentActivate(BaseModel):
+    """Switch the session to a primary agent, validated against the context
+    tree (`is_known_agent`) and the switch table (`is_switch`), never a
+    hardcoded set, so a future agent slots in without a schema change.
     """
 
-    skill: str | None = Field(default=None, max_length=64)
+    agent: str = Field(min_length=1, max_length=64)
 
 
-class AgentSkillSet(SkillSet):
-    """The model-proposed move, with the closing playground's own summary
+class AgentActivateFromTurn(AgentActivate):
+    """The model-proposed switch, with the closing playground's own summary
     for the handover note: what was covered, the toy models used, and the
     topic card the study should scope from."""
 
@@ -354,8 +366,8 @@ class AgentSkillSet(SkillSet):
     suggested_topic: str | None = Field(default=None, max_length=64)
 
 
-class AgentSkillActivatedResponse(BaseModel):
-    active_skill: str | None
+class AgentActivatedResponse(BaseModel):
+    active_agent: str
     # What the calling agent does with the rest of its reply, when the move
     # changes who answers next (the study's consultant starts right after).
     note: str | None = None

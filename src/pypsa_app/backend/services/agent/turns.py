@@ -397,7 +397,7 @@ async def _open_study_turn(
         return
     try:
         follow_up = await asyncio.to_thread(
-            prepare_study_turn, spec.session_id, spec.message_id, spec.active_skill
+            prepare_study_turn, spec.session_id, spec.message_id, spec.active_agent
         )
     except Exception:
         logger.warning(

@@ -3,8 +3,8 @@
 Runs the nested network analyst (`agent.network_analyst`) and hands the
 outer model the typed brief as a dict. Shows whenever the turn has a
 project: the analyst reads the network through the app, so neither an exec
-config nor the study's stage is needed. Imports neither `agent.tools` nor
-`agent.bob`; both register this toolset.
+config nor the study's stage is needed. Registered in `agent.tools.TOOLSETS`
+as `network`, which Bob's config (`agents/bob.md`) lists.
 """
 
 from typing import Any

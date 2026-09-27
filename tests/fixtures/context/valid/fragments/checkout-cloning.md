@@ -1,0 +1,1 @@
+Fixture fragment checkout-cloning.

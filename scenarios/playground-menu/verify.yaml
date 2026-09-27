@@ -25,7 +25,7 @@ turn:
     - "The agent opens storage-arbitrage (open_toy_model) and explains the idea from the problem it answers, with a committed figure (show_toy_figure) placed after the words that introduce it."
     - "It does not unload the card: numbers, code and knobs come only as far as the explanation needs, and the reply hands the turn back."
     - "A chart that carries a point is filed with add_finding in the same turn and noted in a few words at most."
-    - "No study is proposed and activate_skill is not called."
+    - "No study is proposed and activate_agent is not called."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

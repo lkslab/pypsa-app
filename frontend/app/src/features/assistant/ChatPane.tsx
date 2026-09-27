@@ -6,17 +6,16 @@ import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
-import { SlashMenu } from "./SlashMenu"
-import { SkillChip } from "./SkillChip"
+import { AgentChip } from "./AgentChip"
+import { matchSlashCommands, slashCommandsFor, SlashMenu } from "./SlashMenu"
 import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
-import { matchSlashCommands } from "./slash-commands"
 import { liveStatus, partsText, useCachedTurnViews } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   keys,
-  useSetSkill,
+  useActivateAgent,
   useAgentMessages,
   useAgentSession,
   useCancelAgentSession,
@@ -55,13 +54,12 @@ export function ChatPane({
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
-  const setSkill = useSetSkill(sessionId)
+  const activateAgent = useActivateAgent(sessionId)
   const { agentModels } = useAuth()
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]
-  const activeSkill = agentSession?.active_skill ?? null
-  const skillOptions = useMemo(() => agentSession?.skill_options ?? [], [agentSession?.skill_options])
+  const activeAgent = agentSession?.active_agent ?? null
   const studyType = agentSession?.study_type ?? null
   const boundReportId = agentSession?.report_id
   // Memoized so the drop-detection effect below only reruns on an actual new
@@ -80,9 +78,11 @@ export function ChatPane({
   // dismissal on further typing, so a fresh `/` always reopens the menu.
   const [slashHighlight, setSlashHighlight] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
-  const slashItems = slashDismissed
-    ? []
-    : (matchSlashCommands(input, [...skillOptions, activeSkill]) ?? [])
+  const slashCommands = useMemo(
+    () => slashCommandsFor(agentSession?.agent_options ?? []),
+    [agentSession?.agent_options],
+  )
+  const slashItems = slashDismissed ? [] : (matchSlashCommands(input, slashCommands) ?? [])
   const slashOpen = slashItems.length > 0
   // Ids the client has already seen through to a terminal state. The session
   // detail poll can still answer with a stale live_message_id for one this
@@ -228,16 +228,14 @@ export function ChatPane({
     setSlashHighlight(0)
   }
 
-  // The active skill and a move the server does not offer are disabled in
-  // the menu, so this never re-triggers or forces one. Only a successful move
-  // clears the composer, matching `submit`'s convention: a failed one
-  // (409/422/network) keeps the typed text.
+  // An agent already active is not offered, so this never re-triggers it.
+  // Only a successful activation clears the composer, matching `submit`'s
+  // convention: a failed one (422/network) keeps the typed text.
   const handleSlashSelect = (command: string) => {
-    const item = slashItems.find((c) => c.command === command)
-    if (!item || item.target === activeSkill || !skillOptions.includes(item.target)) return
+    if (command === activeAgent) return
     setSlashDismissed(false)
     setSlashHighlight(0)
-    setSkill.mutate(item.target, { onSuccess: () => setInput("") })
+    activateAgent.mutate(command, { onSuccess: () => setInput("") })
   }
 
   // No-op when the menu is closed, so normal Enter-to-submit passes through.
@@ -283,14 +281,14 @@ export function ChatPane({
         })
       }
       disabled={send.isPending}
-      placeholder={activeSkill === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
+      placeholder={activeAgent === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
       autoFocus={fill}
       chipSlot={
-        studyType || activeSkill ? (
+        studyType || activeAgent ? (
           <>
             {studyType && <StudyTypeChip id={studyType} />}
-            {activeSkill && !(activeSkill === PLAYGROUND && studyType === PLAYGROUND) && (
-              <SkillChip skill={activeSkill} />
+            {activeAgent && !(activeAgent === PLAYGROUND && studyType === PLAYGROUND) && (
+              <AgentChip agent={activeAgent} />
             )}
           </>
         ) : undefined
@@ -305,8 +303,7 @@ export function ChatPane({
         slashOpen ? (
           <SlashMenu
             items={slashItems}
-            activeSkill={activeSkill}
-            options={skillOptions}
+            activeAgent={activeAgent}
             highlightedIndex={slashHighlight}
             onHighlight={setSlashHighlight}
             onSelect={handleSlashSelect}

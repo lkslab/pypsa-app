@@ -85,7 +85,7 @@
     "name": "eur_mini Network Overview",
     "model": null,
     "instructions": null,
-    "active_skill": null,
+    "active_agent": null,
     "study_type": null,
     "subagent_name": null,
     "report_id": null,

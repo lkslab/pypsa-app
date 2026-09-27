@@ -11,9 +11,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
-from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
-from agent.playground import INSTRUCTIONS as PLAYGROUND_INSTRUCTIONS
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import AgentSession
@@ -23,6 +20,15 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_document,
     session_subagents,
     session_tools,
+)
+from tests.helpers.prompts import (
+    BOB_INSTRUCTIONS,
+    CHAT,
+    CONSULTANT,
+    PLAYGROUND_INSTRUCTIONS,
+    STUDY,
+    STUDY_CORE,
+    STUDY_STAGES,
 )
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -36,7 +42,7 @@ def _fixture_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 def _doc(path: str, **filters: object):
     """A document of a study session without a project; outside the study a
     session's instructions and tools are Bob's."""
-    session = AgentSession(active_skill="study")
+    session = AgentSession(active_agent="study")
     return asyncio.run(session_document(None, session, path, PolicyFilters(**filters)))
 
 
@@ -180,7 +186,7 @@ def test_instructions_without_a_project_are_the_consultant_and_chat_text() -> No
     doc = _doc("instructions")
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/interview.py"
+    assert doc.source == "src/agent/context/agents/study.md"
     assert doc.content.startswith(CONSULTANT.strip("\n"))
     assert CHAT.strip("\n") in doc.content
     assert STUDY.strip("\n") not in doc.content
@@ -198,7 +204,7 @@ def test_instructions_outside_the_study_are_bobs() -> None:
     )
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/bob.py"
+    assert doc.source == "src/agent/context/agents/bob.md"
     assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     assert doc.content.endswith("Answer in German.\n")
     assert CONSULTANT.strip("\n") not in doc.content
@@ -212,7 +218,7 @@ def test_instructions_in_the_playground_are_the_playground_agents() -> None:
         session_document(
             None,
             AgentSession(
-                active_skill="playground",
+                active_agent="playground",
                 study_type="playground",
                 instructions="Answer in German.",
             ),
@@ -222,7 +228,7 @@ def test_instructions_in_the_playground_are_the_playground_agents() -> None:
     )
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/playground.py"
+    assert doc.source == "src/agent/context/agents/playground.md"
     assert doc.content.startswith(PLAYGROUND_INSTRUCTIONS.strip("\n"))
     index = doc.content.index("Toy models (toymodels directory: ")
     assert "- merit-order-dispatch:" in doc.content
@@ -235,13 +241,13 @@ def test_tools_in_the_playground_are_the_toy_tools_and_the_floor() -> None:
     names = {
         t.name
         for t in asyncio.run(
-            session_tools(None, AgentSession(active_skill="playground"))
+            session_tools(None, AgentSession(active_agent="playground"))
         )
     }
 
     assert names == {
         "list_networks",
-        "activate_skill",
+        "activate_agent",
         "list_toy_models",
         "open_toy_model",
         "read_toy_code",
@@ -255,7 +261,7 @@ def test_tools_outside_the_study_are_bobs() -> None:
     # dispatches show beside the floor.
     assert names == {
         "list_networks",
-        "activate_skill",
+        "activate_agent",
         "scope_question",
         "research_policy",
     }
@@ -277,12 +283,12 @@ def test_instructions_end_with_the_sessions_own() -> None:
 def test_instructions_carry_the_tile_before_the_sessions_own() -> None:
     """The Context tab renders the tile block where the agents' hooks put it,
     right before the session's own text, on Bob and on the consultant."""
-    for active_skill in (None, "study"):
+    for active_agent in (None, "study"):
         doc = asyncio.run(
             session_document(
                 None,
                 AgentSession(
-                    active_skill=active_skill,
+                    active_agent=active_agent,
                     study_type="marginal-price-prediction",
                     instructions="Answer in German.",
                 ),
@@ -305,7 +311,7 @@ def test_instructions_without_a_tile_carry_no_tile_block() -> None:
 
 
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
-    session = AgentSession(active_skill="study")
+    session = AgentSession(active_agent="study")
     names = [t.name for t in asyncio.run(session_tools(None, session))]
 
     assert {"list_networks", "scope_question", "research_policy"} <= set(names)
@@ -373,7 +379,7 @@ def test_a_subagents_instructions_are_its_own_text() -> None:
     assert doc.kind == "instructions"
     assert doc.path == "subagents/results_analyst/instructions"
     assert doc.title == "results_analyst instructions"
-    assert doc.source == "src/agent/results_analyst.py"
+    assert doc.source == "src/agent/context/agents/results_analyst.md"
     assert doc.content == RESULTS_INSTRUCTIONS.strip("\n") + "\n"
 
 
@@ -425,7 +431,7 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "runner",
         "assumptions_planner",
     ]
-    assert summaries[3].source == "src/agent/results_analyst.py"
+    assert summaries[3].source == "src/agent/context/agents/results_analyst.md"
     assert [t.name for t in summaries[3].tools] == [
         "get_scenarios",
         "run_python",
@@ -442,7 +448,7 @@ def test_instructions_of_a_project_session_follow_its_stage(
     from pypsa_app.backend.models import Project
 
     project = Project(name="p", path=str(tmp_path))
-    session = AgentSession(project=project, active_skill="study")
+    session = AgentSession(project=project, active_agent="study")
 
     doc = asyncio.run(
         session_document(
@@ -461,7 +467,7 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     from pypsa_app.backend.models import Project
 
     project = Project(name="p", path=str(tmp_path))
-    session = AgentSession(project=project, active_skill="study")
+    session = AgentSession(project=project, active_agent="study")
 
     scoping = {t.name for t in asyncio.run(session_tools(None, session, "scoping"))}
     pre_bundle = {

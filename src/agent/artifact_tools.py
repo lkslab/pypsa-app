@@ -7,9 +7,10 @@ fixed before the artifact is considered done. Warn findings are advisory.
 
 The consultant reads both artifacts but writes only specs.yaml:
 bundle.yaml belongs to the Runner (`agent.runner`), which reuses the
-`*_impl` functions here on its one file. Visible whenever the turn has a
-project with the study skill active, independent of exec being enabled, so
-artifacts work in server mode with code execution off.
+`*_impl` functions here on its one file. Visible only to an agent whose
+context-tree config names the `artifact` toolset (today just study), and
+only with a project, independent of exec being enabled, so artifacts work
+in server mode with code execution off.
 """
 
 import logging
@@ -24,7 +25,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
-from agent.skills import study_active
 
 log = logging.getLogger(__name__)
 
@@ -40,10 +40,9 @@ WritableArtifact = Literal["specs.yaml"]
 async def _artifacts_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the artifact tools unless the turn has a project with the study
-    skill active."""
-    deps = ctx.deps
-    return tool_def if deps.project is not None and study_active(deps) else None
+    """Hide the artifact tools unless the turn has a project; the active
+    agent's toolset list (`tools._visible`) does the rest."""
+    return tool_def if ctx.deps.project is not None else None
 
 
 class _Refusal(ModelRetry):

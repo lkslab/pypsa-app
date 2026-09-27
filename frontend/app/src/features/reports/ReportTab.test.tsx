@@ -55,6 +55,8 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   ...partial,
 })
 
+const withCell = report({ markdown: "## Section\n\n```{python}\nx = 1\n```\n\nSome text." })
+
 const project = {
   id: PROJECT_ID,
   name: "Alpha",
@@ -267,8 +269,34 @@ describe("ReportTab", () => {
     )
   })
 
-  it("Run all flushes the pending edit, then starts a run", async () => {
+  it("offers no Run all on a report without cells", async () => {
+    http.route("/api/v1/reports/r1", report({ markdown: "## Section\n\n```python\nx = 1\n```" }))
+    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+    setup()
+
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    await screen.findByRole("button", { name: "More actions" })
+    expect(screen.queryByRole("button", { name: "Run all" })).not.toBeInTheDocument()
+  })
+
+  it("offers Run all once a cell is typed in", async () => {
     http.route("/api/v1/reports/r1", report())
+    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+    setup()
+
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    expect(screen.queryByRole("button", { name: "Run all" })).not.toBeInTheDocument()
+    liveEditor()
+      .chain()
+      .focus("end")
+      .insertContent({ type: "codeBlock", attrs: { language: "{python}" }, content: [{ type: "text", text: "x = 1" }] })
+      .run()
+
+    expect(await screen.findByRole("button", { name: "Run all" })).toBeInTheDocument()
+  })
+
+  it("Run all flushes the pending edit, then starts a run", async () => {
+    http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     setup()
 
@@ -296,7 +324,7 @@ describe("ReportTab", () => {
   })
 
   it("does not post a run when the flush's save failed", async () => {
-    http.route("/api/v1/reports/r1", report())
+    http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     setup()
 
@@ -315,7 +343,7 @@ describe("ReportTab", () => {
   })
 
   it("a double-click on Run all posts only one run", async () => {
-    http.route("/api/v1/reports/r1", report())
+    http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     http.route(
       RUN_ROUTE,
@@ -337,7 +365,7 @@ describe("ReportTab", () => {
   })
 
   it("disables Run all once the outputs route reports a running run", async () => {
-    http.route("/api/v1/reports/r1", report())
+    http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, {
       cells: [],
       run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null },
@@ -347,20 +375,48 @@ describe("ReportTab", () => {
     expect(await screen.findByRole("button", { name: "Run all" })).toBeDisabled()
   })
 
-  it("shows the run pill from routed running outputs, and Stop fires the stop route", async () => {
+  it("shows Starting… until the first cell starts, and Stop fires the stop route", async () => {
     http.route("/api/v1/reports/r1", report())
     http.route(OUTPUTS_ROUTE, {
       cells: [],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null },
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 2,
+        index: 0,
+        current: null,
+        reason: null,
+      },
     })
     setup()
 
-    expect(await screen.findByText("Running cell 1 of 2")).toBeInTheDocument()
+    expect(await screen.findByText("Starting…")).toBeInTheDocument()
+    expect(screen.queryByText(/Running cell/)).not.toBeInTheDocument()
 
     http.reply({ cells: [], run: null })
     await userEvent.click(screen.getByRole("button", { name: "Stop" }))
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(true))
+  })
+
+  it("shows the running cell once the driver reports it started", async () => {
+    http.route("/api/v1/reports/r1", report())
+    http.route(OUTPUTS_ROUTE, {
+      cells: [],
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 2,
+        index: 0,
+        current: 0,
+        reason: null,
+      },
+    })
+    setup()
+
+    expect(await screen.findByText("Running cell 1 of 2")).toBeInTheDocument()
   })
 
   it("Clear outputs fires the delete outputs route", async () => {

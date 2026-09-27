@@ -6,7 +6,6 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.bob import bob_agent
 from agent.deps import TurnDeps
 from agent.network_analyst import network_agent
 from agent.network_tools import plot_network
@@ -37,13 +36,13 @@ class _Ctx:
 
 
 async def test_plot_network_shows_with_a_project_without_exec(deps: TurnDeps) -> None:
-    assert "plot_network" in await tool_names(deps, agent=bob_agent)
+    assert "plot_network" in await tool_names(deps, agent="bob")
 
 
 async def test_plot_network_hidden_without_a_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    assert "plot_network" not in await tool_names(deps, agent=bob_agent)
+    assert "plot_network" not in await tool_names(deps, agent="bob")
 
 
 async def test_plot_network_without_a_model_is_an_error(deps: TurnDeps) -> None:

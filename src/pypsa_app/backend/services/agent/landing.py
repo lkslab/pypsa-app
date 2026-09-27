@@ -1,6 +1,6 @@
 """The landing state a session's turn starts from: its networks and specs.
 
-Both ways into the main agent (`agent.bob`) end here: a study whose passed
+Both ways into the main agent (Bob, `agents/bob.md`) end here: a study whose passed
 run's networks were promoted, or a project the user brought a network to.
 `landing_state` is what `services.agent.turns` puts on the turn payload and
 what the Context tab mirrors, and `project_networks` is also what the agent's

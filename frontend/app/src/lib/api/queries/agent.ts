@@ -256,20 +256,19 @@ export function useUpdateAgentSession(sessionId: string) {
 }
 
 /**
- * Deterministic skill move on a session, the composer's `/study`,
- * `/playground` and `/analyse` controls, never routed through the model.
- * `null` is the main mode. The server validates the move against its
- * transition table (409 for one it forbids), and the refreshed session
- * carries the next `skill_options`.
+ * Deterministic agent switch on a session, the composer's `/bob`, `/study`
+ * and `/playground` controls, never routed through the model. The server
+ * validates the move against its switch table (409 for one it forbids), and
+ * the refreshed session carries the next `agent_options`.
  */
-export function useSetSkill(sessionId: string) {
+export function useActivateAgent(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (skill: string | null) =>
+    mutationFn: async (agent: string) =>
       unwrap(
-        await api.POST("/api/v1/agent/sessions/{session_id}/skill", {
+        await api.POST("/api/v1/agent/sessions/{session_id}/activate-agent", {
           params: { path: { session_id: sessionId } },
-          body: { skill },
+          body: { agent },
         }),
       ),
     onSuccess: () => {

@@ -1,32 +1,38 @@
-"""Bob's text and landing block: what a turn outside the study is prompted with."""
+"""Bob's text and landing block: what a turn outside the study is prompted with.
+
+Bob is the context tree's default agent (`agents/bob.md` under the
+`SYSTEM.md` root); the landing block is `agent.prompt.landing_text`.
+"""
 
 import httpx
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from agent import tools
 from agent.artifact_tools import SPECS_HEADING
-from agent.bob import (
-    BOB,
-    BOB_METHOD,
-    INSTRUCTIONS,
-    LANDING_HEADING,
-    STATE_EMPTY,
-    STATE_OWN,
-    STATE_STUDY,
-    bob_agent,
-    landing_text,
-)
+from agent.context import TREE
 from agent.deps import TurnDeps
-from agent.interview import (
-    CONSULTANT_IDENTITY,
-    KNOWLEDGE_RULES,
-    STUDY_MANNER,
-    project_instructions_text,
-)
+from agent.prompt import landing_text, project_instructions_text
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, ProjectNetwork
 from pypsa_app.backend.referee.specs import specs_scaffold
 from tests.helpers.agent import backticked_tool_mentions, tool_names
+from tests.helpers.prompts import (
+    BOB_INSTRUCTIONS as INSTRUCTIONS,
+)
+from tests.helpers.prompts import (
+    KNOWLEDGE_RULES,
+    LANDING_HEADING,
+    STATE_EMPTY,
+    STATE_OWN,
+    state_study,
+)
+
+# Bob's own body: his identity paragraph, then the citation rule and his method.
+BOB_BODY = TREE.primary("bob").body
+BOB = BOB_BODY.split("\n\n", 1)[0]
+BOB_METHOD = BOB_BODY[BOB_BODY.index("The project's networks and the study framing") :]
+STUDY_BODY = TREE.primary("study").body
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 SPECS = """\
@@ -78,7 +84,7 @@ def test_landing_text_reads_a_studys_results() -> None:
         "question: How much offshore wind does Germany need by 2040? (user's words)"
         in text
     )
-    assert text.rstrip("\n").endswith(STATE_STUDY.format(runs="r1"))
+    assert text.rstrip("\n").endswith(state_study("r1"))
 
 
 def test_landing_text_reads_the_users_own_network() -> None:
@@ -147,7 +153,7 @@ async def _instructions(deps: TurnDeps) -> str:
         seen["instructions"] = messages[-1].instructions
         return ModelResponse(parts=[TextPart("ok")])
 
-    await bob_agent.run("hi", deps=deps, model=FunctionModel(capture))
+    await tools.agent.run("hi", deps=deps, model=FunctionModel(capture))
     return str(seen["instructions"])
 
 
@@ -170,8 +176,8 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         __import__("pathlib").Path(project.workdir), project.workflow_url, "ready"
     ).strip("\n")
     order = [
-        text.index(BOB.strip("\n")),
         text.index(KNOWLEDGE_RULES.strip("\n")),
+        text.index(BOB.strip("\n")),
         text.index(BOB_METHOD.strip("\n")),
         text.index(project_sentence),
         text.index(LANDING_HEADING),
@@ -205,13 +211,13 @@ async def test_bob_without_a_project_carries_no_landing_block(
     text = await _instructions(deps)
 
     assert LANDING_HEADING not in text
-    assert text.startswith(BOB.strip("\n"))
+    assert text.startswith(KNOWLEDGE_RULES.strip("\n"))
+    assert BOB.strip("\n") in text
 
 
 def test_bob_shares_the_knowledge_rules_but_not_the_consultants_identity() -> None:
     assert KNOWLEDGE_RULES in INSTRUCTIONS
-    assert CONSULTANT_IDENTITY not in INSTRUCTIONS
-    assert STUDY_MANNER not in INSTRUCTIONS
+    assert STUDY_BODY not in INSTRUCTIONS
     assert "PyPSA study consultant" not in INSTRUCTIONS
     assert "study: a structured interview" in INSTRUCTIONS
 
@@ -241,6 +247,6 @@ async def test_every_bob_tool_mention_is_one_bob_can_call(
         knowledge=KnowledgeConfig(root="/nonexistent/knowledge"),
     )
 
-    visible = await tool_names(deps, agent=bob_agent)
+    visible = await tool_names(deps, agent="bob")
 
     assert backticked_tool_mentions(INSTRUCTIONS) <= visible

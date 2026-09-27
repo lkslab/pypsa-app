@@ -1,11 +1,11 @@
 """The study's end: a passed submission imports its solved networks and hands
 the session to the main agent.
 
-A session runs the study consultant only while its `active_skill` is
-`study`; the main agent (`agent.bob`) handles every other turn. The study ends
+A session runs the study consultant only while its `active_agent` is
+`study`; the main agent (Bob, `agents/bob.md`) handles every other turn. The study ends
 itself here rather than on the model's say-so: once a submission settles with
 every scenario passed and a solved network, each network is promoted into the
-project (a `Network` row with `source_run_id`), the skill is cleared, and the
+project (a `Network` row with `source_run_id`), the active agent is cleared, and the
 resume turn already runs as the main agent. Anything short of that (a failed
 verdict, a scenario whose only network is `prepared`, a promotion that fails)
 leaves the study active so the consultant's post-oracle failure path reports
@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from agent.contract import STUDY_SKILL
+from agent.contract import STUDY_AGENT
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.projects.workdir import promote_network
 
@@ -49,7 +49,7 @@ def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | No
     resume must reach the chat whatever happens here.
     """
     session = run.agent_session
-    if session is None or session.active_skill != STUDY_SKILL:
+    if session is None or session.active_agent != STUDY_AGENT:
         return None
     settlement = settled.settlement
     if settlement is None or settlement.verdict != "pass" or not settlement.results:
@@ -80,7 +80,7 @@ def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | No
             return PROMOTE_FAILED_LINE.format(path=path)
         names.append(f"{result.name}: {network.name or path} ({network.id})")
 
-    session.active_skill = None
+    session.active_agent = None
     db.commit()
     logger.info(
         "Study handed over to the main agent",

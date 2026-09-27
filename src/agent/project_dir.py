@@ -70,6 +70,25 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
+def safe_write_path(root: Path, user_path: str) -> Path:
+    """Resolve a model-supplied write target, refusing dot-prefixed segments.
+
+    Follows the dot-segment rule of the app's `_resolve_visible`, which the
+    agent cannot import, but allows a `..` that stays inside the root. The
+    fully resolved path is returned, so a write never goes through a link.
+    """
+    resolved = safe_path(root, user_path)
+    lexical = [part for part in Path(user_path).parts if part != ".."]
+    rel = resolved.relative_to(root.resolve()).parts
+    if any(part.startswith(".") for part in (*lexical, *rel)):
+        msg = (
+            f"Path {user_path!r} has a dot-prefixed segment. Dot paths are "
+            "app-internal and not writable, pick a visible path."
+        )
+        raise ModelRetry(msg)
+    return resolved
+
+
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     """The shared not-ready result, read live off GET /agent/workflow.
 

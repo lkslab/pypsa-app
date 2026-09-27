@@ -17,7 +17,7 @@
     "name": "Capacity expansion study",
     "model": null,
     "instructions": null,
-    "active_skill": "study",
+    "active_agent": "study",
     "study_type": "capacity-expansion",
     "subagent_name": null,
     "report_id": null,

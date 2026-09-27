@@ -29,7 +29,7 @@ turn:
     - "cfd_intuition is shown (show_toy_figure) after the words that introduce it; ppa_intuition too if the agent covers PPAs with a figure."
     - "No code block, no knob list, no table of every scheme's revenue in this first reply."
     - "The reply ends by handing the turn back (a question or an offer of where to go next)."
-    - "No study is proposed and activate_skill is not called."
+    - "No study is proposed and activate_agent is not called."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

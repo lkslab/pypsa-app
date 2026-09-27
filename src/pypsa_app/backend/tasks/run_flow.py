@@ -154,7 +154,6 @@ class RunSpec:
     workflow_url: str
     configfile: str | None
     snakemake_args: list[str] | None
-    extra_files: dict[str, str] | None
     # Whether the run joins the between-workflow cache. A bundle submission
     # runs in pypsa-eur's `run.scenarios` form, which refuses `--cache`.
     cache: bool
@@ -190,7 +189,6 @@ def _spec_from(run: Run) -> RunSpec:
         workflow_url=run.workflow,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
-        extra_files=run.extra_files,
         cache=bundle_run_key(run.configfile or "") is None,
         pull=run.pull,
     )
@@ -229,7 +227,6 @@ def _job_create(spec: RunSpec) -> JobCreate:
         workdir_path=str(spec.workdir),
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
-        extra_files=spec.extra_files,
         cache=spec.cache,
         max_duration_seconds=settings.run_max_duration,
     )

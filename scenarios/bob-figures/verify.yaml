@@ -21,7 +21,7 @@ turn:
   expect:
     - "Bob answers from the network itself (query_network or plot_network), naming a carrier and an energy figure with a unit."
     - "If a new chart is drawn, it is filed with add_finding in the same turn and said so in one line."
-    - "No study is proposed and activate_skill is not called."
+    - "No study is proposed and activate_agent is not called."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

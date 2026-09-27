@@ -132,6 +132,7 @@ where = ["src"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services" = ["echarts_function_keys.json"]
 "pypsa_app.backend.services.agent" = ["basemaps/*.json"]
+"agent" = ["context/**/*"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
@@ -281,20 +282,16 @@ ignore_imports = [
     # The Context tab renders the very instruction text, tool definitions and
     # registry answers a turn consumed, so its service reads the agent package
     # by design (see CLAUDE.md, sanctioned backend->agent imports).
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.bob",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.deps",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.interview",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.inventory",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.knowledge",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.nested_agents",
+    "pypsa_app.backend.services.agent.knowledge_docs -> agent.prompt",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.registry",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.schemas",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.skills",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.study_types",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.playground",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.toymodel_tools",
-    # The session response computes the skill moves on offer from the
-    # transition table, and the playground handover reads the toy index to
+    "pypsa_app.backend.services.agent.knowledge_docs -> agent.switching",
+    # The session response computes the agent switches on offer from the
+    # switch table, and the playground handover reads the toy index to
     # name the concepts a slash-command exit did not summarise itself.
     "pypsa_app.backend.schemas.agent -> agent.contract",
     "pypsa_app.backend.services.agent.playground -> agent.contract",

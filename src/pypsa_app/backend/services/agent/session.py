@@ -9,11 +9,13 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 
 from agent.contract import (
-    PLAYGROUND_SKILL,
-    STUDY_SKILL,
-    is_known_skill,
+    DEFAULT_AGENT,
+    PLAYGROUND_AGENT,
+    STUDY_AGENT,
+    is_known_agent,
     is_known_study_type,
-    is_transition,
+    is_switch,
+    stored_agent,
 )
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
@@ -65,15 +67,15 @@ class ToolCallNotFoundError(DomainError):
         super().__init__("Tool call not found")
 
 
-class UnknownSkillError(DomainError):
-    """Refused: activation named a skill the app does not know."""
+class UnknownAgentError(DomainError):
+    """Refused: activation named an agent the context tree does not carry."""
 
     status_code = 422
 
 
-class SkillTransitionError(DomainError):
-    """Refused: the skill transition table has no such move from the session's
-    current skill (the study, for one, is left only by the app's handover)."""
+class AgentSwitchError(DomainError):
+    """Refused: the switch table has no such move from the session's current
+    agent (the study, for one, is left only by the app's handover)."""
 
     status_code = 409
 
@@ -132,7 +134,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     one user message followed by one completed assistant message with
     non-empty text, and its name is still the app-set default or the
     truncated title `derive_title` derived from that user message. Event
-    rows are not counted: a skill hand-off appends one mid-turn, and the
+    rows are not counted: an agent hand-off appends one mid-turn, and the
     exchange it follows is still the opening one.
     """
     session = db.get(AgentSession, session_id)
@@ -192,7 +194,7 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
-# What the agent that opened the study reads back from `activate_skill`: the
+# What the agent that opened the study reads back from `activate_agent`: the
 # consultant's first turn follows its reply at once (`services/agent/study_start.py`).
 STUDY_TAKEOVER_NOTE = (
     "The consultant takes over as soon as this reply ends: close with one line "
@@ -211,47 +213,45 @@ def study_opened_note(suggested_topic: str | None) -> str:
     return f"{note} {topic_hint(topic)}" if topic else note
 
 
-def transition_skill(
+def transition_agent(
     db: Session,
     session: AgentSession,
-    target: str | None,
+    target: str,
     *,
     summary: PlaygroundSummary | None = None,
     in_turn: bool = False,
 ) -> str | None:
-    """Move the session to `target` (None for the main mode) for the turns
-    that follow, if the skill transition table allows it. Returns what the
-    calling agent reads back: `STUDY_TAKEOVER_NOTE` when the move entered
-    the study, else None.
+    """Switch the session to the primary agent `target` for the turns that
+    follow, if the switch table allows it. Returns what the calling agent
+    reads back: `STUDY_TAKEOVER_NOTE` when the move entered the study, else
+    None.
 
     Shared by the deterministic session route (the composer's slash
     commands) and the model-proposed back channel, so both refuse an unknown
-    skill (`UnknownSkillError`, 422) and an illegal move
-    (`SkillTransitionError`, 409) through the same identities. Staying put
-    is an idempotent no-op. Leaving the playground appends one event
-    message with the handover note (`services/agent/playground.py`) so the
-    next turn's agent reads what was covered as history; so does a study
-    the model opens from the main mode mid-turn (`in_turn`), with
-    `study_opened_note`. Either row is what the consultant's first turn,
-    opened right after the calling turn ends, runs on. The study is never
-    left here: only the handover service ends it.
+    agent (`UnknownAgentError`, 422) and an illegal move
+    (`AgentSwitchError`, 409) through the same identities. The default
+    agent (Bob) is stored as None. Staying put is an idempotent no-op.
+    Leaving the playground appends one event message with the handover note
+    (`services/agent/playground.py`) so the next turn's agent reads what was
+    covered as history; so does a study the model opens from Bob's turn
+    (`in_turn`), with `study_opened_note`. Either row is what the
+    consultant's first turn, opened right after the calling turn ends, runs
+    on. The study is never left here: only the handover service ends it.
     """
-    if target is not None and not is_known_skill(target):
-        msg = f"Unknown skill: {target!r}"
-        raise UnknownSkillError(msg)
-    current = session.active_skill
-    if not is_transition(current, target):
-        msg = (
-            f"Cannot move this session from {current or 'the main mode'} "
-            f"to {target or 'the main mode'}"
-        )
-        raise SkillTransitionError(msg)
-    if target == current:
+    if not is_known_agent(target):
+        msg = f"Unknown agent: {target!r}"
+        raise UnknownAgentError(msg)
+    current = session.active_agent
+    stored = stored_agent(target)
+    if not is_switch(current, stored):
+        msg = f"Cannot switch this session from {current or DEFAULT_AGENT} to {target}"
+        raise AgentSwitchError(msg)
+    if stored == current:
         return None
     note: str | None = None
-    if current == PLAYGROUND_SKILL:
-        note = handover_note(session, target, summary)
-    elif in_turn and target == STUDY_SKILL:
+    if current == PLAYGROUND_AGENT:
+        note = handover_note(session, stored, summary)
+    elif in_turn and stored == STUDY_AGENT:
         note = study_opened_note(summary.suggested_topic if summary else None)
     if note is not None:
         db.add(
@@ -261,10 +261,10 @@ def transition_skill(
                 parts={"version": 1, "parts": [{"type": "text", "text": note}]},
             )
         )
-    session.active_skill = target
+    session.active_agent = stored
     session.updated_at = utcnow()
     db.commit()
-    return STUDY_TAKEOVER_NOTE if target == STUDY_SKILL else None
+    return STUDY_TAKEOVER_NOTE if stored == STUDY_AGENT else None
 
 
 def _direct_children(db: Session, session: AgentSession) -> list[AgentSession]:

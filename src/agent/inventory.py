@@ -17,9 +17,9 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.toolsets import CombinedToolset
 from pydantic_ai.usage import RunUsage
 
-from agent.bob import agent_for
 from agent.deps import TurnDeps
 from agent.nested_agents import SubagentSpec
+from agent.tools import agent
 
 
 class ToolSpec(BaseModel):
@@ -33,14 +33,14 @@ class ToolSpec(BaseModel):
 async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
     """The tools a turn with `deps` exposes, in the order the model gets them.
 
-    The agent is the one the turn would run, picked by the deps' active
-    skill. The model in the context is a stand-in: no request is made, the
-    hooks only look at the deps.
+    The toolsets are the assistant agent's, gated by the deps' active agent
+    (`agent.tools._visible`) the way a request is. The model in the context
+    is a stand-in: no request is made, the hooks only look at the deps.
     """
     ctx: RunContext[TurnDeps] = RunContext(
         deps=deps, model=TestModel(), usage=RunUsage()
     )
-    tools = await CombinedToolset(agent_for(deps.active_skill).toolsets).get_tools(ctx)
+    tools = await CombinedToolset(agent.toolsets).get_tools(ctx)
     return [
         ToolSpec(
             name=tool.tool_def.name,

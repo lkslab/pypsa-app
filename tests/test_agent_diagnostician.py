@@ -226,5 +226,5 @@ def test_the_diagnostician_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["diagnostician"]
 
     assert spec.agent is diagnostician_agent
-    assert spec.source == "src/agent/diagnostician.py"
+    assert spec.source == "src/agent/context/agents/diagnostician.md"
     assert "never dispatch" in spec.instructions

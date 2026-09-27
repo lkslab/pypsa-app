@@ -20,7 +20,7 @@ class TurnDeps:
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None
-    active_skill: str | None = None
+    active_agent: str | None = None
     # The landing tile the session was opened from, see agent.study_types.
     study_type: str | None = None
     executor: Executor = field(default_factory=LocalExecutor)

@@ -27,14 +27,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from agent import knowledge
-from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
-from agent.bob import landing_text
 from agent.deps import TurnDeps
-from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import CarrierBook, Model
 from agent.nested_agents import SUBAGENTS, SubagentSpec
-from agent.playground import INSTRUCTIONS as PLAYGROUND_INSTRUCTIONS
+from agent.prompt import compose
 from agent.registry import (
     TABLES,
     RegistryError,
@@ -44,9 +41,7 @@ from agent.registry import (
     registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from agent.skills import PLAYGROUND_SKILL, STUDY_SKILL
-from agent.study_types import study_type_text
-from agent.toymodel_tools import toy_index_text
+from agent.switching import DEFAULT_AGENT
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
@@ -73,12 +68,9 @@ SUBAGENTS_SOURCE = "src/agent/nested_agents.py"
 # see the code behind a description.
 TOOLS_SOURCE = "src/agent/tools.py"
 # Where the instruction text lives in this repo, for the reader who wants to
-# see or change the words themselves.
-INSTRUCTIONS_SOURCE = "src/agent/interview.py"
-# Where the main agent's instructions live, the text of a turn outside the study.
-BOB_SOURCE = "src/agent/bob.py"
-# Where the playground agent's instructions live.
-PLAYGROUND_SOURCE = "src/agent/playground.py"
+# see or change the words themselves: the context tree, one `agents/<name>.md`
+# per agent beside the fragments the code renders.
+CONTEXT_SOURCE = "src/agent/context"
 
 Kind = Literal["instructions", "knowledge", "policy", "tools"]
 
@@ -175,22 +167,9 @@ async def session_document(
     return _knowledge_document(root, parts)
 
 
-def study_active(session: AgentSession) -> bool:
-    """Whether the session's turns run the study consultant rather than Bob."""
-    return session.active_skill == STUDY_SKILL
-
-
-def playground_active(session: AgentSession) -> bool:
-    """Whether the session's turns run the playground agent."""
-    return session.active_skill == PLAYGROUND_SKILL
-
-
 def _instructions_source(session: AgentSession) -> str:
-    if study_active(session):
-        return INSTRUCTIONS_SOURCE
-    if playground_active(session):
-        return PLAYGROUND_SOURCE
-    return BOB_SOURCE
+    """The active agent's own file in the context tree."""
+    return f"{CONTEXT_SOURCE}/agents/{session.active_agent or DEFAULT_AGENT}.md"
 
 
 async def instructions_text(
@@ -198,45 +177,27 @@ async def instructions_text(
 ) -> str:
     """The instruction text a turn of this session is prompted with.
 
-    Assembled the way the agents' instruction hooks do. In the playground it
-    is the playground agent's text, the project sentence and the toy index;
-    outside the study otherwise (no active skill, or a study that ended) it
-    is Bob's: his text, the project sentence and the landing block (networks,
-    specs, State); in the study it is the consultant identity, then the chat
-    block for a session
-    without a project or the project sentence and the interview method at
-    the study's stage for one with a project. The tile the chat was opened
-    from, when one was, and then the session's own instructions close both.
+    Composed by the very function the live agent's instructions are
+    (`agent.prompt.compose`), off deps built the way a turn builds them: the
+    active agent's root and body with the agents it can switch to, the
+    project sentence at the workflow's current status, then Bob's landing
+    block, the study's stage block (the chat block without a project) or
+    the playground's toy index, the tile the chat was opened from and the
+    session's own instructions. No monitor notice: an observer is not a
+    turn.
     """
-    info = _project_info(db, session, stage)
-    project_block = None
-    if info is not None and session.project is not None:
+    async with httpx.AsyncClient() as http:
+        deps = _session_deps(db, session, http, stage)
+    if deps.project is not None and session.project is not None:
         workflow = await workflow_status(session.project)
-        project_block = project_instructions_text(
-            Path(info.workdir), info.workflow_url, workflow.status, workflow.error
+        deps.project = deps.project.model_copy(
+            update={
+                "workflow_status": workflow.status,
+                "workflow_error": workflow.error,
+            }
         )
-    if playground_active(session):
-        blocks = [PLAYGROUND_INSTRUCTIONS]
-        if project_block is not None:
-            blocks.append(project_block)
-        blocks.append(_toy_index(session))
-    elif not study_active(session):
-        blocks = [BOB_INSTRUCTIONS]
-        if info is not None and project_block is not None:
-            blocks += [project_block, landing_text(info)]
-    else:
-        blocks = [CONSULTANT]
-        if session.project is None:
-            blocks.append(CHAT)
-        else:
-            if project_block is not None:
-                blocks.append(project_block)
-            blocks.append(study_text(stage))
-    if tile := study_type_text(session.study_type):
-        blocks.append(tile)
-    if session.instructions:
-        blocks.append(session.instructions)
-    return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
+    deps.instructions = session.instructions
+    return compose(deps) + "\n"
 
 
 async def session_tools(
@@ -267,18 +228,6 @@ async def session_subagents(
             )
             for spec in SUBAGENTS.values()
         ]
-
-
-def _toy_index(session: AgentSession) -> str:
-    """The toy index block the playground renders, off stand-in deps."""
-    deps = TurnDeps(
-        app_base_url="http://unused.invalid",
-        turn_token="",
-        http=httpx.AsyncClient(),
-        knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
-        active_skill=session.active_skill,
-    )
-    return toy_index_text(deps)
 
 
 def _project_info(
@@ -333,7 +282,7 @@ def _session_deps(
         exec_config=exec_config,
         project=project_info,
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
-        active_skill=session.active_skill,
+        active_agent=session.active_agent,
         study_type=session.study_type,
     )
 
@@ -401,7 +350,7 @@ async def _subagent_document(
             tools,
             tail,
             prefix=f"{SUBAGENTS_PREFIX}/{name}/{TOOLS_PREFIX}",
-            source=spec.source,
+            source=spec.tools_source,
         )
     raise KnowledgeDocumentError
 

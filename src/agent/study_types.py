@@ -4,12 +4,12 @@ A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
 PyPSA playground. The frontend hardcodes the same nine for their icons;
 the backend validates a session's
-`study_type` here at creation through `agent.contract`; and both agents
-render `study_type_text` into the prompt so the tile the user picked reaches
-the model as context. It is context only: it neither activates the study
-skill nor settles a specs key; the playground tile is the one exception,
-the app opens the session with the playground skill already active
-(`agent.skills`).
+`study_type` here at creation through `agent.contract`; and every agent's
+prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
+reaches the model as context. It is context only: it neither opens the study
+nor settles a specs key; the playground tile is the one exception, the app
+opens the session with the playground agent already active
+(`agent.switching`).
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without
@@ -18,9 +18,7 @@ these topics).
 
 from dataclasses import dataclass
 
-from pydantic_ai import RunContext
-
-from agent.deps import TurnDeps
+from agent.context import TREE
 
 
 @dataclass(frozen=True)
@@ -131,33 +129,17 @@ def study_type_text(name: str | None) -> str:
     """The prompt block for the tile the chat was opened from, empty when
     none was picked (or the id is unknown: the app validated it at creation).
 
-    Pure, so the Context tab renders the same words.
+    Pure, so the Context tab renders the same words; the sentences are the
+    context tree's `tile-*` fragments.
     """
     study_type = STUDY_TYPES.get(name) if name else None
     if study_type is None:
         return ""
-    head = (
-        f"The user opened this chat from the '{study_type.title}' tile: "
-        f"they are after {study_type.brief}."
-    )
+    head = TREE.render("tile-head", title=study_type.title, brief=study_type.brief)
     if study_type.id == PLAYGROUND:
-        return (
-            f"{head} The session opened in the playground; a later event "
-            "beginning 'Playground closed' says what they covered there.\n"
-        )
-    if study_type.topic is None:
-        return (
-            f"{head} Point them to the Import network button (the Networks "
-            "heading in the sidebar, or the project overview) and, once the "
-            "network appears in the project, offer the basic network plots.\n"
-        )
-    return (
-        f"{head} When you scope, pass topic_id='{study_type.topic}' to "
-        "`scope_question` so the scoper starts from that card; the tile "
-        "settles topic_card.\n"
-    )
-
-
-def study_type_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The tile block, registered on both agents."""
-    return study_type_text(ctx.deps.study_type)
+        tail = TREE.render("tile-playground")
+    elif study_type.topic is None:
+        tail = TREE.render("tile-import")
+    else:
+        tail = TREE.render("tile-topic", topic=study_type.topic)
+    return f"{head} {tail}\n"

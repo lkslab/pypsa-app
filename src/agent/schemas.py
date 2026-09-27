@@ -173,7 +173,7 @@ class TurnRequest(BaseModel):
     subagent: SubagentBlock | None = None
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
-    active_skill: str | None = None
+    active_agent: str | None = None
     study_type: str | None = None
     monitors: MonitorContext | None = None
     model: ModelConfig

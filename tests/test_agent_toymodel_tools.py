@@ -18,7 +18,6 @@ from pydantic_ai import ModelRetry
 
 from agent import toymodel_tools
 from agent.deps import TurnDeps
-from agent.playground import playground_agent
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import tool_names
 
@@ -41,7 +40,7 @@ async def deps():
             turn_token="tok",
             http=http,
             knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-            active_skill="playground",
+            active_agent="playground",
         )
 
 
@@ -191,14 +190,14 @@ async def test_show_toy_figure_relays_the_validators_rejection(deps: TurnDeps) -
 async def test_the_playground_agent_shows_reading_tools_without_a_project(
     deps: TurnDeps,
 ) -> None:
-    names = await tool_names(deps, agent=playground_agent)
+    names = await tool_names(deps, agent="playground")
 
     assert {
         "list_toy_models",
         "open_toy_model",
         "read_toy_code",
     } <= names
-    assert {"list_networks", "activate_skill"} <= names
+    assert {"list_networks", "activate_agent"} <= names
     assert "add_finding" not in names
     # A chart needs a project to file the bundle in, a rerun the exec config.
     assert "show_toy_figure" not in names
@@ -214,7 +213,7 @@ async def test_the_playground_agent_shows_the_chart_tools_with_a_project(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     deps.project = _project(tmp_path)
-    names = await tool_names(deps, agent=playground_agent)
+    names = await tool_names(deps, agent="playground")
     assert "show_toy_figure" in names
     assert "run_toy_script" not in names
 
@@ -226,5 +225,5 @@ async def test_the_playground_agent_shows_the_chart_tools_with_a_project(
         dryrun_timeout=10,
         report_run_timeout=600,
     )
-    names = await tool_names(deps, agent=playground_agent)
+    names = await tool_names(deps, agent="playground")
     assert {"run_toy_script", "create_figure", "regenerate_figure"} <= names

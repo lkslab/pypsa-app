@@ -205,9 +205,9 @@ async def test_stream_cell_run_local_runs_two_cells_through_local_executor(
 
     events = [e async for e in stream_cell_run(_cells_payload(tmp_path, cells))]
 
-    assert [e["event"] for e in events] == ["cell", "cell", "end"]
-    assert events[0]["ok"] is True
+    assert [e["event"] for e in events] == ["started", "cell", "started", "cell", "end"]
     assert events[1]["ok"] is True
+    assert events[3]["ok"] is True
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 

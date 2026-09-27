@@ -297,7 +297,7 @@ def test_the_planner_is_registered_last_for_the_context_tab() -> None:
     spec = SUBAGENTS["assumptions_planner"]
 
     assert spec.agent is planner_agent
-    assert spec.source == "src/agent/assumptions_planner.py"
+    assert spec.source == "src/agent/context/agents/assumptions_planner.md"
     assert "Refine the default plan" in spec.instructions
     assert "twelve at most" in spec.instructions
     assert list(SUBAGENTS)[-1] == "assumptions_planner"

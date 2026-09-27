@@ -89,7 +89,7 @@ class TurnSpec:
     workdir: Path
     model: str | None
     instructions: str | None
-    active_skill: str | None
+    active_agent: str | None
     # The landing tile the chat was opened from, fixed for the session's life.
     study_type: str | None
     monitors: dict[str, Any]
@@ -213,7 +213,7 @@ def build_turn_request(
         subagent=spec.subagent,
         history=spec.history,
         instructions=spec.instructions,
-        active_skill=spec.active_skill,
+        active_agent=spec.active_agent,
         study_type=spec.study_type,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),

@@ -438,6 +438,34 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
+    "/api/v1/agent/activate-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Agent
+         * @description Switch the session to a primary agent, validated against the switch
+         *     table like the session route.
+         *
+         *     The model opens the playground on its own reading of a concept question
+         *     and makes every other move only after the user has confirmed, so a
+         *     VIEWER's turn token is enough here, same as every other read the
+         *     assistant does on the caller's behalf. The summary fields become the
+         *     handover note when the playground closes. Entering the study returns
+         *     the takeover note: the consultant's first turn starts as this one ends.
+         */
+        post: operations["activate_agent_api_v1_agent_activate_agent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -1127,6 +1155,30 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/activate-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Agent
+         * @description Deterministic, app-called agent switch (the composer's `/bob`,
+         *     `/study` and `/playground` controls), never routed through the model.
+         *     Validated against the switch table: an unknown agent is 422, a move the
+         *     table forbids 409, staying put an idempotent no-op. The response's
+         *     `agent_options` says what the session may switch to next.
+         */
+        post: operations["activate_agent_api_v1_agent_sessions__session_id__activate_agent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
         parameters: {
             query?: never;
@@ -1341,30 +1393,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/skill": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set Skill
-         * @description Deterministic, app-called skill move (the composer's `/study`,
-         *     `/playground` and `/analyse` controls), never routed through the model.
-         *     Validated against the transition table: an unknown skill is 422, a move
-         *     the table forbids 409, staying put an idempotent no-op. The response's
-         *     `skill_options` says what the session may move to next.
-         */
-        post: operations["set_skill_api_v1_agent_sessions__session_id__skill_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/{session_id}/subagents": {
         parameters: {
             query?: never;
@@ -1399,34 +1427,6 @@ export interface paths {
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/skill": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set Skill
-         * @description Move the session to a skill (null for the main mode), validated
-         *     against the transition table like the session route.
-         *
-         *     The model opens the playground on its own reading of a concept question
-         *     and makes every other move only after the user has confirmed, so a
-         *     VIEWER's turn token is enough here, same as every other read the
-         *     assistant does on the caller's behalf. The summary fields become the
-         *     handover note when the playground closes. Entering the study returns
-         *     the takeover note: the consultant's first turn starts as this one ends.
-         */
-        post: operations["set_skill_api_v1_agent_skill_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2901,6 +2901,39 @@ export interface components {
             updated_at: string;
         };
         /**
+         * AgentActivate
+         * @description Switch the session to a primary agent, validated against the context
+         *     tree (`is_known_agent`) and the switch table (`is_switch`), never a
+         *     hardcoded set, so a future agent slots in without a schema change.
+         */
+        AgentActivate: {
+            /** Agent */
+            agent: string;
+        };
+        /**
+         * AgentActivateFromTurn
+         * @description The model-proposed switch, with the closing playground's own summary
+         *     for the handover note: what was covered, the toy models used, and the
+         *     topic card the study should scope from.
+         */
+        AgentActivateFromTurn: {
+            /** Agent */
+            agent: string;
+            /** Concepts */
+            concepts?: string[];
+            /** Suggested Topic */
+            suggested_topic?: string | null;
+            /** Toy Models */
+            toy_models?: string[];
+        };
+        /** AgentActivatedResponse */
+        AgentActivatedResponse: {
+            /** Active Agent */
+            active_agent: string;
+            /** Note */
+            note?: string | null;
+        };
+        /**
          * AgentArtifactCheckResponse
          * @description The specs check's verdict at one stage of the harness.
          */
@@ -3668,6 +3701,19 @@ export interface components {
             };
         };
         /**
+         * AgentOptionResponse
+         * @description One primary agent the user can switch a session to, from
+         *     ``agent.contract.AgentOption``.
+         */
+        AgentOptionResponse: {
+            /** Default */
+            default: boolean;
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * AgentOverlayFile
          * @description One file a submission stitches onto the checkout: a method payload's
          *     rule or script, or the bundle's own code, rule or data change.
@@ -3875,8 +3921,10 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
-            /** Active Skill */
-            active_skill?: string | null;
+            /** Active Agent */
+            active_agent?: string | null;
+            /** Agent Options */
+            agent_options?: components["schemas"]["AgentOptionResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -3908,8 +3956,6 @@ export interface components {
             project_id: string;
             /** Report Id */
             report_id?: string | null;
-            /** Skill Options */
-            skill_options?: (string | null)[];
             /** Study Type */
             study_type?: string | null;
             /** Subagent Name */
@@ -3956,29 +4002,6 @@ export interface components {
             reason: string;
             /** Unshared Keys */
             unshared_keys?: string[];
-        };
-        /** AgentSkillActivatedResponse */
-        AgentSkillActivatedResponse: {
-            /** Active Skill */
-            active_skill: string | null;
-            /** Note */
-            note?: string | null;
-        };
-        /**
-         * AgentSkillSet
-         * @description The model-proposed move, with the closing playground's own summary
-         *     for the handover note: what was covered, the toy models used, and the
-         *     topic card the study should scope from.
-         */
-        AgentSkillSet: {
-            /** Concepts */
-            concepts?: string[];
-            /** Skill */
-            skill?: string | null;
-            /** Suggested Topic */
-            suggested_topic?: string | null;
-            /** Toy Models */
-            toy_models?: string[];
         };
         /**
          * AgentStatisticSpec
@@ -5551,6 +5574,8 @@ export interface components {
          * @description One run's own progress/outcome, the sidecar's ``run`` key.
          */
         ReportRun: {
+            /** Current */
+            current?: number | null;
             /** Finished */
             finished: string | null;
             /** Index */
@@ -5643,13 +5668,6 @@ export interface components {
              * @description Path to a Snakemake config file in the workflow repo.
              */
             configfile?: string | null;
-            /**
-             * Extra Files
-             * @description Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.
-             */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
             /**
              * Project Id
              * Format: uuid
@@ -5847,10 +5865,6 @@ export interface components {
             error?: string | null;
             /** Exit Code */
             exit_code?: number | null;
-            /** Extra Files */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
@@ -6035,18 +6049,6 @@ export interface components {
             instance_visible: boolean;
             /** Member Lookup */
             member_lookup: boolean;
-        };
-        /**
-         * SkillSet
-         * @description Move the session to a skill, null for the skill-less main mode.
-         *
-         *     Validated against the registry (`is_known_skill`) and the transition
-         *     table (`is_transition`), never a hardcoded set, so a future skill slots
-         *     in without a schema change.
-         */
-        SkillSet: {
-            /** Skill */
-            skill?: string | null;
         };
         /**
          * SourceEntry
@@ -6551,6 +6553,8 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Exec Enabled */
+            exec_enabled: boolean;
             /** Map Style Url */
             map_style_url: string;
             /** Map Style Url Dark */
@@ -7330,6 +7334,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_agent_api_v1_agent_activate_agent_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentActivateFromTurn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentActivatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8606,6 +8645,41 @@ export interface operations {
             };
         };
     };
+    activate_agent_api_v1_agent_sessions__session_id__activate_agent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
         parameters: {
             query?: {
@@ -8937,41 +9011,6 @@ export interface operations {
             };
         };
     };
-    set_skill_api_v1_agent_sessions__session_id__skill_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SkillSet"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_session_subagents_api_v1_agent_sessions__session_id__subagents_get: {
         parameters: {
             query?: never;
@@ -9021,41 +9060,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolSpec"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_skill_api_v1_agent_skill_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentSkillSet"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
                 };
             };
             /** @description Validation Error */

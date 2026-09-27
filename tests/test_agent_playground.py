@@ -24,7 +24,7 @@ FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 def _session(*calls: tuple[str, dict[str, str]]) -> AgentSession:
-    session = AgentSession(name="chat", active_skill="playground")
+    session = AgentSession(name="chat", active_agent="playground")
     parts = [
         {"type": "tool-call", "id": f"c{i}", "name": name, "args": args}
         for i, (name, args) in enumerate(calls)

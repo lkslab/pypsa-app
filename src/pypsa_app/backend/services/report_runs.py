@@ -310,10 +310,17 @@ def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
     """Fold one `stream_cell_run` event into `sidecar` in place.
 
     Returns whether the sidecar actually changed and should be persisted
-    right away: a "cell" event with an in-range index, never an "end" one
-    (the run's `finally` writes the settled state once the stream closes).
+    right away: a "started" or "cell" event with an in-range index, never an
+    "end" one (the run's `finally` writes the settled state once the stream
+    closes).
     """
     kind = event.get("event")
+    if kind == "started":
+        index = event["index"]
+        if not (0 <= index < sidecar["run"]["total"]):
+            return False
+        sidecar["run"]["current"] = index
+        return True
     if kind == "cell":
         index = event["index"]
         total = sidecar["run"]["total"]

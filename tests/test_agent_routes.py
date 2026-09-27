@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from agent.bob import LANDING_HEADING, STATE_EMPTY
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -93,11 +92,15 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.networks import add_network
+from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
+from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, authenticate_as
 from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+
+__all__ = ["registered_fixture"]
 
 pytestmark = pytest.mark.prefect
 
@@ -243,24 +246,24 @@ def test_backchannel_finding_joins_the_sessions_project(
     assert report.project_id == project.id
 
 
-def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
+def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> None:
     """The model-called route flips the same column the session endpoint does."""
     owner = add_user(db)
     project = _add_project(db, owner)
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "study"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "study", "note": STUDY_TAKEOVER_NOTE}
+    assert r.json() == {"active_agent": "study", "note": STUDY_TAKEOVER_NOTE}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
     # The row the consultant's first turn opens on, right after this one.
     events = [m for m in session.messages if m.role == "event"]
     assert [e.parts["parts"][0]["text"] for e in events] == [study_opened_note(None)]
@@ -274,8 +277,8 @@ def test_backchannel_study_names_the_suggested_topic_in_its_row(
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "study", "suggested_topic": "clean-procurement"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "study", "suggested_topic": "clean-procurement"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -298,20 +301,20 @@ def test_backchannel_playground_has_no_takeover_note(
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "playground"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "playground"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "playground", "note": None}
+    assert r.json() == {"active_agent": "playground", "note": None}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
     assert [m for m in session.messages if m.role == "event"] == []
 
 
-def test_backchannel_activate_unknown_skill_is_422(
+def test_backchannel_activate_unknown_agent_is_422(
     agent_client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
@@ -319,12 +322,13 @@ def test_backchannel_activate_unknown_skill_is_422(
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "nope"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "nope"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown agent: 'nope'"
 
 
 def test_backchannel_member_removed_from_project_is_404_on_networks(
@@ -536,64 +540,94 @@ def test_update_other_users_session_is_404(
     assert r.status_code == 404
 
 
-def test_activate_skill(agent_client, db: Session) -> None:
+def test_activate_agent(agent_client, db: Session) -> None:
     """The composer's /study writes no hand-off row: no turn follows it, the
     user's next message runs the consultant."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
     messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert [m["role"] for m in messages.json()] == []
 
 
-def test_activate_skill_on_other_users_session_is_404(
+def test_activate_agent_on_other_users_session_is_404(
     agent_client, other_user_client, db: Session
 ) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 404
 
 
-def test_activate_unknown_skill_is_422(agent_client, db: Session) -> None:
+def test_activate_unknown_agent_is_422(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
-        json={"skill": "nope"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "nope"},
     )
 
     assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown agent: 'nope'"
 
 
-def test_reactivating_skill_is_idempotent(agent_client, db: Session) -> None:
+def test_activate_subagent_name_is_422(
+    registered_fixture, agent_client, db: Session
+) -> None:
+    """`is_known_agent` only accepts a primary agent's own name, so a
+    registered subagent is refused the same as any other unknown one."""
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": registered_fixture.name},
+    )
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"Unknown agent: {registered_fixture.name!r}"
+
+
+def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
+
+
+def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+
+    assert r.status_code == 200, r.text
+    options = {o["name"]: o for o in r.json()["agent_options"]}
+    assert set(options) == {"study", "playground"}
+    assert options["study"]["default"] is False
 
 
 def test_create_session_creates_its_dir_eagerly(
@@ -3244,7 +3278,7 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions")
 
     assert r.status_code == 200
-    assert r.json()["source"] == "src/agent/interview.py"
+    assert r.json()["source"] == "src/agent/context/agents/study.md"
     content = r.json()["content"]
     assert f"This session works in {project_dir(project)}" in content
     assert "A project session runs as a structured interview." in content
@@ -3253,7 +3287,7 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
 def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No active skill: the Context tab shows Bob's text, the landing block
+    """No active agent: the Context tab shows Bob's text, the landing block
     and his tools, none of the study's."""
     session_id, _project = _session_with_project(db, _caller(db))
 
@@ -3263,9 +3297,9 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     tools = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
 
     assert doc.status_code == 200
-    assert doc.json()["source"] == "src/agent/bob.py"
+    assert doc.json()["source"] == "src/agent/context/agents/bob.md"
     content = doc.json()["content"]
-    assert content.startswith("You are Bob")
+    assert "You are Bob" in content
     assert LANDING_HEADING in content
     assert "no keys settled yet" in content
     assert STATE_EMPTY in content
@@ -3273,7 +3307,7 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     assert tools.status_code == 200
     names = {t["name"] for t in tools.json()}
     assert {
-        "activate_skill",
+        "activate_agent",
         "list_networks",
         "scope_question",
         "research_policy",
@@ -3314,11 +3348,11 @@ def test_a_strangers_knowledge_document_is_404(
 
 
 def _activate_study(db: Session, session_id: str) -> None:
-    """Flip the persisted skill the way the /study menu does, so the study
+    """Flip the persisted agent the way the /study menu does, so the study
     toolsets and instructions load for the session."""
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
-    session.active_skill = "study"
+    session.active_agent = "study"
     db.commit()
 
 
@@ -3977,7 +4011,7 @@ def test_agent_network_statistics_carry_a_profile_and_sum_groups(
     assert "needs parameters.bus_carrier" in results["needs_bus"]["error"]
 
 
-# --- skill transitions and the playground tile ---------------------------------
+# --- agent switches and the playground tile ---------------------------------
 
 
 def test_session_created_from_the_playground_tile_opens_in_the_playground(
@@ -3993,8 +4027,8 @@ def test_session_created_from_the_playground_tile_opens_in_the_playground(
     )
     assert r.status_code == 201, r.text
     assert r.json()["study_type"] == "playground"
-    assert r.json()["active_skill"] == "playground"
-    assert r.json()["skill_options"] == ["study", None]
+    assert r.json()["active_agent"] == "playground"
+    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "bob"]
 
 
 def test_a_fresh_session_offers_the_study_and_the_playground(
@@ -4002,27 +4036,28 @@ def test_a_fresh_session_offers_the_study_and_the_playground(
 ) -> None:
     session_id = _create_session(agent_client, _new_project_id(db))
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
-    assert r.json()["active_skill"] is None
-    assert r.json()["skill_options"] == ["study", "playground"]
+    assert r.json()["active_agent"] is None
+    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "playground"]
 
 
 def test_the_study_cannot_be_left_by_request(agent_client, db: Session) -> None:
     session_id = _create_session(agent_client, _new_project_id(db))
     agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "study"}
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "study"}
     )
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "playground"}
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "playground"},
     )
     assert r.status_code == 409, r.text
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": None}
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "bob"}
     )
     assert r.status_code == 409, r.text
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
-    assert r.json()["active_skill"] == "study"
-    assert r.json()["skill_options"] == []
+    assert r.json()["active_agent"] == "study"
+    assert [o["name"] for o in r.json()["agent_options"]] == []
 
 
 def test_leaving_the_playground_for_the_study_writes_one_handover_event(
@@ -4039,11 +4074,11 @@ def test_leaving_the_playground_for_the_study_writes_one_handover_event(
     session_id = r.json()["id"]
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": "study"}
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "study"}
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     events = [m for m in session.messages if m.role == "event"]
@@ -4053,7 +4088,7 @@ def test_leaving_the_playground_for_the_study_writes_one_handover_event(
     assert "model their own case" in text
 
 
-def test_leaving_the_playground_for_the_main_mode_clears_the_skill(
+def test_leaving_the_playground_for_bob_clears_the_agent(
     agent_client: TestClient, db: Session
 ) -> None:
     r = agent_client.post(
@@ -4067,12 +4102,12 @@ def test_leaving_the_playground_for_the_main_mode_clears_the_skill(
     session_id = r.json()["id"]
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/skill", json={"skill": None}
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "bob"}
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] is None
-    assert r.json()["skill_options"] == ["study", "playground"]
+    assert r.json()["active_agent"] is None
+    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "playground"]
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     events = [m for m in session.messages if m.role == "event"]
@@ -4089,13 +4124,13 @@ def test_backchannel_closes_the_playground_with_the_models_summary(
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
-    session.active_skill = "playground"
+    session.active_agent = "playground"
     db.commit()
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
+        f"{AGENT_PREFIX}/activate-agent",
         json={
-            "skill": "study",
+            "agent": "study",
             "concepts": ["merit-order", "marginal-price"],
             "toy_models": ["merit-order-dispatch"],
             "suggested_topic": "marginal-price-prediction",
@@ -4104,9 +4139,9 @@ def test_backchannel_closes_the_playground_with_the_models_summary(
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "study", "note": STUDY_TAKEOVER_NOTE}
+    assert r.json() == {"active_agent": "study", "note": STUDY_TAKEOVER_NOTE}
     db.refresh(session)
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
     events = [m for m in session.messages if m.role == "event"]
     assert len(events) == 1
     text = events[0].parts["parts"][0]["text"]
@@ -4122,14 +4157,14 @@ def test_backchannel_refuses_leaving_the_study(
     project = _add_project(db, owner)
     token = _mint_turn(db, owner, project)
     agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "study"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/skill",
-        json={"skill": "playground"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "playground"},
         headers={"Authorization": f"Bearer {token}"},
     )
 

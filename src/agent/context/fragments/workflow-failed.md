@@ -1,0 +1,1 @@
+The last clone attempt failed with: $error. Tell the user this reason verbatim, it is usually a credentials or network problem on their side that they need to fix, and do not retry on your own. Call clone_workflow again only when the user asks for a retry or names another workflow.

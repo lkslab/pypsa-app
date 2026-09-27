@@ -100,6 +100,13 @@ class RunnerConfig(BaseModel):
             "into each run VM."
         ),
     )
+    vm_env: dict[str, str] = Field(
+        default={},
+        description=(
+            "Extra environment variables for every run VM, e.g. a solver "
+            "license path. Never overrides the guest's own keys."
+        ),
+    )
 
     @model_validator(mode="after")
     def _reject_slurm_as_local_runtime(self) -> RunnerConfig:

@@ -1,10 +1,11 @@
 """The project floor both agents share: networks, the workflow clone, files.
 
-A `FunctionToolset` registered on the consultant (`agent.tools`) and on Bob
-(`agent.bob`) alike, so the two agents see one definition of each tool.
-`list_networks` and `activate_skill` reach only the app's own back channel
-and show on every turn (`activate_skill` also opens the playground inside
-the turn that calls it, see `agent.playground`); `clone_workflow`,
+A `FunctionToolset` that Bob's and the study's configs list as `project`
+(`agents/bob.md`, `agents/study.md`) and the playground's as its `floor`
+view (`agent.tools.TOOLSETS`), so every agent sees one definition of each tool.
+`list_networks` and `activate_agent` reach only the app's own back channel
+and show on every turn (`activate_agent` also opens the playground inside
+the turn that calls it: the next request is the playground's); `clone_workflow`,
 `list_workflow_configs` and `workflow_status` only queue an app-owned
 Prefect clone or read a listing
 over it, so they need a project but no exec config; `read_file` reads the
@@ -24,11 +25,9 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
 from agent.knowledge import Model
-from agent.playground_text import PLAYGROUND
-from agent.skills import PLAYGROUND_SKILL
-from agent.toymodel_tools import toy_index_text
+from agent.switching import PLAYGROUND_AGENT
 from agent.workdir import (
-    activate_skill_impl,
+    activate_agent_impl,
     clone_workflow_impl,
     list_networks_impl,
     list_workflow_configs_impl,
@@ -79,42 +78,39 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
 
 
 @project_toolset.tool
-async def activate_skill(
+async def activate_agent(
     ctx: RunContext[TurnDeps],
-    skill: str | None,
+    agent: str,
     concepts: list[str] | None = None,
     toy_models: list[str] | None = None,
     suggested_topic: str | None = None,
 ) -> dict[str, Any]:
-    """Move the session to a skill: "study" (the guided study), "playground"
-    (concepts on toy models) or null (the main mode, the project's own
-    networks).
+    """Switch the session to another agent: "study" (the guided study),
+    "playground" (concepts on toy models) or "bob" (the main agent, the
+    project's own networks).
 
-    "study", and leaving the playground for null, ONLY after the user has
+    "study", and leaving the playground for "bob", ONLY after the user has
     confirmed in so many words, never from a suggestion you made in prose;
     both take effect from the next turn. "playground" is different: open it
     at once when the message is about how something works, a mechanism, a
     term or a small what-if with no reference to the project's networks or
-    a study, and answer from the method and toy index it returns, in this
-    same turn; never while the session is already in the playground. When
-    closing the playground pass `concepts` (what was
+    a study, and answer in this same turn: its method, toy index and tools
+    are yours from the next step on; never while the session is already in
+    the playground. When closing the playground pass `concepts` (what was
     covered), `toy_models` (the ids used) and, for the study,
     `suggested_topic` (a topic card slug) so the next agent builds on it.
     """
-    result = await activate_skill_impl(
+    result = await activate_agent_impl(
         ctx.deps,
-        skill,
+        agent,
         concepts=concepts,
         toy_models=toy_models,
         suggested_topic=suggested_topic,
     )
-    if skill == PLAYGROUND_SKILL and "error" not in result:
-        # Opening the playground is answered in this same turn: the toy
-        # tools read the flag through their prepare hooks, and the method
-        # rides back so the model answers the way the playground would.
-        ctx.deps.active_skill = PLAYGROUND_SKILL
-        result["method"] = PLAYGROUND
-        result["toy_index"] = toy_index_text(ctx.deps)
+    if agent == PLAYGROUND_AGENT and "error" not in result:
+        # Opening the playground is answered in this same turn: the next
+        # request already composes the playground's instructions and tools.
+        ctx.deps.active_agent = PLAYGROUND_AGENT
     return result
 
 
