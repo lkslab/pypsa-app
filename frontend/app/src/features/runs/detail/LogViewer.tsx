@@ -52,6 +52,10 @@ export function LogViewer({ runId }: { runId: string }) {
         end={
           <>
             <label className="flex items-center gap-1.5">
+              Wrap
+              <Switch checked={wrap} onCheckedChange={setWrap} />
+            </label>
+            <label className="flex items-center gap-1.5">
               Autoscroll
               <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
             </label>
@@ -82,10 +86,6 @@ export function LogViewer({ runId }: { runId: string }) {
           aria-label="Filter log lines"
           className="h-6 w-44 text-xs"
         />
-        <label className="flex items-center gap-1.5">
-          Wrap
-          <Switch checked={wrap} onCheckedChange={setWrap} />
-        </label>
       </Toolbar>
 
       {status === "error" && (

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Calendar, FileText, GitBranch, MessageSquare, Server } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { DateTime } from "@/components/date-time"
@@ -56,45 +57,35 @@ export function RunMetaLine({
         </Badge>
       )}
       <span className="truncate">{run.workflow}</span>
-      <span>·</span>
-      <span className="flex items-center gap-1">
+      <Dotted>
         <GitBranch className="size-3.5" />
         {run.git_sha?.slice(0, 8) ?? "default"}
-      </span>
+      </Dotted>
       {run.started_at && (
-        <>
-          <span>·</span>
+        <Dotted>
           <DurationChip startedAt={run.started_at} completedAt={run.completed_at} terminal={terminal} />
-        </>
+        </Dotted>
       )}
-      <span>·</span>
-      <span className="flex items-center gap-1">
+      <Dotted>
         <Calendar className="size-3.5" />
         <DateTime value={run.created_at} variant="absolute" />
-      </span>
-      <span>·</span>
-      <span className="flex items-center gap-1">
+      </Dotted>
+      <Dotted>
         <Server className="size-3.5" />
         {run.backend.name}
-      </span>
+      </Dotted>
       {run.configfile && (
-        <>
-          <span>·</span>
-          <span className="flex items-center gap-1">
-            <FileText className="size-3.5" />
-            {run.configfile}
-          </span>
-        </>
+        <Dotted>
+          <FileText className="size-3.5" />
+          {run.configfile}
+        </Dotted>
       )}
       {/* The project decides the role, so there is nothing to set here. Local
           mode has no role concept at all. */}
       {deploymentMode !== "local" && projectName && (
-        <>
-          <span>·</span>
-          <span>
-            {ROLE_LABEL[run.effective_role]} via {projectName}
-          </span>
-        </>
+        <Dotted>
+          {ROLE_LABEL[run.effective_role]} via {projectName}
+        </Dotted>
       )}
       {run.agent_session_id && (
         <button
@@ -107,5 +98,15 @@ export function RunMetaLine({
         </button>
       )}
     </div>
+  )
+}
+
+/** One metadata item with its leading separator, kept together so a wrap never strands a `·`. */
+function Dotted({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1 whitespace-nowrap">
+      <span className="mr-0.5">·</span>
+      {children}
+    </span>
   )
 }

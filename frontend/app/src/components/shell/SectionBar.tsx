@@ -28,8 +28,8 @@ export function SectionBar({
     // The fade sits on this non-scrolling wrapper, since an ::after on the
     // scroller would scroll away with the tabs.
     <div data-section-bar className="relative shrink-0 border-b px-2 print:hidden">
-      {/* pb-px makes room for the line variant's underline, which sits 1px below the list and would otherwise scroll vertically. */}
-      <div className="overflow-x-auto pb-px">
+      {/* pb-px fits the line variant's underline, which sits 1px below the list, and -mb-px lays it over the hairline. */}
+      <div className="-mb-px overflow-x-auto pb-px">
         <Tabs value={value} onValueChange={(next) => onChange(next as string)}>
           <TabsList variant="line" aria-label={label}>
             {sections.map((section) => (
