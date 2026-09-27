@@ -14,7 +14,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   set directly in CSS rather than the Tailwind scale above (`.report-title`,
   `.report-doc .ProseMirror h2`/`h3`/`p` in `src/index.css`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
-  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunPage.tsx`).
+  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/detail/LogViewer.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
   Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
   block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/Toolbar.tsx`).
@@ -59,7 +59,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `max-w-sm`. No `Card` (`features/settings/SettingsPage.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
-- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunPage.tsx` log toolbar,
+- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`features/runs/detail/RunMetaLine.tsx`,
   `features/runs/RunsListPage.tsx`).
 - Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
   `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
@@ -132,7 +132,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Every input has a `FieldLabel`. Placeholder is an example value, never an instruction and never
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
 - Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
-  searchable lists `Combobox` (`RunPage.tsx`). Booleans `Switch`.
+  searchable lists `Combobox` (`features/runs/detail/ConfigTab.tsx`). Booleans `Switch`.
 - Over five fields: rest under a `Collapsible` "Advanced". Password inputs get a show/hide toggle
   in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
@@ -166,7 +166,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - No entrance or stagger animation on page content, tables, or panels.
 - Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
 - Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
-  `transition-opacity` in `RunPage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
+  `transition-opacity` in `features/assistant/ChatMessage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
 
 ## 8. Accessibility and responsive
 
