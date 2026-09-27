@@ -130,8 +130,8 @@ specialist's brief and its gaps plainly; you never do their work.
 _SCOPING = """\
 Stage: scoping. Nothing runs yet; settle what the study is, one agreement at
 a time. When the conversation above already holds a brief for this question
-(a study opened from the chat or the playground), it stands and you do not
-dispatch; otherwise dispatch `scope_question` once with the question, the
+(a study opened from the chat), it stands and you do not dispatch;
+otherwise dispatch `scope_question` once with the question, the
 countries (all the model covers unless the user narrowed them) and the model
 by geography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans
 included), pypsa-earth elsewhere. Affirm the study in a sentence from the

@@ -30,7 +30,9 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.agent.playground import (
     PlaygroundSummary,
+    chosen_topic,
     handover_note,
+    topic_hint,
 )
 
 if TYPE_CHECKING:
@@ -198,11 +200,14 @@ STUDY_TAKEOVER_NOTE = (
 
 
 def study_opened_note(suggested_topic: str | None) -> str:
-    """The event line a study opened from the chat leaves for the consultant."""
-    note = "Study opened from the chat: continue from the conversation above."
-    if suggested_topic:
-        note += f" Suggested topic: {suggested_topic}."
-    return note
+    """The event a study opened from the chat leaves for the consultant.
+
+    The first line is what the chat shows; the second is the consultant's
+    context, read as history but never rendered.
+    """
+    note = "Study started.\nOpened from the chat: continue from the conversation above."
+    topic = chosen_topic(suggested_topic)
+    return f"{note} {topic_hint(topic)}" if topic else note
 
 
 def transition_skill(

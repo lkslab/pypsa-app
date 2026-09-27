@@ -268,7 +268,9 @@ def test_backchannel_study_names_the_suggested_topic_in_its_row(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
     (event,) = [m for m in session.messages if m.role == "event"]
-    assert "Suggested topic: clean-procurement." in event.parts["parts"][0]["text"]
+    shown, context = event.parts["parts"][0]["text"].split("\n")
+    assert shown == "Study started."
+    assert "topic_id='clean-procurement'" in context
 
 
 def test_backchannel_playground_has_no_takeover_note(
@@ -3719,7 +3721,7 @@ def test_leaving_the_playground_for_the_study_writes_one_handover_event(
     events = [m for m in session.messages if m.role == "event"]
     assert len(events) == 1
     text = events[0].parts["parts"][0]["text"]
-    assert text.startswith("Playground closed:")
+    assert text.startswith("Playground closed, study started.\n")
     assert "model their own case" in text
 
 

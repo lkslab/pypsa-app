@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent.contract import STUDY_SKILL
-from agent.knowledge import KnowledgeError, toymodel_index
+from agent.knowledge import KnowledgeError, topic_index, toymodel_index
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -171,29 +171,63 @@ def suggest_topic(concepts: list[str]) -> str | None:
     return max(counts, key=lambda topic: counts[topic])
 
 
+def _topic_ids() -> set[str] | None:
+    """The installed topic card ids, or None when no knowledge tree is there."""
+    try:
+        return {row["id"] for row in topic_index(settings.knowledge_path)}
+    except KnowledgeError:
+        return None
+
+
+def chosen_topic(given: str | None, concepts: list[str] | None = None) -> str | None:
+    """The topic card a study should scope from.
+
+    `given` (the model's suggestion) when it names a topic card; a concept
+    or toy model name in its place goes through the concept map, as do the
+    session's `concepts` when nothing given fits. Taken unchecked when no
+    knowledge tree is installed, since there is nothing to check it against.
+    """
+    if given:
+        known = _topic_ids()
+        if known is None or given in known:
+            return given
+        mapped = CONCEPT_TOPICS.get(given.strip().lower())
+        if mapped:
+            return mapped
+    return suggest_topic(concepts or [])
+
+
+def topic_hint(topic: str | None) -> str:
+    """The scope_question hint a hand-off note gives the consultant."""
+    if topic:
+        return f"Suggested topic for scope_question: topic_id='{topic}'."
+    return "No topic suggested; scope from their question."
+
+
 def handover_note(
     session: AgentSession, target: str | None, summary: PlaygroundSummary | None
 ) -> str:
-    """The event text appended when the session leaves the playground for `target`."""
+    """The event text appended when the session leaves the playground for `target`.
+
+    The first line is what the chat shows; the lines after it are the next
+    agent's context, read in full as history but never rendered.
+    """
     given = summary or PlaygroundSummary()
     toy_models = list(given.toy_models) or explored_toy_models(session)
     concepts = list(given.concepts) or _index_concepts(toy_models)
     what = ", ".join(concepts) if concepts else "PyPSA basics"
     where = ", ".join(toy_models) if toy_models else "none opened"
-    head = f"Playground closed: the user explored {what} on toy models ({where})."
+    covered = f"The user explored {what} on toy models ({where})."
     if target == STUDY_SKILL:
-        topic = given.suggested_topic or suggest_topic(concepts)
-        hint = (
-            f" Suggested topic for scope_question: topic_id='{topic}'."
-            if topic
-            else " No topic suggested; scope from their question."
-        )
+        hint = topic_hint(chosen_topic(given.suggested_topic, concepts))
         return (
-            f"{head} They now want to model their own case.{hint} "
-            "Build on what they already understand; do not re-explain it."
+            f"Playground closed, study started.\n{covered} They now want to model "
+            f"their own case. {hint} Build on what they already understand; do "
+            "not re-explain it."
         )
     return (
-        f"{head} This session is now handled by the main agent; the user wants "
-        "to work on the project's own networks. Refer back to the toy models by "
-        "name when they help."
+        f"Playground closed, back to the project's networks.\n{covered} This "
+        "session is now handled by the main agent; the user wants to work on "
+        "the project's own networks. Refer back to the toy models by name when "
+        "they help."
     )
