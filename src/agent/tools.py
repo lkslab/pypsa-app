@@ -509,7 +509,7 @@ async def monitor_impl(
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     """Run a Python script, staged through the executor into the project dir.
 
-    Nothing is written by this process: under the microVM runtime the script
+    Nothing is written by this process. Under the microVM runtime the script
     lands in the guest's throwaway `.pypsa-app` shadow, under the local
     backing the executor removes its temp file after the call.
     """
@@ -589,11 +589,11 @@ async def read_file_impl(
 async def _write_through_executor(
     deps: TurnDeps, root: Path, target: Path, content: str
 ) -> None:
-    """The one write path both write tools share: hand the resolved target to
-    the executor, which owns where (and whether) it lands.
+    """The one write path both write tools share, handing the resolved target
+    to the executor, which owns where (and whether) it lands.
 
-    Under the microVM runtime this means through the VM and its mount table;
-    a refusal comes back as a `ModelRetry` naming the path, so the model
+    Under the microVM runtime this means through the VM and its mount table.
+    A refusal comes back as a `ModelRetry` naming the path, so the model
     picks a different path instead of retrying blindly.
     """
     rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve

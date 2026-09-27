@@ -632,7 +632,7 @@ async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
 
 async def test_staged_file_is_visible_to_the_command(tmp_path: Path) -> None:
     """A `stage` entry is readable at its workdir-relative path when the
-    command runs, so callers can hand scripts over without writing them."""
+    command runs."""
     executor = LocalExecutor()
     rel = stage_path(".txt")
 
@@ -651,8 +651,8 @@ async def test_staged_file_is_visible_to_the_command(tmp_path: Path) -> None:
 async def test_staged_files_leave_nothing_in_the_workdir_after_run(
     tmp_path: Path,
 ) -> None:
-    """The local backing emulates the guest shadow with real temp files, so
-    they must be unlinked (and dirs it created removed) after the call."""
+    """The local backing's real staged files (and the dirs created for
+    them) are gone once the call ends."""
     executor = LocalExecutor()
     rel = stage_path(".py")
 
@@ -692,7 +692,7 @@ async def test_staged_files_leave_nothing_in_the_workdir_after_stream(
 
 
 async def test_staging_keeps_a_pre_existing_app_dir(tmp_path: Path) -> None:
-    """Cleanup removes only what staging created: a real project's
+    """Cleanup removes only what staging created. A real project's
     `.pypsa-app` dir (and its content) survives a staged call."""
     app_dir = tmp_path / ".pypsa-app"
     app_dir.mkdir()
@@ -722,7 +722,7 @@ async def test_write_text_lands_content_creating_parents(tmp_path: Path) -> None
 
 def test_stage_path_is_a_fresh_name_under_the_app_dir() -> None:
     """Staged inputs live under `.pypsa-app`, the one guest-writable place
-    that is not host-backed under the microVM mount table."""
+    the microVM mount table keeps off the host."""
     first = stage_path(".py")
     second = stage_path(".py")
     assert first.startswith(".pypsa-app/")

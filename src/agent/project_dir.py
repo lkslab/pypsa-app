@@ -96,9 +96,8 @@ class FileChangedError(OSError):
 
 
 def open_verified(resolved: Path) -> BinaryIO:
-    """Open an already-resolved path for reading, closing the check-then-open
-    race: a symlink swapped in after the path check is refused instead of
-    followed.
+    """Open an already-resolved path for reading, so a symlink swapped in
+    after the path check is refused instead of followed.
 
     lstat first (a swap that already happened shows up as a non-regular
     file), open with `O_NOFOLLOW` (a swap landing between the lstat and the

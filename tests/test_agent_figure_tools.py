@@ -136,8 +136,8 @@ async def test_attach_figure_refuses_a_symlink_outside_the_project(
 async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
     deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The check-then-open race: a symlink swapped in after the path check
-    must be refused by the open itself, not read through."""
+    """A symlink swapped in after the path check must be refused by the
+    open itself, not read through."""
     import agent.figure_tools as figure_tools_module
 
     outside = tmp_path / "outside.png"

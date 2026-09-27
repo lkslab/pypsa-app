@@ -623,9 +623,8 @@ async def _create_vm(
     `VmStartError`; the one call `_run_locked`, `_stream_locked` and
     `_write_text_locked` share.
 
-    The INFO boot-duration line is the per-call-VM cost measurement: the
-    decision to boot one VM per file write (rather than keep one warm per
-    session) gets revisited against this number.
+    The INFO boot-duration line is the per-call-VM cost measurement, the
+    number the one-VM-per-file-write decision gets revisited against.
     """
     loop = asyncio.get_running_loop()
     started = loop.time()
@@ -655,10 +654,10 @@ async def _stage_into_guest(
     """Write staged inputs into the created VM before its command runs.
 
     Paths under `.pypsa-app` land in the guest's shadow scratch and vanish
-    with the VM; nothing is written on the host by this process. Missing
-    ancestor directories are created one by one (`fs.mkdir` on an existing
-    directory raises, which is fine to suppress: a genuinely failed mkdir
-    resurfaces as the write's own error).
+    with the VM, and nothing is written on the host by this process. Missing
+    ancestor directories are created one by one, suppressing the raise on an
+    already-existing one, since a genuinely failed mkdir resurfaces as the
+    write's own error.
     """
     for rel, content in stage.items():
         target = cwd / rel
@@ -670,8 +669,8 @@ async def _stage_into_guest(
         await guest.fs.write(str(target), content.encode())
 
 
-# Bounds a write_text call's VM lifetime (create_vm's max_duration adds its
-# own 30 s margin on top): no command runs inside, so a minute is generous.
+# Bounds a write_text call's VM lifetime. No command runs inside, so a
+# minute is generous (create_vm's max_duration adds its own 30 s on top).
 _WRITE_TEXT_TIMEOUT = 60
 
 
@@ -689,8 +688,8 @@ def _staging_failed() -> ExecResult:
 async def _destroy_vm(
     guest: Sandbox | None, shadow_root: Path | None, vm_name: str
 ) -> None:
-    """The shared per-call cleanup: destroy the VM and discard its shadow
-    scratch, both best-effort."""
+    """Destroy the call's VM and discard its shadow scratch, both
+    best-effort."""
     if guest is not None:
         try:
             await guest.destroy(force=True)
@@ -744,7 +743,7 @@ class MicroVMExecutor:
         """Write one workdir-relative file through the VM's own filesystem.
 
         Boots the same tool-class VM as an exec call, with the same mount
-        table, so the write obeys the same policy: a visible path lands on
+        table, so the write obeys the same policy. A visible path lands on
         the host through the workdir bind, `.git` is read-only and refuses,
         `.pypsa-app` is the throwaway shadow. No command runs.
         """
@@ -857,9 +856,9 @@ class MicroVMExecutor:
                 try:
                     await _stage_into_guest(guest, cwd, stage)
                 except MicrosandboxError:
-                    # The VM booted; only placing the inputs failed. Same
-                    # shape as the exec-start failure below: a result, not
-                    # a raise.
+                    # The VM booted and only placing the inputs failed, the
+                    # same result-not-raise shape as the exec-start failure
+                    # below.
                     logger.warning(
                         "failed to stage inputs into the VM",
                         exc_info=True,
@@ -986,8 +985,8 @@ class MicroVMExecutor:
                 try:
                     await _stage_into_guest(guest, cwd, stage)
                 except MicrosandboxError:
-                    # The VM booted; only placing the inputs failed. Same
-                    # shape as the exec-start failure below.
+                    # The VM booted and only placing the inputs failed, the
+                    # same shape as the exec-start failure below.
                     logger.warning(
                         "failed to stage inputs into the VM",
                         exc_info=True,

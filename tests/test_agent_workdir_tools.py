@@ -219,8 +219,8 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
 async def test_run_python_stages_the_script_through_the_executor(
     deps: TurnDeps,
 ) -> None:
-    """The agent process never writes the temp script into the project tree:
-    the executor gets it via `stage`, keyed under `.pypsa-app`."""
+    """The agent process never writes the temp script into the project tree.
+    The executor gets it via `stage`, keyed under `.pypsa-app`."""
     rec = RecordingExecutor()
     deps.executor = rec
 
@@ -1503,7 +1503,7 @@ class RefusingWriteExecutor:
 
 
 async def test_write_file_hands_the_write_to_the_executor(deps: TurnDeps) -> None:
-    """The tool never opens the host path itself: what lands on disk is the
+    """The tool never opens the host path itself. What lands on disk is the
     executor backing's business (under the microVM, the mount table's)."""
     recorder = WriteRecordingExecutor()
     deps.executor = recorder
@@ -1543,8 +1543,8 @@ async def test_write_refused_by_the_vm_surfaces_as_model_retry(
 async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The check-then-open race: a symlink swapped in after the path check
-    must be refused by the open itself, not read through."""
+    """A symlink swapped in after the path check must be refused by the
+    open itself, not read through."""
     outside = tmp_path / "outside.txt"
     outside.write_text("secret")
     root = _project_path(deps)

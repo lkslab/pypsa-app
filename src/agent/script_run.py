@@ -79,7 +79,7 @@ def _read_output(
 
     The script runs inside a guest that can see this path and symlink it to
     any file the host process can read, so the read goes through
-    `open_verified`: only the regular file the pre-open check saw is ever
+    `open_verified` and only the regular file the pre-open check saw is ever
     read. The reserved name is never pre-created, so a script that wrote
     nothing leaves no file at all - the same refusal as an empty one - while
     a symlink or any other non-regular replacement gets its own message.
@@ -121,7 +121,7 @@ async def run_script(
 ) -> ScriptRunResult:
     """Run `script` against the project's records and read back its output.
 
-    The script is staged through the executor; the reserved output path is a
+    The script is staged through the executor. The reserved output path is a
     workdir-root dot-name (hidden from the app's listings) the script itself
     creates, read back and unlinked here regardless of outcome.
     """

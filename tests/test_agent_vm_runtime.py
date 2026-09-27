@@ -752,8 +752,8 @@ async def test_stream_places_staged_files_in_the_guest_before_the_exec(
 async def test_run_reports_a_staging_failure_as_a_result_not_a_raise(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The VM booted; only placing the inputs failed. Same shape as the
-    exec-start failure: a result the tool reports, not a turn failure."""
+    """The VM booted and only placing the inputs failed, a result the tool
+    reports rather than a turn failure."""
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch, fail_writes=True)
     executor = runtime.executor_for("user-1")

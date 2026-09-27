@@ -802,7 +802,7 @@ async def test_stream_aclose_mid_stream_returns_promptly(
 async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A `stage` entry under `.pypsa-app` lands in the guest's shadow: the
+    """A `stage` entry under `.pypsa-app` lands in the guest's shadow. The
     command reads it, the host never carries it - during or after the call."""
     executor = microvm_runtime.executor_for("user-a")
     rel = stage_path(".txt")
@@ -833,9 +833,9 @@ async def test_write_text_lands_on_the_host_at_the_right_path(
 async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """The read-only `.git` bind is the write policy: the guarantee that the
-    api's later git run never executes planted configuration, locked here
-    for the file-tool path rather than stated in a docstring."""
+    """The read-only `.git` bind is the write policy, locking for the
+    file-tool path the guarantee that the api's later git run never executes
+    planted configuration."""
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
     config = git_dir / "config"
@@ -853,7 +853,7 @@ async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
 async def test_write_text_into_the_app_dir_never_reaches_the_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """`.pypsa-app` is the throwaway shadow: the write lands there and
+    """`.pypsa-app` is the throwaway shadow. The write lands there and
     vanishes with the VM, so the app's own state file is untouched."""
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()

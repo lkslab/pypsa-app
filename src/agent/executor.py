@@ -91,17 +91,16 @@ class VmStartError(ExecutorError):
 
 
 class WriteRefusedError(ExecutorError):
-    """The execution environment refused a `write_text`; `detail` names the path."""
+    """The execution environment refused a `write_text`. `detail` names the path."""
 
 
 def stage_path(suffix: str) -> str:
     """A fresh workdir-relative staging path for one `stage` entry.
 
-    Staged inputs live under the app-dir (`.pypsa-app`): under the microVM
-    mount table that directory is shadowed by a throwaway scratch, so a
-    staged file is visible to the guest command but never touches the host.
-    The local backing emulates that with a real file it unlinks after the
-    call.
+    Staged inputs live under the app-dir (`.pypsa-app`), which the microVM
+    mount table shadows with a throwaway scratch, so a staged file is
+    visible to the guest command but never touches the host. The local
+    backing emulates that with a real file it unlinks after the call.
     """
     return f"{APP_DIR}/.stage-{uuid4().hex}{suffix}"
 
@@ -258,13 +257,12 @@ async def _stream_lines_bounded(
 
 @contextlib.contextmanager
 def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
-    """Write staged inputs as real files for the call's duration.
+    """Write staged inputs as real files for the call's duration, the local
+    emulation of the guest's app-dir shadow.
 
-    The local emulation of the guest's app-dir shadow: files are written
-    before the command starts and unlinked afterwards, along with any
-    directory this staging itself had to create, so a workdir carries no
-    trace of the call. A pre-existing directory (a real project's
-    `.pypsa-app`) is never removed.
+    Files are unlinked afterwards, along with any directory this staging
+    itself had to create, so a workdir carries no trace of the call. A
+    pre-existing directory (a real project's `.pypsa-app`) is never removed.
     """
     if not stage:
         yield
@@ -314,7 +312,7 @@ class LocalExecutor:
     async def write_text(self, path: str, content: str, cwd: Path) -> None:
         """Write one workdir-relative file to disk.
 
-        No policy here: path checks are the calling tool's guard, and under
+        No policy here. Path checks are the calling tool's guard, and under
         this backing the host filesystem is the execution environment.
         """
         target = cwd / path
