@@ -172,35 +172,6 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
     assert status.json()["status"] == "absent"
 
 
-def test_a_personal_project_refuses_rename_and_delete_but_not_other_edits(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    personal = add_project(db, owner, name="Personal", is_personal=True)
-    client = TestClient(app)
-
-    renamed = client.patch(f"/projects/{personal.id}", json={"name": "renamed"})
-    assert renamed.status_code == 409
-    assert (
-        renamed.json()["detail"] == "The personal project cannot be deleted or renamed"
-    )
-
-    edited = client.patch(
-        f"/projects/{personal.id}",
-        json={"description": "notes", "instance_visible": True},
-    )
-    assert edited.status_code == 200
-    assert edited.json()["description"] == "notes"
-    assert edited.json()["instance_visible"] is True
-
-    deleted = client.delete(f"/projects/{personal.id}")
-    assert deleted.status_code == 409
-    assert (
-        deleted.json()["detail"] == "The personal project cannot be deleted or renamed"
-    )
-    assert client.get(f"/projects/{personal.id}").status_code == 200
-
-
 def test_create_rejects_an_empty_name(app: FastAPI) -> None:
     client = TestClient(app)
     assert client.post("/projects/", json={"name": ""}).status_code == 422

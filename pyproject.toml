@@ -338,6 +338,11 @@ ignore_imports = [
     "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
     "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",
     "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.tasks.dispatch",
+    # A single-file registration files a stem-named project when none owns
+    # the path yet, mirroring a registered directory's own reattach, and
+    # deletes that project's workdir again if registering into it fails.
+    "pypsa_app.backend.services.networks.registration -> pypsa_app.backend.services.projects.project",
+    "pypsa_app.backend.services.networks.registration -> pypsa_app.backend.services.projects.workdir",
 ]
 
 [tool.ruff]

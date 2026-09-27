@@ -18,7 +18,6 @@ from pypsa_app.backend.filters import (
     enum_coercer,
 )
 from pypsa_app.backend.models import (
-    Project,
     ProjectMember,
     ProjectRole,
     SnakedispatchBackend,
@@ -37,11 +36,6 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.services.projects.project import (
-    delete_project_cascade,
-    ensure_personal_project,
-)
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +112,6 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
         db.rollback()
         raise UserAdminError(409, "Username or email already taken") from e
     db.refresh(user)
-    ensure_personal_project(db, user)
 
     logger.info(
         "User created: %s (role=%s) by %s",
@@ -225,13 +218,12 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
     return user
 
 
-def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
-    """How many non-personal projects ``user`` is the only OWNER member of.
+def _sole_owned_project_count(db: Session, user: User) -> int:
+    """How many projects ``user`` is the only OWNER member of.
 
     Ownership lives only in ``project_members`` now, so this is the whole
-    check: a project where ``user`` holds the OWNER role and no other row
-    shares it. The personal project never counts, it cascades away with the
-    account by design.
+    check, a project where ``user`` holds the OWNER role and no other row
+    shares it.
     """
     owned = db.scalars(
         select(ProjectMember.project_id).where(
@@ -251,50 +243,25 @@ def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
         ).all()
     )
     sole_owned_ids = [p for p in owned if p not in other_owner_project_ids]
-    if not sole_owned_ids:
-        return 0
-
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(Project)
-            .where(
-                Project.id.in_(sole_owned_ids),
-                Project.is_personal.is_(False),
-            )
-        )
-        or 0
-    )
+    return len(sole_owned_ids)
 
 
-def delete_user(
-    db: Session, user: User, *, actor: User, registry: BackendRegistry
-) -> str:
-    """Delete a user, their personal project, and return the deleted username.
+def delete_user(db: Session, user: User, *, actor: User) -> str:
+    """Delete a user and return the deleted username.
 
-    Refuses while the user still owns a non-personal project, so nothing is
-    left ownerless or silently destroyed by the cascade out from under a
-    co-owner. The personal project cascades away with the account: its
-    networks and their records, reports, sessions, runs and workdir all go
-    with it. Memberships and sessions in other projects follow FK cascades;
-    content the user created elsewhere stays, now unattributed.
+    Refuses while the user still owns a project outright, so nothing is left
+    ownerless. Memberships and sessions in other projects follow FK cascades.
+    Content the user created elsewhere stays, now unattributed.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
 
-    still_owned = _sole_owned_non_personal_project_count(db, user)
+    still_owned = _sole_owned_project_count(db, user)
     if still_owned:
         msg = f"User still owns {still_owned} project(s)"
         raise UserAdminError(409, msg)
 
     username = user.username
-    personal_project = ensure_personal_project(db, user)
-    try:
-        delete_project_cascade(personal_project, db, registry, allow_personal=True)
-    except Exception:
-        db.rollback()
-        raise
-
     db.delete(user)
     db.commit()
 

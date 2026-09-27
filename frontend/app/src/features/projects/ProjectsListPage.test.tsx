@@ -26,7 +26,6 @@ const project = {
   description: "Scenario sweep for the Nordic zone",
   effective_role: "owner" as "owner" | "editor" | "viewer",
   instance_visible: false,
-  is_personal: false,
   via_admin: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -169,13 +168,15 @@ describe("ProjectsListPage", () => {
     expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("offers Settings but no Delete for a personal project", async () => {
-    setup({ projects: [{ ...project, is_personal: true }] })
-    await screen.findByText("Nordics 2040")
-    expect(screen.getByText("Personal")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /project actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /settings/i })).toBeInTheDocument()
-    expect(screen.queryByRole("menuitem", { name: /delete/i })).not.toBeInTheDocument()
+  it("shows the empty state's own New project action with no projects, alongside the header's", async () => {
+    setup({ projects: [] })
+
+    expect(await screen.findByText("No projects yet")).toBeInTheDocument()
+    expect(
+      screen.getByText(/A project keeps the networks, runs, reports and chats/),
+    ).toBeInTheDocument()
+    // The header action and the empty state's own call to action, and nothing else.
+    expect(screen.getAllByRole("button", { name: /^new project$/i })).toHaveLength(2)
   })
 })
 

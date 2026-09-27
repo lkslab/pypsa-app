@@ -86,15 +86,13 @@ def test_setup_creates_an_admin_with_a_hash(db: Session) -> None:
     assert verify_password(GOOD_PASSWORD, user.password_hash)
 
 
-def test_setup_also_creates_a_personal_project(db: Session) -> None:
+def test_setup_leaves_zero_projects(db: Session) -> None:
     user = auth_service.setup(
         db,
         SetupRequest(username="root", email="root@example.com", password=GOOD_PASSWORD),
     )
 
-    project = _owned_project(db, user)
-    assert project is not None
-    assert project.is_personal is True
+    assert _owned_project(db, user) is None
 
 
 def test_second_setup_conflicts(db: Session) -> None:
@@ -160,10 +158,8 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
 
     assert result.user.status == UserStatus.PENDING
     assert result.user.role == UserRole.MEMBER
-    # A pending account still gets a personal project.
-    project = _owned_project(db, result.user)
-    assert project is not None
-    assert project.is_personal is True
+    # A pending account gets zero projects too.
+    assert _owned_project(db, result.user) is None
 
 
 def test_register_creates_an_active_user_when_approval_is_off(

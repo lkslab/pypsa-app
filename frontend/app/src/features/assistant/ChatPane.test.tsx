@@ -1442,7 +1442,6 @@ describe("ChatPane live titles", () => {
     name: "Untitled project 1",
     effective_role: "owner" as const,
     instance_visible: false,
-    is_personal: false,
     via_admin: false,
     path_missing: false,
     name_is_default: true,

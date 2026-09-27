@@ -79,8 +79,7 @@ class NetworkRegisterRequest(BaseModel):
     """A network file on this machine to adopt by path. Local mode only."""
 
     path: str
-    # Absent means the caller's personal project.
-    project_id: UUID | None = None
+    project_id: UUID
 
 
 class ComponentDataResponse(BaseModel):

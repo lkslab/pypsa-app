@@ -19,13 +19,12 @@ import { ProjectSwitcher } from "./ProjectSwitcher"
 
 const PROJECTS = "/api/v1/projects/"
 
-const projectList = (...entries: [id: string, name: string, isPersonal?: boolean][]) => ({
-  data: entries.map(([id, name, isPersonal]) => ({
+const projectList = (...entries: [id: string, name: string][]) => ({
+  data: entries.map(([id, name]) => ({
     id,
     name,
     effective_role: "owner" as const,
     instance_visible: false,
-    is_personal: isPersonal ?? false,
     via_admin: false,
     path_missing: false,
     name_is_default: false,
@@ -139,18 +138,6 @@ describe("ProjectSwitcher on a project route", () => {
     expect(useDialogStore.getState().open).toEqual({ kind: "edit-project", projectId: "A" })
   })
 
-  it("marks the personal project's row with a Personal badge", async () => {
-    fetchStub.route(PROJECTS, projectList(["A", "Alpha", true], ["B", "Beta"]))
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
-    renderSwitcher()
-
-    await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
-    const alpha = await screen.findByRole("menuitem", { name: /Alpha/ })
-    expect(within(alpha).getByText("Personal")).toBeInTheDocument()
-    const beta = screen.getByRole("menuitem", { name: "Beta" })
-    expect(within(beta).queryByText("Personal")).not.toBeInTheDocument()
-  })
-
   it("navigates to all projects", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
@@ -185,7 +172,6 @@ describe("ProjectSwitcher new project", () => {
       name: "Untitled project 1",
       effective_role: "owner",
       instance_visible: false,
-      is_personal: false,
       via_admin: false,
       path_missing: false,
       name_is_default: true,

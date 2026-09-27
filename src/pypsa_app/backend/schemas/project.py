@@ -33,7 +33,6 @@ class ProjectResponse(BaseModel):
     workflow_sha: str | None = None
     # Whether a viewer role is open to every active user with no membership row.
     instance_visible: bool = False
-    is_personal: bool = False
     # Whether ``name`` is still the app-assigned placeholder.
     name_is_default: bool = False
     # The caller's own role on this project, and whether it came from the
@@ -242,7 +241,6 @@ class AdminProjectResponse(BaseModel):
 
     id: UUID
     name: str
-    is_personal: bool
     instance_visible: bool
     owners: list[UserPublicResponse]
     member_count: int

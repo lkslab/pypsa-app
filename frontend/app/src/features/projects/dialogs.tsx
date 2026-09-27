@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
+  useCreateProject,
   useDeleteProject,
   useProject,
   useProjectContents,
@@ -33,6 +34,7 @@ import {
   useUpdateProject,
 } from "@/lib/api/queries"
 import { canOwn } from "@/lib/roles"
+import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
 import { MembersPanel } from "./MembersPanel"
 
@@ -41,19 +43,53 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** A path's basename, stemmed the same way the backend names a single-file
+ *  registration's project. */
+function fileStem(path: string): string | undefined {
+  const base = path.replace(/\/+$/, "").split("/").pop() ?? ""
+  return stemOf(base)
+}
+
 /**
  * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
  * and offline, so unlike a clone this waits for its answer before closing.
  */
 export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
+  const createProject = useCreateProject()
   const registerProject = useRegisterProject()
   const registerNetwork = useRegisterNetwork()
-  const busy = registerProject.isPending || registerNetwork.isPending
+  const busy = createProject.isPending || registerProject.isPending || registerNetwork.isPending
+  // A retry after a failed register (the dialog stays open, since `close`
+  // only fires on that call's own success) must not make a second project.
+  // Once a picked file's own create succeeds, its path and id are kept here
+  // and the id reused rather than asking createProject again. Keyed by path,
+  // not a single slot, so switching to a different file and back still finds
+  // the first file's project instead of orphaning it and filing a duplicate.
+  const createdProjects = useRef<Map<string, string>>(new Map())
 
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
-    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
-    else registerNetwork.mutate({ path: pick.path }, { onSuccess: close })
+    if (pick.kind === "dir") {
+      registerProject.mutate({ path: pick.path }, { onSuccess: close })
+      return
+    }
+    const existingId = createdProjects.current.get(pick.path)
+    if (existingId) {
+      registerNetwork.mutate({ path: pick.path, projectId: existingId }, { onSuccess: close })
+      return
+    }
+    // A picked file has no project of its own yet, so create one named after
+    // its own stem, mirroring the backend's single-file registration, then
+    // register the file into it.
+    createProject.mutate(
+      { name: fileStem(pick.path) },
+      {
+        onSuccess: (project) => {
+          createdProjects.current.set(pick.path, project.id)
+          registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close })
+        },
+      },
+    )
   }
 
   return (
@@ -150,9 +186,6 @@ function EditProjectForm({
 }) {
   const update = useUpdateProject(project.id)
   const isOwner = canOwn(project.effective_role)
-  // Only an owner may change these at all; a personal project's name is the
-  // account's own on top of that, not even its owner's to rename.
-  const canRename = isOwner && !project.is_personal
   // The instance-visible switch only exists when sharing is on for the
   // instance — local mode and a server with it off both answer false.
   const canShare = useAuth().sharing.instanceVisible
@@ -169,11 +202,10 @@ function EditProjectForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // Never send a personal project's name, the backend 409s on any non-null value since renaming it is forbidden.
-    if (canRename && !form.name.trim()) return
+    if (isOwner && !form.name.trim()) return
     update.mutate(
       {
-        ...(canRename ? { name: form.name.trim() } : {}),
+        ...(isOwner ? { name: form.name.trim() } : {}),
         description: form.description.trim() || null,
         instance_visible: form.instanceVisible,
       },
@@ -189,7 +221,7 @@ function EditProjectForm({
           id="edit-project-name"
           autoFocus
           value={form.name}
-          disabled={!canRename}
+          disabled={!isOwner}
           onChange={(e) => set({ name: e.target.value })}
           onFocus={(e) => {
             if (selectedOnce.current) return
@@ -226,7 +258,7 @@ function EditProjectForm({
         <Button
           type="submit"
           className="min-w-24"
-          disabled={!isOwner || (canRename && !form.name.trim()) || update.isPending}
+          disabled={!isOwner || !form.name.trim() || update.isPending}
         >
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save

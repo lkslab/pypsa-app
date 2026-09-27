@@ -80,13 +80,11 @@ def add_project(
     *,
     instance_visible: bool = False,
     name: str = "proj",
-    is_personal: bool = False,
 ) -> Project:
     """A committed project owned by ``owner``, who gets an OWNER membership row."""
     project = Project(
         name=name,
         instance_visible=instance_visible,
-        is_personal=is_personal,
     )
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)

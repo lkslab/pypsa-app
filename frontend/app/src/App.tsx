@@ -1,6 +1,6 @@
-import { lazy, Suspense } from "react"
+import { lazy, Suspense, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { CloudOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -11,13 +11,20 @@ import { NotFound } from "@/components/shell/NotFound"
 import { CommandPalette } from "@/components/palette/CommandPalette"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
+import { useProjects } from "@/lib/api/queries"
 import { queryClient } from "@/lib/api/query-client"
 
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
+// Reaches past the assistant barrel directly so this import still gets its own
+// code-split chunk, like the pages above.
+const NewChatComposer = lazy(() =>
+  import("@/features/assistant/NewChatComposer").then((m) => ({ default: m.NewChatComposer })),
+)
 
 function Unreachable() {
   return (
@@ -59,6 +66,44 @@ function RootLayout() {
   )
 }
 
+/**
+ * The zero-projects composer shows once `useProjects` + agent readiness say
+ * so, freshly re-derived every render — until a send begins (`engaged`,
+ * latched from the composer's own `onSendingChange(true)` and never cleared
+ * while this route stays mounted): the first send's own project creation
+ * invalidates the projects query, and a plain mirror of "sending" would drop
+ * the moment that refetch flips total to one, whether the send succeeds
+ * (racing the navigate below) or fails (unmounting the composer with the
+ * typed message still on it, stranding the user next to an orphan project).
+ * Once engaged, only navigating away from this route ends the composer.
+ */
+function IndexRoute() {
+  const { agent } = useAuth()
+  const navigate = useNavigate()
+  const { data, isLoading, isError } = useProjects()
+  const setHandoff = useFirstChatHandoff((s) => s.set)
+  const [engaged, setEngaged] = useState(false)
+
+  const showComposer =
+    engaged || (!isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0)
+
+  if (showComposer) {
+    return (
+      <NewChatComposer
+        onSendingChange={(sending) => {
+          if (sending) setEngaged(true)
+        }}
+        onStarted={(sessionId, message, projectId) => {
+          setHandoff({ projectId, sessionId, message })
+          navigate(`/projects/${projectId}`)
+        }}
+      />
+    )
+  }
+  if (isLoading) return null
+  return <Navigate to="/projects" replace />
+}
+
 /** The route table, exported for tests — BrowserRouter is the app's own concern. */
 export function AppRoutes() {
   return (
@@ -67,7 +112,7 @@ export function AppRoutes() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<RootLayout />}>
-        <Route index element={<Navigate to="/projects" replace />} />
+        <Route index element={<IndexRoute />} />
         <Route path="projects" element={<ProjectsListPage />} />
         <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
         <Route path="settings" element={<SettingsPage />} />

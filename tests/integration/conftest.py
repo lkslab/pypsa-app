@@ -131,8 +131,7 @@ def member(api: httpx.Client, base_url: str) -> Iterator[httpx.Client]:
     Registered and approved by hand since there is no membership-management
     endpoint yet, this is the only way the suite gets a second identity. Good
     for non-member access checks, not for membership in a project the `api`
-    admin owns. Left on the stack afterward, deleting it would also delete its
-    personal project.
+    admin owns. Left on the stack afterward.
     """
     suffix = uuid4().hex[:8]
     credentials = {
