@@ -349,35 +349,6 @@ def test_cancel_through_the_real_serve_loop_kills_the_process_group(
     assert row.status is RunStatus.CANCELLED
 
 
-def test_extra_files_are_written_into_the_workdir_by_runner(
-    app: FastAPI,
-    db: Session,
-    origin_repo: Path,
-    pixi_bin: Path,
-) -> None:
-    write_fake_pixi(pixi_bin)
-    project = _project(db, workflow_url=str(origin_repo))
-    _materialize_clone(project, origin_repo)
-    add_local_backend(app, db)
-    client = TestClient(app)
-
-    res = client.post(
-        f"{API}/",
-        headers=JSON,
-        json={
-            "project_id": str(project.id),
-            "extra_files": {"config/extra.yaml": "x: 1\n"},
-        },
-    )
-    assert res.status_code == 201, res.text
-    run_id = uuid.UUID(res.json()["id"])
-
-    _wait_for_terminal_row(run_id)
-
-    written = project_dir(project) / "config" / "extra.yaml"
-    assert written.read_text() == "x: 1\n"
-
-
 def test_registered_project_runs_in_place_and_leaves_workflow_sha_untouched(
     app: FastAPI,
     db: Session,

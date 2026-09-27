@@ -68,7 +68,6 @@ class RunCreateParams:
     workflow: str
     configfile: str | None = None
     snakemake_args: list[str] | None = None
-    extra_files: dict[str, str] | None = None
     pull: list[str] | None = None
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
@@ -117,7 +116,6 @@ def resolve_run_target(
     user: User,
     project: Project,
     backend_id: uuid.UUID | None,
-    extra_files: dict[str, str] | None,
     registry: BackendRegistry,
 ) -> tuple[ComputeBackendRow, str]:
     """Resolve the backend and workflow string a run executes with.
@@ -162,12 +160,6 @@ def resolve_run_target(
             )
         if not has_workflow(project):
             raise RunRequestError(409, f"project directory unavailable: {project.path}")
-        if extra_files is not None:
-            raise RunRequestError(
-                422,
-                "registered projects run the working tree as-is; drop extra_files "
-                "and write them into the directory",
-            )
         return backend, project.path
 
     if project.workflow_url is None or not has_workflow(project):
@@ -197,7 +189,6 @@ def _insert_run(
         workflow=params.workflow,
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
-        extra_files=params.extra_files,
         pull=params.pull,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,

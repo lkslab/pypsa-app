@@ -4657,13 +4657,6 @@ export interface components {
              */
             configfile?: string | null;
             /**
-             * Extra Files
-             * @description Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.
-             */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
-            /**
              * Project Id
              * Format: uuid
              * @description Project the run belongs to and executes inside.
@@ -4860,10 +4853,6 @@ export interface components {
             error?: string | null;
             /** Exit Code */
             exit_code?: number | null;
-            /** Extra Files */
-            extra_files?: {
-                [key: string]: string;
-            } | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;

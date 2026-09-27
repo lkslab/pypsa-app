@@ -52,14 +52,16 @@ if TYPE_CHECKING:
 __all__ = [
     "HEARTBEAT_INTERVAL",
     "HEARTBEAT_STALE",
+    "PULL_EXCLUDES",
+    "PUSH_EXCLUDES",
     "SYNC_EXCLUDES",
     "SlurmSshComputeBackend",
 ]
 
 logger = logging.getLogger(__name__)
 
-# Root-anchored, both push and (future) pull directions, never mirror a run's
-# own control state, cache or lock files, only workflow content.
+# Root-anchored and shared by push and pull, so a run's control state, caches
+# and locks never mirror.
 SYNC_EXCLUDES: tuple[str, ...] = (
     "/.pixi/",
     "/.pypsa-app/",
@@ -74,6 +76,9 @@ SYNC_EXCLUDES: tuple[str, ...] = (
     "/.snakemake/storage/",
     "/.snakemake/log/",
 )
+PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
+# The push carries `.git` for cluster-side git, the pull never brings it back.
+PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
 
 # Seconds between heartbeat touches, passed to the shared wrapper.
 HEARTBEAT_INTERVAL = 5
@@ -256,11 +261,6 @@ class SlurmSshComputeBackend:
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
-        for rel_path, content in (spec.extra_files or {}).items():
-            target = Path(workdir) / rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-
         try:
             # The push excludes `.pypsa-app/`, and GNU rsync creates only the
             # destination's last path segment, so the control dir is made here.
@@ -271,7 +271,7 @@ class SlurmSshComputeBackend:
             push_args = [
                 "-a",
                 "--delete",
-                *[f"--exclude={pattern}" for pattern in SYNC_EXCLUDES],
+                *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
                 f"{workdir}/",
                 f"{self._session.target}:{mirror}/",
             ]
@@ -574,7 +574,7 @@ class SlurmSshComputeBackend:
             "--itemize-changes",
             "-vv",
             "--copy-links",
-            *[f"--exclude={pattern}" for pattern in SYNC_EXCLUDES],
+            *[f"--exclude={pattern}" for pattern in PULL_EXCLUDES],
             *[f"--exclude={pattern}" for pattern in self._spec.pull_exclude],
         ]
         if pull is not None:

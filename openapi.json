@@ -5462,21 +5462,6 @@
       "description": "Path to a Snakemake config file in the workflow repo.",
       "title": "Configfile"
      },
-     "extra_files": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.",
-      "title": "Extra Files"
-     },
      "project_id": {
       "description": "Project the run belongs to and executes inside.",
       "format": "uuid",
@@ -6104,20 +6089,6 @@
        }
       ],
       "title": "Exit Code"
-     },
-     "extra_files": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Extra Files"
      },
      "failed_job": {
       "anyOf": [

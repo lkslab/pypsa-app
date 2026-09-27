@@ -766,7 +766,6 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         workflow_url="https://example.invalid/wf.git",
         configfile=None,
         snakemake_args=None,
-        extra_files=None,
         pull=None,
     )
 

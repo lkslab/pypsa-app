@@ -38,7 +38,6 @@ class JobCreate(BaseModel):
     workdir_path: str
     configfile: str | None = None
     snakemake_args: list[str] | None = None
-    extra_files: dict[str, str] | None = None
     max_duration_seconds: int | None = Field(default=None, ge=1)
 
     @field_validator("workdir_path")
@@ -55,17 +54,6 @@ class JobCreate(BaseModel):
         if v is not None and ".." in PurePosixPath(v).parts:
             msg = f"configfile must not contain '..': {v}"
             raise ValueError(msg)
-        return v
-
-    @field_validator("extra_files")
-    @classmethod
-    def _validate_extra_files(cls, v: dict[str, str] | None) -> dict[str, str] | None:
-        if v is not None:
-            for key in v:
-                parts = PurePosixPath(key).parts
-                if ".." in parts or any(p.startswith("/") for p in parts):
-                    msg = f"extra_files key is not a safe relative path: {key!r}"
-                    raise ValueError(msg)
         return v
 
 

@@ -106,7 +106,6 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         **_run_summary_fields(run, role),
         monitored=monitored,
         snakemake_args=run.snakemake_args,
-        extra_files=run.extra_files,
         pull=run.pull,
         callback_url=run.callback_url,
         networks=[RunNetworkSummary.model_validate(n) for n in run.networks],

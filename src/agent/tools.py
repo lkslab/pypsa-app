@@ -41,6 +41,7 @@ from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
+from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
 from agent.schemas import ExecConfig
 from agent.skills import skill_descriptions, study_active
@@ -244,7 +245,7 @@ def _check_scope(
 ) -> None:
     """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
 
-    `target` is already resolved (by `_safe_path`); this is the one place
+    `target` is already resolved (by `_safe_path` or `_safe_write_path`); the one place
     that relativizes it against `root` for the scope check, instead of each
     call site repeating the expression.
     """
@@ -586,7 +587,7 @@ async def write_file_impl(
     Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
@@ -608,7 +609,7 @@ async def edit_file_impl(
     Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     try:
         content = target.read_text()
