@@ -1,11 +1,9 @@
 [workspace]
 # The tool stack baked into the guest image's `guest` stage at build time
 # (see Dockerfile), so the assistant's tool-call jobs get a working Python
-# with the scientific stack without pulling anything at exec time. Pinned to
-# today's `pandas`/`pypsa`/etc versions the pip-based sandbox image (now
-# deleted) shipped, resolved once and locked with pixi 0.69.0 (the version
-# pinned by the image's own `PIXI_VERSION` build arg) so the build is
-# reproducible.
+# with the scientific stack without pulling anything at exec time. Versions
+# are pinned deliberately, resolved once and locked with the `PIXI_VERSION`
+# pixi so the build is reproducible.
 name = "pypsa-app-guest-tools"
 channels = ["conda-forge"]
 platforms = ["linux-64", "linux-aarch64"]

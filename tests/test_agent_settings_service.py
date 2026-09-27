@@ -1,8 +1,8 @@
 """AgentSettings: defaults and the exec-runtime literal.
 
-Every VM host knob (image, sizing, caches) lives on `runner.settings.VmSettings`
-now, exercised in `tests/runner/test_settings.py`; the microvm-requires-X
-checks moved to `MicroVMRuntime.start()` (`tests/test_agent_vm_runtime.py`).
+VM host knobs (image, sizing, caches) live on `runner.settings.VmSettings`,
+exercised in `tests/runner/test_settings.py`. microvm-requires-X checks live
+on `MicroVMRuntime.start()` (`tests/test_agent_vm_runtime.py`).
 """
 
 import pytest

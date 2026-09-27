@@ -172,9 +172,8 @@ async def test_start_raises_when_prepare_image_fails(
         await runtime.start()
 
 
-# --- start(): the microvm-requires-X checks, moved here from AgentSettings'
-# own construction-time validators now that image/cache settings live on
-# VmSettings instead --------------------------------------------------------
+# --- start(): the microvm-requires-X checks (image/cache settings live on
+# VmSettings) -----------------------------------------------------------
 
 
 async def test_start_raises_when_image_missing(
@@ -744,12 +743,12 @@ async def test_cancel_pump_completes_promptly_against_a_slow_consumer() -> None:
     the queue at all - the slowest possible consumer - must complete
     promptly instead of deadlocking.
 
-    The bounded-queue design this replaces could leave the pump blocked on
-    `put` when cancelled, and its `finally: await queue.put(None)` then
-    blocked forever behind the very same full queue, so `_cancel_pump`'s
-    `await pump` never returned and the `guest.destroy` right after it in
-    the caller's `finally` never ran - the VM leaked. The unbounded queue
-    and `put_nowait` throughout make that structurally impossible now.
+    A bounded queue could leave the pump blocked on `put` when cancelled,
+    and its `finally: await queue.put(None)` would then block forever
+    behind the same full queue, so `_cancel_pump`'s `await pump` would
+    never return and the `guest.destroy` right after it in the caller's
+    `finally` would never run, leaking the VM. The unbounded queue and
+    `put_nowait` throughout make that structurally impossible.
     """
     outcome = vm_module._StreamOutcome()
 

@@ -440,7 +440,7 @@ async def _pump_events(
     that raised `StopAsyncIteration` instead of resuming it (the bug this
     replaces). `queue` is unbounded and every put here is `put_nowait`, so the
     pump itself never blocks - including the sentinel in the `finally` below,
-    which used to be able to deadlock forever if the pump was cancelled while
+    which would otherwise deadlock forever if the pump were cancelled while
     blocked on a full queue. Backpressure instead comes from
     `outcome.in_flight`, the byte counter shared with the consumer: once a put
     pushes it past `_STREAM_BACKLOG_CAP`, the exec is killed best-effort and

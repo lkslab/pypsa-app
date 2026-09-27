@@ -3,8 +3,8 @@
 
 A bundle id is the phase 2 grammar (32 lowercase hex, no suffix,
 `projects.workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
-never executed here -- the VM script runner (a later task) is what runs
-it, with the project's records bound read-only.
+never executed here -- the VM script runner is what runs it, with the
+project's records bound read-only.
 """
 
 import logging
