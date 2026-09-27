@@ -242,7 +242,7 @@ function ReportEditorBody({
           <span>
             {run.current == null
               ? "Starting…"
-              : `Running cell ${Math.min(run.current + 1, run.total)} of ${run.total}`}
+              : `Running cell ${run.current + 1} of ${run.total}`}
           </span>
           <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop
