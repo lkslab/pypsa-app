@@ -1,8 +1,8 @@
 """Unit tests for ``services/runs/record.py``'s event projection.
 
 ``apply_events`` is exercised directly with synthetic event dicts (the shape
-``snakedispatch.events.parse_events`` returns) and a plain DB session, the
-seam the spec calls out: no Prefect, no launcher, no plugin involved.
+``runner.events.parse_events`` returns) and a plain DB session, the
+seam the spec calls out: no Prefect, no backend, no plugin involved.
 """
 
 from __future__ import annotations

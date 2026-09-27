@@ -83,11 +83,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
-
-## Runs/Snakedispatch
-
-| Variable | Description | Default | Mode |
-|----------|-------------|---------|------|
 | `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |
 
 ## Agent

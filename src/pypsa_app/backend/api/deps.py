@@ -13,13 +13,13 @@ from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     Network,
     Permission,
     Project,
     ProjectRole,
     Report,
     Run,
-    SnakedispatchBackend,
     User,
     UserStatus,
 )
@@ -410,7 +410,7 @@ def require_run(
 
 def get_backend(
     permission: Permission,
-) -> Callable[..., SnakedispatchBackend]:
+) -> Callable[..., ComputeBackendRow]:
     """Fetch a backend by ID for a caller holding `permission`. 404 if missing.
 
     The permission is checked here, not left to a sibling route dependency, so a
@@ -422,9 +422,9 @@ def get_backend(
         backend_id: UUID = Path(..., description="Backend UUID"),
         db: Session = Depends(get_db),
         actor: User | None = Depends(get_current_user_optional),
-    ) -> SnakedispatchBackend:
+    ) -> ComputeBackendRow:
         _require_user_with_permission(actor, permission)
-        backend = db.get(SnakedispatchBackend, backend_id)
+        backend = db.get(ComputeBackendRow, backend_id)
         if not backend:
             raise HTTPException(404, "Backend not found")
         return backend

@@ -16,7 +16,7 @@ the reference GB config plus per-country variants.
 A baseline run executes a model's reference config, read from the knowledge
 base's recipe, through the normal runs pipeline. Local backend only in this
 phase: an HPC submission would run a bundle-authored overlay in a workdir
-snakedispatch never prepared for that model's own toolchain.
+runner never prepared for that model's own toolchain.
 """
 
 from __future__ import annotations
@@ -58,8 +58,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import (
         AgentSession,
+        ComputeBackendRow,
         Project,
-        SnakedispatchBackend,
         User,
     )
     from pypsa_app.backend.referee.bundle import Invocation
@@ -392,7 +392,7 @@ async def ensure_baseline(
     user: User,
     session: AgentSession,
     project: Project,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
     model: ModelName,
     variant: str,
 ) -> tuple[Run, bool]:

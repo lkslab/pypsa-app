@@ -53,7 +53,7 @@ PyPSA App
 
 Admin routes (users, networks, projects, runs, backends, cache).
 
-- `backends.py`: Admin Snakedispatch-backend management.
+- `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `meta.py`: Admin meta endpoints (permission catalogue).
 - `networks.py`: Admin network management routes (bypasses project-membership rules).
@@ -177,7 +177,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `baseline.py`: Baseline execution profiles (what a baseline run needs to invoke a model the same way its Snakefile does) and baseline runs (finding or dispatching a project's reference run per model).
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
-- `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
+- `client.py`: HTTP client for the agent service.
 - `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
@@ -252,7 +252,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
-- `record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
+- `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
 - `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
@@ -334,31 +334,31 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
 - `tools.py`: The assistant agent and its tools.
 
-## src/snakedispatch
+## src/runner
 
-### src/snakedispatch
+### src/runner
 
-snakedispatch - a library for dispatching workflow runs.
+runner - a toolkit for running workflow jobs in processes and microVMs.
 
-- `backend.py`: `ShellBackend`, the launcher's whole orchestration, over a `Transport`.
+- `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
-- `config.py`: The launcher's one config model.
+- `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
-- `transport.py`: The abstract execution boundary every launcher command runs through.
+- `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and the launcher's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
-### src/snakedispatch/plugin
+### src/runner/plugin
 
 Access to the standalone logger plugin's source, as package data.
 
 - `snakemake_logger_plugin_pypsa_app.py`: Standalone Snakemake logger plugin, turns log records into JSONL events.
 
-### src/snakedispatch/transports
+### src/runner/transports
 
 Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
 

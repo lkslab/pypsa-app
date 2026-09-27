@@ -6,7 +6,7 @@ error family. `run_git` layers git's fixed commit identity and terminal-prompt
 suppression on top of it, for the read-only diff machinery and the workflow
 clone alike.
 
-`agent/knowledge.py` and `src/snakedispatch` are a deliberate exception: each
+`agent/knowledge.py` and `src/runner` are a deliberate exception: each
 owns its own runner at its own process boundary.
 """
 

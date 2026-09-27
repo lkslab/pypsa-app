@@ -17,11 +17,11 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     ProjectRole,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from tests.helpers.users import (
     add_member,
@@ -37,8 +37,8 @@ def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
 
 
-def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(
+def _add_hpc_backend(db: Session) -> ComputeBackendRow:
+    b = ComputeBackendRow(
         name=f"hpc-{uuid.uuid4().hex[:6]}",
         type=BackendType.SLURM_SSH,
         is_active=True,

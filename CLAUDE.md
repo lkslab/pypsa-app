@@ -88,7 +88,7 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
 
 make sandbox-images  # build both microVM guest images: data/sandbox-images/{sandbox,runner}.tar
-bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/snakedispatch/test_transport_microvm_kvm.py boots
+bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/runner/test_transport_microvm_kvm.py boots
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -126,7 +126,7 @@ appuser in root.
 
 Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`
 (and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
-`data/snakedispatch/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
+`data/runner/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
 workflow's conda env than a warm one in the spike this replaced. Warm it once with
 `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by
 running a workflow once under `RUN_RUNTIME=unsafe-process` first. microsandbox itself keeps no
@@ -252,8 +252,8 @@ shared figure-script runner with a `LocalExecutor`); `services/agent/session.py`
 `agent.skills.is_known_skill` so the session route and the back channel share one validation
 identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
 and the dispatcher tool agree on one nesting bound. The
-agent package imports the launcher only through its control, host, image and guest modules
-(`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`, `snakedispatch.vmguest`).
+agent package imports runner only through its control, host, image and guest modules
+(`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
 `src/agent/subagents.py`'s registry is empty on main by design; real subagents land in a later
 phase, so an empty registry is not dead code.
 
@@ -298,7 +298,7 @@ are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/ex
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
 the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+control files runner writes, and project-owned figure bundles under `figures/<id>/`, each
 holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
 tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
@@ -309,7 +309,7 @@ tracker.yaml) work before any workflow clone; the workflow checkout is cloned la
 gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
 `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
-hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
+hands runner and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
 
 ### Execution flow
@@ -318,7 +318,7 @@ Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. 
 HPC, is one Prefect flow run — the flow-run id is the run id, so the flow loads its own row
 instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
 finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
-the launcher's own pydantic models: `LocalComputeBackend` wraps snakedispatch's `ShellBackend`,
+runner's own pydantic models: `LocalComputeBackend` wraps runner's `ShellBackend`,
 built from the app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm`
 transport (the same `/dev/kvm` mechanism the agent container uses) in both deployment modes now.
 The api process only ever constructs the adapter; the worker's own per-flow instance lazily starts
@@ -334,7 +334,7 @@ and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produc
 ## Config
 
 - `compose/.env.local` — tracked dev config for the compose stack: Docker infrastructure vars and local overrides only.
-- `compose/backends.yaml`: the compose stack's compute backends (`slurm-ssh` entries, alongside the reserved `local` sentinel every stack gets for free), mounted at `BACKENDS_FILE` and synced into typed `snakedispatch_backends` rows at boot. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
+- `compose/backends.yaml`: the compose stack's compute backends (`slurm-ssh` entries, alongside the reserved `local` sentinel every stack gets for free), mounted at `BACKENDS_FILE` and synced into typed `compute_backends` rows at boot. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
 - `.env.example` and settings docs are generated by `scripts/generate_settings_docs.py`; regenerate after editing `settings.py`.
 
 ### Creating runs via API
@@ -343,7 +343,7 @@ Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: applica
 
 - `project_id` (required): UUID of the project the run belongs to
 - `configfile`: Path to config file in the workflow repo
-- `backend_id`: UUID of the snakedispatch backend (use `GET /api/v1/runs/backends` to list)
+- `backend_id`: UUID of the compute backend (use `GET /api/v1/runs/backends` to list)
 
 **Validation run**: A normal run using `config/test/config.validator.yaml` as the configfile. This is a lightweight pypsa-eur config designed for quick validation. It is not a special app mode — just a specific config choice.
 
@@ -385,7 +385,7 @@ validates every stack shape renders, without starting anything.
 - **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
-- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, the launcher's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
+- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, runner's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
 - **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.dispatch.get_user_backends`. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
-- **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.
+- **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

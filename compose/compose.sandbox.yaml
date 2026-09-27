@@ -27,15 +27,15 @@ services:
       AGENT_DOWNLOAD_CACHE_DIR: /data/download-cache
       # Snakemake's between-workflow output cache, read-only in the dry-run VM
       # so a cacheable rule's output (symlinked into the cache by a real run)
-      # resolves. This is the launcher's cache_dir/output-cache under the
+      # resolves. This is runner's cache_dir/output-cache under the
       # shared /data/projects mount (compose.yaml), so both write and read the
-      # same tree (`snakemake_cache_dir()`, app-wide, feeds the launcher config
+      # same tree (`snakemake_cache_dir()`, app-wide, feeds the runner config
       # built from settings).
       AGENT_OUTPUT_CACHE_DIR: /data/projects/.snakemake-cache/output-cache
     volumes:
     - ../data/sandbox-images:/sandbox-images:ro
-    - ../data/snakedispatch/pixi-cache:/data/pixi-cache
-    - ../data/snakedispatch/download-cache:/data/download-cache
+    - ../data/runner/pixi-cache:/data/pixi-cache
+    - ../data/runner/download-cache:/data/download-cache
     healthcheck:
       start_period: 180s
 
@@ -49,8 +49,8 @@ services:
       AGENT_EXEC_RUNTIME: microvm
       RUN_RUNTIME: microvm
       RUN_VM_IMAGE: /data/sandbox-images/runner.tar
-      RUN_PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
-      RUN_DOWNLOAD_CACHE_DIR: /data/snakedispatch/download-cache
+      RUN_PIXI_CACHE_DIR: /data/runner/pixi-cache
+      RUN_DOWNLOAD_CACHE_DIR: /data/runner/download-cache
     depends_on:
       agent:
         condition: service_healthy
@@ -67,5 +67,5 @@ services:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
       RUN_RUNTIME: microvm
       RUN_VM_IMAGE: /data/sandbox-images/runner.tar
-      RUN_PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
-      RUN_DOWNLOAD_CACHE_DIR: /data/snakedispatch/download-cache
+      RUN_PIXI_CACHE_DIR: /data/runner/pixi-cache
+      RUN_DOWNLOAD_CACHE_DIR: /data/runner/download-cache

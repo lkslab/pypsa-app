@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.models import (
     BackendType,
+    ComputeBackendRow,
     Project,
     Run,
     RunStatus,
-    SnakedispatchBackend,
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -43,7 +43,7 @@ def _local_run(db: Session, registry: BackendRegistry) -> Run:
     db.add(project)
     db.commit()
 
-    backend = SnakedispatchBackend(name="local", type=BackendType.LOCAL)
+    backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
     db.add(backend)
     db.commit()
     registry.register(backend)

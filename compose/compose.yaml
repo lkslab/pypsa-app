@@ -99,7 +99,7 @@ services:
       # sandbox overlay flips this to microvm). Puts pixi's package cache
       # on the /data bind mount instead of the container's writable layer, so
       # a CI cache step can persist it.
-      PIXI_CACHE_DIR: /data/snakedispatch/pixi-cache
+      PIXI_CACHE_DIR: /data/runner/pixi-cache
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]

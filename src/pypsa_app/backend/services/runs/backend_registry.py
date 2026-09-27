@@ -11,7 +11,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backends_file import BackendSpec
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
@@ -48,7 +48,7 @@ class BackendRegistry:
     def __init__(self) -> None:
         self._backends: dict[uuid.UUID, _BackendEntry] = {}
 
-    def register(self, row: SnakedispatchBackend) -> None:
+    def register(self, row: ComputeBackendRow) -> None:
         """Register or update a backend from a DB row.
 
         A row whose type has no adapter yet (`compute_backend_for` raises a
@@ -107,7 +107,7 @@ class BackendRegistry:
         """Remove all registrations."""
         self._backends = {}
 
-    def load(self, rows: Iterable[SnakedispatchBackend]) -> None:
+    def load(self, rows: Iterable[ComputeBackendRow]) -> None:
         """Replace every registration with the active rows in ``rows``.
 
         Called by the lifespan after ``sync_backends`` has committed, so ids
@@ -120,9 +120,7 @@ class BackendRegistry:
                 self.register(row)
 
 
-def sync_backends(
-    db: Session, specs: Sequence[BackendSpec]
-) -> list[SnakedispatchBackend]:
+def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBackendRow]:
     """Upsert ``specs`` into the DB by name. Commits, returns every row.
 
     A spec whose name matches an existing row updates its type and flips
@@ -134,7 +132,7 @@ def sync_backends(
     (``BackendRegistry.load`` does).
     """
     remaining = {spec.name: spec for spec in specs}
-    for backend in db.scalars(select(SnakedispatchBackend)).all():
+    for backend in db.scalars(select(ComputeBackendRow)).all():
         spec = remaining.pop(backend.name, None)
         if spec is None:
             backend.is_active = False
@@ -144,7 +142,7 @@ def sync_backends(
 
     for spec in remaining.values():
         db.add(
-            SnakedispatchBackend(
+            ComputeBackendRow(
                 name=spec.name,
                 type=BackendType(spec.type),
                 is_active=True,
@@ -152,10 +150,10 @@ def sync_backends(
         )
 
     db.commit()
-    return list(db.scalars(select(SnakedispatchBackend)).all())
+    return list(db.scalars(select(ComputeBackendRow)).all())
 
 
-def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
+def is_local_backend(backend: ComputeBackendRow | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
     Distinct from a null git_sha on a run: an HPC run has none set either,

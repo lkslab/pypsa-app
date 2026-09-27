@@ -18,9 +18,9 @@ from pypsa_app.backend.filters import (
     enum_coercer,
 )
 from pypsa_app.backend.models import (
+    ComputeBackendRow,
     ProjectMember,
     ProjectRole,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -280,11 +280,11 @@ def get_user_or_raise(db: Session, user_id: UUID) -> User:
 
 def set_backend_allowlist(
     db: Session,
-    backend: SnakedispatchBackend,
+    backend: ComputeBackendRow,
     *,
     user_ids: list[UUID],
     actor: User,
-) -> SnakedispatchBackend:
+) -> ComputeBackendRow:
     """Replace ``backend``'s whole allowlist atomically.
 
     An unknown id 404s before anything is written. An empty list clears the
