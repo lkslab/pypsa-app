@@ -563,7 +563,7 @@ def test_build_turn_request_active_skill_none_by_default(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_request(db, make_turn_spec())
-    assert request.active_skill is None
+    assert request.active_agent is None
 
 
 def test_build_turn_request_active_skill_forwarded(
@@ -572,7 +572,7 @@ def test_build_turn_request_active_skill_forwarded(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_request(db, make_turn_spec(active_skill="study"))
-    assert request.active_skill == "study"
+    assert request.active_agent == "study"
 
 
 def test_build_turn_request_knowledge_root(
@@ -969,7 +969,7 @@ async def test_start_turn_passes_session_active_skill_into_payload(
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
-    assert captured["active_skill"] == "study"
+    assert captured["active_agent"] == "study"
 
 
 async def test_start_turn_passes_monitors_into_payload(

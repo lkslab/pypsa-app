@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import is_known_skill
+from agent.contract import is_known_agent
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, AgentSession
@@ -150,7 +150,7 @@ def activate_skill(db: Session, session: AgentSession, skill: str) -> None:
     skill through the same `UnknownSkillError` identity. Re-activating the
     same skill is an idempotent no-op; this never clears one.
     """
-    if not is_known_skill(skill):
+    if not is_known_agent(skill):
         msg = f"Unknown skill: {skill!r}"
         raise UnknownSkillError(msg)
     session.active_skill = skill

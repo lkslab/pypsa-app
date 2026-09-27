@@ -162,7 +162,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         subagent=spec.subagent,
         history=spec.history,
         instructions=spec.instructions,
-        active_skill=spec.active_skill,
+        active_agent=spec.active_skill,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),
         app={

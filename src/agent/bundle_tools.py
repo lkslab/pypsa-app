@@ -1,11 +1,12 @@
 """The submit_bundle tool, the turn's only way to run a verified bundle.
 
 The tool takes no parameters. Model, variant and every input the run needs
-come from the session's own `bundle.yaml` and `tracker.yaml`. Visible
-whenever a study is active, the same gate as the other study-scoped
-toolsets. When the turn also carries a knowledge config, the call fetches
-the knowledge checkout first, because the gate resolves the bundle's cited
-recipes off the same shared volume.
+come from the session's own `bundle.yaml` and `tracker.yaml`. Visible only
+to an agent whose context-tree config names the "bundle" toolset (today
+just study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the
+same as the other study-scoped toolsets. When the turn also carries a
+knowledge config, the call fetches the knowledge checkout first, because
+the gate resolves the bundle's cited recipes off the same shared volume.
 """
 
 from http import HTTPStatus
@@ -13,21 +14,12 @@ from typing import Any
 
 import httpx
 from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
-from agent.skills import study_active
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _bundle_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the bundle tool unless a study is active."""
-    return tool_def if study_active(ctx.deps) else None
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
@@ -53,7 +45,7 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": back_channel_error(response)}
 
 
-@bundle_toolset.tool(prepare=_bundle_enabled)
+@bundle_toolset.tool
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution as a run.
 

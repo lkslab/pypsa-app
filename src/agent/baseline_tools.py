@@ -6,7 +6,9 @@ reused by every figure that compares against it. `ensure_baseline` finds or
 dispatches it and returns immediately, `get_baseline` reads its current status
 without dispatching anything.
 
-Visible whenever a study is active, same gate as the artifact tools.
+Visible only to an agent whose context-tree config names the "baseline"
+toolset (today just study), gated through `tools.TOOLSETS`'s `_visible`
+filter alone, same as the artifact tools.
 """
 
 from http import HTTPStatus
@@ -14,22 +16,13 @@ from typing import Any
 
 import httpx
 from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
 from agent.knowledge import Model
-from agent.skills import study_active
 
 baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _baseline_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the baseline tools unless a study is active."""
-    return tool_def if study_active(ctx.deps) else None
 
 
 async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str, Any]:
@@ -117,7 +110,7 @@ async def get_baseline_impl(
     return {"error": back_channel_error(response)}
 
 
-@baseline_toolset.tool(prepare=_baseline_enabled)
+@baseline_toolset.tool
 async def list_baseline_variants(
     ctx: RunContext[TurnDeps], model: Model = "pypsa-eur"
 ) -> dict[str, Any]:
@@ -128,7 +121,7 @@ async def list_baseline_variants(
     return await list_baseline_variants_impl(ctx.deps, model)
 
 
-@baseline_toolset.tool(prepare=_baseline_enabled)
+@baseline_toolset.tool
 async def ensure_baseline(
     ctx: RunContext[TurnDeps],
     model: Model = "pypsa-eur",
@@ -144,7 +137,7 @@ async def ensure_baseline(
     return await ensure_baseline_impl(ctx.deps, model, variant)
 
 
-@baseline_toolset.tool(prepare=_baseline_enabled)
+@baseline_toolset.tool
 async def get_baseline(
     ctx: RunContext[TurnDeps],
     model: Model = "pypsa-eur",

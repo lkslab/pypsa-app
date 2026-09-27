@@ -5,8 +5,10 @@ returns the referee's verdict for the file the model just changed, a list of
 pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
 fixed before the artifact is considered done. Warn findings are advisory.
 
-Visible whenever a study is active, independent of exec being enabled, so
-artifacts work in server mode with code execution off.
+Visible only to an agent whose context-tree config names the "artifact"
+toolset (today just study), independent of exec being enabled, so artifacts
+work in server mode with code execution off. Gated solely through
+`tools.TOOLSETS`' `_visible` filter, not a prepare hook of its own.
 """
 
 from http import HTTPStatus
@@ -14,21 +16,12 @@ from typing import Any
 
 import httpx
 from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
-from agent.skills import study_active
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _artifacts_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the artifact tools unless a study is active."""
-    return tool_def if study_active(ctx.deps) else None
 
 
 def _back_channel_error(response: httpx.Response) -> str:
@@ -97,7 +90,7 @@ async def edit_artifact_impl(
     return {"error": _back_channel_error(response)}
 
 
-@artifact_toolset.tool(prepare=_artifacts_enabled)
+@artifact_toolset.tool
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
     """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
 
@@ -107,7 +100,7 @@ async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
     return await read_artifact_impl(ctx.deps, name)
 
 
-@artifact_toolset.tool(prepare=_artifacts_enabled)
+@artifact_toolset.tool
 async def write_artifact(
     ctx: RunContext[TurnDeps], name: str, content: str
 ) -> dict[str, Any]:
@@ -120,7 +113,7 @@ async def write_artifact(
     return await write_artifact_impl(ctx.deps, name, content)
 
 
-@artifact_toolset.tool(prepare=_artifacts_enabled)
+@artifact_toolset.tool
 async def edit_artifact(
     ctx: RunContext[TurnDeps], name: str, old_string: str, new_string: str
 ) -> dict[str, Any]:

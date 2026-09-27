@@ -116,7 +116,7 @@ def _turn_deps(
         exec_config=request.exec,
         project=request.project,
         instructions=request.instructions,
-        active_skill=request.active_skill,
+        active_agent=request.active_agent,
         knowledge=request.knowledge,
         monitors=request.monitors,
         executor=executor or LocalExecutor(),
