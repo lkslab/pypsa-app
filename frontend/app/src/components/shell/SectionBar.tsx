@@ -25,17 +25,11 @@ export function SectionBar({
   }
 
   return (
-    // The fade lives on this element (`relative`, per the [data-section-bar]
-    // rule), a non-scrolling wrapper around the actual scroller: an ::after
-    // on the scroller itself would scroll away with the tabs instead of
-    // staying put at the visible edge.
+    // The fade sits on this non-scrolling wrapper, since an ::after on the
+    // scroller would scroll away with the tabs.
     <div data-section-bar className="relative shrink-0 border-b px-2 print:hidden">
-      {/* overflow-y-clip alongside overflow-x-auto: left as overflow-y's
-          default 'visible', the line variant's active-tab underline (a few px
-          below the trigger's own box, see tabs.tsx) would overflow this 32px
-          row and the browser's overflow-x/y coupling rule would promote
-          overflow-y to 'auto' too, drawing an unwanted 1px vertical scrollbar. */}
-      <div className="overflow-x-auto overflow-y-clip">
+      {/* pb-px makes room for the line variant's underline, which sits 1px below the list and would otherwise scroll vertically. */}
+      <div className="overflow-x-auto pb-px">
         <Tabs value={value} onValueChange={(next) => onChange(next as string)}>
           <TabsList variant="line" aria-label={label}>
             {sections.map((section) => (
