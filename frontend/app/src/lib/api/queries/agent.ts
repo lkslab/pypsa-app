@@ -166,9 +166,9 @@ export function useUpdateAgentSession(sessionId: string) {
 
 /**
  * Deterministic activation of a primary agent on a session, the composer's
- * `/study` control, never routed through the model. One-way, it only sets a
- * known agent and never clears one, so re-activating the same agent is a
- * no-op.
+ * `/study` control, never routed through the model. Switches to any known
+ * primary agent in either direction (e.g. back to the default) and never
+ * clears the field, so re-activating the same agent is a no-op.
  */
 export function useActivateAgent(sessionId: string) {
   const qc = useQueryClient()

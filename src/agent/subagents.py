@@ -14,7 +14,7 @@ per-dispatch override.
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, assert_never
 
 import httpx
 from pydantic import BaseModel
@@ -112,15 +112,23 @@ def grant_satisfied(grant: Grant, deps: TurnDeps) -> bool:
     workdir/artifacts/figures grants need `deps.project`, a shell grant needs
     both `deps.project` and `deps.exec_config`, and a dispatch grant is always
     satisfied since the dispatch toolset itself degrades to no peers rather
-    than refusing.
+    than refusing. The `match` is exhaustive over `Grant`, so a new grant kind
+    fails mypy here instead of silently falling through to some other kind's
+    rule.
     """
-    if isinstance(grant, KnowledgeGrant):
-        return deps.knowledge is not None
-    if isinstance(grant, ShellGrant):
-        return deps.project is not None and deps.exec_config is not None
-    if isinstance(grant, DispatchGrant):
-        return True
-    return deps.project is not None
+    match grant:
+        case KnowledgeGrant():
+            return deps.knowledge is not None
+        case ShellGrant():
+            return deps.project is not None and deps.exec_config is not None
+        case DispatchGrant():
+            return True
+        case (
+            WorkdirReadGrant() | WorkdirWriteGrant() | ArtifactsGrant() | FiguresGrant()
+        ):
+            return deps.project is not None
+        case _:
+            assert_never(grant)
 
 
 # --- deps and config -----------------------------------------------------

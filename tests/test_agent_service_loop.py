@@ -450,6 +450,24 @@ async def test_study_instructions_absent_in_light_mode() -> None:
 
 
 @respx.mock
+async def test_unknown_active_agent_degrades_to_the_default() -> None:
+    """A stale `active_agent` runs as the default agent instead of erroring."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request(active_agent="ghost"))]
+
+    assert received
+    assert "PyPSA study consultant" in received[0][-1].instructions
+    assert "error" not in [n for n, _ in events]
+    assert events[-1] == ("done", {})
+
+
+@respx.mock
 async def test_monitor_instructions_reach_the_model_request() -> None:
     """The armed list and the settled notes both land in the model's
     instructions, in the wording `monitor_instructions` renders."""
