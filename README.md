@@ -56,16 +56,17 @@ unsandboxed too (`RUN_RUNTIME=unsafe-process`, the same one-line-two-containers 
 the `api` and `prefect-worker` containers). On a host with `/dev/kvm`, `compose/compose.sandbox.yaml`
 is an opt-in overlay that switches both to per-call/per-run libkrun microVMs: it gives the `agent`
 and `prefect-worker` containers the KVM device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and
-`RUN_RUNTIME=microvm`, and points each container at the guest image(s) it needs: the agent's
-tool-call sandbox (`AGENT_SANDBOX_IMAGE`) plus, for both the worker's runs and the agent's dry-run
-job class, the run VM guest (`AGENT_RUNNER_IMAGE` / `RUN_VM_IMAGE`, `data/sandbox-images/runner.tar`,
-the Dockerfile's `runner` stage: pixi, git, CA certificates, no app code, no python interpreter).
+`RUN_RUNTIME=microvm`, and points every container (`api`, `prefect-worker`, `agent`) at the guest
+image(s) it needs through one shared `VM_*` env surface (`runner.settings.VmSettings`): the agent's
+tool-call sandbox (`VM_TOOL_IMAGE`) plus, for both the worker's runs and the agent's dry-run job
+class, the run VM guest (`VM_IMAGE`, `data/sandbox-images/runner.tar`, the Dockerfile's `runner`
+stage: pixi, git, CA certificates, no app code, no python interpreter).
 `make sandbox-images` builds both tarballs (`sandbox.tar` and `runner.tar`); `make dev` picks the
 overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the
 base stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`.
 `tests/runner/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
 
-The run VM's pixi and download caches (`AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`,
+The run VM's pixi and download caches (`VM_PIXI_CACHE_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
 bind-mounted from `data/runner/pixi-cache` on the host) must be warm before the first VM
 run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
 with `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or

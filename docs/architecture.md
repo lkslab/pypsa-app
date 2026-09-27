@@ -346,6 +346,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
+- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call sandbox, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dict, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.

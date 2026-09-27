@@ -582,20 +582,20 @@ async def microvm_runtime(
     """
     from agent.sandbox import MicroVMRuntime
     from agent.settings import AgentSettings
+    from runner.settings import VmSettings
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
-    settings = AgentSettings(
-        exec_runtime="microvm",
-        sandbox_image=sandbox_image,
-        sandbox_cpus=1,
-        sandbox_memory_mib=1024,
-        sandbox_admission_wait=1.0,
-        runner_image=runner_image,
+    settings = AgentSettings(exec_runtime="microvm", sandbox_admission_wait=1.0)
+    vm = VmSettings(
+        tool_image=sandbox_image,
+        tool_cpus=1,
+        tool_memory_mib=1024,
+        image=runner_image,
         pixi_cache_dir=str(pixi_cache_dir),
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(settings)
+    runtime = MicroVMRuntime(settings, vm)
     await runtime.start()
     yield runtime
     await runtime.stop()

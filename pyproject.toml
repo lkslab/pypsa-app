@@ -283,6 +283,9 @@ ignore_imports = [
     "agent.sandbox -> runner.vmimage",
     "agent.sandbox -> runner.vmguest",
     "agent.sandbox -> runner.vmlaunch",
+    "agent.sandbox -> runner.caching",
+    # VmSettings, the VM host settings shared with the run transport.
+    "agent.* -> runner.settings",
 ]
 
 [[tool.importlinter.contracts]]

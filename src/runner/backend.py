@@ -377,14 +377,19 @@ class ShellBackend:
         """
         transport_ok = await self._transport.probe()
         is_microvm = self._config.local_runtime == "microvm"
+        vm = self._config.vm
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
             image_digest=self._transport.image_digest,
             kvm_available=self._transport.kvm_available,
-            vm_cpus=self._config.resolved_vm_cpus if is_microvm else None,
-            vm_memory_mib=self._config.resolved_vm_memory_mib if is_microvm else None,
+            vm_cpus=vm.resolved_run_cpus if (is_microvm and vm is not None) else None,
+            vm_memory_mib=(
+                vm.resolved_run_memory_mib(self._config.max_vms)
+                if (is_microvm and vm is not None)
+                else None
+            ),
             max_vms=self._config.max_vms if is_microvm else None,
             host_memory_mib=host_memory_mib() if is_microvm else None,
         )

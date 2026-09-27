@@ -45,6 +45,7 @@ from microsandbox import (
 from runner import control, vmlaunch
 from runner.backend import LaunchError, RunnerBusyError, build_backend
 from runner.config import RunnerConfig
+from runner.settings import VmSettings
 from runner.transports import microvm
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
@@ -54,14 +55,26 @@ JOB_ID = "job-1"
 
 
 def _config(**overrides: object) -> RunnerConfig:
+    """Build a `microvm`-runtime `RunnerConfig`.
+
+    `vm_*`-prefixed kwargs (`vm_image`, `vm_pixi_cache_dir`, ...) build the
+    nested `VmSettings`, stripped of that prefix; everything else is a
+    `RunnerConfig` field. Fixed vCPUs/memory rather than host-resolved
+    (`resolved_run_cpus`/`resolved_run_memory_mib` fall back to
+    `host_cpu_count`/`host_memory_mib`, which read Linux-only `/proc` and
+    `os.sched_getaffinity`).
+    """
+    vm_overrides = {
+        key.removeprefix("vm_"): overrides.pop(key)
+        for key in list(overrides)
+        if key.startswith("vm_")
+    }
+    vm_overrides.setdefault("image", "runner:loaded")
+    vm_overrides.setdefault("pixi_cache_dir", "/cache/pixi")
+    vm_overrides.setdefault("run_cpus", 2)
+    vm_overrides.setdefault("run_memory_mib", 2048)
     overrides.setdefault("local_runtime", "microvm")
-    overrides.setdefault("image", "runner:loaded")
-    overrides.setdefault("pixi_cache_dir", "/cache/pixi")
-    # Fixed rather than host-resolved (`resolved_vm_cpus`/`resolved_vm_memory_mib`
-    # fall back to `host_cpu_count`/`host_memory_mib`, which read
-    # Linux-only `/proc` and `os.sched_getaffinity`).
-    overrides.setdefault("vm_cpus", 2)
-    overrides.setdefault("vm_memory_mib", 2048)
+    overrides.setdefault("vm", VmSettings(**vm_overrides))  # type: ignore[arg-type]
     return RunnerConfig(**overrides)  # type: ignore[arg-type]
 
 
@@ -308,7 +321,7 @@ def _shadow_root_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 class TestRunVolumes:
     def test_seven_paths_with_every_cache_set(self, tmp_path: Path) -> None:
         config = _config(
-            cache_dir="/cache/shared", download_cache_dir="/cache/downloads"
+            cache_dir="/cache/shared", vm_download_cache_dir="/cache/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         assert len(volumes) == 7
@@ -322,7 +335,7 @@ class TestRunVolumes:
         self, tmp_path: Path
     ) -> None:
         config = _config(
-            cache_dir="/cache/shared", download_cache_dir="/cache/downloads"
+            cache_dir="/cache/shared", vm_download_cache_dir="/cache/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         for mount in volumes.values():
@@ -358,7 +371,7 @@ class TestRunVolumes:
 
 class TestRunEnv:
     def test_exactly_five_keys(self) -> None:
-        config = _config(pixi_cache_dir="/cache/pixi")
+        config = _config(vm_pixi_cache_dir="/cache/pixi")
         env = microvm.run_env(config)
         assert env == {
             "HOME": microvm.GUEST_HOME,
@@ -370,8 +383,8 @@ class TestRunEnv:
 
     def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
         config = _config(
-            pixi_cache_dir="/cache/pixi",
-            vm_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
+            vm_pixi_cache_dir="/cache/pixi",
+            vm_run_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
         )
         env = microvm.run_env(config)
         assert env["GRB_LICENSE_FILE"] == "/lic"
@@ -944,7 +957,7 @@ class TestStartRefusals:
             raise VmImageError(msg)
 
         monkeypatch.setattr(vmlaunch, "prepare_image", _raise)
-        transport = microvm.MicroVMTransport(_config(image="runner:loaded"))
+        transport = microvm.MicroVMTransport(_config(vm_image="runner:loaded"))
 
         with pytest.raises(VmImageError, match="could not be loaded"):
             await transport.start()
@@ -954,7 +967,7 @@ class TestStartRefusals:
     ) -> None:
         del fake_image
         fake_sandbox.create_error = MicrosandboxError
-        transport = microvm.MicroVMTransport(_config(image="runner:loaded"))
+        transport = microvm.MicroVMTransport(_config(vm_image="runner:loaded"))
 
         with pytest.raises(
             VmImageError,

@@ -542,7 +542,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
 async def test_quota_flood_is_capped_on_the_host(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(microvm_runtime.settings, "sandbox_workdir_quota_mib", 32)
+    monkeypatch.setattr(microvm_runtime.vm, "workdir_quota_mib", 32)
     executor = microvm_runtime.executor_for("user-a")
 
     result = await executor.run(

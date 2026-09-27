@@ -23,6 +23,7 @@ from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.plugin import DEPLOYED_PLUGIN_PATH
+from runner.settings import VmSettings
 from runner.transport import CommandResult
 from tests.runner.fakes import FakeTransport
 
@@ -556,11 +557,13 @@ class TestHealth:
             transport,
             RunnerConfig(
                 local_runtime="microvm",
-                image="ghcr.io/example/runner:latest",
-                pixi_cache_dir="/data/pixi-cache",
-                vm_cpus=4,
-                vm_memory_mib=8192,
                 max_vms=2,
+                vm=VmSettings(
+                    image="ghcr.io/example/runner:latest",
+                    pixi_cache_dir="/data/pixi-cache",
+                    run_cpus=4,
+                    run_memory_mib=8192,
+                ),
             ),
         )
 

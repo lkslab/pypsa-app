@@ -50,6 +50,7 @@ from runner.backend import (
 )
 from runner.config import RunnerConfig
 from runner.models import JobCreate
+from runner.settings import VmSettings
 from tests.helpers.git import git
 from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 from tests.runner.fakes import write_fake_pixi
@@ -106,24 +107,28 @@ def _backend(
     pixi: Path,
     runner_image: str,
     tmp_path: Path,
-    **overrides: object,
+    *,
+    max_vms: int | None = None,
+    **vm_overrides: object,
 ) -> ShellBackend:
-    overrides.setdefault("vm_cpus", 1)
-    overrides.setdefault("vm_memory_mib", 1024)
+    vm_overrides.setdefault("run_cpus", 1)
+    vm_overrides.setdefault("run_memory_mib", 1024)
     # The pixi cache is an operator-warmed host mount in a real deployment (a
     # compose bind mount), so it exists before any run; mirror that here since
     # a microVM bind mount requires its host path to exist. The output cache
     # (`cache_dir`) is deliberately left absent: the transport creates it.
     pixi_cache_dir = tmp_path / "pixi-cache"
     pixi_cache_dir.mkdir(exist_ok=True)
+    vm = VmSettings(
+        image=runner_image, pixi_cache_dir=str(pixi_cache_dir), **vm_overrides
+    )  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
-        image=runner_image,
         pixi_path=str(pixi),
-        pixi_cache_dir=str(pixi_cache_dir),
         cache_dir=str(tmp_path / "cache"),
-        **overrides,
-    )  # type: ignore[arg-type]
+        vm=vm,
+        **({"max_vms": max_vms} if max_vms is not None else {}),
+    )
     return build_backend(config)
 
 

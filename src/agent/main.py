@@ -24,12 +24,14 @@ from agent.runtime import ExecRuntime, build_runtime
 from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
 from agent.title import TitleRequest, TitleResponse, generate_title
+from runner.settings import VmSettings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = AgentSettings()
-    runtime = build_runtime(settings)
+    vm = VmSettings()
+    runtime = build_runtime(settings, vm)
     await runtime.start()
     app.state.runtime = runtime
     try:

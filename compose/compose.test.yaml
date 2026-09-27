@@ -42,14 +42,14 @@ services:
   prefect-worker:
     environment:
       RUN_VM_SLOTS: "2"
-      RUN_VM_CPUS: "1"
-      RUN_VM_MEMORY_MIB: "2048"
+      VM_RUN_CPUS: "1"
+      VM_RUN_MEMORY_MIB: "2048"
 
   # The agent's own tool-call and dry-run VMs, same host budget.
   agent:
     environment:
-      AGENT_SANDBOX_MEMORY_MIB: "1024"
-      AGENT_DRYRUN_MEMORY_MIB: "2048"
+      VM_TOOL_MEMORY_MIB: "1024"
+      VM_DRYRUN_MEMORY_MIB: "2048"
 
   # Serves the fixture workflow as http://gitserver/workflow.git over dumb HTTP.
   # Static read-only files are all a git client needs. scripts/build_fixture_repo.sh

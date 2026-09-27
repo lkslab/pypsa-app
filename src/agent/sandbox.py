@@ -54,6 +54,7 @@ from agent.executor import (
     workdir_lock,
 )
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
+from runner.caching import output_cache_path
 from runner.control import APP_DIR
 from runner.vmguest import (
     GIT_DIR,
@@ -78,6 +79,7 @@ from runner.vmlaunch import (
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
+    from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -98,11 +100,11 @@ _SANDBOX_ENV = {
 }
 
 
-def _pixi_cache_dir(settings: "AgentSettings") -> str:
-    """`settings.pixi_cache_dir`, required by both the dry-run env and its
-    mount table.
+def _pixi_cache_dir(vm: "VmSettings") -> str:
+    """`vm.pixi_cache_dir`, required by both the dry-run env and its mount
+    table.
 
-    `AgentSettings` enforces this at construction whenever `exec_runtime ==
+    `MicroVMRuntime.start()` enforces this whenever `exec_runtime ==
     "microvm"`, the only runtime that ever builds either, so the raise below
     never actually fires; it is a `SandboxStartError` rather than
     `RuntimeUnavailableError` (a bare `RuntimeError`) so a call that somehow
@@ -110,20 +112,20 @@ def _pixi_cache_dir(settings: "AgentSettings") -> str:
     ExecutorError`, not the whole turn.
     """
     try:
-        return require_pixi_cache_dir(settings.pixi_cache_dir)
-    except VmConfigError as e:  # pragma: no cover - AgentSettings enforces this
-        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        return require_pixi_cache_dir(vm.pixi_cache_dir)
+    except VmConfigError as e:  # pragma: no cover - start() enforces this
+        msg = "VM_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
         raise SandboxStartError(msg) from e
 
 
-def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
+def dryrun_env(vm: "VmSettings") -> dict[str, str]:
     """The dry-run sandbox's whole guest environment.
 
     Nothing is inherited from the agent process. Unlike `_SANDBOX_ENV`, this
-    depends on `settings.pixi_cache_dir`, so it is built per call rather than
-    held as a module constant.
+    depends on `vm.pixi_cache_dir`, so it is built per call rather than held
+    as a module constant.
     """
-    return guest_env(_pixi_cache_dir(settings))
+    return guest_env(_pixi_cache_dir(vm))
 
 
 def tool_volumes(
@@ -166,32 +168,33 @@ def tool_volumes(
 def dryrun_volumes(
     cwd: Path,
     shadow_root: Path,
-    settings: "AgentSettings",
+    vm: "VmSettings",
     readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """The dry-run sandbox's mount table, `tool_volumes` plus the shared pixi
     cache (and, when set, the shared download and output caches).
 
-    The output cache is bound read-only at its real host path: the run VM
-    stores a cacheable rule's output there and symlinks it back into the
-    workdir (`runner.transports.microvm.run_volumes`), so a dry-run that
-    could not see the cache would dangle on that symlink and fail to stat it.
-    It is created if missing so the bind never fails on a workdir whose
-    project has not populated the cache yet.
+    The output cache (`output_cache_path(vm.cache_dir)`) is bound read-only
+    at its real host path: the run VM stores a cacheable rule's output there
+    and symlinks it back into the workdir
+    (`runner.transports.microvm.run_volumes`), so a dry-run that could not
+    see the cache would dangle on that symlink and fail to stat it. It is
+    created if missing so the bind never fails on a workdir whose project
+    has not populated the cache yet. Unset (`vm.cache_dir` is `None`) skips
+    the bind entirely, the same as an unset download cache.
     """
-    volumes = tool_volumes(
-        cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
-    )
-    pixi_cache_dir = _pixi_cache_dir(settings)
-    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, settings.cache_quota_mib)
-    if settings.download_cache_dir is not None:
+    volumes = tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
+    pixi_cache_dir = _pixi_cache_dir(vm)
+    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
+    if vm.download_cache_dir is not None:
         volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
-            settings.download_cache_dir, settings.cache_quota_mib
+            vm.download_cache_dir, vm.cache_quota_mib
         )
-    if settings.output_cache_dir is not None:
-        Path(settings.output_cache_dir).mkdir(parents=True, exist_ok=True)
-        volumes[settings.output_cache_dir] = cache_mount(
-            settings.output_cache_dir, settings.cache_quota_mib, readonly=True
+    if vm.cache_dir is not None:
+        output_cache_dir = output_cache_path(vm.cache_dir)
+        Path(output_cache_dir).mkdir(parents=True, exist_ok=True)
+        volumes[output_cache_dir] = cache_mount(
+            output_cache_dir, vm.cache_quota_mib, readonly=True
         )
     return volumes
 
@@ -199,17 +202,15 @@ def dryrun_volumes(
 def _job_volumes(
     cwd: Path,
     shadow_root: Path,
-    settings: "AgentSettings",
+    vm: "VmSettings",
     job: JobClass,
     readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """`dryrun_volumes` for the `dryrun` job class, `tool_volumes` otherwise -
     the one call `_run_locked` and `_stream_locked` share."""
     if job == "dryrun":
-        return dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
-    return tool_volumes(
-        cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
-    )
+        return dryrun_volumes(cwd, shadow_root, vm, readonly_paths)
+    return tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
 
 
 class MicroVMRuntime:
@@ -218,8 +219,9 @@ class MicroVMRuntime:
     name: Runtime = "microvm"
     exec_allowed = True
 
-    def __init__(self, settings: "AgentSettings") -> None:
+    def __init__(self, settings: "AgentSettings", vm: "VmSettings") -> None:
         self.settings = settings
+        self.vm = vm
         self.image: PreparedImage | None = None
         self.runner: PreparedImage | None = None
         self.admission = SandboxAdmission(
@@ -253,29 +255,36 @@ class MicroVMRuntime:
         from the shared `runner.vmhost`/`vmimage` helpers) translate to
         `RuntimeUnavailableError` so app boot (which surfaces this message)
         tells the operator exactly what to fix. The boot probe's own failure
-        keeps its own message.
+        keeps its own message. A missing `VM_PIXI_CACHE_DIR` is checked here
+        too, ahead of either image, since neither `dryrun_env`/`dryrun_volumes`
+        would otherwise get a chance to name it until a dry-run call actually
+        happens.
         """
         try:
             check_vm_host()
         except VmHostError as e:
             raise RuntimeUnavailableError(str(e)) from e
 
+        if self.vm.pixi_cache_dir is None:
+            msg = "VM_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+            raise RuntimeUnavailableError(msg)
+
         self.image = await self._prepare_and_probe(
-            self.settings.sandbox_image,
+            self.vm.tool_image,
             _LOADED_TAG,
-            "AGENT_SANDBOX_IMAGE",
-            self.settings.sandbox_rootfs_mib,
-            self.settings.sandbox_cpus,
-            self.settings.sandbox_memory_mib,
+            "VM_TOOL_IMAGE",
+            self.vm.tool_rootfs_mib,
+            self.vm.tool_cpus,
+            self.vm.tool_memory_mib,
         )
 
         self.runner = await self._prepare_and_probe(
-            self.settings.runner_image,
+            self.vm.image,
             RUNNER_LOADED_TAG,
-            "AGENT_RUNNER_IMAGE",
-            self.settings.dryrun_rootfs_mib,
-            self.settings.dryrun_cpus,
-            self.settings.dryrun_memory_mib,
+            "VM_IMAGE",
+            self.vm.dryrun_rootfs_mib,
+            self.vm.dryrun_cpus,
+            self.vm.dryrun_memory_mib,
         )
 
     async def _prepare_and_probe(
@@ -290,12 +299,12 @@ class MicroVMRuntime:
         """Resolve `image_setting` to a booted image.
 
         Shared by the tool-call sandbox and the dry-run runner at `start()`.
-        `env_var` only names the setting in a config-bug message that AgentSettings
-        already prevents at construction. `prepare_guest`'s own `VmImageError`
-        (from either its `prepare_image` or `boot_probe` half) translates to
-        `RuntimeUnavailableError` here.
+        `env_var` names the setting in a config-bug message when
+        `image_setting` is unset, since nothing before this checked it.
+        `prepare_guest`'s own `VmImageError` (from either its `prepare_image`
+        or `boot_probe` half) translates to `RuntimeUnavailableError` here.
         """
-        if image_setting is None:  # pragma: no cover, AgentSettings enforces this
+        if image_setting is None:
             msg = f"{env_var} is required when AGENT_EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
@@ -724,21 +733,21 @@ class MicroVMExecutor:
         (admission, workdir lock, ephemeral, max_duration, exec_stream, output
         cap, destroy in `finally`) is shared by every job class."""
         runtime = self._runtime
-        settings = runtime.settings
+        vm = runtime.vm
         if job == "dryrun":
             runner = runtime.runner
             if runner is None:  # pragma: no cover, unreachable under microvm
-                # AgentSettings requires runner_image whenever exec_runtime is
-                # microvm, and start() always populates this from it.
+                # start() requires vm.image whenever exec_runtime is microvm,
+                # and always populates this from it.
                 msg = "The dry-run runner image is not available"
                 raise SandboxStartError(msg)
             return VmSpec(
                 image=runner,
-                cpus=settings.dryrun_cpus,
-                memory_mib=settings.dryrun_memory_mib,
-                rootfs_mib=settings.dryrun_rootfs_mib,
+                cpus=vm.dryrun_cpus,
+                memory_mib=vm.dryrun_memory_mib,
+                rootfs_mib=vm.dryrun_rootfs_mib,
                 network=Network.from_profiles(NetworkProfile.PUBLIC),
-                env=dryrun_env(settings),
+                env=dryrun_env(vm),
             )
         image = runtime.image
         if image is None:  # pragma: no cover, unreachable under microvm
@@ -748,9 +757,9 @@ class MicroVMExecutor:
             raise SandboxStartError(msg)
         return VmSpec(
             image=image,
-            cpus=settings.sandbox_cpus,
-            memory_mib=settings.sandbox_memory_mib,
-            rootfs_mib=settings.sandbox_rootfs_mib,
+            cpus=vm.tool_cpus,
+            memory_mib=vm.tool_memory_mib,
+            rootfs_mib=vm.tool_rootfs_mib,
             network=Network.none(),
             env=_SANDBOX_ENV,
         )
@@ -765,7 +774,7 @@ class MicroVMExecutor:
         readonly_paths: Sequence[Path] = (),
     ) -> ExecResult:
         runtime = self._runtime
-        settings = runtime.settings
+        vm = runtime.vm
         spec = self._sandbox_spec(job)
         sandbox_name = f"{job}-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
@@ -782,7 +791,7 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = _job_volumes(cwd, shadow_root, settings, job, readonly_paths)
+            volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
             sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
 
             try:
@@ -892,7 +901,7 @@ class MicroVMExecutor:
         readonly_paths: Sequence[Path] = (),
     ) -> AsyncGenerator[str | ExecResult]:
         runtime = self._runtime
-        settings = runtime.settings
+        vm = runtime.vm
         spec = self._sandbox_spec(job)
         sandbox_name = f"{job}-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
@@ -911,7 +920,7 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = _job_volumes(cwd, shadow_root, settings, job, readonly_paths)
+            volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
             sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
 
             try:

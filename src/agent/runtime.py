@@ -3,7 +3,9 @@
 `build_runtime` reads `AgentSettings.exec_runtime` and returns the matching
 `ExecRuntime`: `unsafe-process` wraps the existing unsandboxed `LocalExecutor`,
 `disabled` refuses every call, and `microvm` lazily imports `agent.sandbox` so
-importing this module never requires the `sandbox` extra.
+importing this module never requires the `sandbox` extra. The `microvm`
+runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
+settings shared with the run transport.
 """
 
 from collections.abc import AsyncGenerator, Sequence
@@ -16,6 +18,7 @@ from agent.executor import ExecResult, Executor, JobClass, LocalExecutor
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
+    from runner.settings import VmSettings
 
 Runtime = Literal["microvm", "disabled", "unsafe-process"]
 
@@ -119,8 +122,10 @@ class DisabledRuntime:
         return DisabledExecutor()
 
 
-def build_runtime(settings: "AgentSettings") -> ExecRuntime:
-    """Build the `ExecRuntime` named by `settings.exec_runtime`."""
+def build_runtime(settings: "AgentSettings", vm: "VmSettings") -> ExecRuntime:
+    """Build the `ExecRuntime` named by `settings.exec_runtime`. `vm` is only
+    used by the `microvm` runtime, but every caller passes it: `agent/main.py`
+    builds both settings objects together at boot."""
     if settings.exec_runtime == "unsafe-process":
         return ProcessRuntime()
     if settings.exec_runtime == "disabled":
@@ -136,4 +141,4 @@ def build_runtime(settings: "AgentSettings") -> ExecRuntime:
             raise
         msg = "microsandbox is not installed, install the sandbox extra"
         raise RuntimeUnavailableError(msg) from e
-    return sandbox.MicroVMRuntime(settings)
+    return sandbox.MicroVMRuntime(settings, vm)

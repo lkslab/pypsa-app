@@ -27,7 +27,9 @@ from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
 from runner import vmlaunch
+from runner.caching import output_cache_path
 from runner.control import APP_DIR
+from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
@@ -89,18 +91,23 @@ class _FakeImageHandle:
 
 
 def _settings(**overrides: Any) -> AgentSettings:
+    values: dict[str, Any] = {"exec_runtime": "microvm"}
+    values.update(overrides)
+    return AgentSettings(**values)
+
+
+def _vm(**overrides: Any) -> VmSettings:
     values: dict[str, Any] = {
-        "exec_runtime": "microvm",
-        "sandbox_image": "ghcr.io/example/sandbox:latest",
-        "sandbox_cpus": 1,
-        "sandbox_memory_mib": 512,
-        "runner_image": "ghcr.io/example/runner:latest",
+        "tool_image": "ghcr.io/example/sandbox:latest",
+        "tool_cpus": 1,
+        "tool_memory_mib": 512,
+        "image": "ghcr.io/example/runner:latest",
         "pixi_cache_dir": "/cache/pixi",
         "dryrun_cpus": 1,
         "dryrun_memory_mib": 512,
     }
     values.update(overrides)
-    return AgentSettings(**values)
+    return VmSettings(**values)
 
 
 def _patch_healthy_start(
@@ -141,7 +148,7 @@ async def test_start_raises_kvm_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(RuntimeUnavailableError, match="KVM device /dev/kvm"):
         await runtime.start()
@@ -155,7 +162,7 @@ async def test_start_raises_kernel_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"kernel 5\.4 is older than 5\.6"
@@ -173,7 +180,7 @@ async def test_start_raises_when_prepare_image_fails(
 
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
     monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"guest image .* could not be loaded"
@@ -181,11 +188,63 @@ async def test_start_raises_when_prepare_image_fails(
         await runtime.start()
 
 
+# --- start(): the microvm-requires-X checks, moved here from AgentSettings'
+# own construction-time validators now that image/cache settings live on
+# VmSettings instead --------------------------------------------------------
+
+
+async def test_start_raises_when_tool_image_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    runtime = MicroVMRuntime(_settings(), _vm(tool_image=None))
+
+    with pytest.raises(RuntimeUnavailableError, match="VM_TOOL_IMAGE is required"):
+        await runtime.start()
+
+
+async def test_start_raises_when_image_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The tool image's own probe must succeed first (it's checked ahead of
+    # the dry-run image), so the SDK is patched healthy here too.
+    _patch_healthy_start(monkeypatch)
+    runtime = MicroVMRuntime(_settings(), _vm(image=None))
+
+    with pytest.raises(RuntimeUnavailableError, match="VM_IMAGE is required"):
+        await runtime.start()
+
+
+async def test_start_raises_when_pixi_cache_dir_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    runtime = MicroVMRuntime(_settings(), _vm(pixi_cache_dir=None))
+
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+        await runtime.start()
+
+
+async def test_start_checks_pixi_cache_dir_ahead_of_either_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing pixi cache dir is reported even when an image is also
+    missing, so the operator sees the cache dir problem without first fixing
+    an image setting and re-running to discover the next one."""
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    runtime = MicroVMRuntime(
+        _settings(), _vm(tool_image=None, image=None, pixi_cache_dir=None)
+    )
+
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+        await runtime.start()
+
+
 async def test_start_raises_image_message_when_boot_probe_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch, fail_exec=True)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -195,7 +254,7 @@ async def test_health_after_successful_start_carries_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     await runtime.start()
 
@@ -210,7 +269,7 @@ async def test_start_prepares_both_images(monkeypatch: pytest.MonkeyPatch) -> No
     """`start()` boot-probes the tool sandbox and the dry-run runner, so a
     call that only checks one image is missing coverage of the other."""
     fake_sandbox = _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     await runtime.start()
 
@@ -240,7 +299,7 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
         return _FakeImageHandle(manifest_digest="sha256:afterboot")
 
     monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     await runtime.start()
 
@@ -263,7 +322,7 @@ async def test_start_raises_when_late_digest_read_fails(
         raise MicrosandboxError(msg)
 
     monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -281,7 +340,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
         digest="sha256:cafef00d",
     )
     fake_sandbox = _patch_healthy_start(monkeypatch, prepared=prepared)
-    runtime = MicroVMRuntime(_settings(sandbox_image="/some/tarball.tar"))
+    runtime = MicroVMRuntime(_settings(), _vm(tool_image="/some/tarball.tar"))
 
     await runtime.start()
 
@@ -379,13 +438,13 @@ def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    settings = _settings(pixi_cache_dir=str(tmp_path / "pixi-cache"))
+    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
 
     pixi_mount = volumes[str(tmp_path / "pixi-cache")]
     assert pixi_mount.bind == str(tmp_path / "pixi-cache")
-    assert pixi_mount.quota_mib == settings.cache_quota_mib
+    assert pixi_mount.quota_mib == vm.cache_quota_mib
     assert pixi_mount.host_permissions == HostPermissions.MIRROR
     # tool_volumes' own three entries plus the pixi cache.
     assert len(volumes) == 4
@@ -396,16 +455,16 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) ->
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    settings = _settings(
+    vm = _vm(
         pixi_cache_dir=str(tmp_path / "pixi-cache"),
         download_cache_dir=str(tmp_path / "downloads"),
     )
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
 
     download_mount = volumes["/home/appuser/.cache"]
     assert download_mount.bind == str(tmp_path / "downloads")
-    assert download_mount.quota_mib == settings.cache_quota_mib
+    assert download_mount.quota_mib == vm.cache_quota_mib
     assert download_mount.host_permissions == HostPermissions.MIRROR
     assert len(volumes) == 5
 
@@ -417,18 +476,16 @@ def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    output_cache = tmp_path / "output-cache"
-    settings = _settings(
-        pixi_cache_dir=str(tmp_path / "pixi-cache"),
-        output_cache_dir=str(output_cache),
-    )
+    cache_dir = tmp_path / "cache"
+    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"), cache_dir=str(cache_dir))
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
 
+    output_cache = Path(output_cache_path(str(cache_dir)))
     output_mount = volumes[str(output_cache)]
     assert output_mount.bind == str(output_cache)
     assert output_mount.readonly is True
-    assert output_mount.quota_mib == settings.cache_quota_mib
+    assert output_mount.quota_mib == vm.cache_quota_mib
     assert output_mount.host_permissions == HostPermissions.MIRROR
     # The bind target is created if missing, so a project that never populated
     # the cache still starts its dry-run VM.
@@ -442,13 +499,13 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    settings = _settings(
+    vm = _vm(
         pixi_cache_dir=str(tmp_path / "pixi-cache"),
         download_cache_dir=str(tmp_path / "downloads"),
-        output_cache_dir=str(tmp_path / "output-cache"),
+        cache_dir=str(tmp_path / "cache"),
     )
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
 
     assert volumes
     for mount in volumes.values():
@@ -456,9 +513,9 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 
 
 def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
-    settings = _settings(pixi_cache_dir="/cache/pixi")
+    vm = _vm(pixi_cache_dir="/cache/pixi")
 
-    env = sandbox_module.dryrun_env(settings)
+    env = sandbox_module.dryrun_env(vm)
 
     assert env == {
         "HOME": "/home/appuser",
@@ -550,7 +607,7 @@ class _FakeNetwork:
 
 async def _started_runtime(monkeypatch: pytest.MonkeyPatch) -> MicroVMRuntime:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings())
+    runtime = MicroVMRuntime(_settings(), _vm())
     await runtime.start()
     return runtime
 
@@ -625,8 +682,8 @@ async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_ca
     assert call["image"] == f"oci:{runtime.runner.ref}"
     expected_network = fake_network.from_profiles(sandbox_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
-    assert call["env"] == sandbox_module.dryrun_env(runtime.settings)
-    pixi_cache_dir = runtime.settings.pixi_cache_dir
+    assert call["env"] == sandbox_module.dryrun_env(runtime.vm)
+    pixi_cache_dir = runtime.vm.pixi_cache_dir
     assert pixi_cache_dir is not None
     volumes = call["volumes"]
     mirror = HostPermissions.MIRROR

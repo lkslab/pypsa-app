@@ -22,17 +22,18 @@ from agent.runtime import (
 )
 from agent.settings import AgentSettings
 from agent.tools import agent as pydantic_agent
+from runner.settings import VmSettings
 
 
 async def test_build_runtime_returns_process_runtime_for_unsafe_process() -> None:
-    runtime = build_runtime(AgentSettings(exec_runtime="unsafe-process"))
+    runtime = build_runtime(AgentSettings(exec_runtime="unsafe-process"), VmSettings())
     assert isinstance(runtime, ProcessRuntime)
     assert runtime.name == "unsafe-process"
     assert runtime.exec_allowed is True
 
 
 async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
-    runtime = build_runtime(AgentSettings())
+    runtime = build_runtime(AgentSettings(), VmSettings())
     assert isinstance(runtime, DisabledRuntime)
     assert runtime.name == "disabled"
     assert runtime.exec_allowed is False
@@ -50,14 +51,14 @@ async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
     monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
     monkeypatch.delattr("agent.sandbox", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
-    settings = AgentSettings(
-        exec_runtime="microvm",
-        sandbox_image="ghcr.io/x/y:1",
-        runner_image="ghcr.io/x/runner:1",
+    settings = AgentSettings(exec_runtime="microvm")
+    vm = VmSettings(
+        tool_image="ghcr.io/x/y:1",
+        image="ghcr.io/x/runner:1",
         pixi_cache_dir="/cache/pixi",
     )
     with pytest.raises(RuntimeUnavailableError):
-        build_runtime(settings)
+        build_runtime(settings, vm)
 
 
 async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
@@ -69,14 +70,14 @@ async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
     monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
     monkeypatch.delattr("agent.sandbox", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
-    settings = AgentSettings(
-        exec_runtime="microvm",
-        sandbox_image="ghcr.io/x/y:1",
-        runner_image="ghcr.io/x/runner:1",
+    settings = AgentSettings(exec_runtime="microvm")
+    vm = VmSettings(
+        tool_image="ghcr.io/x/y:1",
+        image="ghcr.io/x/runner:1",
         pixi_cache_dir="/cache/pixi",
     )
     with pytest.raises(ImportError) as excinfo:
-        build_runtime(settings)
+        build_runtime(settings, vm)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
 
 
@@ -245,6 +246,8 @@ class _FailingRuntime:
 def test_lifespan_start_failure_fails_test_client_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(agent_main, "build_runtime", lambda settings: _FailingRuntime())
+    monkeypatch.setattr(
+        agent_main, "build_runtime", lambda settings, vm: _FailingRuntime()
+    )
     with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.app):
         pass

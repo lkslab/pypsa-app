@@ -73,6 +73,7 @@ from runner.vmlaunch import (
 
 if TYPE_CHECKING:
     from runner.config import RunnerConfig
+    from runner.settings import VmSettings
     from runner.vmimage import PreparedImage
 
 logger = logging.getLogger(__name__)
@@ -105,13 +106,23 @@ def _shadow_root(job_id: str) -> Path:
     return Path(tempfile.gettempdir()) / "runner-shadow" / job_id
 
 
+def _vm_settings(config: RunnerConfig) -> VmSettings:
+    """`config.vm`, guaranteed set. `RunnerConfig` enforces this for
+    `local_runtime == "microvm"`, the only runtime this transport serves.
+    """
+    if config.vm is None:  # pragma: no cover, RunnerConfig enforces this
+        msg = "vm settings are required for the microvm runtime"
+        raise LaunchError(msg)
+    return config.vm
+
+
 def _pixi_cache_dir(config: RunnerConfig) -> str:
-    """`config.pixi_cache_dir`, guaranteed set. Required whenever a
+    """`config.vm.pixi_cache_dir`, guaranteed set. Required whenever a
     `MicroVMTransport` exists (`RunnerConfig` enforces it for
     `local_runtime == "microvm"`, the only runtime this transport serves).
     """
     try:
-        return require_pixi_cache_dir(config.pixi_cache_dir)
+        return require_pixi_cache_dir(_vm_settings(config).pixi_cache_dir)
     except VmConfigError as e:
         raise LaunchError(str(e)) from e
 
@@ -127,9 +138,10 @@ def run_volumes(
     separately, read-write) and `.git` is read-only, so the guest can inspect
     history but never plant a hook the host-side git invocations would run.
     """
+    vm = _vm_settings(config)
     ctl_dir = str(control.control_dir(workdir, job_id))
     volumes: dict[str, MountConfig] = {
-        workdir: workdir_mount(workdir, config.workdir_quota_mib),
+        workdir: workdir_mount(workdir, vm.workdir_quota_mib),
         f"{workdir}/{control.APP_DIR}": app_dir_shadow_mount(shadow_root / "app_dir"),
         ctl_dir: MountConfig(
             kind=MountKind.BIND,
@@ -140,23 +152,22 @@ def run_volumes(
         f"{workdir}/{GIT_DIR}": readonly_mount(f"{workdir}/{GIT_DIR}"),
     }
     pixi_cache_dir = _pixi_cache_dir(config)
-    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, config.cache_quota_mib)
+    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
     if config.cache_dir is not None:
-        volumes[config.cache_dir] = cache_mount(
-            config.cache_dir, config.cache_quota_mib
-        )
-    if config.download_cache_dir is not None:
+        volumes[config.cache_dir] = cache_mount(config.cache_dir, vm.cache_quota_mib)
+    if vm.download_cache_dir is not None:
         volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
-            config.download_cache_dir, config.cache_quota_mib
+            vm.download_cache_dir, vm.cache_quota_mib
         )
     return volumes
 
 
 def run_env(config: RunnerConfig) -> dict[str, str]:
-    """The run VM's whole guest environment: `config.vm_env` under the
+    """The run VM's whole guest environment: `config.vm.run_env` under the
     guest's own keys. Nothing is inherited from the runner's own process.
     """
-    return {**config.vm_env, **guest_env(_pixi_cache_dir(config))}
+    vm = _vm_settings(config)
+    return {**vm.run_env, **guest_env(_pixi_cache_dir(config))}
 
 
 def _make_run_bind_dirs(shadow_root: Path, config: RunnerConfig) -> None:
@@ -199,10 +210,11 @@ class MicroVMTransport(ProcessTransport):
         self._cancelled_during_launch: set[str] = set()
 
     def _image_setting(self) -> str:
-        if self._config.image is None:
+        image = _vm_settings(self._config).image
+        if image is None:
             msg = "image is required for the microvm runtime"
             raise LaunchError(msg)
-        return self._config.image
+        return image
 
     def _started_image(self) -> PreparedImage:
         if self.image is None:
@@ -224,7 +236,7 @@ class MicroVMTransport(ProcessTransport):
         image = await prepare_guest(
             image_setting,
             loaded_tag=RUNNER_LOADED_TAG,
-            rootfs_mib=self._config.vm_rootfs_mib,
+            rootfs_mib=_vm_settings(self._config).run_rootfs_mib,
         )
         self.image = image
         self.image_digest = image.digest
@@ -320,11 +332,12 @@ class MicroVMTransport(ProcessTransport):
         its own init until the wrapper's exit is seen and `release` tears it
         down.
         """
+        vm = _vm_settings(self._config)
         spec = VmSpec(
             image=image,
-            cpus=self._config.resolved_vm_cpus,
-            memory_mib=self._config.resolved_vm_memory_mib,
-            rootfs_mib=self._config.vm_rootfs_mib,
+            cpus=vm.resolved_run_cpus,
+            memory_mib=vm.resolved_run_memory_mib(self._config.max_vms),
+            rootfs_mib=vm.run_rootfs_mib,
             network=Network.from_profiles(NetworkProfile.PUBLIC),
             env=run_env(self._config),
         )

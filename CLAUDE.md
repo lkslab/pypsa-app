@@ -124,8 +124,9 @@ runtime opens the device without the container running as root or gaining capabi
 to boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
 appuser in root.
 
-Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`
-(and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
+Both `microvm` runtimes need a warm pixi cache: one setting, `VM_PIXI_CACHE_DIR`
+(`runner.settings.VmSettings`, and the optional `VM_DOWNLOAD_CACHE_DIR`), points every
+container — api, prefect-worker and agent alike — at the same host-side
 `data/runner/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
 workflow's conda env than a warm one in the spike this replaced. Warm it once with
 `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by

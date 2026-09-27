@@ -14,6 +14,7 @@ import pytest
 
 from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
+from runner.settings import VmSettings
 from scripts.generate_settings_docs import generate_docs, generate_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +23,7 @@ _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 
 
 def _expected_env_keys() -> set[str]:
-    """Every env var name the two settings classes are expected to render.
+    """Every env var name the three settings classes are expected to render.
 
     AGENT_EXEC_RUNTIME is deliberately in both the app's Settings and
     AgentSettings (as exec_runtime), and the union just holds it once,
@@ -30,6 +31,7 @@ def _expected_env_keys() -> set[str]:
     """
     keys = {name.upper() for name in Settings.model_fields}
     keys |= {f"AGENT_{name.upper()}" for name in AgentSettings.model_fields}
+    keys |= {f"VM_{name.upper()}" for name in VmSettings.model_fields}
     return keys
 
 

@@ -87,14 +87,12 @@ def test_resolved_run_runtime_pins_local_mode_to_unsafe_process() -> None:
     assert s.resolved_run_runtime == "unsafe-process"
 
 
-def test_resolved_run_runtime_uses_run_runtime_in_server_mode() -> None:
-    s = Settings(
-        **_auth_kwargs(
-            run_runtime="microvm",
-            run_vm_image="ghcr.io/example/runner:latest",
-            run_pixi_cache_dir="/data/pixi-cache",
-        )
-    )
+def test_resolved_run_runtime_uses_run_runtime_in_server_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    s = Settings(**_auth_kwargs(run_runtime="microvm"))
     assert s.resolved_run_runtime == "microvm"
 
 
@@ -103,76 +101,78 @@ def test_resolved_run_runtime_server_mode_defaults_to_disabled() -> None:
     assert s.resolved_run_runtime == "disabled"
 
 
-def test_microvm_run_runtime_without_vm_image_raises() -> None:
-    with pytest.raises(ValueError, match="RUN_VM_IMAGE"):
-        Settings(
-            **_auth_kwargs(run_runtime="microvm", run_pixi_cache_dir="/data/pixi-cache")
-        )
+def test_microvm_run_runtime_without_vm_image_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    with pytest.raises(ValueError, match="VM_IMAGE"):
+        Settings(**_auth_kwargs(run_runtime="microvm"))
 
 
-def test_microvm_run_runtime_without_pixi_cache_dir_raises() -> None:
-    with pytest.raises(ValueError, match="RUN_PIXI_CACHE_DIR"):
-        Settings(
-            **_auth_kwargs(
-                run_runtime="microvm",
-                run_vm_image="ghcr.io/example/runner:latest",
-            )
-        )
+def test_microvm_run_runtime_without_pixi_cache_dir_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    with pytest.raises(ValueError, match="VM_PIXI_CACHE_DIR"):
+        Settings(**_auth_kwargs(run_runtime="microvm"))
 
 
-def test_microvm_run_runtime_with_required_fields_is_accepted() -> None:
-    s = Settings(
-        **_auth_kwargs(
-            run_runtime="microvm",
-            run_vm_image="ghcr.io/example/runner:latest",
-            run_pixi_cache_dir="/data/pixi-cache",
-        )
-    )
+def test_microvm_run_runtime_with_required_fields_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    s = Settings(**_auth_kwargs(run_runtime="microvm"))
     assert s.run_runtime == "microvm"
 
 
 def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -> None:
     s = Settings(**_auth_kwargs(run_runtime="unsafe-process"))
-    assert s.run_vm_image is None
-    assert s.run_pixi_cache_dir is None
+    assert s.run_runtime == "unsafe-process"
 
 
-def test_relative_run_pixi_cache_dir_raises() -> None:
-    with pytest.raises(ValueError, match="RUN_PIXI_CACHE_DIR must be an absolute path"):
-        Settings(
-            **_auth_kwargs(
-                run_runtime="microvm",
-                run_vm_image="ghcr.io/example/runner:latest",
-                run_pixi_cache_dir="relative/pixi-cache",
-            )
-        )
+def test_relative_vm_pixi_cache_dir_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "relative/pixi-cache")
+    with pytest.raises(ValueError, match="VM_PIXI_CACHE_DIR must be an absolute path"):
+        Settings(**_auth_kwargs(run_runtime="microvm"))
 
 
-def test_relative_run_download_cache_dir_raises() -> None:
+def test_relative_vm_download_cache_dir_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "relative/download-cache")
     with pytest.raises(
-        ValueError, match="RUN_DOWNLOAD_CACHE_DIR must be an absolute path"
+        ValueError, match="VM_DOWNLOAD_CACHE_DIR must be an absolute path"
     ):
-        Settings(
-            **_auth_kwargs(
-                run_runtime="microvm",
-                run_vm_image="ghcr.io/example/runner:latest",
-                run_pixi_cache_dir="/data/pixi-cache",
-                run_download_cache_dir="relative/download-cache",
-            )
-        )
+        Settings(**_auth_kwargs(run_runtime="microvm"))
 
 
-def test_absolute_run_cache_dirs_are_accepted() -> None:
-    s = Settings(
-        **_auth_kwargs(
-            run_runtime="microvm",
-            run_vm_image="ghcr.io/example/runner:latest",
-            run_pixi_cache_dir="/data/pixi-cache",
-            run_download_cache_dir="/data/download-cache",
-        )
-    )
-    assert s.run_pixi_cache_dir == "/data/pixi-cache"
-    assert s.run_download_cache_dir == "/data/download-cache"
+def test_absolute_vm_cache_dirs_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "/data/download-cache")
+    s = Settings(**_auth_kwargs(run_runtime="microvm"))
+    assert s.run_runtime == "microvm"
+
+
+# --- VM_* in local mode ----------------------------------------------------
+
+
+def test_local_mode_rejects_an_explicitly_set_vm_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`VM_*` has no Settings field of its own, so the server-only matrix
+    (`SERVER_ONLY_FIELDS`) can't see it; `validate_mode_matrix` builds a
+    `VmSettings()` itself and rejects any field it reports explicitly set."""
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    with pytest.raises(ValueError, match=r"VM_IMAGE.*MODE=local"):
+        Settings()
+
+
+def test_local_mode_is_fine_with_no_vm_env_set() -> None:
+    s = Settings()
+    assert s.mode == "local"
 
 
 # --- OIDC ---------------------------------------------------------------
