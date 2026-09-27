@@ -677,6 +677,10 @@ async def save_report(
     {"error": ..., "current": {...}} instead of overwriting it -- merge your
     change into `current["markdown"]` and retry with `current["updated_at"]`.
     `name` only renames, omit it to keep the report's current name.
+
+    Code the reader should be able to rerun goes in a ```{python} cell, since
+    a plain ```python fence only displays code. A cell's output comes from the
+    reader running the report, so never paste output into the markdown.
     """
     try:
         response = await ctx.deps.http.post(
