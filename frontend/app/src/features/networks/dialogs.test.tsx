@@ -5,6 +5,7 @@
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
@@ -42,6 +43,25 @@ const setup = () => {
 
 const importButton = () => screen.getByRole("button", { name: "Import" })
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <div data-testid="location">{pathname}</div>
+}
+
+/** A schema-complete project response, the stem-named project a no-`projectId`
+ *  import creates for itself before importing into it. */
+const stemProject = (name: string) => ({
+  id: "p9",
+  name,
+  effective_role: "owner" as const,
+  instance_visible: false,
+  via_admin: false,
+  path_missing: false,
+  name_is_default: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+})
 
 describe("UploadNetworkDialog", () => {
   it("closes as soon as a URL import starts, rather than waiting it out", async () => {
@@ -142,19 +162,87 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(http.requests.some((r) => r.method === "POST")).toBe(false)
   })
+})
 
-  it("keeps Import disabled without a project, since every import needs one", async () => {
+/**
+ * With no `projectId` prop (e.g. reached from the palette with no active
+ * project), Import stays enabled: the dialog creates a project of its own,
+ * named after whatever names the source, and imports into that instead.
+ */
+describe("UploadNetworkDialog with no project", () => {
+  const setupNoProject = () => {
     const onOpenChange = vi.fn()
     const Wrapper = wrapper(testQueryClient())
     render(
       <Wrapper>
         <UploadNetworkDialog open onOpenChange={onOpenChange} />
+        <LocationProbe />
       </Wrapper>,
     )
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
-    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
+    return { onOpenChange }
+  }
 
-    expect(importButton()).toBeDisabled()
+  it("names the project after a picked file's stem, imports into it and navigates there", async () => {
+    const { onOpenChange } = setupNoProject()
+    http.route("/api/v1/projects/", stemProject("grid"), 201)
+    const file = new File(["netcdf"], "grid.nc", { type: "application/x-netcdf" })
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await userEvent.click(importButton())
+
+    await waitFor(() => {
+      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      expect(post?.body).toEqual({ name: "grid" })
+    })
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/projects/p9"))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+      ).toBe(true),
+    )
+  })
+
+  it("names the project after a URL's last segment stem, dropping the extension", async () => {
+    const { onOpenChange } = setupNoProject()
+    http.route("/api/v1/projects/", stemProject("grid"), 201)
+    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
+    await userEvent.type(
+      screen.getByLabelText(/url to network file/i),
+      "https://example.org/data/grid.nc",
+    )
+    await userEvent.click(importButton())
+
+    await waitFor(() => {
+      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      expect(post?.body).toEqual({ name: "grid" })
+    })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
+      ).toBe(true),
+    )
+  })
+
+  it("leaves the project unnamed when a URL reduces to nothing but slashes", async () => {
+    const { onOpenChange } = setupNoProject()
+    http.route("/api/v1/projects/", stemProject("Untitled project 1"), 201)
+    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
+    const input = screen.getByLabelText(/url to network file/i)
+    await userEvent.type(input, "///")
+    // A real click on Import would trigger the field's own `type="url"`
+    // constraint validation, which refuses to submit a malformed value like
+    // this one — so the form is submitted directly, the same outcome a
+    // browser reaches for any URL that parses but still reduces to nothing.
+    fireEvent.submit(input.closest("form")!)
+
+    await waitFor(() => {
+      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      expect(post?.body).toEqual({})
+    })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 })
 

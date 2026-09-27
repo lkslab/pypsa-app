@@ -167,6 +167,17 @@ describe("ProjectsListPage", () => {
     expect(screen.getByRole("menuitem", { name: /settings/i })).toBeInTheDocument()
     expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
+
+  it("shows the empty state's own New project action with no projects, alongside the header's", async () => {
+    setup({ projects: [] })
+
+    expect(await screen.findByText("No projects yet")).toBeInTheDocument()
+    expect(
+      screen.getByText(/A project keeps the networks, runs, reports and chats/),
+    ).toBeInTheDocument()
+    // The header action and the empty state's own call to action, and nothing else.
+    expect(screen.getAllByRole("button", { name: /^new project$/i })).toHaveLength(2)
+  })
 })
 
 /** A registered project is the user's own directory, so the list shows its path and warns if it disappears. */

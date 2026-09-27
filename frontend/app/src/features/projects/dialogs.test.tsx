@@ -131,11 +131,13 @@ describe("EditProjectDialog", () => {
 
     const input = await screen.findByLabelText("Name")
     expect(input).toBeEnabled()
+    await userEvent.clear(input)
+    await userEvent.type(input, "  Nordics 2040  ")
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toMatchObject({ name: PROJECT.name })
+      expect(patch?.body).toMatchObject({ name: "Nordics 2040" })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
@@ -204,18 +206,25 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("does not yet register a picked .nc file, since it has no project to register into", async () => {
+  it("creates a project named after a picked .nc file's stem, then registers into it", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
     http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
-    expect(registerNetworkPost(http)).toBeUndefined()
+    await waitFor(() => {
+      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      expect(post?.body).toEqual({ name: "base" })
+    })
+    await waitFor(() =>
+      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
+    )
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
-    expect(onOpenChange).not.toHaveBeenCalled()
   })
 
   it("closes via Cancel without registering anything", async () => {

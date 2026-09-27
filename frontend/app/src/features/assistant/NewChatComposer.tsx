@@ -2,7 +2,7 @@ import { useState } from "react"
 import { X } from "lucide-react"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
-import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useFocusedReportId } from "@/stores/tabs"
@@ -14,18 +14,22 @@ import { SUGGESTIONS } from "./suggestions"
  * chips and the model picker. There is no session yet, so the first send creates
  * one with the model chosen here, then hands both back to the parent, which swaps
  * in the conversation. Picking a chip only loads the composer, the reader sends.
+ * Without a `projectId` (the zero-projects landing), the first send creates the
+ * project too, before the session; `onStarted`'s third argument names whichever
+ * project the session landed in, so a caller that never passed one still learns it.
  */
 export function NewChatComposer({
   projectId,
   onStarted,
 }: {
-  projectId: string
-  onStarted: (sessionId: string, firstMessage: string) => void
+  projectId?: string
+  onStarted: (sessionId: string, firstMessage: string, projectId: string) => void
 }) {
   const { agentModels } = useAuth()
   const [input, setInput] = useState("")
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const createProject = useCreateProject()
 
   // The id most recently dismissed by this composer instance. Comparing it
   // against the currently focused report (rather than clearing it on an
@@ -38,16 +42,20 @@ export function NewChatComposer({
 
   const submit = async (text: string) => {
     setSending(true)
+    let resolvedProjectId = projectId
     try {
+      if (!resolvedProjectId) resolvedProjectId = (await createProject.mutateAsync({})).id
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
       const session = boundReportId
-        ? await createAgentSession(projectId, model, boundReportId)
-        : await createAgentSession(projectId, model)
+        ? await createAgentSession(resolvedProjectId, model, boundReportId)
+        : await createAgentSession(resolvedProjectId, model)
       setInput("")
-      onStarted(session.id, text)
+      onStarted(session.id, text, resolvedProjectId)
     } catch (error) {
-      // Keep the text so a failed create does not lose what was typed.
-      showApiError(error)
+      // A failed project create is already reported by that mutation's own
+      // onError; resolvedProjectId only lands once that step has succeeded, so
+      // its presence here means the session create is what failed.
+      if (resolvedProjectId) showApiError(error)
       setSending(false)
     }
   }

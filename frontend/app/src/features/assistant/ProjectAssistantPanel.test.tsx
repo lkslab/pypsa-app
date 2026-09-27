@@ -16,7 +16,7 @@ import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { requestNewChat, useNewChatIntent } from "./new-chat"
+import { requestNewChat, useFirstChatHandoff, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
 vi.mock("sonner", () => ({
@@ -58,6 +58,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ activeSessions: {}, subagentSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useNewChatIntent.setState({ projectId: null })
+  useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
   http = stubFetch()
   vi.stubGlobal(
@@ -544,6 +545,42 @@ describe("ProjectAssistantPanel", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(openSessionName()).toBe("Grid capacity")
+  })
+
+  it("adopts a first-chat handoff matching its own project on mount, sends the pending message, then clears it", async () => {
+    routes({ sessions: [session("s9", "New session", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s9/messages", [])
+    useFirstChatHandoff.setState({
+      handoff: { projectId: ALPHA, sessionId: "s9", message: "Kick things off" },
+    })
+
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("New session"))
+    await waitFor(() =>
+      expect(
+        http.requests.find(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
+        )?.body,
+      ).toEqual({ content: "Kick things off" }),
+    )
+    expect(useFirstChatHandoff.getState().handoff).toBeNull()
+  })
+
+  it("ignores a first-chat handoff meant for a different project", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    useFirstChatHandoff.setState({
+      handoff: { projectId: BETA, sessionId: "s9", message: "Kick things off" },
+    })
+
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(useFirstChatHandoff.getState().handoff).toEqual({
+      projectId: BETA,
+      sessionId: "s9",
+      message: "Kick things off",
+    })
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {

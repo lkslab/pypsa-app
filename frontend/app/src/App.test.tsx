@@ -186,6 +186,36 @@ describe("AppRoutes", () => {
   })
 })
 
+/**
+ * The zero-projects landing gate. A project-less account with the assistant
+ * ready gets the composer instead of the plain redirect; everyone else
+ * (loading, no assistant, or a project already exists) keeps today's landing.
+ */
+describe("AppRoutes zero-projects landing", () => {
+  it("shows the project-less composer when there are no projects and the assistant is ready", async () => {
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+    })
+
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 }),
+    ).toBeInTheDocument()
+    expect(location()).toBe("/")
+  })
+
+  it("still redirects to the projects list when a project already exists", async () => {
+    setup("/", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      h.route("/api/v1/projects/", {
+        data: [projectRow("p1", "Acme")],
+        meta: { ...LIST_META, total: 1, count: 1 },
+      })
+    })
+
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+  })
+})
+
 /** A minimal project row, named for the switcher, list-endpoint shaped. */
 const projectRow = (id: string, name: string) => ({
   id,

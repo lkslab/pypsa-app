@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { CloudOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -12,12 +12,20 @@ import { CommandPalette } from "@/components/palette/CommandPalette"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
+import { useFirstChatHandoff } from "@/features/assistant"
+import { useProjects } from "@/lib/api/queries"
 import { queryClient } from "@/lib/api/query-client"
 
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
+// Named export, not a page default: wrapped for `lazy`, same code-splitting the
+// pages above get, since this is the one caller reaching outside the assistant
+// barrel (`features/assistant/index.ts`'s own comment explains why).
+const NewChatComposer = lazy(() =>
+  import("@/features/assistant/NewChatComposer").then((m) => ({ default: m.NewChatComposer })),
+)
 
 function Unreachable() {
   return (
@@ -59,6 +67,36 @@ function RootLayout() {
   )
 }
 
+/**
+ * The index route. Nothing while the project count is still loading, so the
+ * redirect below never flashes before a project-less account's first list
+ * fetch lands. Zero projects with the assistant ready get the project-less
+ * composer, full width, instead: the first send creates the project (the
+ * backend's own "Untitled project N" placeholder) and its session, hands the
+ * trio to the new project's own panel through the handoff store, and lands
+ * there. Otherwise the plain projects redirect, which is what an account with
+ * projects — and every e2e journey — still lands on.
+ */
+function IndexRoute() {
+  const { agent } = useAuth()
+  const navigate = useNavigate()
+  const { data, isLoading } = useProjects()
+  const setHandoff = useFirstChatHandoff((s) => s.set)
+
+  if (isLoading) return null
+  if (agent === "ready" && (data?.meta.total ?? 0) === 0) {
+    return (
+      <NewChatComposer
+        onStarted={(sessionId, message, projectId) => {
+          setHandoff({ projectId, sessionId, message })
+          navigate(`/projects/${projectId}`)
+        }}
+      />
+    )
+  }
+  return <Navigate to="/projects" replace />
+}
+
 /** The route table, exported for tests — BrowserRouter is the app's own concern. */
 export function AppRoutes() {
   return (
@@ -67,7 +105,7 @@ export function AppRoutes() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<RootLayout />}>
-        <Route index element={<Navigate to="/projects" replace />} />
+        <Route index element={<IndexRoute />} />
         <Route path="projects" element={<ProjectsListPage />} />
         <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
         <Route path="settings" element={<SettingsPage />} />

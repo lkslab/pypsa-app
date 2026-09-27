@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
+  useCreateProject,
   useDeleteProject,
   useProject,
   useProjectContents,
@@ -41,19 +42,42 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** A path's basename with its final extension, if any, stripped — the same
+ *  `path.stem` naming the backend gives a single-file registration's project. */
+function fileStem(path: string): string | undefined {
+  const base = path.replace(/\/+$/, "").split("/").pop() ?? ""
+  if (!base) return undefined
+  const dot = base.lastIndexOf(".")
+  const stem = dot > 0 ? base.slice(0, dot) : base
+  return stem || undefined
+}
+
 /**
  * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
  * and offline, so unlike a clone this waits for its answer before closing.
  */
 export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
+  const createProject = useCreateProject()
   const registerProject = useRegisterProject()
   const registerNetwork = useRegisterNetwork()
-  const busy = registerProject.isPending || registerNetwork.isPending
+  const busy = createProject.isPending || registerProject.isPending || registerNetwork.isPending
 
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
-    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
-    // A picked file has no project of its own yet to register the network into.
+    if (pick.kind === "dir") {
+      registerProject.mutate({ path: pick.path }, { onSuccess: close })
+      return
+    }
+    // A picked file has no project of its own yet: create one named after its
+    // own stem, mirroring the backend's single-file registration, then
+    // register the file into it.
+    createProject.mutate(
+      { name: fileStem(pick.path) },
+      {
+        onSuccess: (project) =>
+          registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close }),
+      },
+    )
   }
 
   return (

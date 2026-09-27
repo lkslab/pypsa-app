@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
+import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -15,7 +16,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { NetworkResponse } from "@/lib/api/client"
-import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useCreateProject, useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 
 interface DialogProps {
@@ -23,11 +24,30 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** A file or URL's stem — the last path segment with its final extension, if
+ *  any, stripped — mirroring the backend's own `path.stem` naming for a
+ *  single-file registration. `undefined` when nothing survives (e.g. a URL
+ *  reduced to nothing but slashes). */
+function pickedStem(source: { file: File } | { url: string }): string | undefined {
+  const raw =
+    "file" in source
+      ? source.file.name
+      : (() => {
+          const bare = source.url.split(/[?#]/)[0].replace(/\/+$/, "")
+          const idx = bare.lastIndexOf("/")
+          return idx === -1 ? bare : bare.slice(idx + 1)
+        })()
+  if (!raw) return undefined
+  const dot = raw.lastIndexOf(".")
+  const stem = dot > 0 ? raw.slice(0, dot) : raw
+  return stem || undefined
+}
+
 /**
  * `initialFile` preloads the file tab, which is what a drop onto the list starts.
- * `projectId` files the new network under that project; every import needs one,
- * so a caller without one yet (nothing selects a project without one) leaves the
- * dialog inert.
+ * `projectId` files the new network under that project when opened inside a
+ * workspace; without one, the dialog creates a project of its own — named
+ * after the picked file or URL's stem — and imports into that instead.
  */
 export function UploadNetworkDialog({
   open,
@@ -37,19 +57,35 @@ export function UploadNetworkDialog({
 }: DialogProps & { initialFile?: File; projectId?: string }) {
   const { deploymentMode } = useAuth()
   const isLocal = deploymentMode === "local"
+  const navigate = useNavigate()
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const importNetwork = useImportNetwork()
+  const createProject = useCreateProject()
 
   /**
    * An import runs for minutes, so the dialog gets out of the way at once. The
    * mutation's own callbacks report the outcome, so nothing is lost by
-   * unmounting here.
+   * unmounting here. Without a `projectId`, a project is created first (the
+   * one await in an otherwise fire-and-forget flow) and navigated to, since
+   * otherwise the reader would have no way back to what they just imported into.
    */
   const start = (source: { file: File } | { url: string }) => {
-    if (!projectId) return
-    importNetwork.mutate({ ...source, projectId })
-    onOpenChange(false)
+    void (async () => {
+      let targetProjectId = projectId
+      if (!targetProjectId) {
+        try {
+          const project = await createProject.mutateAsync({ name: pickedStem(source) })
+          targetProjectId = project.id
+          navigate(`/projects/${project.id}`)
+        } catch {
+          // The mutation's own onError already reported this; nothing to import into.
+          return
+        }
+      }
+      importNetwork.mutate({ ...source, projectId: targetProjectId })
+      onOpenChange(false)
+    })()
   }
 
   const submitFile = (e: FormEvent) => {
@@ -81,7 +117,7 @@ export function UploadNetworkDialog({
         <DialogClose render={<Button variant="outline" className="min-w-24" />}>
           Cancel
         </DialogClose>
-        <Button type="submit" className="min-w-24" disabled={!url.trim() || !projectId}>
+        <Button type="submit" className="min-w-24" disabled={!url.trim() || createProject.isPending}>
           Import
         </Button>
       </DialogFooter>
@@ -127,7 +163,7 @@ export function UploadNetworkDialog({
                   </DialogClose>
                   {/* Enabled with nothing chosen, the click used to be a silent
                       no-op, which reads as a broken button. */}
-                  <Button type="submit" className="min-w-24" disabled={!file || !projectId}>
+                  <Button type="submit" className="min-w-24" disabled={!file || createProject.isPending}>
                     Import
                   </Button>
                 </DialogFooter>
