@@ -50,6 +50,16 @@ def test_valid_fixture_loads() -> None:
     assert set(tree.fragments) == set(FRAGMENTS)
 
 
+def test_tree_agents_and_fragments_are_read_only() -> None:
+    """`ContextTree.agents`/`fragments` are `MappingProxyType`, not a plain
+    dict, so a caller cannot mutate the shared tree through them."""
+    tree = load_tree(FIXTURES / "valid")
+    with pytest.raises(TypeError):
+        tree.agents["main"] = tree.agents["main"]  # type: ignore[index]
+    with pytest.raises(TypeError):
+        tree.fragments["halt"] = "x"  # type: ignore[index]
+
+
 def test_primary_default_and_lookup() -> None:
     tree = load_tree(FIXTURES / "valid")
     assert tree.primary(None) is tree.default
@@ -107,12 +117,16 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-unknown-toolset", "main.md"),
     ("broken-unknown-grant", "helper.md"),
     ("broken-bad-grant-kwargs", "helper.md"),
+    ("broken-bad-grant-kwarg-types", "helper.md"),
     ("broken-no-default", "agents"),
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
     ("broken-reserved-skill-name", "SKILL.md"),
+    ("broken-skill-missing-file", "SKILL.md"),
     ("broken-missing-fragment", "fragments"),
     ("broken-bad-fragment-placeholder", "no-checkout.md"),
+    ("broken-unknown-fragment-file", "typo.md"),
+    ("broken-invalid-template", "exec-disabled.md"),
 ]
 
 
@@ -148,7 +162,7 @@ def test_packaged_tree_study_has_ten_tools() -> None:
 
 def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
     study = TREE.agents["study"]
-    assert ".pypsa-app/ inside it is app state" in study.body
+    assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 
 def test_packaged_tree_has_no_skill_and_no_subagent() -> None:

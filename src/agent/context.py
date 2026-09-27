@@ -16,14 +16,16 @@ runs; a file that fails validation raises `ContextError` naming the file and
 the rule it broke.
 """
 
+import dataclasses
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from agent.subagents import (
     DEFAULT_REQUEST_LIMIT,
@@ -224,10 +226,13 @@ def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, Any], str]:
 
 
 def _parse_grants(mapping: dict[str, dict[str, Any]], path: Path) -> tuple[Grant, ...]:
-    """`mapping` (grant name -> kwargs) into constructed grant instances.
+    """`mapping` (grant name -> kwargs) into constructed, type-checked grants.
 
-    A `prefixes` kwarg arrives as a YAML list and is converted to a tuple,
-    the shape the grant dataclasses require.
+    Each grant's kwargs are validated through a pydantic `TypeAdapter` over
+    its dataclass, so a wrong-typed value (a string for `prefixes`, an int
+    for a str field) fails to load instead of building a grant that
+    misbehaves later. A `prefixes` kwarg arrives as a YAML list; the
+    adapter converts it to the tuple the grant dataclasses require.
     """
     grants: list[Grant] = []
     for grant_name, kwargs in mapping.items():
@@ -235,12 +240,14 @@ def _parse_grants(mapping: dict[str, dict[str, Any]], path: Path) -> tuple[Grant
         if grant_cls is None:
             msg = f"{path}: unknown grant {grant_name!r}"
             raise ContextError(msg)
-        call_kwargs = dict(kwargs or {})
-        if isinstance(call_kwargs.get("prefixes"), list):
-            call_kwargs["prefixes"] = tuple(call_kwargs["prefixes"])
+        known = {field.name for field in dataclasses.fields(grant_cls)}
+        extra = sorted(set(kwargs) - known)
+        if extra:
+            msg = f"{path}: grant {grant_name!r} carries unknown kwarg(s): {extra}"
+            raise ContextError(msg)
         try:
-            grants.append(grant_cls(**call_kwargs))
-        except (TypeError, ValueError) as exc:
+            grants.append(TypeAdapter(grant_cls).validate_python(kwargs))
+        except ValidationError as exc:
             msg = f"{path}: grant {grant_name!r} rejected its arguments: {exc}"
             raise ContextError(msg) from exc
     return tuple(grants)
@@ -328,25 +335,34 @@ def _load_skill(skill_dir: Path) -> SkillSpec:
 def _load_fragments(fragments_dir: Path) -> dict[str, str]:
     """Load and validate every fragment named in `FRAGMENTS`.
 
-    A file whose stem is not in `FRAGMENTS` is ignored. Every name in
-    `FRAGMENTS` must have a file, and its `$placeholders` must be a subset of
-    the names allowed for it.
+    A file whose stem is not in `FRAGMENTS` raises `ContextError`, as does a
+    name in `FRAGMENTS` missing its file. Text is stripped of leading and
+    trailing whitespace at load, so a fragment composes into a sentence
+    without carrying its file's own trailing newline. Its text must form a
+    valid `string.Template` (no stray `$`), and its `$placeholders` must be a
+    subset of the names allowed for it.
     """
     found: dict[str, str] = {}
     if fragments_dir.is_dir():
         for path in sorted(fragments_dir.glob("*.md")):
-            if path.stem in FRAGMENTS:
-                found[path.stem] = path.read_text(encoding="utf-8")
+            if path.stem not in FRAGMENTS:
+                msg = f"{path}: not a known fragment name"
+                raise ContextError(msg)
+            found[path.stem] = path.read_text(encoding="utf-8").strip()
     missing = sorted(set(FRAGMENTS) - set(found))
     if missing:
         msg = f"{fragments_dir}: missing fragment(s): {missing}"
         raise ContextError(msg)
     for name, text in found.items():
         allowed = FRAGMENTS[name]
-        placeholders = set(string.Template(text).get_identifiers())
+        path = fragments_dir / f"{name}.md"
+        template = string.Template(text)
+        if not template.is_valid():
+            msg = f"{path}: fragment is not a valid template (a stray '$'?)"
+            raise ContextError(msg)
+        placeholders = set(template.get_identifiers())
         if not placeholders <= allowed:
             extra = sorted(placeholders - allowed)
-            path = fragments_dir / f"{name}.md"
             msg = (
                 f"{path}: fragment carries placeholder(s) outside "
                 f"{sorted(allowed)}: {extra}"
@@ -372,9 +388,6 @@ def load_tree(root: Path) -> ContextTree:
     if agents_dir.is_dir():
         for path in sorted(agents_dir.glob("*.md")):
             spec = _load_agent(path)
-            if spec.name in agents:
-                msg = f"{path}: duplicate agent name {spec.name!r}"
-                raise ContextError(msg)
             agents[spec.name] = spec
 
     defaults = [
@@ -391,21 +404,23 @@ def load_tree(root: Path) -> ContextTree:
     skills_dir = root / "skills"
     skill_dirs: list[Path] = []
     if skills_dir.is_dir():
-        skill_dirs = [
-            skill_dir
-            for skill_dir in sorted(skills_dir.iterdir())
-            if skill_dir.is_dir() and (skill_dir / "SKILL.md").is_file()
-        ]
+        for skill_dir in sorted(skills_dir.iterdir()):
+            if not skill_dir.is_dir():
+                continue
+            if not (skill_dir / "SKILL.md").is_file():
+                msg = f"{skill_dir}: missing SKILL.md"
+                raise ContextError(msg)
+            skill_dirs.append(skill_dir)
     skills = [_load_skill(skill_dir) for skill_dir in skill_dirs]
 
     fragments = _load_fragments(root / "fragments")
 
     return ContextTree(
         system=system,
-        agents=agents,
+        agents=MappingProxyType(agents),
         default=default,
         skills=tuple(skills),
-        fragments=fragments,
+        fragments=MappingProxyType(fragments),
     )
 
 

@@ -101,6 +101,6 @@ results, with the delta leading and a comparison figure against the first
 run. Present the updated result the same way, and close only when the user
 says they have what they need.
 
-.pypsa-app/ inside it is app state, not workflow content; report.md,
-tracker.yaml and bundle.yaml there are managed through the artifact tools,
-direct writes under .pypsa-app/ remain off limits.
+.pypsa-app/ inside the project directory is app state, not workflow content;
+report.md, tracker.yaml and bundle.yaml there are managed through the
+artifact tools, direct writes under .pypsa-app/ remain off limits.
