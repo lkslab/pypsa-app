@@ -264,7 +264,7 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
         resolve_workdir_file(project, ".pypsa-app/project.json")
 
 
-def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
+def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
     tmp_path: Path,
 ) -> None:
     (tmp_path / ".git").mkdir()
@@ -273,7 +273,7 @@ def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
 
     lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
     assert ".pypsa-app/" in lines
-    assert ".figure-*" in lines
+    assert ".script-*" in lines
 
 
 def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
@@ -284,7 +284,7 @@ def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
 
     lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
     assert lines.count(".pypsa-app/") == 1
-    assert lines.count(".figure-*") == 1
+    assert lines.count(".script-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:
@@ -1157,13 +1157,13 @@ def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
     assert not (workdir / ".git").exists()
 
 
-def test_cascade_delete_removes_the_workdir(promote_env) -> None:
+async def test_cascade_delete_removes_the_workdir(promote_env) -> None:
     db, _user, project, _source = promote_env
     promote_network(db, project, "results/net.nc")
     db.commit()
     workdir = project_dir(project)
 
-    delete_project_cascade(project, db, BackendRegistry())
+    await delete_project_cascade(project, db, BackendRegistry())
 
     assert not workdir.exists()
 
@@ -1181,7 +1181,7 @@ def test_delete_project_dir_leaves_a_registered_directory_in_place(
     assert (Path(project.path) / ".pypsa-app" / "project.json").exists()
 
 
-def test_cascade_delete_keeps_a_registered_directory(
+async def test_cascade_delete_keeps_a_registered_directory(
     registered_env, nc_file: Path
 ) -> None:
     db, _user, project = registered_env
@@ -1192,13 +1192,13 @@ def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    delete_project_cascade(project, db, BackendRegistry())
+    await delete_project_cascade(project, db, BackendRegistry())
 
-    assert owned.is_dir()
+    assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
     assert source.exists()
     assert (owned / ".pypsa-app" / "project.json").exists()
     # A file inside the user's directory is never unlinked, only forgotten.
-    assert promoted.exists()
+    assert promoted.exists()  # noqa: ASYNC240 single cheap local-FS stat
 
 
 def test_deleting_a_promoted_network_removes_its_record(promote_env) -> None:

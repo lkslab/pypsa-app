@@ -20,7 +20,7 @@ import stat
 import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.services.networks.guest_stat import (
@@ -109,10 +109,11 @@ def dir_holds_only_app_dir(path: Path) -> bool:
 
 
 # The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a
-# file. `.figure-*` hides the figure runner's temp script and output files
-# (`agent.figure_run.run_figure_script`), which live directly in the workdir
-# rather than under `.pypsa-app/` since the sandbox mounts them by real path.
-_EXCLUDE_LINES = (f"{APP_DIR}/", ".figure-*")
+# file. `.script-*` hides the script runner's temp script/input/output files
+# (`agent.script_run.run_script`/`stream_script`), which live directly in the
+# workdir rather than under `.pypsa-app/` since the sandbox mounts them by
+# real path.
+_EXCLUDE_LINES = (f"{APP_DIR}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
@@ -322,6 +323,67 @@ def read_report_file(project: Project, report_id: uuid.UUID) -> str:
 def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
     """Remove a report's markdown file, tolerating one that never existed."""
     report_file_path(project, report_id).unlink(missing_ok=True)
+
+
+def report_outputs_path(project: Project, report_id: uuid.UUID) -> Path:
+    """The run sidecar a report's cell outputs live in. Pure path math, no I/O."""
+    return app_dir(project) / REPORTS_DIR / f"{report_id}.outputs.json"
+
+
+def read_report_outputs(
+    project: Project, report_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """The sidecar's parsed JSON, or ``None`` when no run has ever started.
+
+    A sidecar that exists but fails to parse or decode (hand-edited, truncated
+    by a crash mid-write outside the usual mkstemp-then-replace path) heals to
+    ``None`` too, logged, rather than 500ing every route that reads it
+    (`GET /outputs`, `start_run`'s carry-over) or blocking boot healing. Same
+    for one that parses to something other than a JSON object -- a bare list
+    or scalar is not a shape any writer here ever produces, so it heals the
+    same way rather than blowing up on ``data["run"]`` downstream.
+    """
+    try:
+        data = json.loads(report_outputs_path(project, report_id).read_text())
+    except FileNotFoundError:
+        return None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        logger.warning(
+            "Report run sidecar is not valid JSON, treating as absent",
+            extra={"report_id": str(report_id)},
+        )
+        return None
+    if not isinstance(data, dict):
+        logger.warning(
+            "Report run sidecar is not a JSON object, treating as absent",
+            extra={"report_id": str(report_id)},
+        )
+        return None
+    return cast("dict[str, Any]", data)
+
+
+def write_report_outputs(
+    project: Project, report_id: uuid.UUID, data: Mapping[str, Any]
+) -> None:
+    """Write a report's run sidecar. Same mkstemp-then-replace atomicity as
+    `write_report_file`, so a reader never observes a half-written run."""
+    ensure_app_dir(project)
+    path = report_outputs_path(project, report_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as handle:
+            json.dump(data, handle)
+        tmp_path.replace(path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def delete_report_outputs(project: Project, report_id: uuid.UUID) -> None:
+    """Remove a report's run sidecar, tolerating one that never existed."""
+    report_outputs_path(project, report_id).unlink(missing_ok=True)
 
 
 PROJECT_FIGURES_DIR = "figures"

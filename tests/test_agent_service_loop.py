@@ -111,6 +111,7 @@ def _exec_request(
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=project
         or ProjectDirInfo(
@@ -910,6 +911,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=ProjectDirInfo(
             project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
@@ -1031,6 +1033,7 @@ async def test_create_figure_emits_custom_figure_event(tmp_path: Path) -> None:
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         ),
         project=ProjectDirInfo(
             project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
@@ -1399,6 +1402,7 @@ async def test_subagent_write_outside_scope_is_refused_through_the_loop(
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
+            report_run_timeout=600,
         )
 
         async def stream_model(messages, info: AgentInfo):

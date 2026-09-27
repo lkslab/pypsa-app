@@ -52,6 +52,10 @@ from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.report_runs import (
+    ReportRunRegistry,
+    mark_orphaned_report_runs,
+)
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     sync_backends,
@@ -225,6 +229,10 @@ def _make_lifespan(
         healed = heal_orphaned_streaming()
         if healed:
             logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
+
+        healed_reports = mark_orphaned_report_runs()
+        if healed_reports:
+            logger.info("Healed %d orphaned report run(s) to error", healed_reports)
 
         if settings.is_local:
             # The in-process agent signs its own turn tokens, so mint a secret
@@ -446,6 +454,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turns = TurnRegistry()
+    app.state.report_runs = ReportRunRegistry()
     app.state.local_prefect = LocalPrefect()
 
     init_error_tracking(settings)

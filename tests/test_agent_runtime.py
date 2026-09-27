@@ -115,6 +115,22 @@ async def test_disabled_runtime_executor_refuses_to_run() -> None:
     await runtime.stop()
 
 
+async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result() -> (
+    None
+):
+    executor = DisabledRuntime().executor_for("u1")
+    items = [
+        item
+        async for item in executor.stream(
+            ["echo", "hi"], cwd=None, timeout=5, output_cap=1024
+        )
+    ]
+    assert len(items) == 1
+    result = items[0]
+    assert result.stderr == "Code execution is disabled on this instance."
+    assert result.exit_code == -1
+
+
 def test_health_endpoint_reports_the_disabled_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -146,6 +162,7 @@ def _turn_body(*, with_exec: bool = True) -> dict:
             "output_cap": 4096,
             "default_repo_url": "http://repo",
             "dryrun_timeout": 300,
+            "report_run_timeout": 600,
         }
         body["project"] = {
             "project_id": "11111111-1111-1111-1111-111111111111",

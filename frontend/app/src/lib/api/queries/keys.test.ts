@@ -80,6 +80,7 @@ describe("keys", () => {
     expect(keys.allReports("q")).toEqual(["reports", "all", "q"])
     expect(keys.allReports(undefined)).toEqual(["reports", "all", null])
     expect(keys.report("r1")).toEqual(["report", "r1"])
+    expect(keys.reportOutputs("r1")).toEqual(["report", "r1", "outputs"])
 
     expect(keys.runs()).toEqual(["runs"])
     expect(keys.runsList({ limit: 10 })).toEqual(["runs", { limit: 10 }])
