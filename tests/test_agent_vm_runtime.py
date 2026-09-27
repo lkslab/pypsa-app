@@ -23,6 +23,7 @@ pytest.importorskip("microsandbox")
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
 import agent.vm as vm_module
+from agent.executor import WriteRefusedError
 from agent.runtime import RuntimeUnavailableError
 from agent.settings import AgentSettings
 from agent.vm import MicroVMRuntime
@@ -527,14 +528,34 @@ class _FakeExecHandle:
         self.kill_calls += 1
 
 
+class _FakeGuestFs:
+    """Stand-in for `Sandbox.fs`, journaling into the owning VM's `log`."""
+
+    def __init__(self, vm: "_FakeRunVm", *, fail_writes: bool) -> None:
+        self._vm = vm
+        self._fail_writes = fail_writes
+
+    async def write(self, path: str, data: bytes) -> None:
+        if self._fail_writes:
+            msg = "Read-only file system"
+            raise MicrosandboxError(msg)
+        self._vm.log.append(f"write:{path}:{data.decode()}")
+
+    async def mkdir(self, path: str) -> None:
+        self._vm.log.append(f"mkdir:{path}")
+
+
 class _FakeRunVm:
     """Stand-in for the object `Sandbox.create(...)` returns to the executor."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fail_writes: bool = False) -> None:
         self.destroyed = False
+        self.log: list[str] = []
+        self.fs = _FakeGuestFs(self, fail_writes=fail_writes)
 
     async def exec_stream(self, *args: Any, **kwargs: Any) -> _FakeExecHandle:
         del args, kwargs
+        self.log.append("exec")
         return _FakeExecHandle(
             [
                 _FakeExecEvent(ExecEventType.STDOUT, data=b"ok"),
@@ -551,12 +572,16 @@ class _FakeExecutorVmSdk:
     """Stand-in for `microsandbox.Sandbox` as `MicroVMExecutor` calls it.
     Records every `create` call and hands back a canned successful exec."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fail_writes: bool = False) -> None:
         self.create_calls: list[dict[str, Any]] = []
+        self.vms: list[_FakeRunVm] = []
+        self._fail_writes = fail_writes
 
     async def create(self, name: str, **kwargs: Any) -> _FakeRunVm:
         self.create_calls.append({"name": name, **kwargs})
-        return _FakeRunVm()
+        vm = _FakeRunVm(fail_writes=self._fail_writes)
+        self.vms.append(vm)
+        return vm
 
 
 class _FakeNetwork:
@@ -657,6 +682,133 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     mirror = HostPermissions.MIRROR
     assert volumes[pixi_cache_dir].bind == pixi_cache_dir
     assert volumes[pixi_cache_dir].host_permissions == mirror
+
+
+# --- MicroVMExecutor: staged inputs and write_text (mocked SDK; the real
+# mount-table guarantees are kvm-marked in test_agent_vm_executor.py) --------
+
+
+def _patch_exec_sdk(
+    monkeypatch: pytest.MonkeyPatch, *, fail_writes: bool = False
+) -> _FakeExecutorVmSdk:
+    exec_sdk = _FakeExecutorVmSdk(fail_writes=fail_writes)
+    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vm_module, "Network", _FakeNetwork())
+    return exec_sdk
+
+
+async def test_run_places_staged_files_in_the_guest_before_the_exec(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A `stage` entry is written through the guest fs ahead of the command,
+    and the agent process never writes it to the host."""
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch)
+    executor = runtime.executor_for("user-1")
+    rel = ".pypsa-app/.stage-abc.py"
+
+    result = await executor.run(
+        ["python3", rel],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={rel: "print(1)"},
+    )
+
+    assert result.exit_code == 0
+    [vm] = exec_sdk.vms
+    assert vm.log[-2:] == [f"write:{tmp_path / rel}:print(1)", "exec"]
+    assert not (tmp_path / ".pypsa-app").exists()
+    assert vm.destroyed
+
+
+async def test_stream_places_staged_files_in_the_guest_before_the_exec(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch)
+    executor = runtime.executor_for("user-1")
+    rel = ".pypsa-app/.stage-abc.json"
+
+    items = [
+        item
+        async for item in executor.stream(
+            ["cat", rel],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+            stage={rel: "{}"},
+        )
+    ]
+
+    assert isinstance(items[-1], vm_module.ExecResult)
+    assert items[-1].exit_code == 0
+    [vm] = exec_sdk.vms
+    assert vm.log[-2:] == [f"write:{tmp_path / rel}:{{}}", "exec"]
+    assert not (tmp_path / ".pypsa-app").exists()
+    assert vm.destroyed
+
+
+async def test_run_reports_a_staging_failure_as_a_result_not_a_raise(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The VM booted; only placing the inputs failed. Same shape as the
+    exec-start failure: a result the tool reports, not a turn failure."""
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch, fail_writes=True)
+    executor = runtime.executor_for("user-1")
+
+    result = await executor.run(
+        ["python3", "x.py"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={".pypsa-app/.stage-x.py": "print(1)"},
+    )
+
+    assert result.exit_code == -1
+    assert "staged" in result.stderr
+    [vm] = exec_sdk.vms
+    assert "exec" not in vm.log
+    assert vm.destroyed
+
+
+async def test_write_text_writes_through_the_guest_fs_with_the_tool_mount_table(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch)
+    executor = runtime.executor_for("user-1")
+
+    await executor.write_text("results/notes/a.txt", "hello", tmp_path)
+
+    [call] = exec_sdk.create_calls
+    volumes = call["volumes"]
+    assert str(tmp_path) in volumes
+    assert str(tmp_path / APP_DIR) in volumes
+    assert call["network"] == _FakeNetwork.NONE
+    [vm] = exec_sdk.vms
+    assert vm.log[-1] == f"write:{tmp_path / 'results/notes/a.txt'}:hello"
+    assert f"mkdir:{tmp_path / 'results'}" in vm.log
+    assert f"mkdir:{tmp_path / 'results/notes'}" in vm.log
+    # the guest write lands on the host through the bind in a real VM; the
+    # fake records it instead, so nothing appears here
+    assert not (tmp_path / "results").exists()
+    assert vm.destroyed
+
+
+async def test_write_text_refused_by_the_vm_raises_naming_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch, fail_writes=True)
+    executor = runtime.executor_for("user-1")
+
+    with pytest.raises(WriteRefusedError, match=r"'\.git/config'"):
+        await executor.write_text(".git/config", "[core]", tmp_path)
+
+    [vm] = exec_sdk.vms
+    assert vm.destroyed
 
 
 # The tests below drive the event pump and the deadline-expiry drain

@@ -18,6 +18,7 @@ from agent.executor import (
     VmBusyError,
     VmStartError,
     decode_capped,
+    stage_path,
     workdir_lock,
 )
 from tests.helpers.waiting import wait_for
@@ -627,3 +628,103 @@ async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert result.stdout.strip() == "hi"
+
+
+async def test_staged_file_is_visible_to_the_command(tmp_path: Path) -> None:
+    """A `stage` entry is readable at its workdir-relative path when the
+    command runs, so callers can hand scripts over without writing them."""
+    executor = LocalExecutor()
+    rel = stage_path(".txt")
+
+    result = await executor.run(
+        [sys.executable, "-c", f"print(open({str(tmp_path / rel)!r}).read())"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={rel: "staged content"},
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "staged content"
+
+
+async def test_staged_files_leave_nothing_in_the_workdir_after_run(
+    tmp_path: Path,
+) -> None:
+    """The local backing emulates the guest shadow with real temp files, so
+    they must be unlinked (and dirs it created removed) after the call."""
+    executor = LocalExecutor()
+    rel = stage_path(".py")
+
+    await executor.run(
+        [sys.executable, "-c", "pass"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={rel: "x = 1"},
+    )
+
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+
+
+async def test_staged_files_leave_nothing_in_the_workdir_after_stream(
+    tmp_path: Path,
+) -> None:
+    executor = LocalExecutor()
+    rel = stage_path(".json")
+
+    stream = executor.stream(
+        [sys.executable, "-c", "print('ok')"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={rel: "{}"},
+    )
+    lines: list[str] = []
+    async with contextlib.aclosing(stream):
+        async for item in stream:
+            if isinstance(item, ExecResult):
+                break
+            lines.append(item)
+
+    assert lines == ["ok"]
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+
+
+async def test_staging_keeps_a_pre_existing_app_dir(tmp_path: Path) -> None:
+    """Cleanup removes only what staging created: a real project's
+    `.pypsa-app` dir (and its content) survives a staged call."""
+    app_dir = tmp_path / ".pypsa-app"
+    app_dir.mkdir()
+    (app_dir / "project.json").write_text("{}")
+    executor = LocalExecutor()
+    rel = stage_path(".py")
+
+    await executor.run(
+        [sys.executable, "-c", "pass"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        stage={rel: "x = 1"},
+    )
+
+    assert (app_dir / "project.json").read_text() == "{}"
+    assert sorted(p.name for p in app_dir.iterdir()) == ["project.json"]
+
+
+async def test_write_text_lands_content_creating_parents(tmp_path: Path) -> None:
+    executor = LocalExecutor()
+
+    await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
+
+    assert (tmp_path / "results" / "notes" / "summary.md").read_text() == "# hi\n"
+
+
+def test_stage_path_is_a_fresh_name_under_the_app_dir() -> None:
+    """Staged inputs live under `.pypsa-app`, the one guest-writable place
+    that is not host-backed under the microVM mount table."""
+    first = stage_path(".py")
+    second = stage_path(".py")
+    assert first.startswith(".pypsa-app/")
+    assert first.endswith(".py")
+    assert first != second

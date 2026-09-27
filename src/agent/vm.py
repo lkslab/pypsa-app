@@ -17,7 +17,11 @@ call so the real app state is never exposed or touched. (A tmpfs would keep
 those writes off the host disk entirely, but the SDK mounts one root-owned,
 leaving the non-root guest unable to write into its own shadow.) `<workdir>/.git`
 is bind-mounted read-only: the api process runs git in that same checkout
-later, so the guest must never be able to plant hooks or config there. The
+later, so the guest must never be able to plant hooks or config there. Every
+model-driven write goes through this mount table too - `write_text` boots the
+same tool-class VM for the file tools, and staged inputs (`stage`) are placed
+through the guest fs into the `.pypsa-app` shadow - so no agent Python writes
+a project path and the read-only `.git` holds for every tool, not just exec. The
 guest uid mirrors the host process, and admission is capped globally and per
 user through `agent.admission.VmAdmission`.
 """
@@ -27,7 +31,7 @@ import contextlib
 import logging
 import shutil
 import tempfile
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,6 +55,7 @@ from agent.executor import (
     ExecResult,
     JobClass,
     VmStartError,
+    WriteRefusedError,
     decode_capped,
     workdir_lock,
 )
@@ -615,10 +620,17 @@ async def _create_vm(
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
 ) -> Sandbox:
     """`create_vm` for one call, translating a boot failure to
-    `VmStartError`; the one call `_run_locked` and `_stream_locked`
-    share."""
+    `VmStartError`; the one call `_run_locked`, `_stream_locked` and
+    `_write_text_locked` share.
+
+    The INFO boot-duration line is the per-call-VM cost measurement: the
+    decision to boot one VM per file write (rather than keep one warm per
+    session) gets revisited against this number.
+    """
+    loop = asyncio.get_running_loop()
+    started = loop.time()
     try:
-        return await create_vm(
+        guest = await create_vm(
             vm_name,
             spec,
             workdir=str(cwd),
@@ -630,6 +642,73 @@ async def _create_vm(
         logger.warning("VM failed to start", exc_info=True, extra={"vm": vm_name})
         msg = "The VM failed to start"
         raise VmStartError(msg) from None
+    logger.info(
+        "VM booted",
+        extra={"vm": vm_name, "boot_seconds": round(loop.time() - started, 3)},
+    )
+    return guest
+
+
+async def _stage_into_guest(
+    guest: Sandbox, cwd: Path, stage: Mapping[str, str]
+) -> None:
+    """Write staged inputs into the created VM before its command runs.
+
+    Paths under `.pypsa-app` land in the guest's shadow scratch and vanish
+    with the VM; nothing is written on the host by this process. Missing
+    ancestor directories are created one by one (`fs.mkdir` on an existing
+    directory raises, which is fine to suppress: a genuinely failed mkdir
+    resurfaces as the write's own error).
+    """
+    for rel, content in stage.items():
+        target = cwd / rel
+        for parent in reversed(target.parents):
+            if parent == cwd or not parent.is_relative_to(cwd):
+                continue
+            with contextlib.suppress(MicrosandboxError):
+                await guest.fs.mkdir(str(parent))
+        await guest.fs.write(str(target), content.encode())
+
+
+# Bounds a write_text call's VM lifetime (create_vm's max_duration adds its
+# own 30 s margin on top): no command runs inside, so a minute is generous.
+_WRITE_TEXT_TIMEOUT = 60
+
+
+def _staging_failed() -> ExecResult:
+    """The result reported when staged inputs could not be placed in the VM."""
+    return ExecResult(
+        stdout="",
+        stderr="The call's staged inputs could not be written into the VM",
+        exit_code=-1,
+        truncated=False,
+        timed_out=False,
+    )
+
+
+async def _destroy_vm(
+    guest: Sandbox | None, shadow_root: Path | None, vm_name: str
+) -> None:
+    """The shared per-call cleanup: destroy the VM and discard its shadow
+    scratch, both best-effort."""
+    if guest is not None:
+        try:
+            await guest.destroy(force=True)
+        except MicrosandboxError:
+            logger.warning(
+                "failed to destroy VM",
+                exc_info=True,
+                extra={"vm": vm_name},
+            )
+    if shadow_root is not None:
+        try:
+            shutil.rmtree(shadow_root)
+        except OSError:
+            logger.warning(
+                "failed to remove VM shadow scratch",
+                exc_info=True,
+                extra={"vm": vm_name},
+            )
 
 
 class MicroVMExecutor:
@@ -648,6 +727,7 @@ class MicroVMExecutor:
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -657,8 +737,59 @@ class MicroVMExecutor:
             self._runtime.admission.slot(self._user_id),
         ):
             return await self._run_locked(
-                argv, resolved_cwd, timeout, output_cap, job, readonly_paths
+                argv, resolved_cwd, timeout, output_cap, job, readonly_paths, stage
             )
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        """Write one workdir-relative file through the VM's own filesystem.
+
+        Boots the same tool-class VM as an exec call, with the same mount
+        table, so the write obeys the same policy: a visible path lands on
+        the host through the workdir bind, `.git` is read-only and refuses,
+        `.pypsa-app` is the throwaway shadow. No command runs.
+        """
+        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        async with (
+            workdir_lock(resolved_cwd),
+            self._runtime.admission.slot(self._user_id),
+        ):
+            await self._write_text_locked(path, content, resolved_cwd)
+
+    async def _write_text_locked(self, path: str, content: str, cwd: Path) -> None:
+        runtime = self._runtime
+        spec = self._vm_spec("tool")
+        vm_name = f"write-{uuid4().hex[:12]}"
+        guest: Sandbox | None = None
+        shadow_root: Path | None = None
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        try:
+            shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
+            volumes = tool_volumes(cwd, shadow_root, runtime.vm.workdir_quota_mib)
+            guest = await _create_vm(vm_name, spec, cwd, volumes, _WRITE_TEXT_TIMEOUT)
+            try:
+                await _stage_into_guest(guest, cwd, {path: content})
+            except MicrosandboxError:
+                logger.warning(
+                    "VM refused a write",
+                    exc_info=True,
+                    extra={"vm": vm_name},
+                )
+                msg = (
+                    f"The write to {path!r} was refused inside the VM; "
+                    "the path is read-only there. Pick a visible path "
+                    "inside the project directory."
+                )
+                raise WriteRefusedError(msg) from None
+            logger.info(
+                "VM write_text completed",
+                extra={
+                    "vm": vm_name,
+                    "write_seconds": round(loop.time() - started, 3),
+                },
+            )
+        finally:
+            await _destroy_vm(guest, shadow_root, vm_name)
 
     def _vm_spec(self, job: JobClass) -> "VmSpec":
         """The per-job-class inputs to `create_vm`. Both job classes boot the
@@ -699,6 +830,7 @@ class MicroVMExecutor:
         output_cap: int,
         job: JobClass,
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> ExecResult:
         runtime = self._runtime
         vm = runtime.vm
@@ -720,6 +852,20 @@ class MicroVMExecutor:
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
             guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
+
+            if stage:
+                try:
+                    await _stage_into_guest(guest, cwd, stage)
+                except MicrosandboxError:
+                    # The VM booted; only placing the inputs failed. Same
+                    # shape as the exec-start failure below: a result, not
+                    # a raise.
+                    logger.warning(
+                        "failed to stage inputs into the VM",
+                        exc_info=True,
+                        extra={"vm": vm_name},
+                    )
+                    return _staging_failed()
 
             try:
                 handle = await guest.exec_stream(
@@ -762,24 +908,7 @@ class MicroVMExecutor:
                         extra={"vm": vm_name},
                     )
         finally:
-            if guest is not None:
-                try:
-                    await guest.destroy(force=True)
-                except MicrosandboxError:
-                    logger.warning(
-                        "failed to destroy VM",
-                        exc_info=True,
-                        extra={"vm": vm_name},
-                    )
-            if shadow_root is not None:
-                try:
-                    shutil.rmtree(shadow_root)
-                except OSError:
-                    logger.warning(
-                        "failed to remove VM shadow scratch",
-                        exc_info=True,
-                        extra={"vm": vm_name},
-                    )
+            await _destroy_vm(guest, shadow_root, vm_name)
 
         stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
         stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
@@ -800,6 +929,7 @@ class MicroVMExecutor:
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> AsyncGenerator[str | ExecResult]:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -809,7 +939,7 @@ class MicroVMExecutor:
             self._runtime.admission.slot(self._user_id),
         ):
             gen = self._stream_locked(
-                argv, resolved_cwd, timeout, output_cap, job, readonly_paths
+                argv, resolved_cwd, timeout, output_cap, job, readonly_paths, stage
             )
             # `async for` alone never closes an early-abandoned generator;
             # aclosing forces _stream_locked's own finally (guest.destroy)
@@ -826,6 +956,7 @@ class MicroVMExecutor:
         output_cap: int,
         job: JobClass,
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> AsyncGenerator[str | ExecResult]:
         runtime = self._runtime
         vm = runtime.vm
@@ -836,9 +967,10 @@ class MicroVMExecutor:
         pump: asyncio.Task[None] | None = None
         stderr_buf = bytearray()
         outcome = _StreamOutcome()
-        # Set on an exec-start failure instead of yielded immediately, so the
-        # `finally` below destroys the VM before the consumer sees any
-        # result, matching the normal path's own final yield.
+        # Set on an exec-start (or staging) failure instead of yielded
+        # immediately, so the `finally` below destroys the VM before the
+        # consumer sees any result, matching the normal path's own final
+        # yield.
         start_failure: ExecResult | None = None
 
         try:
@@ -850,30 +982,45 @@ class MicroVMExecutor:
             volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
             guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
 
-            try:
-                handle = await guest.exec_stream(
-                    argv[0], argv[1:], cwd=str(cwd), timeout=timeout
-                )
-            except MicrosandboxError as e:
-                # The VM itself booted; only the exec inside it failed to
-                # start, the same shape as LocalExecutor's missing-binary
-                # OSError branch, so it comes back as a result, not a raise.
-                logger.warning(
-                    "VM exec failed to start",
-                    exc_info=True,
-                    extra={"vm": vm_name},
-                )
-                start_failure = ExecResult(
-                    stdout="",
-                    stderr=(
-                        "The command could not be started in the VM: "
-                        f"{type(e).__name__}"
-                    ),
-                    exit_code=-1,
-                    truncated=False,
-                    timed_out=False,
-                )
-            else:
+            if stage:
+                try:
+                    await _stage_into_guest(guest, cwd, stage)
+                except MicrosandboxError:
+                    # The VM booted; only placing the inputs failed. Same
+                    # shape as the exec-start failure below.
+                    logger.warning(
+                        "failed to stage inputs into the VM",
+                        exc_info=True,
+                        extra={"vm": vm_name},
+                    )
+                    start_failure = _staging_failed()
+
+            handle: ExecHandle | None = None
+            if start_failure is None:
+                try:
+                    handle = await guest.exec_stream(
+                        argv[0], argv[1:], cwd=str(cwd), timeout=timeout
+                    )
+                except MicrosandboxError as e:
+                    # The VM itself booted; only the exec inside it failed to
+                    # start, the same shape as LocalExecutor's missing-binary
+                    # OSError branch, so it comes back as a result, not a raise.
+                    logger.warning(
+                        "VM exec failed to start",
+                        exc_info=True,
+                        extra={"vm": vm_name},
+                    )
+                    start_failure = ExecResult(
+                        stdout="",
+                        stderr=(
+                            "The command could not be started in the VM: "
+                            f"{type(e).__name__}"
+                        ),
+                        exit_code=-1,
+                        truncated=False,
+                        timed_out=False,
+                    )
+            if handle is not None:
                 events = _stream_events(handle, output_cap, stderr_buf, outcome)
                 queue: asyncio.Queue[str | None] = asyncio.Queue()
                 pump = asyncio.create_task(
@@ -898,24 +1045,7 @@ class MicroVMExecutor:
         finally:
             if pump is not None:
                 await _cancel_pump(pump)
-            if guest is not None:
-                try:
-                    await guest.destroy(force=True)
-                except MicrosandboxError:
-                    logger.warning(
-                        "failed to destroy VM",
-                        exc_info=True,
-                        extra={"vm": vm_name},
-                    )
-            if shadow_root is not None:
-                try:
-                    shutil.rmtree(shadow_root)
-                except OSError:
-                    logger.warning(
-                        "failed to remove VM shadow scratch",
-                        exc_info=True,
-                        extra={"vm": vm_name},
-                    )
+            await _destroy_vm(guest, shadow_root, vm_name)
 
         if start_failure is not None:
             yield start_failure

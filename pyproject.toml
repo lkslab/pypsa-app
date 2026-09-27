@@ -278,6 +278,8 @@ type = "forbidden"
 source_modules = ["agent"]
 forbidden_modules = ["runner"]
 ignore_imports = [
+    # APP_DIR, the staging-path vocabulary for `stage_path`.
+    "agent.executor -> runner.control",
     "agent.vm -> runner.control",
     "agent.vm -> runner.vmhost",
     "agent.vm -> runner.vmimage",

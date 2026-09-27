@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from agent.admission import VmAdmission
-from agent.executor import ExecResult, VmBusyError
+from agent.executor import ExecResult, VmBusyError, WriteRefusedError, stage_path
 from runner.control import APP_DIR
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 
@@ -797,3 +797,72 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     # VM and, via the `async with ... admission.slot(...)` it unwinds
     # through, releases the admission slot too.
     assert microvm_runtime.admission.active_for("user-a") == 0
+
+
+async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A `stage` entry under `.pypsa-app` lands in the guest's shadow: the
+    command reads it, the host never carries it - during or after the call."""
+    executor = microvm_runtime.executor_for("user-a")
+    rel = stage_path(".txt")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", f"cat {rel} && ls {APP_DIR}"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        stage={rel: "staged content"},
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.startswith("staged content")
+    assert not (tmp_path / APP_DIR).exists() or not list(
+        (tmp_path / APP_DIR).iterdir()
+    )
+
+
+async def test_write_text_lands_on_the_host_at_the_right_path(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+
+    await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
+
+    assert (tmp_path / "results" / "notes" / "summary.md").read_text() == "# hi\n"
+
+
+async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The read-only `.git` bind is the write policy: the guarantee that the
+    api's later git run never executes planted configuration, locked here
+    for the file-tool path rather than stated in a docstring."""
+    git_dir = tmp_path / ".git"
+    git_dir.mkdir()
+    config = git_dir / "config"
+    config.write_text("[core]\n\tbare = false\n")
+    executor = microvm_runtime.executor_for("user-a")
+
+    with pytest.raises(WriteRefusedError, match=r"\.git/config"):
+        await executor.write_text(
+            ".git/config", "[core]\n\tfsmonitor = evil\n", tmp_path
+        )
+
+    assert config.read_text() == "[core]\n\tbare = false\n"
+
+
+async def test_write_text_into_the_app_dir_never_reaches_the_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """`.pypsa-app` is the throwaway shadow: the write lands there and
+    vanishes with the VM, so the app's own state file is untouched."""
+    app_dir = tmp_path / APP_DIR
+    app_dir.mkdir()
+    project_json = app_dir / "project.json"
+    project_json.write_text('{"id": "real"}')
+    executor = microvm_runtime.executor_for("user-a")
+
+    await executor.write_text(f"{APP_DIR}/project.json", '{"id": "planted"}', tmp_path)
+
+    assert project_json.read_text() == '{"id": "real"}'
