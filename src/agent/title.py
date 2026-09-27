@@ -19,8 +19,8 @@ from agent.schemas import ModelConfig
 # so a long first exchange never blows the title prompt's budget.
 TITLE_INPUT_BUDGET = 2000
 
-# Past these, the model answered the exchange instead of naming it. The
-# prompts ask for six words, so this leaves slack without truncating.
+# Past these the model answered the exchange instead of naming it, with
+# slack over the prompts' six words.
 TITLE_MAX_WORDS = 8
 TITLE_MAX_CHARS = 60
 
@@ -60,8 +60,8 @@ def clean_title(raw: str) -> str:
 
 
 def accept_title(title: str) -> str:
-    """The title, or the empty string when it is too long to be one. Empty
-    means no write, so the default name stays and a later exchange retries."""
+    """The title, or the empty string (no write, retry later) when it is too
+    long to be one."""
     if len(title) > TITLE_MAX_CHARS or len(title.split()) > TITLE_MAX_WORDS:
         return ""
     return title
