@@ -7,21 +7,24 @@ import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { projectPath } from "@/lib/open"
 import { FailureBanner } from "./FailureBanner"
+import { RunMetaLine } from "./RunMetaLine"
 import { StatTiles } from "./StatTiles"
 
 /**
- * The landing section. A collect notice when paths were skipped, the failure
- * reason when failed, the run's headline stats and imported networks, so a
- * finished run explains itself before the viewer goes hunting through the
- * other sections.
+ * The landing section. The metadata line the header bar used to carry, a
+ * collect notice when paths were skipped, the failure reason when failed, the
+ * run's headline stats and imported networks, so a finished run explains
+ * itself before the viewer goes hunting through the other sections.
  */
 export function OverviewTab({
   run,
+  projectName,
   onOpenSection,
   onShowJob,
 }: {
   run: RunResponse
-  onOpenSection: (id: string) => void
+  projectName: string | undefined
+  onOpenSection: () => void
   onShowJob: (snakemakeJobId: number) => void
 }) {
   const failed = run.status === "FAILED" || run.status === "CRASHED"
@@ -35,6 +38,7 @@ export function OverviewTab({
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
+        <RunMetaLine run={run} projectName={projectName} />
         {run.skipped_paths && run.skipped_paths.length > 0 && (
           <div>
             <div className="mb-2 text-sm font-medium">Kept the project&apos;s newer copy</div>
@@ -51,7 +55,7 @@ export function OverviewTab({
           <FailureBanner
             run={run}
             job={job}
-            onOpenLogs={() => onOpenSection("logs")}
+            onOpenLogs={onOpenSection}
             onShowJob={onShowJob}
           />
         )}

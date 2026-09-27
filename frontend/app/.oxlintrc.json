@@ -104,7 +104,11 @@
       // SectionBar can import it without a circular barrel; a kind's
       // sections.tsx exports its TabKindDescriptor (data) alongside the
       // section components it wraps, by design (its whole job is bundling them).
-      "files": ["src/components/shell/TabPage.tsx", "src/features/networks/sections.tsx"],
+      "files": [
+        "src/components/shell/TabPage.tsx",
+        "src/features/networks/sections.tsx",
+        "src/features/runs/sections.tsx"
+      ],
       "rules": {
         "react/only-export-components": "off"
       }

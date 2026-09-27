@@ -684,7 +684,8 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
-    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
+    // The run's own section bar, present regardless of which section is active.
+    expect(await screen.findByRole("tab", { name: /overview/i })).toBeInTheDocument()
   })
 
   it("keeps the URL and shows not found for a network that answers 404", async () => {
@@ -748,7 +749,6 @@ describe("AppRoutes run page", () => {
       })
     })
 
-    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
     expect(await screen.findByRole("tab", { name: "config.validator.yaml" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -824,7 +824,7 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findByText(RUN.workflow)
+    await screen.findByRole("tab", { name: /overview/i })
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
     await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
     expect(within(nav).getAllByRole("listitem")).toHaveLength(2)
