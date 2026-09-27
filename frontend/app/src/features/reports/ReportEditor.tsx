@@ -240,7 +240,9 @@ function ReportEditorBody({
         <div className={RUN_PILL_CLASSES}>
           <Loader2 className="size-3.5 animate-spin" />
           <span>
-            Running cell {Math.min(run.index + 1, run.total)} of {run.total}
+            {run.current == null
+              ? "Starting…"
+              : `Running cell ${Math.min(run.current + 1, run.total)} of ${run.total}`}
           </span>
           <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop

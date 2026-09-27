@@ -50,9 +50,9 @@ export function useReport(reportId: string | undefined) {
 
 /**
  * The run sidecar for one report: the last-known outputs per cell and, while
- * a run is in flight, its own progress. Polls every 5s while `run.state` is
- * `"running"`, so a page left open sees a run to completion without a manual
- * refresh; any other state (or no run at all) stops polling.
+ * a run is in flight, its own progress. Polls every 750ms while `run.state` is
+ * `"running"`, so a finished cell shows up well under a second after it lands;
+ * any other state (or no run at all) stops polling.
  */
 export function useReportOutputs(reportId: string | undefined) {
   return useQuery({
@@ -64,7 +64,7 @@ export function useReportOutputs(reportId: string | undefined) {
         }),
       ),
     enabled: !!reportId,
-    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? 5000 : false),
+    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? 750 : false),
   })
 }
 
