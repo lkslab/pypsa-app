@@ -15,7 +15,11 @@ composed from the packaged context tree (`agent.context.TREE`) instead of a
 Python string constant: `agent_instructions` renders the active agent's root
 prose plus body and the list of agents the user can switch to,
 `project_instructions` and `monitor_notice` render the tree's fragments
-around the values only code has (paths, workflow urls, monitor state).
+around the values only code has (paths, workflow urls, monitor state). The
+tree's skills reach the model as pydantic-ai deferred capabilities
+(`agent.context.skill_capabilities`), so a skill's body arrives only once the
+model calls `load_capability`; the packaged tree ships no skill, so that list
+is empty and no `load_capability` tool appears here.
 """
 
 import logging
@@ -35,7 +39,13 @@ from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE, ContextTree
+from agent.context import (
+    LOAD_TOOL_NAME,
+    TOOLSET_NAMES,
+    TREE,
+    ContextTree,
+    skill_capabilities,
+)
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
@@ -135,6 +145,7 @@ agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=None,
     toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
+    capabilities=skill_capabilities(TREE),
 )
 
 

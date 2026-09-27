@@ -10,6 +10,12 @@ so a malformed tree fails at import time rather than at first use. Tests
 point `load_tree` at fixture trees instead, so the validation rules below
 are exercised without touching the packaged content.
 
+`skill_capabilities` turns `ContextTree.skills` into pydantic-ai `Capability`
+objects the module-level agent in `tools.py` passes as `capabilities=`, so
+each skill surfaces as a `load_capability`-loadable capability instead of an
+eagerly-loaded prompt fragment. The packaged tree ships no skill, so that
+list is empty and `tools.py`'s agent carries no `load_capability` tool.
+
 Frontmatter is the YAML block between a file's first two `---` lines,
 validated against a strict (`extra="forbid"`) schema before anything else
 runs; a file that fails validation raises `ContextError` naming the file and
@@ -26,6 +32,7 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic_ai.capabilities import Capability
 
 from agent.subagents import (
     DEFAULT_REQUEST_LIMIT,
@@ -428,6 +435,25 @@ def load_tree(root: Path) -> ContextTree:
         skills=tuple(skills),
         fragments=MappingProxyType(fragments),
     )
+
+
+def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
+    """Every skill in `tree` as a pydantic-ai deferred capability.
+
+    A skill's name is both its `Capability.id` (the key `load_capability` takes)
+    and, since `load_tree` already requires directory names to be unique, a
+    stable one across a run. `description` feeds the model-facing catalog;
+    `instructions` is the skill's body, withheld until the model loads it.
+    """
+    return [
+        Capability(
+            id=skill.name,
+            description=skill.description,
+            instructions=skill.body,
+            defer_loading=True,
+        )
+        for skill in tree.skills
+    ]
 
 
 TREE: ContextTree = load_tree(CONTEXT_ROOT)
