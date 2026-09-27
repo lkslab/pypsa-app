@@ -36,6 +36,16 @@ _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
+# Env assignments prefixed to every launch probe, forcing off the two git
+# settings that execute code on read-only calls, so config planted in the
+# workdir's `.git/` never runs on the host. The runner cannot import the app,
+# so this mirrors `_GIT_HARDENING_ENV` in pypsa_app/backend/process/command.py.
+_GIT_ENV = (
+    "GIT_CONFIG_COUNT=2"
+    " GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false"
+    " GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null"
+)
+
 
 class JobNotFoundError(LookupError):
     """No control directory exists for this job id in this workdir."""
@@ -120,14 +130,18 @@ class ShellBackend:
         await self._check_no_live_siblings(job_id, workdir)
 
         probe = await self._transport.run(
-            "git rev-parse --is-inside-work-tree", cwd=workdir
+            f"{_GIT_ENV} git rev-parse --is-inside-work-tree", cwd=workdir
         )
         if probe.exit_status != 0:
             msg = f"workdir is not a git checkout: {workdir}"
             raise LaunchError(msg)
 
-        sha_result = await self._transport.run("git rev-parse HEAD", cwd=workdir)
-        status_result = await self._transport.run("git status --porcelain", cwd=workdir)
+        sha_result = await self._transport.run(
+            f"{_GIT_ENV} git rev-parse HEAD", cwd=workdir
+        )
+        status_result = await self._transport.run(
+            f"{_GIT_ENV} git status --porcelain", cwd=workdir
+        )
         if sha_result.exit_status != 0 or status_result.exit_status != 0:
             msg = f"git probe failed in workdir: {workdir}"
             raise LaunchError(msg)
