@@ -44,15 +44,15 @@ _REPO_ROOT = Path(__file__).parent.parent
 
 def _default_guest_image() -> str:
     return os.environ.get("GUEST_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "sandbox-images" / "runner.tar"
+        _REPO_ROOT / "data" / "guest-image" / "guest.tar"
     )
 
 
 def _is_path_like(image: str) -> bool:
     """True for a filesystem path (a tarball); false for a registry reference.
 
-    A reference like ``ghcr.io/example/runner:latest`` never exists as a
-    local file and needs none, unlike the tarball path `make sandbox-images`
+    A reference like ``ghcr.io/example/guest:latest`` never exists as a
+    local file and needs none, unlike the tarball path `make guest-image`
     produces.
     """
     return image.endswith(".tar") or Path(image).is_absolute()
@@ -69,7 +69,7 @@ def _kvm_skip_reason() -> str | None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Gate `kvm`-marked tests on a usable /dev/kvm and a sandbox image.
+    """Gate `kvm`-marked tests on a usable /dev/kvm and a guest image.
 
     Skipped by default (this host has neither on macOS/most CI runners); the
     dedicated KVM CI job sets REQUIRE_KVM_TESTS=1 so a missing device or image
@@ -525,10 +525,10 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(scope="session")
 def guest_image() -> str:
     """Path or reference of the one microVM guest image the `kvm` suite
-    boots, for every job class (tool-call sandbox, dry-run, run VM alike).
+    boots, for every job class (tool-call VM, dry-run, run VM alike).
 
     `GUEST_TEST_IMAGE` overrides it; otherwise the tarball
-    `make sandbox-images` (or the equivalent `docker buildx build` one-liner)
+    `make guest-image` (or the equivalent `docker buildx build` one-liner)
     produces locally. `pytest_runtest_setup` above already skipped every
     `kvm`-marked test before this fixture would be requested if the image is
     missing, so a test that reaches this fixture can assume it exists.
@@ -543,20 +543,20 @@ async def microvm_runtime(
 ):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
-    Imports `agent.sandbox` lazily so collecting this fixture never requires
-    the `sandbox` extra outside a `kvm`-marked test actually requesting it.
+    Imports `agent.vm` lazily so collecting this fixture never requires
+    the `microvm` extra outside a `kvm`-marked test actually requesting it.
     `loop_scope="session"` keeps it on the same event loop as the tests in
-    `tests/test_agent_sandbox_executor.py` (which pins the same scope via its
+    `tests/test_agent_vm_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
-    the sandboxes/locks it holds) is still alive.
+    the VMs/locks it holds) is still alive.
     """
-    from agent.sandbox import MicroVMRuntime
     from agent.settings import AgentSettings
+    from agent.vm import MicroVMRuntime
     from runner.settings import VmSettings
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
-    settings = AgentSettings(exec_runtime="microvm", sandbox_admission_wait=1.0)
+    settings = AgentSettings(exec_runtime="microvm", vm_admission_wait=1.0)
     vm = VmSettings(
         tool_cpus=1,
         tool_memory_mib=1024,

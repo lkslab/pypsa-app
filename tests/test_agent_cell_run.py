@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 import agent.main as agent_main
 from agent.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
-from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
+from agent.executor import ExecResult, LocalExecutor, VmBusyError
 from agent.schemas import ExecConfig, ProjectDirInfo, ProjectNetworkInfo
 from tests.helpers.waiting import wait_for
 
@@ -491,7 +491,7 @@ def test_cells_run_maps_executor_error_to_503(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
 
     async def failing_run_cells(*args: Any, **kwargs: Any) -> Any:
-        raise SandboxBusyError("no sandbox slot available, try again shortly")
+        raise VmBusyError("no VM slot available, try again shortly")
         yield  # pragma: no cover, unreachable: makes this an async generator
 
     monkeypatch.setattr(agent_main, "run_cells", failing_run_cells)
@@ -500,7 +500,7 @@ def test_cells_run_maps_executor_error_to_503(
         response = client.post("/cells/run", json=_cells_run_body())
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "no sandbox slot available, try again shortly"
+    assert response.json()["detail"] == "no VM slot available, try again shortly"
 
 
 # ---------------------------------------------------------------------------

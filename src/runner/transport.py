@@ -7,7 +7,7 @@ swaps the target without touching orchestration code. `FakeTransport`
 real filesystem nor real processes.
 
 Liveness, termination and release take `(job_id, workdir)` rather than a raw
-pid. The microVM transport resolves a run to a named sandbox that never maps
+pid. The microVM transport resolves a run to a named VM that never maps
 onto a host pid at all, while `ProcessTransport` still reads the pid the
 wrapper wrote into the run's control directory and signals the process group
 it names. `read_pid` is the one piece of that lookup every transport shares,
@@ -104,7 +104,7 @@ class Transport(ABC):
 
     @abstractmethod
     async def is_alive(self, job_id: str, workdir: str) -> bool:
-        """Whether this run's process (or sandbox) is still executing."""
+        """Whether this run's process (or VM) is still executing."""
         ...
 
     @abstractmethod

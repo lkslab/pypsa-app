@@ -1,4 +1,4 @@
-"""Behavioral tests for MicroVMExecutor, run against a real libkrun sandbox.
+"""Behavioral tests for MicroVMExecutor, run against a real libkrun VM.
 
 Mirrors `tests/test_agent_executor.py`'s coverage of `LocalExecutor` so the
 two share the same `Executor` seam guarantees, plus the microVM-specific
@@ -10,9 +10,9 @@ baked `/opt/tools` pixi env ahead of PATH. Every test is `kvm`-marked and
 skips on a host without a usable `/dev/kvm` and a guest image (see
 `tests/conftest.py`'s `pytest_runtest_setup`). The dedicated KVM CI job is
 where these run for real. None of this module's own imports touch
-`microsandbox`, so it collects fine even without the `sandbox` extra
+`microsandbox`, so it collects fine even without the `microvm` extra
 installed. Only the `microvm_runtime` fixture (defined in conftest.py)
-imports `agent.sandbox` lazily, and only once a `kvm`-marked test actually
+imports `agent.vm` lazily, and only once a `kvm`-marked test actually
 runs.
 """
 
@@ -23,17 +23,17 @@ from pathlib import Path
 
 import pytest
 
-from agent.admission import SandboxAdmission
-from agent.executor import ExecResult, SandboxBusyError
+from agent.admission import VmAdmission
+from agent.executor import ExecResult, VmBusyError
 from runner.control import APP_DIR
-from tests.helpers.sandbox_env import NO_NESTED_EGRESS
+from tests.helpers.vm_env import NO_NESTED_EGRESS
 
 pytestmark = [
     pytest.mark.kvm,
     # Shares the session-scoped `microvm_runtime` fixture's event loop
     # (`loop_scope="session"` on that fixture in conftest.py); otherwise
     # pytest-asyncio's default function-scoped loop would tear down between
-    # tests while the fixture's sandboxes and admission locks are still live.
+    # tests while the fixture's VMs and admission locks are still live.
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
@@ -387,7 +387,7 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
     )
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
@@ -400,7 +400,7 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
     )
     await asyncio.sleep(0.2)  # let task_a claim the one per-user slot first
     try:
-        with pytest.raises(SandboxBusyError):
+        with pytest.raises(VmBusyError):
             await executor.run(
                 ["/bin/sh", "-c", "true"], cwd_b, timeout=10, output_cap=1024
             )
@@ -414,7 +414,7 @@ async def test_admission_two_different_users_both_proceed(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
     )
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
@@ -464,7 +464,7 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
     )
     executor = microvm_runtime.executor_for("user-a")
 
@@ -794,6 +794,6 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     elapsed = time.monotonic() - start
     assert elapsed < 15
     # aclosing forces _stream_locked's own finally to run, which destroys the
-    # sandbox and, via the `async with ... admission.slot(...)` it unwinds
+    # VM and, via the `async with ... admission.slot(...)` it unwinds
     # through, releases the admission slot too.
     assert microvm_runtime.admission.active_for("user-a") == 0

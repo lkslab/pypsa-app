@@ -1,6 +1,6 @@
 """Custom figure bundle tools plus the plain static-image attach.
 
-`create_figure`/`regenerate_figure` run a script through the sandbox (the
+`create_figure`/`regenerate_figure` run a script through the VM (the
 project's network records mounted read-only) and hand its `figure.json`
 output to the project-figures back channel, which validates and stores it;
 `attach_figure` instead posts a project-dir `.png`/`.svg` straight through as

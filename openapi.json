@@ -772,7 +772,7 @@
     "type": "object"
    },
    "AgentNetworkListItem": {
-    "description": "One network the agent may query, scoped to the session's project.\n\n`record_path` is the one deliberate path exposure in the agent-facing\nsurface, a sandboxed script needs it.",
+    "description": "One network the agent may query, scoped to the session's project.\n\n`record_path` is the one deliberate path exposure in the agent-facing\nsurface, a VM-run script needs it.",
     "properties": {
      "id": {
       "format": "uuid",

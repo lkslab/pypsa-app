@@ -25,30 +25,29 @@ class AgentSettings(BaseSettings):
     exec_runtime: Runtime = Field(
         default="disabled",
         description=(
-            "Runtime tool calls execute under: microvm sandboxes each call in "
-            "a libkrun microVM, unsafe-process runs it unsandboxed on the "
+            "Runtime tool calls execute under: microvm confines each call to "
+            "a libkrun microVM, unsafe-process runs it unconfined on the "
             "host, disabled refuses every tool call."
         ),
         json_schema_extra={"category": _CATEGORY},
     )
-    sandbox_max_vms: int = Field(
+    vm_max_vms: int = Field(
         default=4,
         ge=1,
-        description="Global cap on concurrently running tool-call sandboxes.",
+        description="Global cap on concurrently running tool-call VMs.",
         json_schema_extra={"category": _CATEGORY},
     )
-    sandbox_max_vms_per_user: int = Field(
+    vm_max_vms_per_user: int = Field(
         default=2,
         ge=1,
-        description="Per-user cap on concurrently running tool-call sandboxes.",
+        description="Per-user cap on concurrently running tool-call VMs.",
         json_schema_extra={"category": _CATEGORY},
     )
-    sandbox_admission_wait: float = Field(
+    vm_admission_wait: float = Field(
         default=30.0,
         ge=0,
         description=(
-            "Seconds a tool call waits for a free sandbox admission slot "
-            "before failing."
+            "Seconds a tool call waits for a free VM admission slot before failing."
         ),
         json_schema_extra={"category": _CATEGORY},
     )

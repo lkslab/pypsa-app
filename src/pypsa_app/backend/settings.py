@@ -403,9 +403,9 @@ class Settings(BaseSettings):
     run_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
         default="disabled",
         description=(
-            "The sandbox a run executes under on the worker: 'disabled' "
+            "The confinement a run executes under on the worker: 'disabled' "
             "refuses to launch runs at all, 'unsafe-process' runs them "
-            "unsandboxed on the worker's host, 'microvm' runs them in an "
+            "unconfined on the worker's host, 'microvm' runs them in an "
             "ephemeral microVM. Local mode always resolves to "
             "'unsafe-process' (see resolved_run_runtime)."
         ),
@@ -529,7 +529,7 @@ class Settings(BaseSettings):
         description=(
             "Runtime the assistant's tool calls execute under. Must equal "
             "the agent service's own AGENT_EXEC_RUNTIME setting. "
-            "unsafe-process runs model code unsandboxed on the host, keep "
+            "unsafe-process runs model code unconfined on the host, keep "
             "off shared or public deployments; disabled refuses every tool "
             "call."
         ),
@@ -604,7 +604,7 @@ class Settings(BaseSettings):
     def resolved_agent_exec_runtime(
         self,
     ) -> Literal["microvm", "disabled", "unsafe-process"]:
-        """Local mode always runs unsandboxed; server mode honours the setting."""
+        """Local mode always runs unconfined; server mode honours the setting."""
         if self.is_local:
             return "unsafe-process"
         return self.agent_exec_runtime

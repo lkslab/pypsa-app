@@ -2,7 +2,7 @@
 wired lazily behind its own optional dependency.
 
 `ProcessTransport` has no optional dependency and is exposed eagerly.
-`MicroVMTransport` needs `microsandbox` (the `sandbox` extra).
+`MicroVMTransport` needs `microsandbox` (the `microvm` extra).
 `runner.backend.build_backend` imports `runner.transports.microvm`
 directly, and only when `local_runtime` is `"microvm"`, so importing this
 package never touches the SDK.

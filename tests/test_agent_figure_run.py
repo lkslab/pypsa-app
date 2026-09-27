@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agent.main as agent_main
-from agent.executor import LocalExecutor, SandboxBusyError
+from agent.executor import LocalExecutor, VmBusyError
 from agent.figure_run import FIGURE_JSON_MAX_BYTES, run_figure_script
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -220,7 +220,7 @@ def test_figures_run_maps_executor_error_to_503(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
 
     async def failing_run_figure_script(*args: Any, **kwargs: Any) -> Any:
-        raise SandboxBusyError("no sandbox slot available, try again shortly")
+        raise VmBusyError("no VM slot available, try again shortly")
 
     monkeypatch.setattr(agent_main, "run_figure_script", failing_run_figure_script)
 
@@ -228,4 +228,4 @@ def test_figures_run_maps_executor_error_to_503(
         response = client.post("/figures/run", json=_figure_run_body())
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "no sandbox slot available, try again shortly"
+    assert response.json()["detail"] == "no VM slot available, try again shortly"

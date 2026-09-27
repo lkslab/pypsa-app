@@ -1,12 +1,12 @@
 # KVM overlay: opt-in, picked up only on a host with /dev/kvm (see the Makefile's
 # KVM_GID probe). Gives the agent and prefect-worker containers the KVM device
 # and lets entrypoint.sh add appuser to the host's KVM group, and points the
-# agent and worker at the guest image tarball `make sandbox-images` builds. Stack
+# agent and worker at the guest image tarball `make guest-image` builds. Stack
 # default stays unsafe-process. This overlay turns both tool calls and workflow
 # runs into microVMs (it also flips the worker's, and the api's, own RUN_RUNTIME
 # to microvm).
 #
-#   docker compose -f compose/compose.yaml -f compose/compose.sandbox.yaml \
+#   docker compose -f compose/compose.yaml -f compose/compose.microvm.yaml \
 #     --env-file compose/.env.local up --build
 
 name: pypsa-app
@@ -17,8 +17,8 @@ name: pypsa-app
 # through its whole ../data bind mount, so one set of values serves all three.
 x-vm-env: &vm-env
   # The one guest image every job class boots: the worker's run VMs, the
-  # agent's dry-run job class, and the agent's tool-call sandbox alike.
-  VM_IMAGE: /data/sandbox-images/runner.tar
+  # agent's dry-run job class, and the agent's tool-call VM alike.
+  VM_IMAGE: /data/guest-image/guest.tar
   VM_PIXI_CACHE_DIR: /data/runner/pixi-cache
   VM_DOWNLOAD_CACHE_DIR: /data/runner/download-cache
   # Snakemake's between-workflow output cache root. This is under the shared
@@ -36,7 +36,7 @@ services:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
       AGENT_EXEC_RUNTIME: microvm
     volumes:
-    - ../data/sandbox-images:/data/sandbox-images:ro
+    - ../data/guest-image:/data/guest-image:ro
     - ../data/runner/pixi-cache:/data/runner/pixi-cache
     - ../data/runner/download-cache:/data/runner/download-cache
     healthcheck:

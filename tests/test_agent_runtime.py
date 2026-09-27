@@ -39,17 +39,17 @@ async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
     assert runtime.exec_allowed is False
 
 
-async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
+async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # agent.sandbox may already be imported by another test module (e.g.
-    # test_agent_sandbox_runtime.py at collection time), in which case
-    # `from agent import sandbox` below would resolve straight from the
-    # `agent` package's cached `sandbox` attribute -- checked before sys.modules
+    # agent.vm may already be imported by another test module (e.g.
+    # test_agent_vm_runtime.py at collection time), in which case
+    # `from agent import vm` below would resolve straight from the
+    # `agent` package's cached `vm` attribute -- checked before sys.modules
     # -- without ever re-touching `microsandbox`. Clear both so build_runtime's
-    # lazy import re-executes agent/sandbox.py and hits the poisoned entry below.
-    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
-    monkeypatch.delattr("agent.sandbox", raising=False)
+    # lazy import re-executes agent/vm.py and hits the poisoned entry below.
+    monkeypatch.delitem(sys.modules, "agent.vm", raising=False)
+    monkeypatch.delattr("agent.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
     settings = AgentSettings(exec_runtime="microvm")
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
@@ -57,14 +57,14 @@ async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
         build_runtime(settings, vm)
 
 
-async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
+async def test_build_runtime_microvm_propagates_a_broken_vm_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An installed microsandbox missing a symbol agent.sandbox imports (an
+    """An installed microsandbox missing a symbol agent.vm imports (an
     SDK bump renaming one, say) is a bug, not the missing extra: it must not
-    come back as "install the sandbox extra"."""
-    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
-    monkeypatch.delattr("agent.sandbox", raising=False)
+    come back as "install the microvm extra"."""
+    monkeypatch.delitem(sys.modules, "agent.vm", raising=False)
+    monkeypatch.delattr("agent.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
     settings = AgentSettings(exec_runtime="microvm")
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
@@ -81,7 +81,7 @@ async def test_process_runtime_executor_is_local_executor() -> None:
     await runtime.stop()
 
 
-def test_process_runtime_health_reports_unsandboxed() -> None:
+def test_process_runtime_health_reports_unconfined() -> None:
     health = ProcessRuntime().health()
     assert health.runtime == "unsafe-process"
     assert health.kvm_available is None

@@ -48,7 +48,7 @@ class LaunchError(RuntimeError):
 class LocalRunsDisabledError(RuntimeError):
     """`local_runtime` is `disabled`.
 
-    Runs are refused outright rather than launched unsandboxed.
+    Runs are refused outright rather than launched unconfined.
     """
 
 
@@ -63,7 +63,7 @@ class WorkdirBusyError(RuntimeError):
 class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
-    Raised by the microVM transport when `max_vms` sandboxes are already
+    Raised by the microVM transport when `max_vms` VMs are already
     live. `routes.py` maps it to 503 so the app's own retry on
     `TRANSIENT_STATUSES` gives a slot time to free up.
     """
@@ -247,7 +247,7 @@ class ShellBackend:
             # A terminal derivation, whether the exit file was already there
             # or just appeared above, is this run's one chance to free
             # whatever execution resource it held (a no-op for a plain
-            # process, real work for a sandbox).
+            # process, real work for a VM).
             await self._transport.release(job_id, workdir)
 
         git_sha: str | None = None
@@ -404,7 +404,7 @@ def build_backend(config: RunnerConfig) -> ShellBackend:
                 MicroVMTransport,
             )
         except ModuleNotFoundError as exc:
-            msg = "microsandbox is not installed, install the sandbox extra"
+            msg = "microsandbox is not installed, install the microvm extra"
             raise LaunchError(msg) from exc
         transport = MicroVMTransport(config)
     else:

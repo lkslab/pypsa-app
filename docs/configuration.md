@@ -72,7 +72,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the worker's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
-| `RUN_RUNTIME` | The sandbox a run executes under on the worker: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on the worker's host, 'microvm' runs them in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_run_runtime). | `disabled` | server |
+| `RUN_RUNTIME` | The confinement a run executes under on the worker: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unconfined on the worker's host, 'microvm' runs them in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_run_runtime). | `disabled` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
 | `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |
@@ -87,7 +87,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
-| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unsandboxed on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
+| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unconfined on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
@@ -134,18 +134,18 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call sandbox - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
+| `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call VM - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
 | `VM_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across every VM. Required wherever a microvm runtime is configured. | - | vm |
 | `VM_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into every VM. | - | vm |
 | `VM_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache and local storage prefix (runner.caching's layout). Unset resolves to the app's own default cache root. | - | vm |
 | `VM_CACHE_QUOTA_MIB` | Quota in MiB for a VM's shared cache bind mounts. | `512000` | vm |
 | `VM_WORKDIR_QUOTA_MIB` | Quota in MiB for a VM's workdir bind mount. | `204800` | vm |
-| `VM_TOOL_CPUS` | vCPUs allotted to each tool-call sandbox. | `2` | vm |
-| `VM_TOOL_MEMORY_MIB` | Memory in MiB allotted to each tool-call sandbox. | `4096` | vm |
-| `VM_TOOL_ROOTFS_MIB` | Root filesystem size in MiB for each tool-call sandbox. | `2048` | vm |
-| `VM_DRYRUN_CPUS` | vCPUs allotted to each dry-run sandbox. | `2` | vm |
-| `VM_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run sandbox. | `4096` | vm |
-| `VM_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run sandbox. | `2048` | vm |
+| `VM_TOOL_CPUS` | vCPUs allotted to each tool-call VM. | `2` | vm |
+| `VM_TOOL_MEMORY_MIB` | Memory in MiB allotted to each tool-call VM. | `4096` | vm |
+| `VM_TOOL_ROOTFS_MIB` | Root filesystem size in MiB for each tool-call VM. | `2048` | vm |
+| `VM_DRYRUN_CPUS` | vCPUs allotted to each dry-run VM. | `2` | vm |
+| `VM_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run VM. | `4096` | vm |
+| `VM_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run VM. | `2048` | vm |
 | `VM_RUN_CPUS` | vCPUs for a run VM. Unset resolves to the host's core count minus one (see resolved_run_cpus). | - | vm |
 | `VM_RUN_MEMORY_MIB` | Memory in MiB for a run VM. Unset resolves to the host's memory minus headroom for the caller's concurrent-VM cap (see resolved_run_memory_mib). | - | vm |
 | `VM_RUN_ROOTFS_MIB` | Root filesystem size in MiB for a run VM's guest disk. | `8192` | vm |
@@ -155,6 +155,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_SANDBOX_MAX_VMS` | Global cap on concurrently running tool-call sandboxes. | `4` | agent |
-| `AGENT_SANDBOX_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call sandboxes. | `2` | agent |
-| `AGENT_SANDBOX_ADMISSION_WAIT` | Seconds a tool call waits for a free sandbox admission slot before failing. | `30.0` | agent |
+| `AGENT_VM_MAX_VMS` | Global cap on concurrently running tool-call VMs. | `4` | agent |
+| `AGENT_VM_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call VMs. | `2` | agent |
+| `AGENT_VM_ADMISSION_WAIT` | Seconds a tool call waits for a free VM admission slot before failing. | `30.0` | agent |

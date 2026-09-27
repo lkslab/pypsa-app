@@ -7,19 +7,19 @@ workdir are bind-mounted into the guest at their real host paths, so the
 runner process reads and writes them exactly as it would for a plain
 process run. Only the lifecycle methods (`spawn_detached`, `is_alive`,
 `terminate`, `release`, `start`, `stop`, `probe`) are overridden, resolving
-a run to its named sandbox (`run-<job_id>`) through the microsandbox SDK
+a run to its named VM (`run-<job_id>`) through the microsandbox SDK
 instead of a host pid. `start()` checks the host, boot-probes the guest
-image and reconciles every sandbox this backend already owns (a dead one
+image and reconciles every VM this backend already owns (a dead one
 destroyed, an orphan missing its `run.sh` marker stopped and destroyed,
 everything else reattached). `spawn_detached` boots the VM idle (`detached=True`,
 no main command) and then daemonises the wrapper inside the guest
 (`setsid bash run.sh </dev/null >/dev/null 2>&1 &`), the same shape as the local
 `ProcessTransport` (`start_new_session=True` with closed stdio). A wrapper run
-as the sandbox's own detached main command never executes, it dies before its
+as the VM's own detached main command never executes, it dies before its
 first line, so the pid file never appears; a booted-idle VM plus an in-guest
 daemon is what the run needs. `release` tears down whatever is left once a run
 has exited. An `asyncio.Lock` held from the busy-count
-through sandbox creation keeps two concurrent `spawn_detached` calls from
+through VM creation keeps two concurrent `spawn_detached` calls from
 both passing the `max_vms` cap and over-committing the host.
 """
 
@@ -62,7 +62,7 @@ from runner.vmguest import (
 )
 from runner.vmhost import check_vm_host, kvm_available
 from runner.vmlaunch import (
-    RUNNER_LOADED_TAG,
+    GUEST_LOADED_TAG,
     VmConfigError,
     VmSpec,
     create_vm,
@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Sandbox labels, what a run-VM sandbox is (LABEL_KIND, always "run" for one
+# VM labels, what a run VM is (LABEL_KIND, always "run" for one
 # of these), and the job/workdir it belongs to, read back by the reattach
 # sweep in `start()`.
 LABEL_KIND = "pypsa-app.kind"
@@ -96,8 +96,8 @@ _LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
 _CONTROL_DIR_QUOTA_MIB = 4096
 
 
-def sandbox_name(job_id: str) -> str:
-    """The sandbox a job runs in. Fixed prefix so a listing can pick out runs."""
+def vm_name(job_id: str) -> str:
+    """The VM a job runs in. Fixed prefix so a listing can pick out runs."""
     return f"{_RUN_PREFIX}{job_id}"
 
 
@@ -192,20 +192,20 @@ class MicroVMTransport(ProcessTransport):
     Host-side file operations are inherited from `ProcessTransport` as-is.
     A run's control directory and workdir are real host paths, bind-mounted
     into the guest unchanged. Only the lifecycle methods below resolve a run
-    to its sandbox instead of a host pid.
+    to its VM instead of a host pid.
     """
 
     def __init__(self, config: RunnerConfig) -> None:
         super().__init__()
         self._config = config
         self.image: PreparedImage | None = None
-        # Held from the busy-count through sandbox creation (including the
+        # Held from the busy-count through VM creation (including the
         # stale-replace path), so two concurrent `spawn_detached` calls
         # cannot both pass the `max_vms` cap and over-commit the host.
         self._spawn_lock = asyncio.Lock()
-        # Job ids `terminate` saw with no sandbox yet, a cancel that landed
+        # Job ids `terminate` saw with no VM yet, a cancel that landed
         # before the run VM finished booting. `spawn_detached` checks this
-        # after creating the sandbox so that cancel still wins even though
+        # after creating the VM so that cancel still wins even though
         # `terminate` found nothing to signal.
         self._cancelled_during_launch: set[str] = set()
 
@@ -224,10 +224,10 @@ class MicroVMTransport(ProcessTransport):
 
     async def start(self) -> None:
         """Check the host, resolve and boot-probe the guest image, then
-        reconcile every sandbox this backend already owns.
+        reconcile every VM this backend already owns.
 
         Any failure (a bad host, an image that will not load or boot, or
-        an error walking the existing sandboxes) propagates out of this
+        an error walking the existing VMs) propagates out of this
         call. `main.py`'s lifespan calls it before serving any request, so
         that propagation is the app's boot refusal.
         """
@@ -235,7 +235,7 @@ class MicroVMTransport(ProcessTransport):
         image_setting = self._image_setting()
         image = await prepare_guest(
             image_setting,
-            loaded_tag=RUNNER_LOADED_TAG,
+            loaded_tag=GUEST_LOADED_TAG,
             rootfs_mib=_vm_settings(self._config).run_rootfs_mib,
         )
         self.image = image
@@ -244,7 +244,7 @@ class MicroVMTransport(ProcessTransport):
         await self._sweep()
 
     async def _sweep(self) -> None:
-        """Reconcile every `run`-labelled sandbox against this run's control
+        """Reconcile every `run`-labelled VM against this run's control
         directory. A dead one is destroyed, an orphan missing its `run.sh`
         marker is stopped and destroyed, everything else is left running.
         """
@@ -279,21 +279,21 @@ class MicroVMTransport(ProcessTransport):
             await handle.destroy(force=True, timeout=STOP_TIMEOUT)
             return
         logger.info(
-            "reattached run sandbox",
-            extra={"job_id": job_id, "sandbox": handle.name},
+            "reattached run VM",
+            extra={"job_id": job_id, "vm": handle.name},
         )
 
     async def stop(self) -> None:
-        """A no-op. Detached sandboxes outlive runner by design."""
+        """A no-op. Detached VMs outlive runner by design."""
 
     async def probe(self) -> bool:
         return kvm_available()
 
-    async def _count_live_run_sandboxes(self, *, exclude: str | None = None) -> int:
-        """Live `run`-labelled sandboxes against the `max_vms` cap.
+    async def _count_live_run_vms(self, *, exclude: str | None = None) -> int:
+        """Live `run`-labelled VMs against the `max_vms` cap.
 
-        `exclude` (this job's own sandbox name) is left out. An idempotent
-        relaunch of an already-live sandbox must not count against the cap
+        `exclude` (this job's own VM name) is left out. An idempotent
+        relaunch of an already-live VM must not count against the cap
         it is not actually consuming a new slot for.
         """
         count = 0
@@ -315,7 +315,7 @@ class MicroVMTransport(ProcessTransport):
         except SandboxNotFoundError:
             return None
 
-    async def _create_sandbox(
+    async def _create_vm(
         self,
         name: str,
         image: PreparedImage,
@@ -327,7 +327,7 @@ class MicroVMTransport(ProcessTransport):
         """Boot the run's VM idle, no main command.
 
         The wrapper is launched afterwards by `_launch_wrapper`, not as the
-        sandbox's main command: a detached main command dies before it runs
+        VM's main command: a detached main command dies before it runs
         (see this module's docstring), so the VM boots idle and stays up on
         its own init until the wrapper's exit is seen and `release` tears it
         down.
@@ -353,21 +353,19 @@ class MicroVMTransport(ProcessTransport):
             idle_timeout=None,
         )
 
-    async def _launch_wrapper(
-        self, sandbox: Sandbox, script: str, workdir: str
-    ) -> None:
+    async def _launch_wrapper(self, vm: Sandbox, script: str, workdir: str) -> None:
         """Start the run's wrapper as a daemon inside the booted guest.
 
         `setsid` plus closed stdio detaches it from the exec session so
         `shell` returns at once while the wrapper keeps running and writes its
         own pid to the control-dir bind. This mirrors the local
         `ProcessTransport` (`start_new_session=True`, stdio to `DEVNULL`); the
-        guest env and user are the sandbox's own, inherited from `create`.
+        guest env and user are the VM's own, inherited from `create`.
         """
         start = f"setsid bash {shlex.quote(script)} </dev/null >/dev/null 2>&1 &"
-        await sandbox.shell(start, cwd=workdir, timeout=STOP_TIMEOUT)
+        await vm.shell(start, cwd=workdir, timeout=STOP_TIMEOUT)
 
-    async def _replace_stale_sandbox(
+    async def _replace_stale_vm(
         self,
         name: str,
         image: PreparedImage,
@@ -378,7 +376,7 @@ class MicroVMTransport(ProcessTransport):
     ) -> Sandbox | None:
         """Handle `SandboxAlreadyExistsError`. `None` for an idempotent
         relaunch of a still-live duplicate, otherwise the freshly created
-        sandbox once the stale one is destroyed.
+        VM once the stale one is destroyed.
         """
         existing = await self._get_or_none(name)
         if existing is not None and existing.status in _LIVE_STATUSES:
@@ -386,16 +384,16 @@ class MicroVMTransport(ProcessTransport):
         if existing is not None:
             await existing.destroy(force=True, timeout=STOP_TIMEOUT)
         try:
-            return await self._create_sandbox(
+            return await self._create_vm(
                 name, image, job_id, workdir, max_duration, shadow_root
             )
         except MicrosandboxError as e:
             logger.warning(
-                "run sandbox failed to start",
+                "run VM failed to start",
                 exc_info=True,
                 extra={"job_id": job_id},
             )
-            msg = "The run sandbox failed to start"
+            msg = "The run VM failed to start"
             raise LaunchError(msg) from e
 
     async def spawn_detached(
@@ -407,7 +405,7 @@ class MicroVMTransport(ProcessTransport):
         max_duration: float | None = None,
     ) -> None:
         image = self._started_image()
-        name = sandbox_name(job_id)
+        name = vm_name(job_id)
 
         async with self._spawn_lock:
             # Clear any stale tombstone from an earlier attempt for this same
@@ -415,7 +413,7 @@ class MicroVMTransport(ProcessTransport):
             # a cancel that landed (and was handled) during a previous try.
             self._cancelled_during_launch.discard(job_id)
 
-            live = await self._count_live_run_sandboxes(exclude=name)
+            live = await self._count_live_run_vms(exclude=name)
             if live >= self._config.max_vms:
                 # This attempt never reaches the post-create tombstone check
                 # below, the one place that would otherwise consume it.
@@ -425,57 +423,57 @@ class MicroVMTransport(ProcessTransport):
             shadow_root = _shadow_root(job_id)
             await asyncio.to_thread(_make_run_bind_dirs, shadow_root, self._config)
 
-            sandbox: Sandbox | None
+            vm: Sandbox | None
             try:
-                sandbox = await self._create_sandbox(
+                vm = await self._create_vm(
                     name, image, job_id, workdir, max_duration, shadow_root
                 )
             except SandboxAlreadyExistsError:
-                sandbox = await self._replace_stale_sandbox(
+                vm = await self._replace_stale_vm(
                     name, image, job_id, workdir, max_duration, shadow_root
                 )
-                if sandbox is None:
+                if vm is None:
                     return
             except MicrosandboxError as e:
                 # This attempt never reaches the post-create tombstone check
                 # below, the one place that would otherwise consume it.
                 self._cancelled_during_launch.discard(job_id)
                 logger.warning(
-                    "run sandbox failed to start",
+                    "run VM failed to start",
                     exc_info=True,
                     extra={"job_id": job_id},
                 )
-                msg = "The run sandbox failed to start"
+                msg = "The run VM failed to start"
                 raise LaunchError(msg) from e
 
             if job_id in self._cancelled_during_launch:
-                # `terminate` found no sandbox yet while this one was still
+                # `terminate` found no VM yet while this one was still
                 # booting and recorded the tombstone instead. The cancel
-                # still wins, tear down the sandbox this call just created
+                # still wins, tear down the VM this call just created
                 # before anything (the wrapper launch below) starts using it.
                 self._cancelled_during_launch.discard(job_id)
                 try:
-                    await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+                    await vm.destroy(force=True, timeout=STOP_TIMEOUT)
                 except MicrosandboxError:
                     logger.warning(
-                        "failed to destroy run sandbox after a cancel during launch",
+                        "failed to destroy run VM after a cancel during launch",
                         exc_info=True,
                         extra={"job_id": job_id},
                     )
-                msg = "The run was cancelled while its sandbox was starting"
+                msg = "The run was cancelled while its VM was starting"
                 raise LaunchError(msg)
 
         # The VM is booted idle; daemonise the wrapper inside it. A failure
         # here leaves a booted VM with no run, so tear it down before raising,
         # or it would hold a `max_vms` slot until the next boot sweep.
         try:
-            await self._launch_wrapper(sandbox, script, workdir)
+            await self._launch_wrapper(vm, script, workdir)
         except MicrosandboxError as e:
             try:
-                await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+                await vm.destroy(force=True, timeout=STOP_TIMEOUT)
             except MicrosandboxError:
                 logger.warning(
-                    "failed to destroy run sandbox after a failed wrapper launch",
+                    "failed to destroy run VM after a failed wrapper launch",
                     exc_info=True,
                     extra={"job_id": job_id},
                 )
@@ -484,27 +482,27 @@ class MicroVMTransport(ProcessTransport):
                 exc_info=True,
                 extra={"job_id": job_id},
             )
-            msg = "The run sandbox failed to start"
+            msg = "The run VM failed to start"
             raise LaunchError(msg) from e
 
-        await sandbox.detach()
+        await vm.detach()
 
     async def is_alive(
         self,
         job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the sandbox name is this transport's handle
+        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
     ) -> bool:
-        handle = await self._get_or_none(sandbox_name(job_id))
+        handle = await self._get_or_none(vm_name(job_id))
         return handle is not None and handle.status in _LIVE_STATUSES
 
     async def terminate(
         self,
         job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the sandbox name is this transport's handle
+        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
         *,
         force: bool = False,
     ) -> bool:
-        handle = await self._get_or_none(sandbox_name(job_id))
+        handle = await self._get_or_none(vm_name(job_id))
         if handle is None:
             self._cancelled_during_launch.add(job_id)
             return False
@@ -517,13 +515,13 @@ class MicroVMTransport(ProcessTransport):
     async def release(
         self,
         job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the sandbox name is this transport's handle
+        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
     ) -> None:
-        """Destroy the run's sandbox, if any, and drop its shadow scratch.
+        """Destroy the run's VM, if any, and drop its shadow scratch.
 
-        Idempotent, a missing sandbox is not an error. A `MicrosandboxError`
+        Idempotent, a missing VM is not an error. A `MicrosandboxError`
         destroying it is logged and swallowed rather than raised. The next
-        boot's sweep is the net that eventually cleans up a sandbox this
+        boot's sweep is the net that eventually cleans up a VM this
         could not.
 
         Every run reaches this eventually (`status` calls it once a run goes
@@ -533,12 +531,12 @@ class MicroVMTransport(ProcessTransport):
         """
         self._cancelled_during_launch.discard(job_id)
         try:
-            handle = await self._get_or_none(sandbox_name(job_id))
+            handle = await self._get_or_none(vm_name(job_id))
             if handle is not None:
                 await handle.destroy(force=True, timeout=STOP_TIMEOUT)
         except MicrosandboxError:
             logger.warning(
-                "failed to release run sandbox",
+                "failed to release run VM",
                 exc_info=True,
                 extra={"job_id": job_id},
             )

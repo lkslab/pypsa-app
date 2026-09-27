@@ -1,6 +1,6 @@
 """`LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
-`ShellBackend` runs over runner's own runtime here (an unsandboxed
+`ShellBackend` runs over runner's own runtime here (an unconfined
 process, or a microVM when the worker's host has `/dev/kvm`). Its methods are
 async, and the run flow is a synchronous Prefect flow polling in a loop, so
 this hides that async surface behind one private event loop rather than an
@@ -66,7 +66,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
     """Build runner's own config from the app's `RUN_*` and `VM_*` settings.
 
     Pure and side-effect free: builds a plain pydantic model, so it is
-    unit-testable without the sandbox extra installed (`build_backend` is the
+    unit-testable without the microvm extra installed (`build_backend` is the
     one that lazily imports the microVM transport). `cache_dir` is
     runner-wide, so every run, a registered directory's included, shares
     the app-wide between-workflow cache; it resolves from `vm.cache_dir`
@@ -158,7 +158,7 @@ class LocalComputeBackend:
         """Build over runner's own runtime, configured from the app's settings.
 
         `build_backend` picks the transport `resolved_run_runtime` names
-        (an unsandboxed process, or a microVM one when the host offers
+        (an unconfined process, or a microVM one when the host offers
         `/dev/kvm`), so the API process, which only ever constructs the
         adapter, never boot-probes an image, while the worker's own instance
         runs that probe lazily on its first `create` (see `create`).
@@ -170,7 +170,7 @@ class LocalComputeBackend:
 
         A fresh `LocalComputeBackend` is built per flow run in the worker
         (see `from_settings`), so under the microvm runtime this lazy start
-        pays a guest-image boot probe plus a host-wide sandbox sweep on
+        pays a guest-image boot probe plus a host-wide VM sweep on
         every run, not once per worker. That costs a few seconds per run,
         by design rather than an oversight, and no caching across runs is
         planned.

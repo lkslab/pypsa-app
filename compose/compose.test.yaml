@@ -37,7 +37,7 @@ services:
 
   # The run flow's own concurrency cap has to match the api's RUN_VM_SLOTS,
   # which sizes the Prefect limit the flow acquires.
-  # Two run VMs (the sandbox suite's back-to-back runs) at 1 vCPU / 2 GiB
+  # Two run VMs (the microvm suite's back-to-back runs) at 1 vCPU / 2 GiB
   # each, sized for a 4 vCPU / 16 GiB hosted runner.
   prefect-worker:
     environment:

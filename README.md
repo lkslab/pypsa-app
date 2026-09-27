@@ -50,17 +50,17 @@ gets for free: a `slurm-ssh` entry, a Slurm cluster's login node reached over th
 boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose example.
 `compose/backends.yaml` carries a commented `slurm-ssh` example with every field.
 
-By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
+By default the assistant's tool calls run unconfined (`AGENT_EXEC_RUNTIME=unsafe-process` in
 `compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute
-unsandboxed too (`RUN_RUNTIME=unsafe-process`, the same one-line-two-containers shape feeding
-the `api` and `prefect-worker` containers). On a host with `/dev/kvm`, `compose/compose.sandbox.yaml`
+unconfined too (`RUN_RUNTIME=unsafe-process`, the same one-line-two-containers shape feeding
+the `api` and `prefect-worker` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml`
 is an opt-in overlay that switches both to per-call/per-run libkrun microVMs: it gives the `agent`
 and `prefect-worker` containers the KVM device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and
 `RUN_RUNTIME=microvm`, and points every container (`api`, `prefect-worker`, `agent`) at the one
 guest image it needs through one shared `VM_*` env surface (`runner.settings.VmSettings`):
-`VM_IMAGE` (`data/sandbox-images/runner.tar`, the Dockerfile's `runner` stage: pixi, git, CA
+`VM_IMAGE` (`data/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
-`/opt/tools` the assistant's tool-call jobs put ahead of it). `make sandbox-images` builds the one
+`/opt/tools` the assistant's tool-call jobs put ahead of it). `make guest-image` builds the one
 tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the
 `Makefile`); everywhere else the base stack is unchanged. Force it off on a KVM host with
 `KVM_GID= make dev`.

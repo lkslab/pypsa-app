@@ -5,9 +5,9 @@ todo.md
 # Data
 /data/
 
-# Sandbox image tarball built by scripts/build_sandbox_images.sh (already
+# Guest image tarball built by scripts/build_guest_image.sh (already
 # covered by /data/ above; named explicitly since it is a build artefact).
-data/sandbox-images/
+data/guest-image/
 
 # setuptools-scm version
 src/pypsa_app/backend/_version_info.py

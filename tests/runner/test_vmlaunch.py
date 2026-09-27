@@ -99,7 +99,7 @@ async def test_boot_probe_returns_the_input_digest_when_set(
     monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
     monkeypatch.setattr(vmlaunch, "Image", fake_image)
     image = PreparedImage(
-        ref="pypsa-app-runner:loaded",
+        ref="pypsa-app-guest:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafe",
     )
@@ -137,7 +137,7 @@ async def test_boot_probe_destroys_the_probe_even_when_exec_raises(
     monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
     monkeypatch.setattr(vmlaunch, "Image", fake_image)
     image = PreparedImage(
-        ref="pypsa-app-runner:loaded",
+        ref="pypsa-app-guest:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafe",
     )
@@ -161,12 +161,12 @@ async def test_boot_probe_maps_microsandbox_error_on_create_to_vm_image_error(
     monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
     monkeypatch.setattr(vmlaunch, "Image", fake_image)
     image = PreparedImage(
-        ref="pypsa-app-runner:loaded", pull_policy=PullPolicy.NEVER, digest=None
+        ref="pypsa-app-guest:loaded", pull_policy=PullPolicy.NEVER, digest=None
     )
 
     with pytest.raises(
         VmImageError,
-        match=r"^guest image pypsa-app-runner:loaded could not be booted: MicrosandboxError$",
+        match=r"^guest image pypsa-app-guest:loaded could not be booted: MicrosandboxError$",
     ):
         await vmlaunch.boot_probe(image, rootfs_mib=4096)
 
@@ -194,12 +194,12 @@ async def test_prepare_guest_resolves_then_boot_probes(
 
     result = await vmlaunch.prepare_guest(
         "ghcr.io/example/runner:latest",
-        loaded_tag="pypsa-app-runner:loaded",
+        loaded_tag="pypsa-app-guest:loaded",
         rootfs_mib=4096,
     )
 
     assert result == PreparedImage(
-        ref="pypsa-app-runner:loaded",
+        ref="pypsa-app-guest:loaded",
         pull_policy=PullPolicy.IF_MISSING,
         digest="sha256:cafe",
     )
@@ -224,7 +224,7 @@ async def test_prepare_guest_propagates_a_vm_image_error_from_the_probe(
 
     with pytest.raises(VmImageError, match="could not be booted"):
         await vmlaunch.prepare_guest(
-            "/some/tarball.tar", loaded_tag="pypsa-app-runner:loaded", rootfs_mib=4096
+            "/some/tarball.tar", loaded_tag="pypsa-app-guest:loaded", rootfs_mib=4096
         )
 
 

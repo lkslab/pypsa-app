@@ -5,7 +5,7 @@ EVAL_MODEL (see its docstring). Each family case drives one turn through the
 app's real HTTP surface -- POST /sessions, POST /sessions/{id}/messages, then
 the SSE stream at GET /sessions/{id}/events -- the same path a browser takes,
 in process (`app_factory`, local mode). A model that reaches for
-`create_figure` runs its own script through the real sandbox and the real
+`create_figure` runs its own script through the real VM and the real
 `/project-figures` back channel's `validate_figure` call, so a pass here
 means the whole authoring loop works against that provider, not just the
 plumbing.

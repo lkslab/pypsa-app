@@ -14,8 +14,8 @@ CI job is where these run for real. No import in this module touches
 `runner.config` are SDK-free, and `runner.transports.microvm`
 (which is not) is only ever reached once `build_backend` is actually called
 inside a running, already-gated test, so this file collects fine even
-without the `sandbox` extra installed, exactly like
-`tests/test_agent_sandbox_executor.py`.
+without the `microvm` extra installed, exactly like
+`tests/test_agent_vm_executor.py`.
 
 Every job here runs a fake `pixi` (`write_fake_pixi`) placed inside the
 workdir itself, at `<workdir>/pixi`. The guest only ever sees the paths
@@ -52,7 +52,7 @@ from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.settings import VmSettings
 from tests.helpers.git import git
-from tests.helpers.sandbox_env import NO_NESTED_EGRESS
+from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
@@ -259,7 +259,7 @@ async def test_create_reaches_running_then_exited_with_owned_output(
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         names = {h.name for h in page.sandboxes}
-        assert microvm.sandbox_name(JOB_ID) not in names
+        assert microvm.vm_name(JOB_ID) not in names
     finally:
         await backend.stop()
 
@@ -318,7 +318,7 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
         from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-        assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+        assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
         # job-1 needed a long sleep to still be running when cancelled; job-2
         # is expected to complete, so overwrite the wrapper's pixi (same path,
@@ -359,7 +359,7 @@ async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
         from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-        assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+        assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
         write_fake_pixi(workdir, sleep=0.0)
         _status, created = await backend.create(
@@ -408,7 +408,7 @@ async def test_cancel_during_boot_still_wins_the_race(
         from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-        assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+        assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
         with contextlib.suppress(JobNotFoundError):
             status = await backend.status(JOB_ID, str(workdir))
@@ -448,7 +448,7 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
         from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-        assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+        assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
     finally:
         await backend.stop()
 
@@ -505,7 +505,7 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
         from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-        assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+        assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
     finally:
         await backend2.stop()
 
@@ -753,7 +753,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             from runner.transports import microvm
 
             page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
-            assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
+            assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
         finally:
             await backend3.stop()
     finally:

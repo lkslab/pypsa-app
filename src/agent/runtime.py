@@ -1,9 +1,9 @@
 """The tool-call execution runtime seam.
 
 `build_runtime` reads `AgentSettings.exec_runtime` and returns the matching
-`ExecRuntime`: `unsafe-process` wraps the existing unsandboxed `LocalExecutor`,
-`disabled` refuses every call, and `microvm` lazily imports `agent.sandbox` so
-importing this module never requires the `sandbox` extra. The `microvm`
+`ExecRuntime`: `unsafe-process` wraps the existing unconfined `LocalExecutor`,
+`disabled` refuses every call, and `microvm` lazily imports `agent.vm` so
+importing this module never requires the `microvm` extra. The `microvm`
 runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
 settings shared with the run transport.
 """
@@ -84,7 +84,7 @@ class DisabledExecutor:
 
 
 class ProcessRuntime:
-    """`unsafe-process`: the existing unsandboxed host executor, unchanged."""
+    """`unsafe-process`: the existing unconfined host executor, unchanged."""
 
     name: Runtime = "unsafe-process"
     exec_allowed = True
@@ -130,14 +130,14 @@ def build_runtime(settings: "AgentSettings", vm: "VmSettings") -> ExecRuntime:
     if settings.exec_runtime == "disabled":
         return DisabledRuntime()
     try:
-        # Lazy: the sandbox extra is optional.
-        from agent import sandbox  # noqa: PLC0415
+        # Lazy: the microvm extra is optional.
+        from agent import vm as vm_module  # noqa: PLC0415
     except ModuleNotFoundError as e:
         # Only the missing extra is a deployment fact worth translating; a
-        # renamed SDK symbol or a broken import inside agent.sandbox is a bug
-        # and surfaces as itself.
+        # renamed SDK symbol or a broken import inside agent.vm is a bug and
+        # surfaces as itself.
         if e.name != "microsandbox":
             raise
-        msg = "microsandbox is not installed, install the sandbox extra"
+        msg = "microsandbox is not installed, install the microvm extra"
         raise RuntimeUnavailableError(msg) from e
-    return sandbox.MicroVMRuntime(settings, vm)
+    return vm_module.MicroVMRuntime(settings, vm)

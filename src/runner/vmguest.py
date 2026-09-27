@@ -1,12 +1,12 @@
 """The guest env dicts, per-mount constructors, and quota and git-dir
 constants that make up the microVM guest environment shared by the run
-transport and the agent sandbox.
+transport and the agent's VM runtime.
 
-Both `runner.transports.microvm` and `agent.sandbox` import from here
+Both `runner.transports.microvm` and `agent.vm` import from here
 and compose their own mount tables out of these constructors, since which
 paths get mounted, and under what guest path, is caller-specific. `microsandbox`
 is imported eagerly here, as in `transports/microvm.py`, because both of this
-module's importers already depend on the `sandbox` extra, unlike `vmimage.py`,
+module's importers already depend on the `microvm` extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
 install. `Sandbox.create` itself, and the boot probe built on it, live in
 `vmlaunch.py`, the one module that calls it.
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 GUEST_HOME = "/home/appuser"
 
-# Where the guest image's baked pixi env (Dockerfile's `runner` stage) puts
+# Where the guest image's baked pixi env (Dockerfile's `guest` stage) puts
 # its `bin` dir. Only `tool_env` ever puts this on PATH; `guest_env` (the
 # dry-run and run job classes) never does, so a project's own pixi.lock
 # resolution never sees it.
@@ -57,7 +57,7 @@ def guest_env(pixi_cache_dir: str) -> dict[str, str]:
 
 
 def tool_env() -> dict[str, str]:
-    """The assistant's tool-call sandbox's whole guest environment. Nothing
+    """The assistant's tool-call VM's whole guest environment. Nothing
     is inherited from the agent process. `TOOLS_BIN` is prepended ahead of
     the base guest PATH, so a tool-class job resolves the baked pixi env's
     Python and libraries; no other job class ever uses this."""

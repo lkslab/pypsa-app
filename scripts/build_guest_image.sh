@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Builds the one microVM guest image (Dockerfile's `runner` stage, which now
+# Builds the one microVM guest image (Dockerfile's `guest` stage, which
 # carries both the workflow pixi toolchain and the assistant's baked tool
 # stack under /opt/tools) and saves it as a Docker-loadable tarball at
-# data/sandbox-images/runner.tar. The agent's tool-call executor, its dry-run
+# data/guest-image/guest.tar. The agent's tool-call executor, its dry-run
 # job class, and runner's run VMs all boot it.
 #
-#   build_sandbox_images.sh [--check]
+#   build_guest_image.sh [--check]
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 dockerfile="$repo_root/Dockerfile"
-out_dir="$repo_root/data/sandbox-images"
-target=runner
+out_dir="$repo_root/data/guest-image"
+target=guest
 
 check=0
 for arg in "$@"; do

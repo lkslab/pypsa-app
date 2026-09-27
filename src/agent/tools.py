@@ -4,7 +4,7 @@ Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
 unless the turn carries both an exec config and a project. clone_workflow and
 list_workflow_configs are the exceptions, since they only call the app's own
-back channel, not unsandboxed exec, so they are hidden only for lack of a
+back channel, not unconfined exec, so they are hidden only for lack of a
 project.
 """
 

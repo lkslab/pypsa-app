@@ -299,7 +299,7 @@ Background flows, their serving layer, and dispatch helpers.
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `admission.py`: Sandbox admission: bounded, in-process global and per-user concurrency caps.
+- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
 - `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
@@ -323,7 +323,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
-- `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
@@ -333,6 +332,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`/`interview.TITLE`) or `"project"` (`project_title_agent`/`interview.PROJECT_TITLE`).
 - `tools.py`: The assistant agent and its tools.
+- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 ## src/runner
 
@@ -346,11 +346,11 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
-- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call sandbox, its snakemake dry-run, and a real workflow run).
+- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent sandbox.
+- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 

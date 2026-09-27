@@ -27,9 +27,9 @@ class RunnerConfig(BaseModel):
     local_runtime: Runtime = Field(
         default="disabled",
         description=(
-            "The sandbox a run executes under: 'disabled' refuses to launch "
-            "runs at all, 'unsafe-process' runs them unsandboxed on this "
-            "machine, 'microvm' runs them in an ephemeral microVM."
+            "The confinement a run executes under: 'disabled' refuses to "
+            "launch runs at all, 'unsafe-process' runs them unconfined on "
+            "this machine, 'microvm' runs them in an ephemeral microVM."
         ),
     )
     pixi_path: str = Field(default="pixi", description="Path to the `pixi` binary.")

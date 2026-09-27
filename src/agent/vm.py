@@ -1,8 +1,8 @@
 """The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 The only module in the agent service allowed to import `microsandbox` (the
-`sandbox` extra). One ephemeral libkrun microVM per call, booting the one
-guest image (`VM_IMAGE`, the Dockerfile's `runner` stage) in one of two job
+`microvm` extra). One ephemeral libkrun microVM per call, booting the one
+guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of two job
 classes. `tool` (every tool call but the snakemake dry-run) has no network and
 runs with `runner.vmguest.tool_env`, which puts the image's baked `/opt/tools`
 pixi env ahead of the base guest PATH; `dryrun` (the snakemake dry-run) has
@@ -19,7 +19,7 @@ leaving the non-root guest unable to write into its own shadow.) `<workdir>/.git
 is bind-mounted read-only: the api process runs git in that same checkout
 later, so the guest must never be able to plant hooks or config there. The
 guest uid mirrors the host process, and admission is capped globally and per
-user through `agent.admission.SandboxAdmission`.
+user through `agent.admission.VmAdmission`.
 """
 
 import asyncio
@@ -45,13 +45,13 @@ from microsandbox import (
     Sandbox,
 )
 
-from agent.admission import SandboxAdmission
+from agent.admission import VmAdmission
 from agent.executor import (
     _DRAIN_TIMEOUT,  # the same deadline-vs-drain bound LocalExecutor.stream uses
     STREAM_LINE_CAP,
     ExecResult,
     JobClass,
-    SandboxStartError,
+    VmStartError,
     decode_capped,
     workdir_lock,
 )
@@ -71,7 +71,7 @@ from runner.vmguest import (
 from runner.vmhost import VmHostError, check_vm_host
 from runner.vmimage import PreparedImage, VmImageError
 from runner.vmlaunch import (
-    RUNNER_LOADED_TAG,
+    GUEST_LOADED_TAG,
     VmConfigError,
     VmSpec,
     create_vm,
@@ -87,13 +87,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _pixi_cache_dir(vm: "VmSettings") -> str:
+def _dryrun_pixi_cache_dir(vm: "VmSettings") -> str:
     """`vm.pixi_cache_dir`, required by both the dry-run env and its mount
     table.
 
     `MicroVMRuntime.start()` enforces this whenever `exec_runtime ==
     "microvm"`, the only runtime that ever builds either, so the raise below
-    never actually fires; it is a `SandboxStartError` rather than
+    never actually fires; it is a `VmStartError` rather than
     `RuntimeUnavailableError` (a bare `RuntimeError`) so a call that somehow
     reaches it anyway still fails the one call through `_run_exec`'s `except
     ExecutorError`, not the whole turn.
@@ -102,17 +102,17 @@ def _pixi_cache_dir(vm: "VmSettings") -> str:
         return require_pixi_cache_dir(vm.pixi_cache_dir)
     except VmConfigError as e:  # pragma: no cover - start() enforces this
         msg = "VM_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
-        raise SandboxStartError(msg) from e
+        raise VmStartError(msg) from e
 
 
 def dryrun_env(vm: "VmSettings") -> dict[str, str]:
-    """The dry-run sandbox's whole guest environment.
+    """The dry-run VM's whole guest environment.
 
     Nothing is inherited from the agent process. Unlike `tool_env`, this
     depends on `vm.pixi_cache_dir`, so it is built per call rather than held
     as a module constant.
     """
-    return guest_env(_pixi_cache_dir(vm))
+    return guest_env(_dryrun_pixi_cache_dir(vm))
 
 
 def tool_volumes(
@@ -121,7 +121,7 @@ def tool_volumes(
     workdir_quota_mib: int,
     readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
-    """The tool-call sandbox's mount table for one call, creating the scratch
+    """The tool-call VM's mount table for one call, creating the scratch
     dirs it binds.
 
     The workdir is mounted at its real path. `.pypsa-app` is shadowed by an
@@ -158,7 +158,7 @@ def dryrun_volumes(
     vm: "VmSettings",
     readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
-    """The dry-run sandbox's mount table, `tool_volumes` plus the shared pixi
+    """The dry-run VM's mount table, `tool_volumes` plus the shared pixi
     cache (and, when set, the shared download and output caches).
 
     The output cache (`output_cache_path(vm.cache_dir)`) is bound read-only
@@ -171,7 +171,7 @@ def dryrun_volumes(
     the bind entirely, the same as an unset download cache.
     """
     volumes = tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
-    pixi_cache_dir = _pixi_cache_dir(vm)
+    pixi_cache_dir = _dryrun_pixi_cache_dir(vm)
     volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
     if vm.download_cache_dir is not None:
         volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
@@ -210,10 +210,10 @@ class MicroVMRuntime:
         self.settings = settings
         self.vm = vm
         self.image: PreparedImage | None = None
-        self.admission = SandboxAdmission(
-            settings.sandbox_max_vms,
-            settings.sandbox_max_vms_per_user,
-            settings.sandbox_admission_wait,
+        self.admission = VmAdmission(
+            settings.vm_max_vms,
+            settings.vm_max_vms_per_user,
+            settings.vm_admission_wait,
         )
 
     @property
@@ -262,7 +262,7 @@ class MicroVMRuntime:
         try:
             self.image = await prepare_guest(
                 self.vm.image,
-                loaded_tag=RUNNER_LOADED_TAG,
+                loaded_tag=GUEST_LOADED_TAG,
                 rootfs_mib=self.vm.dryrun_rootfs_mib,
                 cpus=self.vm.dryrun_cpus,
                 memory_mib=self.vm.dryrun_memory_mib,
@@ -271,7 +271,7 @@ class MicroVMRuntime:
             raise RuntimeUnavailableError(str(e)) from e
 
     async def stop(self) -> None:
-        # Every sandbox is ephemeral and self-destroys at the end of the call
+        # Every VM is ephemeral and self-destroys at the end of the call
         # that created it (MicroVMExecutor.run's finally); nothing to release.
         return
 
@@ -415,16 +415,14 @@ async def _stream_events(
         yield bytes(stdout_carry).decode(errors="replace")
 
 
-async def _kill_after_truncation(
-    handle: ExecHandle, sandbox_name: str, reason: str
-) -> None:
+async def _kill_after_truncation(handle: ExecHandle, vm_name: str, reason: str) -> None:
     """Best-effort kill after a truncation, backlog cap or oversized single
     line alike; the one call the pump's backlog-cap branch and
     `_stream_locked`'s fallback share."""
     try:
         await handle.kill()
     except MicrosandboxError:
-        logger.warning(reason, exc_info=True, extra={"sandbox": sandbox_name})
+        logger.warning(reason, exc_info=True, extra={"vm": vm_name})
 
 
 async def _pump_events(
@@ -432,7 +430,7 @@ async def _pump_events(
     queue: asyncio.Queue[str | None],
     outcome: _StreamOutcome,
     handle: ExecHandle,
-    sandbox_name: str,
+    vm_name: str,
 ) -> None:
     """Drive `_stream_events` into `queue`, `None` marking the stream's end.
 
@@ -449,7 +447,7 @@ async def _pump_events(
     the pump stops, the same outcome as a genuinely oversized single line
     inside `_stream_events`.
 
-    A live sandboxed exec's own timeout (same value as the caller's
+    A live VM exec's own timeout (same value as the caller's
     deadline) can raise `ExecTimeoutError` out of the event iteration; that's
     as authoritative a "still running" signal as this stream gets, so it sets
     `outcome.timed_out` directly rather than leaving it to the consumer to
@@ -468,9 +466,8 @@ async def _pump_events(
                 outcome.killed = True
                 await _kill_after_truncation(
                     handle,
-                    sandbox_name,
-                    "failed to kill sandbox exec after exceeding the stream "
-                    "backlog cap",
+                    vm_name,
+                    "failed to kill VM exec after exceeding the stream backlog cap",
                 )
                 break
     except ExecTimeoutError:
@@ -493,7 +490,7 @@ async def _drain_events_after_deadline(
     queue: asyncio.Queue[str | None],
     handle: ExecHandle,
     outcome: _StreamOutcome,
-    sandbox_name: str,
+    vm_name: str,
 ) -> AsyncIterator[str]:
     """Once the deadline has passed, decide whether the exec is genuinely
     still running from `outcome.exited` - set by `_stream_events` the instant
@@ -524,9 +521,9 @@ async def _drain_events_after_deadline(
             await handle.kill()
         except MicrosandboxError:
             logger.warning(
-                "failed to kill timed-out sandbox exec",
+                "failed to kill timed-out VM exec",
                 exc_info=True,
-                extra={"sandbox": sandbox_name},
+                extra={"vm": vm_name},
             )
 
     for _ in range(queue.qsize()):
@@ -562,14 +559,14 @@ async def _stream_events_bounded(
     handle: ExecHandle,
     outcome: _StreamOutcome,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-    sandbox_name: str,
+    vm_name: str,
 ) -> AsyncIterator[str]:
     """Consume the pump's queue, bounded by a fixed deadline applied to each
     read separately instead of one `asyncio.timeout` spanning every yield.
 
     The latter arms a timer against whatever task is currently driving the
     generator, so a slow consumer working between yields would get cancelled
-    instead of the sandboxed process (`LocalExecutor.stream` has the same
+    instead of the VM's process (`LocalExecutor.stream` has the same
     fix, readline-by-readline). Time spent between yields still counts
     against the deadline. `timeout` bounds the exec's wall clock: at expiry
     it is killed immediately and `timed_out` is true iff it had not already
@@ -585,7 +582,7 @@ async def _stream_events_bounded(
         remaining = deadline - loop.time()
         if remaining <= 0:
             async for line in _drain_events_after_deadline(
-                queue, handle, outcome, sandbox_name
+                queue, handle, outcome, vm_name
             ):
                 yield line
             return
@@ -593,7 +590,7 @@ async def _stream_events_bounded(
             item = await asyncio.wait_for(queue.get(), timeout=remaining)
         except TimeoutError:
             async for line in _drain_events_after_deadline(
-                queue, handle, outcome, sandbox_name
+                queue, handle, outcome, vm_name
             ):
                 yield line
             return
@@ -606,14 +603,14 @@ async def _stream_events_bounded(
 
 async def _cancel_pump(pump: asyncio.Task[None]) -> None:
     """Cancel and await the event pump task, in the caller's cleanup path
-    alongside the sandbox destroy it precedes.
+    alongside the VM destroy it precedes.
 
     Belt-and-braces, not a guard against some exception reaching here:
     `_pump_events` catches every exception it can raise internally (recording
     a transport failure on `outcome.pump_error` for the consumer to re-raise,
     rather than letting it end the task), so `CancelledError` is the only
     thing `await pump` can still raise. Swallowing it is what lets
-    `sandbox.destroy` and the shadow rmtree that follow in the same
+    `guest.destroy` and the shadow rmtree that follow in the same
     `finally` still run - the pump's queue is unbounded and every put is
     `put_nowait`, so this cancellation always completes promptly rather than
     hanging behind a blocked `put`.
@@ -623,19 +620,19 @@ async def _cancel_pump(pump: asyncio.Task[None]) -> None:
         await pump
 
 
-async def _create_sandbox(
-    sandbox_name: str,
+async def _create_vm(
+    vm_name: str,
     spec: VmSpec,
     cwd: Path,
     volumes: dict[str, MountConfig],
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
 ) -> Sandbox:
     """`create_vm` for one call, translating a boot failure to
-    `SandboxStartError`; the one call `_run_locked` and `_stream_locked`
+    `VmStartError`; the one call `_run_locked` and `_stream_locked`
     share."""
     try:
         return await create_vm(
-            sandbox_name,
+            vm_name,
             spec,
             workdir=str(cwd),
             volumes=volumes,
@@ -643,11 +640,9 @@ async def _create_sandbox(
             max_duration=timeout + 30,
         )
     except MicrosandboxError:
-        logger.warning(
-            "sandbox failed to start", exc_info=True, extra={"sandbox": sandbox_name}
-        )
-        msg = "The sandbox failed to start"
-        raise SandboxStartError(msg) from None
+        logger.warning("VM failed to start", exc_info=True, extra={"vm": vm_name})
+        msg = "The VM failed to start"
+        raise VmStartError(msg) from None
 
 
 class MicroVMExecutor:
@@ -678,7 +673,7 @@ class MicroVMExecutor:
                 argv, resolved_cwd, timeout, output_cap, job, readonly_paths
             )
 
-    def _sandbox_spec(self, job: JobClass) -> "VmSpec":
+    def _vm_spec(self, job: JobClass) -> "VmSpec":
         """The per-job-class inputs to `create_vm`. Both job classes boot the
         same `runtime.image`; only sizing, network and env vary. Everything
         else (admission, workdir lock, ephemeral, max_duration, exec_stream,
@@ -690,7 +685,7 @@ class MicroVMExecutor:
             # start() always populates this before an executor is ever handed
             # out.
             msg = "The guest image is not available"
-            raise SandboxStartError(msg)
+            raise VmStartError(msg)
         if job == "dryrun":
             return VmSpec(
                 image=image,
@@ -720,9 +715,9 @@ class MicroVMExecutor:
     ) -> ExecResult:
         runtime = self._runtime
         vm = runtime.vm
-        spec = self._sandbox_spec(job)
-        sandbox_name = f"{job}-{uuid4().hex[:12]}"
-        sandbox: Sandbox | None = None
+        spec = self._vm_spec(job)
+        vm_name = f"{job}-{uuid4().hex[:12]}"
+        guest: Sandbox | None = None
         handle: ExecHandle | None = None
         shadow_root: Path | None = None
         stdout_buf = bytearray()
@@ -737,25 +732,25 @@ class MicroVMExecutor:
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
-            sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
+            guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
 
             try:
-                handle = await sandbox.exec_stream(
+                handle = await guest.exec_stream(
                     argv[0], argv[1:], cwd=str(cwd), timeout=timeout
                 )
             except MicrosandboxError as e:
-                # The sandbox itself booted; only the exec inside it failed to
+                # The VM itself booted; only the exec inside it failed to
                 # start, the same shape as LocalExecutor's missing-binary
                 # OSError branch, so it comes back as a result, not a raise.
                 logger.warning(
-                    "sandbox exec failed to start",
+                    "VM exec failed to start",
                     exc_info=True,
-                    extra={"sandbox": sandbox_name},
+                    extra={"vm": vm_name},
                 )
                 return ExecResult(
                     stdout="",
                     stderr=(
-                        "The command could not be started in the sandbox: "
+                        "The command could not be started in the VM: "
                         f"{type(e).__name__}"
                     ),
                     exit_code=-1,
@@ -775,28 +770,28 @@ class MicroVMExecutor:
                     await handle.kill()
                 except MicrosandboxError:
                     logger.warning(
-                        "failed to kill timed-out sandbox exec",
+                        "failed to kill timed-out VM exec",
                         exc_info=True,
-                        extra={"sandbox": sandbox_name},
+                        extra={"vm": vm_name},
                     )
         finally:
-            if sandbox is not None:
+            if guest is not None:
                 try:
-                    await sandbox.destroy(force=True)
+                    await guest.destroy(force=True)
                 except MicrosandboxError:
                     logger.warning(
-                        "failed to destroy sandbox",
+                        "failed to destroy VM",
                         exc_info=True,
-                        extra={"sandbox": sandbox_name},
+                        extra={"vm": vm_name},
                     )
             if shadow_root is not None:
                 try:
                     shutil.rmtree(shadow_root)
                 except OSError:
                     logger.warning(
-                        "failed to remove sandbox shadow scratch",
+                        "failed to remove VM shadow scratch",
                         exc_info=True,
-                        extra={"sandbox": sandbox_name},
+                        extra={"vm": vm_name},
                     )
 
         stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
@@ -830,7 +825,7 @@ class MicroVMExecutor:
                 argv, resolved_cwd, timeout, output_cap, job, readonly_paths
             )
             # `async for` alone never closes an early-abandoned generator;
-            # aclosing forces _stream_locked's own finally (sandbox.destroy)
+            # aclosing forces _stream_locked's own finally (guest.destroy)
             # to run the moment this generator is closed too.
             async with contextlib.aclosing(gen):
                 async for item in gen:
@@ -847,15 +842,15 @@ class MicroVMExecutor:
     ) -> AsyncGenerator[str | ExecResult]:
         runtime = self._runtime
         vm = runtime.vm
-        spec = self._sandbox_spec(job)
-        sandbox_name = f"{job}-{uuid4().hex[:12]}"
-        sandbox: Sandbox | None = None
+        spec = self._vm_spec(job)
+        vm_name = f"{job}-{uuid4().hex[:12]}"
+        guest: Sandbox | None = None
         shadow_root: Path | None = None
         pump: asyncio.Task[None] | None = None
         stderr_buf = bytearray()
         outcome = _StreamOutcome()
         # Set on an exec-start failure instead of yielded immediately, so the
-        # `finally` below destroys the sandbox before the consumer sees any
+        # `finally` below destroys the VM before the consumer sees any
         # result, matching the normal path's own final yield.
         start_failure: ExecResult | None = None
 
@@ -866,25 +861,25 @@ class MicroVMExecutor:
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
-            sandbox = await _create_sandbox(sandbox_name, spec, cwd, volumes, timeout)
+            guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
 
             try:
-                handle = await sandbox.exec_stream(
+                handle = await guest.exec_stream(
                     argv[0], argv[1:], cwd=str(cwd), timeout=timeout
                 )
             except MicrosandboxError as e:
-                # The sandbox itself booted; only the exec inside it failed to
+                # The VM itself booted; only the exec inside it failed to
                 # start, the same shape as LocalExecutor's missing-binary
                 # OSError branch, so it comes back as a result, not a raise.
                 logger.warning(
-                    "sandbox exec failed to start",
+                    "VM exec failed to start",
                     exc_info=True,
-                    extra={"sandbox": sandbox_name},
+                    extra={"vm": vm_name},
                 )
                 start_failure = ExecResult(
                     stdout="",
                     stderr=(
-                        "The command could not be started in the sandbox: "
+                        "The command could not be started in the VM: "
                         f"{type(e).__name__}"
                     ),
                     exit_code=-1,
@@ -895,10 +890,10 @@ class MicroVMExecutor:
                 events = _stream_events(handle, output_cap, stderr_buf, outcome)
                 queue: asyncio.Queue[str | None] = asyncio.Queue()
                 pump = asyncio.create_task(
-                    _pump_events(events, queue, outcome, handle, sandbox_name)
+                    _pump_events(events, queue, outcome, handle, vm_name)
                 )
                 async for line in _stream_events_bounded(
-                    queue, handle, outcome, timeout, sandbox_name
+                    queue, handle, outcome, timeout, vm_name
                 ):
                     yield line
 
@@ -910,29 +905,29 @@ class MicroVMExecutor:
                 if outcome.truncated and not outcome.killed:
                     await _kill_after_truncation(
                         handle,
-                        sandbox_name,
-                        "failed to kill sandbox exec after an oversized output line",
+                        vm_name,
+                        "failed to kill VM exec after an oversized output line",
                     )
         finally:
             if pump is not None:
                 await _cancel_pump(pump)
-            if sandbox is not None:
+            if guest is not None:
                 try:
-                    await sandbox.destroy(force=True)
+                    await guest.destroy(force=True)
                 except MicrosandboxError:
                     logger.warning(
-                        "failed to destroy sandbox",
+                        "failed to destroy VM",
                         exc_info=True,
-                        extra={"sandbox": sandbox_name},
+                        extra={"vm": vm_name},
                     )
             if shadow_root is not None:
                 try:
                     shutil.rmtree(shadow_root)
                 except OSError:
                     logger.warning(
-                        "failed to remove sandbox shadow scratch",
+                        "failed to remove VM shadow scratch",
                         exc_info=True,
-                        extra={"sandbox": sandbox_name},
+                        extra={"vm": vm_name},
                     )
 
         if start_failure is not None:

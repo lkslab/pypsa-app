@@ -2,7 +2,7 @@
 project route (`api/routes/projects.py`) and here alike.
 
 `generate.py` is stored verbatim and never executed in this process -- the
-sandbox script runner (a later task) is what runs it.
+VM script runner (a later task) is what runs it.
 """
 
 from typing import Annotated

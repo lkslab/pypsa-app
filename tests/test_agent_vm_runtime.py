@@ -1,13 +1,13 @@
 """Unit tests for MicroVMRuntime.start()/health(), the SDK monkeypatched.
 
-No KVM and no real microVM boot: every microsandbox symbol `agent.sandbox`
+No KVM and no real microVM boot: every microsandbox symbol `agent.vm`
 calls (via `runner.vmlaunch`, the one module `create_vm`'s `Sandbox.create`
 and `boot_probe` live in) is replaced with an in-process fake, and the shared
 host/image helpers (`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
 Their own behaviour is covered by tests/runner/test_vmhost.py and
-test_vmimage.py. Still skipped entirely (via importorskip) when the `sandbox`
-extra isn't installed, since `agent.sandbox` imports microsandbox at module
+test_vmimage.py. Still skipped entirely (via importorskip) when the `microvm`
+extra isn't installed, since `agent.vm` imports microsandbox at module
 level.
 """
 
@@ -22,10 +22,10 @@ pytest.importorskip("microsandbox")
 
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
-import agent.sandbox as sandbox_module
+import agent.vm as vm_module
 from agent.runtime import RuntimeUnavailableError
-from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
+from agent.vm import MicroVMRuntime
 from runner import vmlaunch
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
@@ -41,7 +41,7 @@ _DEFAULT_PREPARED = PreparedImage(
 )
 
 
-class _FakeProbeSandbox:
+class _FakeProbeVm:
     def __init__(self, *, fail_exec: bool = False) -> None:
         self.fail_exec = fail_exec
         self.destroyed = False
@@ -60,16 +60,16 @@ class _FakeProbeSandbox:
         self.destroyed = True
 
 
-class _FakeSandbox:
+class _FakeVmSdk:
     """Stand-in for `microsandbox.Sandbox`, recording every `create` call."""
 
     def __init__(self, *, fail_exec: bool = False) -> None:
         self.create_calls: list[dict[str, Any]] = []
         self.fail_exec = fail_exec
 
-    async def create(self, name: str, **kwargs: Any) -> _FakeProbeSandbox:
+    async def create(self, name: str, **kwargs: Any) -> _FakeProbeVm:
         self.create_calls.append({"name": name, **kwargs})
-        return _FakeProbeSandbox(fail_exec=self.fail_exec)
+        return _FakeProbeVm(fail_exec=self.fail_exec)
 
 
 class _FakeImage:
@@ -107,17 +107,17 @@ def _patch_healthy_start(
     *,
     fail_exec: bool = False,
     prepared: PreparedImage = _DEFAULT_PREPARED,
-) -> _FakeSandbox:
+) -> _FakeVmSdk:
     """Patch `check_vm_host`, `prepare_image` and the SDK so `start()` reaches
     (and, unless `fail_exec`, passes) the one boot probe."""
-    fake_sandbox = _FakeSandbox(fail_exec=fail_exec)
+    fake_sandbox = _FakeVmSdk(fail_exec=fail_exec)
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         del setting, loaded_tag
         return prepared
 
     fake_image = _FakeImage()
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
     monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
     monkeypatch.setattr(vmlaunch, "Image", fake_image)
@@ -131,7 +131,7 @@ async def test_start_raises_kvm_message_when_check_vm_host_reports_it(
         msg = "KVM device /dev/kvm is missing or not accessible"
         raise VmHostError(msg)
 
-    monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
+    monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
     runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(RuntimeUnavailableError, match="KVM device /dev/kvm"):
@@ -145,7 +145,7 @@ async def test_start_raises_kernel_message_when_check_vm_host_reports_it(
         msg = "kernel 5.4 is older than 5.6"
         raise VmHostError(msg)
 
-    monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
+    monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
     runtime = MicroVMRuntime(_settings(), _vm())
 
     with pytest.raises(
@@ -162,7 +162,7 @@ async def test_start_raises_when_prepare_image_fails(
         msg = f"guest image {setting} could not be loaded: MicrosandboxError"
         raise VmImageError(msg)
 
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
     runtime = MicroVMRuntime(_settings(), _vm())
 
@@ -180,7 +180,7 @@ async def test_start_raises_when_prepare_image_fails(
 async def test_start_raises_when_image_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_settings(), _vm(image=None))
 
     with pytest.raises(RuntimeUnavailableError, match="VM_IMAGE is required"):
@@ -190,7 +190,7 @@ async def test_start_raises_when_image_missing(
 async def test_start_raises_when_pixi_cache_dir_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_settings(), _vm(pixi_cache_dir=None))
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
@@ -203,7 +203,7 @@ async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
     """A missing pixi cache dir is reported even when the image is also
     missing, so the operator sees the cache dir problem without first fixing
     the image setting and re-running to discover the next one."""
-    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_settings(), _vm(image=None, pixi_cache_dir=None))
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
@@ -302,7 +302,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     The tarball-vs-registry decision itself is exercised in
     tests/runner/test_vmimage.py, not here."""
     prepared = PreparedImage(
-        ref="pypsa-app-runner:loaded",
+        ref="pypsa-app-guest:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafef00d",
     )
@@ -311,7 +311,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 
     await runtime.start()
 
-    assert runtime.image_ref == "pypsa-app-runner:loaded"
+    assert runtime.image_ref == "pypsa-app-guest:loaded"
     assert runtime.pull_policy == PullPolicy.NEVER
     assert runtime.image_digest == "sha256:cafef00d"
     assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER
@@ -326,7 +326,7 @@ def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
 
     workdir = volumes[str(cwd)]
     assert workdir.bind == str(cwd)
@@ -354,7 +354,7 @@ def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
 
     git = volumes[str(cwd / ".git")]
     assert git.bind == str(shadow_root / "git")
@@ -369,7 +369,7 @@ def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
 
     assert volumes
     for mount in volumes.values():
@@ -386,7 +386,7 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     record_a = tmp_path / "networks" / "a"
     record_b = tmp_path / "networks" / "b"
 
-    volumes = sandbox_module.tool_volumes(
+    volumes = vm_module.tool_volumes(
         cwd, shadow_root, workdir_quota_mib=512, readonly_paths=[record_a, record_b]
     )
 
@@ -407,7 +407,7 @@ def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
     shadow_root.mkdir()
     vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
+    volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
     pixi_mount = volumes[str(tmp_path / "pixi-cache")]
     assert pixi_mount.bind == str(tmp_path / "pixi-cache")
@@ -427,7 +427,7 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) ->
         download_cache_dir=str(tmp_path / "downloads"),
     )
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
+    volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
     download_mount = volumes["/home/appuser/.cache"]
     assert download_mount.bind == str(tmp_path / "downloads")
@@ -446,7 +446,7 @@ def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
     cache_dir = tmp_path / "cache"
     vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"), cache_dir=str(cache_dir))
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
+    volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
     output_cache = Path(output_cache_path(str(cache_dir)))
     output_mount = volumes[str(output_cache)]
@@ -472,7 +472,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
         cache_dir=str(tmp_path / "cache"),
     )
 
-    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, vm)
+    volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
     assert volumes
     for mount in volumes.values():
@@ -482,7 +482,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
     vm = _vm(pixi_cache_dir="/cache/pixi")
 
-    env = sandbox_module.dryrun_env(vm)
+    env = vm_module.dryrun_env(vm)
 
     assert env == {
         "HOME": "/home/appuser",
@@ -527,7 +527,7 @@ class _FakeExecHandle:
         self.kill_calls += 1
 
 
-class _FakeRunSandbox:
+class _FakeRunVm:
     """Stand-in for the object `Sandbox.create(...)` returns to the executor."""
 
     def __init__(self) -> None:
@@ -547,16 +547,16 @@ class _FakeRunSandbox:
         self.destroyed = True
 
 
-class _FakeExecutorSandboxSDK:
+class _FakeExecutorVmSdk:
     """Stand-in for `microsandbox.Sandbox` as `MicroVMExecutor` calls it.
     Records every `create` call and hands back a canned successful exec."""
 
     def __init__(self) -> None:
         self.create_calls: list[dict[str, Any]] = []
 
-    async def create(self, name: str, **kwargs: Any) -> _FakeRunSandbox:
+    async def create(self, name: str, **kwargs: Any) -> _FakeRunVm:
         self.create_calls.append({"name": name, **kwargs})
-        return _FakeRunSandbox()
+        return _FakeRunVm()
 
 
 class _FakeNetwork:
@@ -583,10 +583,10 @@ async def test_tool_run_boots_the_shared_image_with_no_network(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
-    exec_sdk = _FakeExecutorSandboxSDK()
+    exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
     monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
-    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    monkeypatch.setattr(vm_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
 
     result = await executor.run(["echo", "hi"], tmp_path, timeout=5, output_cap=1024)
@@ -595,17 +595,17 @@ async def test_tool_run_boots_the_shared_image_with_no_network(
     [call] = exec_sdk.create_calls
     assert call["image"] == f"oci:{runtime.image_ref}"
     assert call["network"] == fake_network.NONE
-    assert call["env"] == sandbox_module.tool_env()
+    assert call["env"] == vm_module.tool_env()
 
 
-async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
+async def test_run_threads_readonly_paths_into_the_vm_volumes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
-    exec_sdk = _FakeExecutorSandboxSDK()
+    exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
     monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
-    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    monkeypatch.setattr(vm_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
     record_path = tmp_path / "networks" / "a"
 
@@ -629,10 +629,10 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
-    exec_sdk = _FakeExecutorSandboxSDK()
+    exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
     monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
-    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    monkeypatch.setattr(vm_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
 
     result = await executor.run(
@@ -647,9 +647,9 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     [call] = exec_sdk.create_calls
     assert runtime.image is not None
     assert call["image"] == f"oci:{runtime.image_ref}"
-    expected_network = fake_network.from_profiles(sandbox_module.NetworkProfile.PUBLIC)
+    expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
-    assert call["env"] == sandbox_module.dryrun_env(runtime.vm)
+    assert call["env"] == vm_module.dryrun_env(runtime.vm)
     pixi_cache_dir = runtime.vm.pixi_cache_dir
     assert pixi_cache_dir is not None
     volumes = call["volumes"]
@@ -660,10 +660,10 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
 
 # The tests below drive the event pump and the deadline-expiry drain
 # directly, with a fake decoded-line iterator standing in for
-# `agent.sandbox._stream_events` - no sandbox, no handle iteration, no VM.
+# `agent.vm._stream_events` - no VM, no handle iteration.
 # They cover the pieces of `MicroVMExecutor.stream`'s byte-counter-capped
 # plumbing that don't need a real exec to exercise: everything else in that
-# path is `kvm`-marked in test_agent_sandbox_executor.py.
+# path is `kvm`-marked in test_agent_vm_executor.py.
 
 
 async def test_exited_flag_survives_a_large_unconsumed_backlog() -> None:
@@ -673,7 +673,7 @@ async def test_exited_flag_survives_a_large_unconsumed_backlog() -> None:
     being queued or consumed, so the deadline-expiry drain must trust the
     flag rather than concluding "still running" from an empty `get_nowait`
     or from however much of the backlog it hasn't drained yet."""
-    outcome = sandbox_module._StreamOutcome()
+    outcome = vm_module._StreamOutcome()
     line_count = 300
 
     async def fake_events() -> AsyncIterator[str]:
@@ -685,7 +685,7 @@ async def test_exited_flag_survives_a_large_unconsumed_backlog() -> None:
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+        vm_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
     )
     # Unbounded queue, put_nowait throughout: the pump runs to completion on
     # its own, nobody needs to drain it for it to make progress.
@@ -696,7 +696,7 @@ async def test_exited_flag_survives_a_large_unconsumed_backlog() -> None:
 
     items = [
         item
-        async for item in sandbox_module._drain_events_after_deadline(
+        async for item in vm_module._drain_events_after_deadline(
             queue, handle, outcome, "sbx-test"
         )
     ]
@@ -711,7 +711,7 @@ async def test_pump_exception_surfaces_to_the_stream_consumer() -> None:
     """A non-timeout exception out of the event iteration must reach the
     caller of `_stream_events_bounded`, not vanish with the pump task or
     leave the consumer hanging until its own deadline."""
-    outcome = sandbox_module._StreamOutcome()
+    outcome = vm_module._StreamOutcome()
 
     async def fake_events() -> AsyncIterator[str]:
         yield "a"
@@ -721,13 +721,13 @@ async def test_pump_exception_surfaces_to_the_stream_consumer() -> None:
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+        vm_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
     )
     items: list[str] = []
 
     async def _drain() -> None:
-        async for item in sandbox_module._stream_events_bounded(
-            queue, handle, outcome, timeout=5, sandbox_name="sbx-test"
+        async for item in vm_module._stream_events_bounded(
+            queue, handle, outcome, timeout=5, vm_name="sbx-test"
         ):
             items.append(item)  # noqa: PERF401 the partial result before the raise is the point
 
@@ -747,11 +747,11 @@ async def test_cancel_pump_completes_promptly_against_a_slow_consumer() -> None:
     The bounded-queue design this replaces could leave the pump blocked on
     `put` when cancelled, and its `finally: await queue.put(None)` then
     blocked forever behind the very same full queue, so `_cancel_pump`'s
-    `await pump` never returned and the `sandbox.destroy` right after it in
+    `await pump` never returned and the `guest.destroy` right after it in
     the caller's `finally` never ran - the VM leaked. The unbounded queue
     and `put_nowait` throughout make that structurally impossible now.
     """
-    outcome = sandbox_module._StreamOutcome()
+    outcome = vm_module._StreamOutcome()
 
     async def endless_events() -> AsyncIterator[str]:
         i = 0
@@ -763,9 +763,7 @@ async def test_cancel_pump_completes_promptly_against_a_slow_consumer() -> None:
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(
-            endless_events(), queue, outcome, handle, "sbx-test"
-        )
+        vm_module._pump_events(endless_events(), queue, outcome, handle, "sbx-test")
     )
     # Let the pump get well ahead of the (nonexistent) consumer before
     # cancelling it, so it's genuinely mid-production rather than not yet
@@ -773,7 +771,7 @@ async def test_cancel_pump_completes_promptly_against_a_slow_consumer() -> None:
     for _ in range(50):
         await asyncio.sleep(0)
 
-    await asyncio.wait_for(sandbox_module._cancel_pump(pump), timeout=1)
+    await asyncio.wait_for(vm_module._cancel_pump(pump), timeout=1)
 
     assert pump.done()
     # The finally's sentinel put still landed despite nobody draining -
@@ -788,8 +786,8 @@ async def test_pump_kills_and_truncates_past_the_backlog_cap(
     must be killed by the pump itself and stop, instead of buffering
     unboundedly; the consumer sees the same terminal shape a genuinely
     oversized single line produces: `truncated=True`."""
-    monkeypatch.setattr(sandbox_module, "_STREAM_BACKLOG_CAP", 10)
-    outcome = sandbox_module._StreamOutcome()
+    monkeypatch.setattr(vm_module, "_STREAM_BACKLOG_CAP", 10)
+    outcome = vm_module._StreamOutcome()
 
     async def fake_events() -> AsyncIterator[str]:
         for _ in range(1000):
@@ -798,7 +796,7 @@ async def test_pump_kills_and_truncates_past_the_backlog_cap(
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+        vm_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
     )
     await pump
 
@@ -810,8 +808,8 @@ async def test_pump_kills_and_truncates_past_the_backlog_cap(
 
     items = [
         item
-        async for item in sandbox_module._stream_events_bounded(
-            queue, handle, outcome, timeout=5, sandbox_name="sbx-test"
+        async for item in vm_module._stream_events_bounded(
+            queue, handle, outcome, timeout=5, vm_name="sbx-test"
         )
     ]
 
@@ -827,8 +825,8 @@ async def test_pump_kills_and_truncates_on_a_stream_of_empty_lines(
     would buffer it forever; `_QUEUE_ITEM_OVERHEAD` must charge something per
     item regardless of its length, so this still gets killed and truncated
     the same way a byte-heavy backlog does."""
-    monkeypatch.setattr(sandbox_module, "_STREAM_BACKLOG_CAP", 100)
-    outcome = sandbox_module._StreamOutcome()
+    monkeypatch.setattr(vm_module, "_STREAM_BACKLOG_CAP", 100)
+    outcome = vm_module._StreamOutcome()
 
     async def fake_events() -> AsyncIterator[str]:
         for _ in range(1000):
@@ -837,7 +835,7 @@ async def test_pump_kills_and_truncates_on_a_stream_of_empty_lines(
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+        vm_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
     )
     await pump
 
@@ -851,7 +849,7 @@ async def test_pump_kills_and_truncates_on_a_stream_of_empty_lines(
 async def test_pump_never_kills_on_a_normal_finish() -> None:
     """A stream that finishes normally - EXITED read well under the backlog
     cap - must never reach for `kill`: only a timeout or a truncation does."""
-    outcome = sandbox_module._StreamOutcome()
+    outcome = vm_module._StreamOutcome()
 
     async def fake_events() -> AsyncIterator[str]:
         yield "a"
@@ -862,13 +860,13 @@ async def test_pump_never_kills_on_a_normal_finish() -> None:
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     handle = _FakeExecHandle([])
     pump = asyncio.create_task(
-        sandbox_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
+        vm_module._pump_events(fake_events(), queue, outcome, handle, "sbx-test")
     )
 
     items = [
         item
-        async for item in sandbox_module._stream_events_bounded(
-            queue, handle, outcome, timeout=5, sandbox_name="sbx-test"
+        async for item in vm_module._stream_events_bounded(
+            queue, handle, outcome, timeout=5, vm_name="sbx-test"
         )
     ]
 

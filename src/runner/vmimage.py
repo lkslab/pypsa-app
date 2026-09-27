@@ -1,9 +1,9 @@
-"""Sandbox image resolution shared by the agent's tool runtime and
+"""Guest image resolution shared by the agent's tool runtime and
 runner's microVM transport, over the microsandbox SDK.
 
 `microsandbox` is imported lazily, inside `prepare_image` itself, never at
 module level. Importing `runner.vmimage` must never require the
-`sandbox` extra, since runner and settings modules that reference this
+`microvm` extra, since runner and settings modules that reference this
 package are loaded in every install, local mode included.
 """
 
@@ -18,13 +18,13 @@ if TYPE_CHECKING:
 
 
 class VmImageError(RuntimeError):
-    """The configured sandbox image could not be resolved. The message names
+    """The configured guest image could not be resolved. The message names
     the setting and the SDK failure."""
 
 
 @dataclass(frozen=True)
 class PreparedImage:
-    """A resolved sandbox image, the reference to boot, its pull policy, and
+    """A resolved guest image, the reference to boot, its pull policy, and
     the manifest digest reported after resolution."""
 
     ref: str

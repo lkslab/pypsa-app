@@ -1,5 +1,5 @@
 [workspace]
-# The tool stack baked into the guest image's `runner` stage at build time
+# The tool stack baked into the guest image's `guest` stage at build time
 # (see Dockerfile), so the assistant's tool-call jobs get a working Python
 # with the scientific stack without pulling anything at exec time. Pinned to
 # today's `pandas`/`pypsa`/etc versions the pip-based sandbox image (now

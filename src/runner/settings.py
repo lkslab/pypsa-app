@@ -1,6 +1,6 @@
 """The one `VM_*` settings surface: every knob a microVM host needs, shared
 by the three job classes that ever boot one (the assistant's tool-call
-sandbox, its snakemake dry-run, and a real workflow run).
+VM, its snakemake dry-run, and a real workflow run).
 
 Owned by `runner` rather than duplicated per caller: the agent service reads
 it alongside its own `AgentSettings` (`agent/main.py` builds both), and the
@@ -40,7 +40,7 @@ class VmSettings(BaseSettings):
         default=None,
         description=(
             "Guest image booted for every microvm job class - a snakemake "
-            "dry-run, a real run, and the assistant's tool-call sandbox - a "
+            "dry-run, a real run, and the assistant's tool-call VM - a "
             "tarball path or a registry reference. Required wherever a "
             "microvm runtime boots any of them."
         ),
@@ -79,32 +79,32 @@ class VmSettings(BaseSettings):
     tool_cpus: int = Field(
         default=2,
         ge=1,
-        description="vCPUs allotted to each tool-call sandbox.",
+        description="vCPUs allotted to each tool-call VM.",
     )
     tool_memory_mib: int = Field(
         default=4096,
         ge=1,
-        description="Memory in MiB allotted to each tool-call sandbox.",
+        description="Memory in MiB allotted to each tool-call VM.",
     )
     tool_rootfs_mib: int = Field(
         default=2048,
         ge=1,
-        description="Root filesystem size in MiB for each tool-call sandbox.",
+        description="Root filesystem size in MiB for each tool-call VM.",
     )
     dryrun_cpus: int = Field(
         default=2,
         ge=1,
-        description="vCPUs allotted to each dry-run sandbox.",
+        description="vCPUs allotted to each dry-run VM.",
     )
     dryrun_memory_mib: int = Field(
         default=4096,
         ge=1,
-        description="Memory in MiB allotted to each dry-run sandbox.",
+        description="Memory in MiB allotted to each dry-run VM.",
     )
     dryrun_rootfs_mib: int = Field(
         default=2048,
         ge=1,
-        description="Root filesystem size in MiB for each dry-run sandbox.",
+        description="Root filesystem size in MiB for each dry-run VM.",
     )
     run_cpus: int | None = Field(
         default=None,

@@ -2,7 +2,7 @@
 `Sandbox.create`.
 
 Both the run transport (`runner.transports.microvm`) and the agent's tool/
-dry-run sandboxes (`agent.sandbox`) go through `create_vm`, which bakes in
+dry-run VMs (`agent.vm`) go through `create_vm`, which bakes in
 the knobs every launch shares (`SecurityProfile.RESTRICTED`, the guest
 uid:gid mirroring the host process, a managed root disk, the pull policy the
 image resolved under). Each caller supplies only what actually varies:
@@ -14,7 +14,7 @@ constants) both callers compose their own mount tables from.
 
 `microsandbox` is imported eagerly here, as in `vmguest.py` and
 `transports/microvm.py`, since every importer of this module already depends
-on the `sandbox` extra.
+on the `microvm` extra.
 """
 
 from __future__ import annotations
@@ -43,9 +43,8 @@ if TYPE_CHECKING:
 
 # The one tarball tag for the pixi guest, shared by the run transport's
 # `start()` and the agent's dry-run runner, so both reference the same tag
-# regardless of the tarball's own image name. The agent's tool-call sandbox
-# keeps its own private tag until its separate image is deleted.
-RUNNER_LOADED_TAG = "pypsa-app-runner:loaded"
+# regardless of the tarball's own image name.
+GUEST_LOADED_TAG = "pypsa-app-guest:loaded"
 
 
 class VmConfigError(RuntimeError):
@@ -87,8 +86,8 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
     guest uid:gid mirroring the host process, a managed root disk sized from
     `spec.rootfs_mib`, and the pull policy `spec.image` carries from its own
     resolution (`vmimage.prepare_image`). `MicrosandboxError` propagates
-    uncaught; the agent's tool/dry-run sandboxes translate it to
-    `SandboxStartError`, the run transport to `LaunchError`.
+    uncaught; the agent's tool/dry-run VMs translate it to
+    `VmStartError`, the run transport to `LaunchError`.
     """
     return await Sandbox.create(
         name,
@@ -113,7 +112,7 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
 async def boot_probe(
     image: PreparedImage, *, rootfs_mib: int, cpus: int = 1, memory_mib: int = 512
 ) -> PreparedImage:
-    """Boot `image` in an ephemeral, network-less sandbox and run a no-op,
+    """Boot `image` in an ephemeral, network-less VM and run a no-op,
     proving the guest actually starts rather than just resolving.
 
     Returns `image`, its `digest` filled in from `Image.get(image.ref)` when
@@ -166,7 +165,7 @@ async def prepare_guest(
 def require_pixi_cache_dir(value: str | None) -> str:
     """`value`, guaranteed set, raising `VmConfigError` otherwise.
 
-    The one `_pixi_cache_dir` check shared by the run transport's and the
+    The one pixi-cache-dir check shared by the run transport's and the
     agent's dry-run env/mount building, both of which require a pixi cache
     directory only for the `microvm` runtime. Each caller catches
     `VmConfigError` and translates it to its own domain error, naming its own
@@ -183,7 +182,7 @@ def make_app_dir_shadow(shadow_root: Path) -> Path:
     caller's `app_dir_shadow_mount` binds over a workdir's `.pypsa-app`.
 
     Idempotent (`parents=True, exist_ok=True`): a per-call `mkdtemp` (the
-    agent's tool/dry-run sandboxes) never collides, and a per-job fixed path
+    agent's tool/dry-run VMs) never collides, and a per-job fixed path
     reused across a run's lifecycle (the run transport) just gets its
     directory back. Which shape `shadow_root` itself is stays caller policy.
     """

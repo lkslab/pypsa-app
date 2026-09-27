@@ -45,13 +45,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra sandbox --no-dev --no-install-project
+    && uv sync --frozen --extra server --extra microvm --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra sandbox --no-dev
+    && uv sync --frozen --extra server --extra microvm --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
@@ -108,7 +108,7 @@ EXPOSE 8000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["pypsa-app"]
 
-# Stage 4: Runner stage (guest image for both workflow-run and tool-call microVMs)
+# Stage 4: Guest stage (guest image for both workflow-run and tool-call microVMs)
 #
 # Pixi brings the workflow's own Python, so no interpreter, app code or logger
 # plugin lives here on the default PATH. Built straight off the Debian release
@@ -119,7 +119,7 @@ CMD ["pypsa-app"]
 # kept off this PATH so a dry-run's or a run's own pixi.lock resolution never
 # sees it (`runner.vmguest.tool_env` is what puts it on PATH, for tool-class
 # jobs only).
-FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runner
+FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS guest
 
 ARG PIXI_VERSION
 
