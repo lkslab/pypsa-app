@@ -1,0 +1,114 @@
+[
+ {
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-1280-light.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-1280-dark.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-375-light.png"
+ },
+ {
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects-375-dark.png"
+ },
+ {
+  "route": "/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_6d0b1b13_72ca_4c04_a174_e929de9630ac-1280-light.png"
+ },
+ {
+  "route": "/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_6d0b1b13_72ca_4c04_a174_e929de9630ac-1280-dark.png"
+ },
+ {
+  "route": "/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_6d0b1b13_72ca_4c04_a174_e929de9630ac-375-light.png"
+ },
+ {
+  "route": "/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/6d0b1b13-72ca-4c04-a174-e929de9630ac",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_6d0b1b13_72ca_4c04_a174_e929de9630ac-375-dark.png"
+ }
+]
