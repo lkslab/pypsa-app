@@ -1,6 +1,6 @@
 /**
  * The shared Map/Tables lens for a network tab. What is pinned here is that the
- * toggle and the body agree on the "view" tab field, that a click writes it
+ * toggle and the body agree on the "section" tab field, that a click writes it
  * through, that a seeded view lands on the right lens, and that the palette
  * commands sharing the field are offered only against a focused network.
  */
@@ -70,23 +70,23 @@ describe("NetworkLensToggle and NetworkLensBody", () => {
     expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
   })
 
-  it("writes view=tables into the tab state and renders TablesView on click", async () => {
+  it("writes section=tables into the tab state and renders TablesView on click", async () => {
     setup()
     await userEvent.click(screen.getByRole("button", { name: "Tables" }))
 
-    await waitFor(() => expect(entryOf()?.state.view).toBe("tables"))
+    await waitFor(() => expect(entryOf()?.state.section).toBe("tables"))
     expect(await screen.findByTestId("tables-view")).toHaveTextContent(`tables:${NETWORK_ID}`)
     expect(screen.getByRole("button", { name: "Tables" })).toHaveAttribute("data-pressed")
   })
 
-  it("selects Tables on mount when the tab arrives with view already set", async () => {
-    setup({ view: "tables" })
+  it("selects Tables on mount when the tab arrives with section already set", async () => {
+    setup({ section: "tables" })
     expect(await screen.findByTestId("tables-view")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Tables" })).toHaveAttribute("data-pressed")
   })
 
-  it("resolves an unrecognized view value to the map lens rather than crashing", () => {
-    setup({ view: "bogus" })
+  it("resolves an unrecognized section value to the map lens rather than crashing", () => {
+    setup({ section: "bogus" })
     expect(screen.getByTestId("map-view")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
   })
@@ -107,12 +107,12 @@ describe("view.map and view.tables commands", () => {
     expect(tablesCmd.enabled?.({ networkId: NETWORK_ID, navigate })).toBe(true)
   })
 
-  it("write their view into the focused tab", () => {
+  it("write their section into the focused tab", () => {
     setup()
     tablesCmd.run({ networkId: NETWORK_ID, navigate })
-    expect(entryOf()?.state.view).toBe("tables")
+    expect(entryOf()?.state.section).toBe("tables")
 
     mapCmd.run({ networkId: NETWORK_ID, navigate })
-    expect(entryOf()?.state.view).toBe("map")
+    expect(entryOf()?.state.section).toBe("map")
   })
 })
