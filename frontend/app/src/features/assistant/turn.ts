@@ -21,6 +21,9 @@ export interface TurnView {
   createdAt?: string
   usage?: AgentUsage | null
   error?: string | null
+  /** The turn's own thumbs rating, server mode only. Undefined for the live
+   * turn (ChatPane passes none; it reloads from the list once settled). */
+  rating?: 1 | -1 | null
 }
 
 /** Maps the stream's status values onto the ones a rendered turn uses. */
@@ -48,6 +51,7 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, err
     status: message.status,
     createdAt: message.created_at,
     error,
+    rating: message.rating,
     usage:
       input_tokens != null && output_tokens != null
         ? {

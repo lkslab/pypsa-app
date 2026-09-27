@@ -539,7 +539,7 @@ describe("output part", () => {
     expect(screen.getByText("Explored 3 configs")).toBeInTheDocument()
     expect(screen.queryByText(/detail: no issues found/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button"))
+    await user.click(screen.getByRole("button", { name: "Details" }))
     expect(screen.getByText(/detail: no issues found/)).toBeInTheDocument()
   })
 
@@ -728,5 +728,44 @@ describe("inline reference chips in text", () => {
 
     expect(screen.getByText(`:run{id="${RUN_ID}"}`, { selector: "code" })).toBeInTheDocument()
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+})
+
+describe("turn thumbs", () => {
+  it("shows no thumbs on a streaming assistant turn", () => {
+    stubFetch()
+    renderTurn({
+      id: "m1",
+      sessionId: "s1",
+      role: "assistant",
+      status: "streaming",
+      parts: [{ type: "text", text: "Working on it" }],
+    })
+
+    expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
+  })
+
+  it("shows no thumbs on a user turn", () => {
+    stubFetch()
+    render(
+      <PlotDataProvider>
+        <ChatMessage
+          view={{ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] }}
+        />
+      </PlotDataProvider>,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
+  })
+
+  it("shows thumbs on a complete assistant turn", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "text", text: "The answer" }]))
+
+    expect(screen.getByRole("button", { name: "Good answer" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Bad answer" })).toBeInTheDocument()
   })
 })
