@@ -103,9 +103,9 @@ def open_verified(resolved: Path) -> BinaryIO:
     non-regular file), open with `O_NOFOLLOW` (a swap landing between the
     lstat and the open fails with ELOOP), then confirm via fstat that the
     opened file is the very inode the lstat saw, which also catches an
-    intermediate directory swapped for a symlink in that same window. A swap
-    that fully lands before the lstat is out of this helper's reach and is
-    the caller's resolve-time check's job.
+    intermediate directory swapped for a symlink in that same window. An
+    intermediate-directory swap that fully lands before the lstat is out of
+    this helper's reach.
     """
     st = resolved.lstat()
     if not stat.S_ISREG(st.st_mode):
