@@ -1423,7 +1423,8 @@ export interface paths {
          *     and makes every other move only after the user has confirmed, so a
          *     VIEWER's turn token is enough here, same as every other read the
          *     assistant does on the caller's behalf. The summary fields become the
-         *     handover note when the playground closes.
+         *     handover note when the playground closes. Entering the study returns
+         *     the takeover note: the consultant's first turn starts as this one ends.
          */
         post: operations["set_skill_api_v1_agent_skill_post"];
         delete?: never;
@@ -3911,6 +3912,8 @@ export interface components {
         AgentSkillActivatedResponse: {
             /** Active Skill */
             active_skill: string | null;
+            /** Note */
+            note?: string | null;
         };
         /**
          * AgentSkillSet

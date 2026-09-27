@@ -215,8 +215,9 @@ _TURN_OPENER_ALLOWED_FILES = frozenset(
         # The browser's figure render-failure report lands as an event message
         # (no turn opened), so the next turn's history carries it.
         "pypsa_app/backend/services/agent/figures.py",
-        # Leaving the playground lands the handover note as an event message
-        # the same way (`transition_skill`), no turn opened.
+        # Leaving the playground, or opening the study mid-turn, lands the
+        # hand-off note as an event message the same way (`transition_skill`),
+        # no turn opened: `study_start.py` opens it through `open_spec`.
         "pypsa_app/backend/services/agent/session.py",
         # A restored scenario re-inserts its recorded turns verbatim, with
         # their model history; it opens none.

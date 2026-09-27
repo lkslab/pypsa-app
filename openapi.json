@@ -2850,6 +2850,17 @@
        }
       ],
       "title": "Active Skill"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
      }
     },
     "required": [
@@ -13548,7 +13559,7 @@
   },
   "/api/v1/agent/skill": {
    "post": {
-    "description": "Move the session to a skill (null for the main mode), validated\nagainst the transition table like the session route.\n\nThe model opens the playground on its own reading of a concept question\nand makes every other move only after the user has confirmed, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf. The summary fields become the\nhandover note when the playground closes.",
+    "description": "Move the session to a skill (null for the main mode), validated\nagainst the transition table like the session route.\n\nThe model opens the playground on its own reading of a concept question\nand makes every other move only after the user has confirmed, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf. The summary fields become the\nhandover note when the playground closes. Entering the study returns\nthe takeover note: the consultant's first turn starts as this one ends.",
     "operationId": "set_skill_api_v1_agent_skill_post",
     "parameters": [
      {

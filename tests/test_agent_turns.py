@@ -31,6 +31,7 @@ from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.session import transition_skill
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -2697,3 +2698,154 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     with new_session() as fresh:
         saved_session = fresh.get(AgentSession, session.id)
         assert saved_session.name == DEFAULT_SESSION_NAME
+
+
+async def test_a_turn_that_opens_the_study_runs_the_consultant_next(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """Bob's yes-turn enters the study through the back channel; the
+    consultant's first turn opens on the hand-off row before Bob's `done`,
+    runs as the study, and the opening exchange is still titled."""
+    test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
+    skills: list[str | None] = []
+
+    async def fake_stream(payload):
+        skills.append(payload.active_skill)
+        if len(skills) == 1:
+            # What the activate_skill back channel does mid-turn.
+            with new_session() as fresh:
+                transition_skill(
+                    fresh, fresh.get(AgentSession, session.id), "study", in_turn=True
+                )
+            yield TurnEvent("text-delta", {"delta": "Starting the study."})
+        else:
+            yield TurnEvent("text-delta", {"delta": "PyPSA-Eur covers Spain."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        return "Clean procurement in Spain"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    buffer = registry.get_buffer(msg.id)
+    rows_at_done: list[int] = []
+    append = buffer.append
+
+    async def recording_append(event: TurnEvent) -> None:
+        if event.event == "done":
+            with new_session() as fresh:
+                rows_at_done.append(len(fresh.get(AgentSession, session.id).messages))
+        await append(event)
+
+    monkeypatch.setattr(buffer, "append", recording_append)
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+    events = [event async for event in buffer.subscribe()]
+
+    with new_session() as fresh:
+        messages = fresh.get(AgentSession, session.id).messages
+        follow_up = messages[-1]
+        assert [m.role for m in messages] == ["user", "assistant", "event", "assistant"]
+    # user, Bob's answer, the hand-off row and the consultant's streaming row.
+    assert rows_at_done == [4]
+    await asyncio.wait_for(registry._tasks[follow_up.id], 5)
+    assert skills == [None, "study"]
+    assert any(e.event == "title" for e in events)
+    with new_session() as fresh:
+        assert fresh.get(AgentMessage, follow_up.id).status == "complete"
+        assert fresh.get(AgentSession, session.id).name == "Clean procurement in Spain"
+
+
+async def test_a_turn_that_stays_out_of_the_study_opens_nothing_after_it(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "Hello"})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    assert registry._tasks == {}
+    with new_session() as fresh:
+        assert len(fresh.get(AgentSession, session.id).messages) == 1
+
+
+async def test_a_failed_start_of_the_study_turn_settles_its_row(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """The follow-up that cannot start never strands a streaming row, which
+    would block the user's next message."""
+    test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        with new_session() as fresh:
+            transition_skill(
+                fresh, fresh.get(AgentSession, session.id), "study", in_turn=True
+            )
+        yield TurnEvent("text-delta", {"delta": "Starting."})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    spec = make_turn_spec(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    registry.start(spec)
+    first_task = registry._tasks[msg.id]
+    real_start = registry.start
+
+    def failing_start(follow_up_spec):
+        msg_ = "no loop"
+        raise RuntimeError(msg_)
+
+    monkeypatch.setattr(registry, "start", failing_start)
+    await asyncio.wait_for(first_task, 5)
+    monkeypatch.setattr(registry, "start", real_start)
+
+    with new_session() as fresh:
+        statuses = [m.status for m in fresh.get(AgentSession, session.id).messages]
+    assert "streaming" not in statuses
+    assert statuses[-1] == "interrupted"

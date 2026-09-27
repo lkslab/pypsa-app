@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 
 from agent.contract import (
     PLAYGROUND_SKILL,
+    STUDY_SKILL,
     is_known_skill,
     is_known_study_type,
     is_transition,
@@ -127,12 +128,14 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     Eligible means the session exists, is not a subagent child, has exactly
     one user message followed by one completed assistant message with
     non-empty text, and its name is still the app-set default or the
-    truncated title `derive_title` derived from that user message.
+    truncated title `derive_title` derived from that user message. Event
+    rows are not counted: a skill hand-off appends one mid-turn, and the
+    exchange it follows is still the opening one.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.parent_message_id is not None:
         return None
-    messages = session.messages
+    messages = [m for m in session.messages if m.role != "event"]
     if (
         len(messages) != _FIRST_EXCHANGE_MESSAGE_COUNT
         or messages[0].role != "user"
@@ -186,15 +189,34 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
+# What the agent that opened the study reads back from `activate_skill`: the
+# consultant's first turn follows its reply at once (`services/agent/study_start.py`).
+STUDY_TAKEOVER_NOTE = (
+    "The consultant takes over as soon as this reply ends: close with one line "
+    "saying the study starts, and ask nothing."
+)
+
+
+def study_opened_note(suggested_topic: str | None) -> str:
+    """The event line a study opened from the chat leaves for the consultant."""
+    note = "Study opened from the chat: continue from the conversation above."
+    if suggested_topic:
+        note += f" Suggested topic: {suggested_topic}."
+    return note
+
+
 def transition_skill(
     db: Session,
     session: AgentSession,
     target: str | None,
     *,
     summary: PlaygroundSummary | None = None,
-) -> None:
+    in_turn: bool = False,
+) -> str | None:
     """Move the session to `target` (None for the main mode) for the turns
-    that follow, if the skill transition table allows it.
+    that follow, if the skill transition table allows it. Returns what the
+    calling agent reads back: `STUDY_TAKEOVER_NOTE` when the move entered
+    the study, else None.
 
     Shared by the deterministic session route (the composer's slash
     commands) and the model-proposed back channel, so both refuse an unknown
@@ -202,7 +224,10 @@ def transition_skill(
     (`SkillTransitionError`, 409) through the same identities. Staying put
     is an idempotent no-op. Leaving the playground appends one event
     message with the handover note (`services/agent/playground.py`) so the
-    next turn's agent reads what was covered as history. The study is never
+    next turn's agent reads what was covered as history; so does a study
+    the model opens from the main mode mid-turn (`in_turn`), with
+    `study_opened_note`. Either row is what the consultant's first turn,
+    opened right after the calling turn ends, runs on. The study is never
     left here: only the handover service ends it.
     """
     if target is not None and not is_known_skill(target):
@@ -216,9 +241,13 @@ def transition_skill(
         )
         raise SkillTransitionError(msg)
     if target == current:
-        return
+        return None
+    note: str | None = None
     if current == PLAYGROUND_SKILL:
         note = handover_note(session, target, summary)
+    elif in_turn and target == STUDY_SKILL:
+        note = study_opened_note(summary.suggested_topic if summary else None)
+    if note is not None:
         db.add(
             AgentMessage(
                 session_id=session.id,
@@ -229,6 +258,7 @@ def transition_skill(
     session.active_skill = target
     session.updated_at = utcnow()
     db.commit()
+    return STUDY_TAKEOVER_NOTE if target == STUDY_SKILL else None
 
 
 def _direct_children(db: Session, session: AgentSession) -> list[AgentSession]:

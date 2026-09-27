@@ -270,6 +270,7 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.session -> agent.contract",
     "pypsa_app.backend.services.agent.subagents -> agent.contract",
     "pypsa_app.backend.services.agent.handover -> agent.contract",
+    "pypsa_app.backend.services.agent.study_start -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",

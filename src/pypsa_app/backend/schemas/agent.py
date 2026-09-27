@@ -346,6 +346,9 @@ class AgentSkillSet(SkillSet):
 
 class AgentSkillActivatedResponse(BaseModel):
     active_skill: str | None
+    # What the calling agent does with the rest of its reply, when the move
+    # changes who answers next (the study's consultant starts right after).
+    note: str | None = None
 
 
 class AgentSessionAdminResponse(BaseModel):

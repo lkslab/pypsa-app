@@ -59,6 +59,10 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.session import (
+    STUDY_TAKEOVER_NOTE,
+    study_opened_note,
+)
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
@@ -236,11 +240,57 @@ def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> N
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "study"}
+    assert r.json() == {"active_skill": "study", "note": STUDY_TAKEOVER_NOTE}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
     assert session.active_skill == "study"
+    # The row the consultant's first turn opens on, right after this one.
+    events = [m for m in session.messages if m.role == "event"]
+    assert [e.parts["parts"][0]["text"] for e in events] == [study_opened_note(None)]
+
+
+def test_backchannel_study_names_the_suggested_topic_in_its_row(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/skill",
+        json={"skill": "study", "suggested_topic": "clean-procurement"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+    (event,) = [m for m in session.messages if m.role == "event"]
+    assert "Suggested topic: clean-procurement." in event.parts["parts"][0]["text"]
+
+
+def test_backchannel_playground_has_no_takeover_note(
+    agent_client: TestClient, db: Session
+) -> None:
+    """Opening the playground answers in the same turn: no note, no row."""
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/skill",
+        json={"skill": "playground"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"active_skill": "playground", "note": None}
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+    assert [m for m in session.messages if m.role == "event"] == []
 
 
 def test_backchannel_activate_unknown_skill_is_422(
@@ -448,6 +498,8 @@ def test_update_other_users_session_is_404(agent_client, other_user_client) -> N
 
 
 def test_activate_skill(agent_client) -> None:
+    """The composer's /study writes no hand-off row: no turn follows it, the
+    user's next message runs the consultant."""
     session_id = _create_session(agent_client)
 
     r = agent_client.post(
@@ -457,6 +509,8 @@ def test_activate_skill(agent_client) -> None:
 
     assert r.status_code == 200, r.text
     assert r.json()["active_skill"] == "study"
+    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert [m["role"] for m in messages.json()] == []
 
 
 def test_activate_skill_on_other_users_session_is_404(
@@ -3715,7 +3769,7 @@ def test_backchannel_closes_the_playground_with_the_models_summary(
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "study"}
+    assert r.json() == {"active_skill": "study", "note": STUDY_TAKEOVER_NOTE}
     db.refresh(session)
     assert session.active_skill == "study"
     events = [m for m in session.messages if m.role == "event"]

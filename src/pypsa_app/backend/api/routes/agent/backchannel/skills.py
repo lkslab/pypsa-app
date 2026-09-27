@@ -34,7 +34,8 @@ def set_skill(
     and makes every other move only after the user has confirmed, so a
     VIEWER's turn token is enough here, same as every other read the
     assistant does on the caller's behalf. The summary fields become the
-    handover note when the playground closes.
+    handover note when the playground closes. Entering the study returns
+    the takeover note: the consultant's first turn starts as this one ends.
     """
     session = context.turn.session
     summary = PlaygroundSummary(
@@ -42,5 +43,5 @@ def set_skill(
         toy_models=tuple(body.toy_models),
         suggested_topic=body.suggested_topic,
     )
-    transition_skill(db, session, body.skill, summary=summary)
-    return AgentSkillActivatedResponse(active_skill=session.active_skill)
+    note = transition_skill(db, session, body.skill, summary=summary, in_turn=True)
+    return AgentSkillActivatedResponse(active_skill=session.active_skill, note=note)

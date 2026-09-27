@@ -208,6 +208,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
+- `study_start.py`: The consultant's first turn, opened the moment a turn that entered the study ends.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
