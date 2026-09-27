@@ -37,10 +37,12 @@ from agent.policy_tools import policy_toolset
 from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
 from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
+from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
 from agent.schemas import ExecConfig
 from agent.skills import skill_descriptions, study_active
@@ -244,7 +246,8 @@ def _check_scope(
 ) -> None:
     """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
 
-    `target` is already resolved (by `_safe_path`); this is the one place
+    `target` is already resolved (by `_safe_path` or `_safe_write_path`);
+    this is the one place
     that relativizes it against `root` for the scope check, instead of each
     call site repeating the expression.
     """
@@ -567,7 +570,7 @@ async def read_file_impl(
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
-        with target.open("rb") as handle:
+        with _open_verified(target) as handle:
             data = handle.read(cap + 1)
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
@@ -575,6 +578,23 @@ async def read_file_impl(
     if len(data) > cap:
         return data[:cap].decode(errors="replace") + "...[truncated]"
     return data.decode(errors="replace")
+
+
+async def _write_through_executor(
+    deps: TurnDeps, root: Path, target: Path, content: str
+) -> None:
+    """The one write path both write tools share: hand the resolved target to
+    the executor, which owns where (and whether) it lands.
+
+    Under the microVM runtime this means through the VM and its mount table;
+    a refusal comes back as a `ModelRetry` naming the path, so the model
+    picks a different path instead of retrying blindly.
+    """
+    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
+    try:
+        await deps.executor.write_text(rel, content, root)
+    except ExecutorError as e:
+        raise ModelRetry(e.detail) from e
 
 
 async def write_file_impl(
@@ -586,12 +606,10 @@ async def write_file_impl(
     Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    data = content.encode()
-    target.write_bytes(data)
-    return {"path": path, "bytes_written": len(data)}
+    await _write_through_executor(deps, root, target, content)
+    return {"path": path, "bytes_written": len(content.encode())}
 
 
 async def edit_file_impl(
@@ -608,10 +626,11 @@ async def edit_file_impl(
     Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     try:
-        content = target.read_text()
+        with _open_verified(target) as handle:
+            content = handle.read().decode()
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
@@ -622,7 +641,9 @@ async def edit_file_impl(
     if count > 1:
         msg = f"old_string is not unique in {path} ({count} matches), add more context"
         raise ModelRetry(msg)
-    target.write_bytes(content.replace(old_string, new_string).encode())
+    await _write_through_executor(
+        deps, root, target, content.replace(old_string, new_string)
+    )
     return {"path": path, "replacements": 1}
 
 

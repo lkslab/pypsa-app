@@ -11,7 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import tools
-from agent.executor import ExecResult, LocalExecutor, VmBusyError
+from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
@@ -1391,3 +1391,141 @@ async def test_tools_require_a_project(deps: TurnDeps) -> None:
     ):
         with pytest.raises(ModelRetry, match="no project"):
             await call
+
+
+@pytest.mark.parametrize(
+    "dot_path", [".git/config", ".pypsa-app/project.json", "config/.hidden"]
+)
+async def test_write_tools_refuse_dot_prefixed_paths(
+    deps: TurnDeps, dot_path: str
+) -> None:
+    target = _project_path(deps) / dot_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("original")
+
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await tools.write_file_impl(deps, dot_path, "planted")
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await tools.edit_file_impl(deps, dot_path, "original", "planted")
+    assert target.read_text() == "original"
+
+
+async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    git_config = path / ".git" / "config"
+    git_config.parent.mkdir()
+    git_config.write_text("[core]\n")
+    (path / "settings.yaml").symlink_to(git_config)
+    (path / "cfg").symlink_to(path / ".git")
+
+    for link_path in ("settings.yaml", "cfg/config"):
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await tools.write_file_impl(deps, link_path, "planted")
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await tools.edit_file_impl(deps, link_path, "[core]", "planted")
+    assert git_config.read_text() == "[core]\n"
+
+
+async def test_write_tools_follow_a_visible_symlink_to_its_target(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / "real.yaml").write_text("original")
+    (path / "alias.yaml").symlink_to(path / "real.yaml")
+
+    await tools.write_file_impl(deps, "alias.yaml", "new value")
+    await tools.edit_file_impl(deps, "alias.yaml", "new", "edited")
+
+    assert (path / "alias.yaml").is_symlink()
+    assert (path / "real.yaml").read_text() == "edited value"
+
+
+async def test_write_file_accepts_a_dotdot_that_stays_visible(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "config/../note.txt", "ok")
+
+    assert (_project_path(deps) / "note.txt").read_text() == "ok"
+
+
+async def test_write_file_nests_and_read_file_still_reads_dot_paths(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    await tools.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
+
+    assert (path / "config/sub/file.yaml").read_text() == "a: 1"
+    assert await tools.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
+
+
+class WriteRecordingExecutor:
+    """Records write_text calls and writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, str, Path]] = []
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        self.writes.append((path, content, cwd))
+
+
+class RefusingWriteExecutor:
+    """Refuses every write, the shape a read-only VM mount produces."""
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        msg = f"The write to {path!r} was refused inside the VM"
+        raise WriteRefusedError(msg)
+
+
+async def test_write_file_hands_the_write_to_the_executor(deps: TurnDeps) -> None:
+    """The tool never opens the host path itself: what lands on disk is the
+    executor backing's business (under the microVM, the mount table's)."""
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.write_file_impl(deps, "sub/note.txt", "héllo")
+
+    root = _project_path(deps)
+    assert recorder.writes == [("sub/note.txt", "héllo", root)]
+    assert not (root / "sub").exists()
+    assert result == {"path": "sub/note.txt", "bytes_written": len("héllo".encode())}
+
+
+async def test_edit_file_reads_in_process_and_writes_through_the_executor(
+    deps: TurnDeps,
+) -> None:
+    root = _project_path(deps)
+    (root / "note.txt").write_text("alpha beta gamma")
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.edit_file_impl(deps, "note.txt", "beta", "delta")
+
+    assert result == {"path": "note.txt", "replacements": 1}
+    assert recorder.writes == [("note.txt", "alpha delta gamma", root)]
+    assert (root / "note.txt").read_text() == "alpha beta gamma"
+
+
+async def test_write_refused_by_the_vm_surfaces_as_model_retry(
+    deps: TurnDeps,
+) -> None:
+    deps.executor = RefusingWriteExecutor()
+
+    with pytest.raises(ModelRetry, match=r"'results/a\.txt'"):
+        await tools.write_file_impl(deps, "results/a.txt", "x")
+
+
+async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check-then-open race: a symlink swapped in after the path check
+    must be refused by the open itself, not read through."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    root = _project_path(deps)
+    (root / "data.txt").symlink_to(outside)
+    # simulate the race: the path check saw a regular file at this path
+    monkeypatch.setattr(tools, "_safe_path", lambda _root, p: root / p)
+
+    with pytest.raises(ModelRetry, match="Could not read"):
+        await tools.read_file_impl(deps, "data.txt")

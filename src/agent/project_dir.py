@@ -7,8 +7,10 @@ import these without importing `agent.tools` itself, which would cycle back
 consultant `Agent`). Nothing here imports `agent.tools`.
 """
 
+import os
+import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import httpx
 from pydantic_ai import ModelRetry, RunContext
@@ -68,6 +70,58 @@ def safe_path(root: Path, user_path: str) -> Path:
         msg = f"Path {user_path!r} escapes the project directory."
         raise ModelRetry(msg)
     return resolved
+
+
+def safe_write_path(root: Path, user_path: str) -> Path:
+    """Resolve a model-supplied write target, refusing dot-prefixed segments.
+
+    Follows the dot-segment rule of the app's `_resolve_visible`, which the
+    agent cannot import, but allows a `..` that stays inside the root. The
+    fully resolved path is returned, so a write never goes through a link.
+    """
+    resolved = safe_path(root, user_path)
+    lexical = [part for part in Path(user_path).parts if part != ".."]
+    rel = resolved.relative_to(root.resolve()).parts
+    if any(part.startswith(".") for part in (*lexical, *rel)):
+        msg = (
+            f"Path {user_path!r} has a dot-prefixed segment. Dot paths are "
+            "app-internal and not writable, pick a visible path."
+        )
+        raise ModelRetry(msg)
+    return resolved
+
+
+class FileChangedError(OSError):
+    """The file at a checked path changed identity before it could be opened."""
+
+
+def open_verified(resolved: Path) -> BinaryIO:
+    """Open an already-resolved path for reading, closing the check-then-open
+    race: a symlink swapped in after the path check is refused instead of
+    followed.
+
+    lstat first (a swap that already happened shows up as a non-regular
+    file), open with `O_NOFOLLOW` (a swap landing between the lstat and the
+    open fails with ELOOP), then confirm via fstat that the opened file is
+    the very inode the lstat saw (an intermediate directory swapped for a
+    symlink changes the resolved identity even though the final component
+    opens fine).
+    """
+    st = resolved.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        msg = "not a regular file"
+        raise FileChangedError(msg)
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+        os.close(fd)
+        msg = "the file changed while being opened"
+        raise FileChangedError(msg)
+    return os.fdopen(fd, "rb")
 
 
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
