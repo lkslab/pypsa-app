@@ -86,7 +86,7 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
  *  `relative` root; only the padding/gap differ, sized for text and a Stop
  *  button rather than a row of icon buttons. */
 const RUN_PILL_CLASSES =
-  "absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
+  "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
 /**
  * The report pane's own body: identity bar (title, run/save controls, the
