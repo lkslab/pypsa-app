@@ -1,8 +1,9 @@
 """Unit tests for MicroVMRuntime.start()/health(), the SDK monkeypatched.
 
 No KVM and no real microVM boot: every microsandbox symbol `agent.sandbox`
-calls is replaced with an in-process fake, and the shared host/image helpers
-(`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
+calls (via `runner.vmlaunch`, the one module `create_vm`'s `Sandbox.create`
+and `boot_probe` live in) is replaced with an in-process fake, and the shared
+host/image helpers (`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
 Their own behaviour is covered by tests/runner/test_vmhost.py and
 test_vmimage.py. Still skipped entirely (via importorskip) when the `sandbox`
@@ -25,7 +26,7 @@ import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
-from runner import vmguest
+from runner import vmlaunch
 from runner.control import APP_DIR
 from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
@@ -120,17 +121,15 @@ def _patch_healthy_start(
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         del setting
-        if loaded_tag == sandbox_module._RUNNER_LOADED_TAG:
+        if loaded_tag == vmlaunch.RUNNER_LOADED_TAG:
             return runner_prepared
         return prepared
 
     fake_image = _FakeImage()
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
-    monkeypatch.setattr(sandbox_module, "prepare_image", fake_prepare_image)
-    monkeypatch.setattr(sandbox_module, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(sandbox_module, "Image", fake_image)
-    monkeypatch.setattr(vmguest, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmguest, "Image", fake_image)
+    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
+    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlaunch, "Image", fake_image)
     return fake_sandbox
 
 
@@ -169,15 +168,15 @@ async def test_start_raises_when_prepare_image_fails(
 ) -> None:
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         del loaded_tag
-        msg = f"sandbox image {setting} could not be loaded: MicrosandboxError"
+        msg = f"guest image {setting} could not be loaded: MicrosandboxError"
         raise VmImageError(msg)
 
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
-    monkeypatch.setattr(sandbox_module, "prepare_image", fake_prepare_image)
+    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(
-        RuntimeUnavailableError, match=r"sandbox image .* could not be loaded"
+        RuntimeUnavailableError, match=r"guest image .* could not be loaded"
     ):
         await runtime.start()
 
@@ -240,7 +239,7 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
         assert reference == "ghcr.io/example/sandbox:latest"
         return _FakeImageHandle(manifest_digest="sha256:afterboot")
 
-    monkeypatch.setattr(sandbox_module.Image, "get", fake_get, raising=False)
+    monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
     runtime = MicroVMRuntime(_settings())
 
     await runtime.start()
@@ -263,7 +262,7 @@ async def test_start_raises_when_late_digest_read_fails(
         msg = "digest lookup failed"
         raise MicrosandboxError(msg)
 
-    monkeypatch.setattr(sandbox_module.Image, "get", fake_get, raising=False)
+    monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
@@ -562,7 +561,7 @@ async def test_tool_run_boots_the_sandbox_image_with_no_network(
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorSandboxSDK()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
     monkeypatch.setattr(sandbox_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
 
@@ -581,7 +580,7 @@ async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorSandboxSDK()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
     monkeypatch.setattr(sandbox_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
     record_path = tmp_path / "networks" / "a"
@@ -608,7 +607,7 @@ async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_ca
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorSandboxSDK()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
     monkeypatch.setattr(sandbox_module, "Network", fake_network)
     executor = runtime.executor_for("user-1")
 

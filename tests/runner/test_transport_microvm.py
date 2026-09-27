@@ -4,9 +4,11 @@
 only ever imported once `local_runtime == "microvm"` is selected, deferred
 from `build_backend`, so a top-level import there does not cost a local-mode
 install anything (see the module's own docstring). These tests therefore
-patch the names bound inside `runner.transports.microvm` directly
-(`Sandbox`, `Image`, `check_vm_host`, `prepare_image`), not the `microsandbox`
-package itself. Still gated on `pytest.importorskip("microsandbox")` since it
+patch the names bound inside `runner.transports.microvm` (`Sandbox`, for
+`list_with`/`get`, and `check_vm_host`) and inside `runner.vmlaunch`
+(`Sandbox`, `Image`, `prepare_image`, the one module `create_vm`'s
+`Sandbox.create` and `boot_probe` live in), not the `microsandbox` package
+itself. Still gated on `pytest.importorskip("microsandbox")` since it
 exercises real SDK types (`MountConfig`, `SandboxStatus`, `MicrosandboxError`,
 ...).
 
@@ -40,7 +42,7 @@ from microsandbox import (
     SandboxStatus,
 )
 
-from runner import control, vmguest
+from runner import control, vmlaunch
 from runner.backend import LaunchError, RunnerBusyError, build_backend
 from runner.config import RunnerConfig
 from runner.transports import microvm
@@ -267,15 +269,14 @@ class FakeImage:
 def fake_sandbox(monkeypatch: pytest.MonkeyPatch) -> FakeSandboxSDK:
     sandbox = FakeSandboxSDK()
     monkeypatch.setattr(microvm, "Sandbox", sandbox)
-    monkeypatch.setattr(vmguest, "Sandbox", sandbox)
+    monkeypatch.setattr(vmlaunch, "Sandbox", sandbox)
     return sandbox
 
 
 @pytest.fixture
 def fake_image(monkeypatch: pytest.MonkeyPatch) -> FakeImage:
     image = FakeImage()
-    monkeypatch.setattr(microvm, "Image", image)
-    monkeypatch.setattr(vmguest, "Image", image)
+    monkeypatch.setattr(vmlaunch, "Image", image)
     return image
 
 
@@ -291,7 +292,7 @@ def _ok_host_and_image(monkeypatch: pytest.MonkeyPatch) -> None:
             ref=loaded_tag, pull_policy=PullPolicy.NEVER, digest="sha256:cafe"
         )
 
-    monkeypatch.setattr(microvm, "prepare_image", _prepare_image)
+    monkeypatch.setattr(vmlaunch, "prepare_image", _prepare_image)
 
 
 @pytest.fixture(autouse=True)
@@ -939,10 +940,10 @@ class TestStartRefusals:
     ) -> None:
         async def _raise(setting: str, *, loaded_tag: str) -> PreparedImage:
             del loaded_tag
-            msg = f"sandbox image {setting} could not be loaded: MicrosandboxError"
+            msg = f"guest image {setting} could not be loaded: MicrosandboxError"
             raise VmImageError(msg)
 
-        monkeypatch.setattr(microvm, "prepare_image", _raise)
+        monkeypatch.setattr(vmlaunch, "prepare_image", _raise)
         transport = microvm.MicroVMTransport(_config(image="runner:loaded"))
 
         with pytest.raises(VmImageError, match="could not be loaded"):
@@ -957,7 +958,7 @@ class TestStartRefusals:
 
         with pytest.raises(
             VmImageError,
-            match=r"^sandbox image pypsa-app-runner:loaded could not be booted: MicrosandboxError$",
+            match=r"^guest image pypsa-app-runner:loaded could not be booted: MicrosandboxError$",
         ):
             await transport.start()
 

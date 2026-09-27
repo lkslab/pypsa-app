@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shlex
 import shutil
 import tempfile
@@ -36,19 +35,16 @@ from typing import TYPE_CHECKING
 
 from microsandbox import (
     HostPermissions,
-    Image,
     MicrosandboxError,
     MountConfig,
     MountKind,
     Network,
     NetworkProfile,
-    RootDisk,
     Sandbox,
     SandboxAlreadyExistsError,
     SandboxHandle,
     SandboxNotFoundError,
     SandboxStatus,
-    SecurityProfile,
 )
 
 from runner import control
@@ -59,14 +55,21 @@ from runner.vmguest import (
     GUEST_HOME,
     STOP_TIMEOUT,
     app_dir_shadow_mount,
-    boot_probe,
     cache_mount,
     guest_env,
     readonly_mount,
     workdir_mount,
 )
 from runner.vmhost import check_vm_host, kvm_available
-from runner.vmimage import prepare_image
+from runner.vmlaunch import (
+    RUNNER_LOADED_TAG,
+    VmConfigError,
+    VmSpec,
+    create_vm,
+    make_app_dir_shadow,
+    prepare_guest,
+    require_pixi_cache_dir,
+)
 
 if TYPE_CHECKING:
     from runner.config import RunnerConfig
@@ -82,10 +85,6 @@ LABEL_JOB = "pypsa-app.job"
 LABEL_WORKDIR = "pypsa-app.workdir"
 _KIND_RUN = "run"
 _RUN_LABEL_FILTER = {LABEL_KIND: _KIND_RUN}
-
-# The tag a loaded tarball image is given, so start() and every later create
-# reference the same tag regardless of the tarball's own image name.
-LOADED_TAG = "pypsa-app-runner:loaded"
 
 _RUN_PREFIX = "run-"
 _LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
@@ -111,10 +110,10 @@ def _pixi_cache_dir(config: RunnerConfig) -> str:
     `MicroVMTransport` exists (`RunnerConfig` enforces it for
     `local_runtime == "microvm"`, the only runtime this transport serves).
     """
-    if config.pixi_cache_dir is None:
-        msg = "pixi_cache_dir is required for the microvm runtime"
-        raise LaunchError(msg)
-    return config.pixi_cache_dir
+    try:
+        return require_pixi_cache_dir(config.pixi_cache_dir)
+    except VmConfigError as e:
+        raise LaunchError(str(e)) from e
 
 
 def run_volumes(
@@ -171,7 +170,7 @@ def _make_run_bind_dirs(shadow_root: Path, config: RunnerConfig) -> None:
     it is the only thing that creates the tree. The pixi and download caches
     are operator-warmed host mounts, so they are left alone.
     """
-    (shadow_root / "app_dir").mkdir(parents=True, exist_ok=True)
+    make_app_dir_shadow(shadow_root)
     if config.cache_dir is not None:
         Path(config.cache_dir).mkdir(parents=True, exist_ok=True)
 
@@ -222,8 +221,11 @@ class MicroVMTransport(ProcessTransport):
         """
         check_vm_host()
         image_setting = self._image_setting()
-        image = await prepare_image(image_setting, loaded_tag=LOADED_TAG)
-        image = await boot_probe(image, rootfs_mib=self._config.vm_rootfs_mib)
+        image = await prepare_guest(
+            image_setting,
+            loaded_tag=RUNNER_LOADED_TAG,
+            rootfs_mib=self._config.vm_rootfs_mib,
+        )
         self.image = image
         self.image_digest = image.digest
         self.kvm_available = True
@@ -318,26 +320,24 @@ class MicroVMTransport(ProcessTransport):
         its own init until the wrapper's exit is seen and `release` tears it
         down.
         """
-        return await Sandbox.create(
-            name,
-            image=Image.oci(
-                image.ref, root_disk=RootDisk.managed(self._config.vm_rootfs_mib)
-            ),
+        spec = VmSpec(
+            image=image,
             cpus=self._config.resolved_vm_cpus,
-            memory=self._config.resolved_vm_memory_mib,
-            detached=True,
-            ephemeral=False,
-            replace=False,
-            user=f"{os.getuid()}:{os.getgid()}",
-            security=SecurityProfile.RESTRICTED,
-            workdir=workdir,
+            memory_mib=self._config.resolved_vm_memory_mib,
+            rootfs_mib=self._config.vm_rootfs_mib,
             network=Network.from_profiles(NetworkProfile.PUBLIC),
             env=run_env(self._config),
+        )
+        return await create_vm(
+            name,
+            spec,
+            workdir=workdir,
             volumes=run_volumes(workdir, job_id, self._config, shadow_root),
-            labels={LABEL_KIND: _KIND_RUN, LABEL_JOB: job_id, LABEL_WORKDIR: workdir},
+            ephemeral=False,
             max_duration=max_duration,
+            detached=True,
+            labels={LABEL_KIND: _KIND_RUN, LABEL_JOB: job_id, LABEL_WORKDIR: workdir},
             idle_timeout=None,
-            pull_policy=image.pull_policy,
         )
 
     async def _launch_wrapper(

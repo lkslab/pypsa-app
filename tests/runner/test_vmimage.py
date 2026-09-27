@@ -113,7 +113,7 @@ async def test_sdk_error_on_load_raises_vm_image_error_naming_the_setting(
 
     with pytest.raises(
         VmImageError,
-        match=rf"^sandbox image {tarball} could not be loaded: MicrosandboxError$",
+        match=rf"^guest image {tarball} could not be loaded: MicrosandboxError$",
     ):
         await prepare_image(str(tarball), loaded_tag=_LOADED_TAG)
 
@@ -126,7 +126,7 @@ async def test_sdk_error_on_digest_lookup_raises_vm_image_error(
     with pytest.raises(
         VmImageError,
         match=(
-            r"^sandbox image ghcr\.io/example/sandbox:latest could not be "
+            r"^guest image ghcr\.io/example/sandbox:latest could not be "
             r"loaded: MicrosandboxError$"
         ),
     ):
@@ -167,6 +167,6 @@ async def test_tarball_path_image_not_found_on_get_still_raises(
 
     with pytest.raises(
         VmImageError,
-        match=rf"^sandbox image {tarball} could not be loaded: ImageNotFoundError$",
+        match=rf"^guest image {tarball} could not be loaded: ImageNotFoundError$",
     ):
         await prepare_image(str(tarball), loaded_tag=_LOADED_TAG)

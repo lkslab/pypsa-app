@@ -347,9 +347,10 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
+- `vmguest.py`: The guest env dict, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/plugin

@@ -61,7 +61,7 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
             await Image.load(setting, tag=loaded_tag)
             digest = (await Image.get(ref)).manifest_digest
         except MicrosandboxError as e:
-            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
             raise VmImageError(msg) from e
     else:
         ref = setting
@@ -74,7 +74,7 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
             # the image under this same IF_MISSING policy.
             digest = None
         except MicrosandboxError as e:
-            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
             raise VmImageError(msg) from e
 
     return PreparedImage(ref=ref, pull_policy=pull_policy, digest=digest)

@@ -282,6 +282,7 @@ ignore_imports = [
     "agent.sandbox -> runner.vmhost",
     "agent.sandbox -> runner.vmimage",
     "agent.sandbox -> runner.vmguest",
+    "agent.sandbox -> runner.vmlaunch",
 ]
 
 [[tool.importlinter.contracts]]
