@@ -73,7 +73,8 @@ def safe_path(root: Path, user_path: str) -> Path:
 def safe_write_path(root: Path, user_path: str) -> Path:
     """Resolve a model-supplied write target, refusing dot-prefixed segments.
 
-    Mirrors the app's `_resolve_visible`, which the agent cannot import. The
+    Follows the dot-segment rule of the app's `_resolve_visible`, which the
+    agent cannot import, but allows a `..` that stays inside the root. The
     fully resolved path is returned, so a write never goes through a link.
     """
     resolved = safe_path(root, user_path)

@@ -594,15 +594,19 @@ def test_host_git_hardening_keeps_caller_config_entries(
 ) -> None:
     _, wd = project
     env = {
-        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": "http.https://example.com/.extraheader",
         "GIT_CONFIG_VALUE_0": "Authorization: Basic abc",
+        "GIT_CONFIG_KEY_1": "core.fsmonitor",
+        "GIT_CONFIG_VALUE_1": "true",
     }
 
     header = run_git(
         ["config", "--get", "http.https://example.com/.extraheader"], cwd=wd, env=env
     )
     fsmonitor = run_git(["config", "--get", "core.fsmonitor"], cwd=wd, env=env)
+    hooks_path = run_git(["config", "--get", "core.hooksPath"], cwd=wd, env=env)
 
     assert header.stdout.strip() == "Authorization: Basic abc"
     assert fsmonitor.stdout.strip() == "false"
+    assert hooks_path.stdout.strip() == "/dev/null"
