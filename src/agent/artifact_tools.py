@@ -8,7 +8,7 @@ fixed before the artifact is considered done. Warn findings are advisory.
 The consultant reads both artifacts but writes only specs.yaml:
 bundle.yaml belongs to the Runner (`agent.runner`), which reuses the
 `*_impl` functions here on its one file. Visible only to an agent whose
-context-tree config names the `artifact` toolset (today just study), and
+study skill brings the `artifact` toolset (`skills/study/SKILL.md`), and
 only with a project, independent of exec being enabled, so artifacts work
 in server mode with code execution off.
 """

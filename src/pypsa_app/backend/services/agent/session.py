@@ -8,33 +8,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import (
-    DEFAULT_AGENT,
-    PLAYGROUND_AGENT,
-    STUDY_AGENT,
-    is_known_agent,
-    is_known_study_type,
-    is_switch,
-    stored_agent,
-)
+from agent.contract import agent_options, is_known_agent, is_known_study_type
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
-    utcnow,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
-)
-from pypsa_app.backend.services.agent.playground import (
-    PlaygroundSummary,
-    chosen_topic,
-    handover_note,
-    topic_hint,
 )
 
 if TYPE_CHECKING:
@@ -49,6 +34,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
+
+# The default primary agent, stored as a null `active_agent`.
+DEFAULT_AGENT = next(o.name for o in agent_options() if o.default)
 
 # Guards the tree walk against a stray cycle in the data, well past any
 # real subagent nesting (a separate, model-facing cap lives on the dispatch
@@ -71,13 +59,6 @@ class UnknownAgentError(DomainError):
     """Refused: activation named an agent the context tree does not carry."""
 
     status_code = 422
-
-
-class AgentSwitchError(DomainError):
-    """Refused: the switch table has no such move from the session's current
-    agent (the study, for one, is left only by the app's handover)."""
-
-    status_code = 409
 
 
 class UnknownStudyTypeError(DomainError):
@@ -194,77 +175,22 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
-# What the agent that opened the study reads back from `activate_agent`: the
-# consultant's first turn follows its reply at once (`services/agent/study_start.py`).
-STUDY_TAKEOVER_NOTE = (
-    "The consultant takes over as soon as this reply ends: close with one line "
-    "saying the study starts, and ask nothing."
-)
+def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
+    """Switch the session's primary agent, in either direction, and it stays
+    active until switched again.
 
-
-def study_opened_note(suggested_topic: str | None) -> str:
-    """The event a study opened from the chat leaves for the consultant.
-
-    The first line is what the chat shows; the second is the consultant's
-    context, read as history but never rendered.
+    Shared by the deterministic session route and the model-proposed back
+    channel, so both refuse an unknown agent through the same
+    `UnknownAgentError` identity. Re-activating the same agent is an
+    idempotent no-op. The packaged tree carries one primary agent, Bob; the
+    study and the playground are skills he loads (`agent.skillset`), so this
+    stays upstream's route for a tree with more.
     """
-    note = "Study started.\nOpened from the chat: continue from the conversation above."
-    topic = chosen_topic(suggested_topic)
-    return f"{note} {topic_hint(topic)}" if topic else note
-
-
-def transition_agent(
-    db: Session,
-    session: AgentSession,
-    target: str,
-    *,
-    summary: PlaygroundSummary | None = None,
-    in_turn: bool = False,
-) -> str | None:
-    """Switch the session to the primary agent `target` for the turns that
-    follow, if the switch table allows it. Returns what the calling agent
-    reads back: `STUDY_TAKEOVER_NOTE` when the move entered the study, else
-    None.
-
-    Shared by the deterministic session route (the composer's slash
-    commands) and the model-proposed back channel, so both refuse an unknown
-    agent (`UnknownAgentError`, 422) and an illegal move
-    (`AgentSwitchError`, 409) through the same identities. The default
-    agent (Bob) is stored as None. Staying put is an idempotent no-op.
-    Leaving the playground appends one event message with the handover note
-    (`services/agent/playground.py`) so the next turn's agent reads what was
-    covered as history; so does a study the model opens from Bob's turn
-    (`in_turn`), with `study_opened_note`. Either row is what the
-    consultant's first turn, opened right after the calling turn ends, runs
-    on. The study is never left here: only the handover service ends it.
-    """
-    if not is_known_agent(target):
-        msg = f"Unknown agent: {target!r}"
+    if not is_known_agent(agent):
+        msg = f"Unknown agent: {agent!r}"
         raise UnknownAgentError(msg)
-    current = session.active_agent
-    stored = stored_agent(target)
-    if not is_switch(current, stored):
-        msg = f"Cannot switch this session from {current or DEFAULT_AGENT} to {target}"
-        raise AgentSwitchError(msg)
-    if stored == current:
-        return None
-    note: str | None = None
-    if current == PLAYGROUND_AGENT:
-        note = handover_note(session, stored, summary)
-    elif in_turn and stored == STUDY_AGENT:
-        note = study_opened_note(summary.suggested_topic if summary else None)
-    if note is not None:
-        db.add(
-            AgentMessage(
-                session_id=session.id,
-                role="event",
-                parts={"version": 1, "parts": [{"type": "text", "text": note}]},
-            )
-        )
-    session.active_agent = stored
-    session.updated_at = utcnow()
+    session.active_agent = None if agent == DEFAULT_AGENT else agent
     db.commit()
-    return STUDY_TAKEOVER_NOTE if stored == STUDY_AGENT else None
 
 
 def _direct_children(db: Session, session: AgentSession) -> list[AgentSession]:

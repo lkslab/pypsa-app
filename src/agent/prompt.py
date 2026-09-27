@@ -1,35 +1,40 @@
 """The instruction text a turn hands the model, composed from the context tree.
 
-Every block is a pure function of the turn's `TurnDeps`, rendered from
-`agent.context.TREE` (the active agent's `SYSTEM.md` root plus its own
-`agents/<name>.md` body, and the fragments below it), so the live agent
-(`agent.tools`) and the Context tab (`services/agent/knowledge_docs.py`)
-render the very same words through `instruction_blocks`. Which block a turn
-carries depends on the active primary agent and the turn's state:
+Every block is a pure function of the turn's `TurnDeps` and the run's
+messages so far, rendered from `agent.context.TREE` (Bob's `SYSTEM.md` root
+plus his `agents/bob.md` body, and the fragments below it), so the live
+agent (`agent.tools`) and the Context tab (`services/agent/knowledge_docs.py`)
+render the very same words through `instruction_blocks`. There is one agent
+and no mode: which block a request carries follows the turn's state and the
+skills in effect (`agent.skillset`):
 
-- the agent's prompt plus the agents the user can switch to, always;
+- the agent's prompt, always;
 - the project sentence (`project_instructions_text`), with a project;
-- the landing block (`landing_text`: networks, specs, a State line), Bob's;
-- the study's core and the block for its stage (`study_text`), the study's
-  with a project, the chat block without one;
-- the toy index (`agent.toymodel_tools.toy_index_text`), the playground's;
+- the landing block (`landing_text`: networks, specs, a State line), with a
+  project;
+- once the study skill is in effect, its manner, the core and the block for
+  the study's stage (`study_text`), the chat block without a project;
+- once the playground skill is, the toy index
+  (`agent.toymodel_tools.toy_index_text`);
 - the tile the chat was opened from (`agent.study_types.study_type_text`);
 - the session's own instructions, then the monitor notice, last.
 
-Instructions are re-read on every model request, so a mid-turn switch of
-`deps.active_agent` (the playground opened from Bob's turn) changes the
-blocks of the very next request.
+Instructions are re-read on every model request, so a skill loaded mid-turn
+adds its blocks to the very next request.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
+
+from pydantic_ai.messages import ModelMessage
 
 from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.project_dir import project_dir_path
 from agent.schemas import ProjectDirInfo, ProjectNetwork, Stage, WorkflowStatus
+from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL, active_skills
 from agent.study_types import study_type_text
-from agent.switching import PLAYGROUND_AGENT, STUDY_AGENT
 from agent.toymodel_tools import toy_index_text
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
@@ -44,22 +49,9 @@ def _block(fragment: str, **values: str) -> str:
     return TREE.render(fragment, **values) + "\n"
 
 
-def switch_options() -> str:
-    """One line per agent the user can switch a session to (every primary
-    but the default one, which is where a session starts)."""
-    lines = ["Agents the user can switch to:"]
-    lines += [
-        f"- {spec.name}: {spec.description}"
-        for spec in TREE.primaries()
-        if not spec.default
-    ]
-    return "\n".join(lines)
-
-
-def agent_text(active_agent: str | None) -> str:
-    """The active agent's root prose plus its own body, then the switch list."""
-    spec = TREE.primary(active_agent)
-    return f"{TREE.prompt(spec)}\n{switch_options()}"
+def agent_text(active_agent: str | None = None) -> str:
+    """The agent's root prose plus its own body."""
+    return TREE.prompt(TREE.primary(active_agent))
 
 
 def project_instructions_text(
@@ -129,15 +121,21 @@ def landing_text(project: ProjectDirInfo) -> str:
 
 
 def study_text(stage: Stage) -> str:
-    """The interview method as a turn at `stage` reads it: the core every
-    stage shares, then the block for this stage only."""
-    return _block("study-core") + "\n" + _block(_STAGE_FRAGMENTS[stage])
+    """The study's method as a turn at `stage` reads it: its manner, the core
+    every stage shares, then the block for this stage only."""
+    return "\n".join(
+        [_block("study-manner"), _block("study-core"), _block(_STAGE_FRAGMENTS[stage])]
+    )
 
 
 def study_method() -> str:
     """The whole method in stage order, for readers and tests; a turn never
     carries more than the core and its own stage's block."""
-    blocks = [_block("study-core"), *(_block(f) for f in _STAGE_FRAGMENTS.values())]
+    blocks = [
+        _block("study-manner"),
+        _block("study-core"),
+        *(_block(f) for f in _STAGE_FRAGMENTS.values()),
+    ]
     return "\n".join(blocks)
 
 
@@ -175,12 +173,14 @@ def monitor_notice(deps: TurnDeps) -> str:
     return "\n".join(lines)
 
 
-def instruction_blocks(deps: TurnDeps) -> list[str]:
+def instruction_blocks(
+    deps: TurnDeps, messages: Sequence[ModelMessage] = ()
+) -> list[str]:
     """Every block this turn's model request carries, in order, empty ones
     dropped. See the module docstring for which block shows when."""
-    active = deps.active_agent
+    skills = active_skills(deps, messages)
     project = deps.project
-    blocks = [agent_text(active)]
+    blocks = [agent_text(deps.active_agent)]
     if project is not None:
         blocks.append(
             project_instructions_text(
@@ -190,11 +190,10 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
                 project.workflow_error,
             )
         )
-    if active is None and project is not None:
         blocks.append(landing_text(project))
-    if active == STUDY_AGENT:
+    if STUDY_SKILL in skills:
         blocks.append(chat_text() if project is None else study_text(project.stage))
-    if active == PLAYGROUND_AGENT:
+    if PLAYGROUND_SKILL in skills:
         blocks.append(toy_index_text(deps))
     blocks.append(study_type_text(deps.study_type))
     blocks.append(deps.instructions or "")
@@ -202,6 +201,8 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
     return [block for block in blocks if block.strip()]
 
 
-def compose(deps: TurnDeps) -> str:
+def compose(deps: TurnDeps, messages: Sequence[ModelMessage] = ()) -> str:
     """The blocks joined by one blank line, the text a request carries."""
-    return "\n\n".join(block.strip("\n") for block in instruction_blocks(deps))
+    return "\n\n".join(
+        block.strip("\n") for block in instruction_blocks(deps, messages)
+    )

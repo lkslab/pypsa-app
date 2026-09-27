@@ -1,6 +1,4 @@
-"""Model-proposed agent switches: opening the playground on a concept
-question, and, after the user confirms, entering the study or leaving the
-playground."""
+"""Model-proposed agent activation, only after the user confirms in chat."""
 
 from typing import Annotated
 
@@ -13,36 +11,28 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
 )
 from pypsa_app.backend.schemas.agent import (
+    AgentActivate,
     AgentActivatedResponse,
-    AgentActivateFromTurn,
 )
-from pypsa_app.backend.services.agent.playground import PlaygroundSummary
-from pypsa_app.backend.services.agent.session import transition_agent
+from pypsa_app.backend.services.agent.session import (
+    activate_agent as activate_agent_service,
+)
 
 router = APIRouter()
 
 
 @router.post("/activate-agent")
 def activate_agent(
-    body: AgentActivateFromTurn,
+    body: AgentActivate,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentActivatedResponse:
-    """Switch the session to a primary agent, validated against the switch
-    table like the session route.
+    """Switch the session's primary agent, in either direction, and it stays
+    active until switched again.
 
-    The model opens the playground on its own reading of a concept question
-    and makes every other move only after the user has confirmed, so a
+    The model calls this only after the user has confirmed the switch, so a
     VIEWER's turn token is enough here, same as every other read the
-    assistant does on the caller's behalf. The summary fields become the
-    handover note when the playground closes. Entering the study returns
-    the takeover note: the consultant's first turn starts as this one ends.
+    assistant does on the caller's behalf.
     """
-    session = context.turn.session
-    summary = PlaygroundSummary(
-        concepts=tuple(body.concepts),
-        toy_models=tuple(body.toy_models),
-        suggested_topic=body.suggested_topic,
-    )
-    note = transition_agent(db, session, body.agent, summary=summary, in_turn=True)
-    return AgentActivatedResponse(active_agent=body.agent, note=note)
+    activate_agent_service(db, context.turn.session, body.agent)
+    return AgentActivatedResponse(active_agent=body.agent)

@@ -170,7 +170,7 @@ async def test_dispatch_posts_task_input_and_halts(
     # are set here or the dispatcher tool would never be offered.
     request = _request()
     # The upstream dispatcher toolset is the study's (`agents/study.md`).
-    request.active_agent = "study"
+    request.skills = ["study"]
     request.project = ProjectDirInfo(project_id="p1", workdir="/fake")
     request.exec = ExecConfig(
         python="python3",
@@ -216,7 +216,7 @@ async def test_workdir_read_subagent_hidden_without_project(
 ) -> None:
     async with httpx.AsyncClient() as http:
         deps = TurnDeps(app_base_url="http://app", turn_token="tok", http=http)
-        assert "helper" not in await tool_names(deps, agent="study")
+        assert "helper" not in await tool_names(deps, skills={"study"})
 
 
 async def test_workdir_read_subagent_visible_with_project(
@@ -229,4 +229,4 @@ async def test_workdir_read_subagent_visible_with_project(
             http=http,
             project=ProjectDirInfo(project_id="p1", workdir="/fake"),
         )
-        assert "helper" in await tool_names(deps, agent="study")
+        assert "helper" in await tool_names(deps, skills={"study"})

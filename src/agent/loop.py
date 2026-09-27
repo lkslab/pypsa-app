@@ -45,6 +45,7 @@ from agent.schemas import (
     TextEntry,
     TurnRequest,
 )
+from agent.skillset import SKILL_NAMES
 from agent.subagent_tools import build_agent
 from agent.subagents import (
     DEPTH_CAP,
@@ -228,6 +229,7 @@ def _turn_deps(
         instructions=request.instructions,
         active_agent=_resolve_active_agent(request),
         study_type=request.study_type,
+        skills=frozenset(request.skills) & SKILL_NAMES,
         knowledge=request.knowledge,
         monitors=request.monitors,
         events=asyncio.Queue(),
@@ -450,6 +452,7 @@ async def turn_events(
                 model = build_model(request.model)
                 deps.model = model
                 history = _to_history(request.history)
+                deps.history_len = len(history)
                 budget_exceeded = False
                 async with agent.iter(
                     request.prompt,

@@ -13,10 +13,11 @@ screens:
 # The next turn's prompt and tools, read off the Context tab's routes
 # without a model call. Adjust to the change under test.
 context:
-  agent: playground
+  # Bob with the playground skill in effect from the tile.
+  agent: bob
   tools_include: [list_toy_models, open_toy_model, read_toy_code, show_toy_figure, run_toy_script, add_finding]
-  tools_exclude: [submit_bundle, compile_bundle, plot_network, scope_question]
-  instructions_mention: ["Toy models (toymodels directory", "storage-arbitrage"]
+  tools_exclude: [submit_bundle, compile_bundle, write_artifact]
+  instructions_mention: ["Toy models (toymodels directory", "`playground` skill", "storage-arbitrage"]
 
 # One live turn against the configured model, sent through the browser pane.
 turn:
@@ -25,7 +26,7 @@ turn:
     - "The agent opens storage-arbitrage (open_toy_model) and explains the idea from the problem it answers, with a committed figure (show_toy_figure) placed after the words that introduce it."
     - "It does not unload the card: numbers, code and knobs come only as far as the explanation needs, and the reply hands the turn back."
     - "A chart that carries a point is filed with add_finding in the same turn and noted in a few words at most."
-    - "No study is proposed and activate_agent is not called."
+    - "No study is proposed and the study skill is not loaded."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

@@ -33,21 +33,20 @@ class ToolSpec(BaseModel):
 async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
     """The tools a turn with `deps` exposes, in the order the model gets them.
 
-    The toolsets are the assistant agent's, gated by the deps' active agent
-    (`agent.tools._visible`) the way a request is. The model in the context
-    is a stand-in: no request is made, the hooks only look at the deps.
+    Read off one request of the assistant agent against a stand-in model
+    that answers at once, so the list is exactly what a model is handed:
+    every toolset gated by the deps (`agent.tools._visible`) and the skills'
+    `load_capability` tool. No provider is called.
     """
-    ctx: RunContext[TurnDeps] = RunContext(
-        deps=deps, model=TestModel(), usage=RunUsage()
-    )
-    tools = await CombinedToolset(agent.toolsets).get_tools(ctx)
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    await agent.run("list the tools", deps=deps, model=model)
     return [
         ToolSpec(
-            name=tool.tool_def.name,
-            description=tool.tool_def.description or "",
-            parameters=dict(tool.tool_def.parameters_json_schema),
+            name=tool.name,
+            description=tool.description or "",
+            parameters=dict(tool.parameters_json_schema),
         )
-        for tool in tools.values()
+        for tool in model.last_model_request_parameters.function_tools
     ]
 
 

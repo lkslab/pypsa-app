@@ -1234,12 +1234,12 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
 
     assert names & EXEC_TOOLS == set()
     assert "clone_workflow" not in names
-    assert {"list_networks", "activate_agent"} <= names
+    assert {"list_networks", "load_capability"} <= names
     assert "add_finding" not in names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:
-    names = await tool_names(deps, agent="study")
+    names = await tool_names(deps, skills={"study"})
 
     assert EXEC_TOOLS <= names
     assert "clone_workflow" in names

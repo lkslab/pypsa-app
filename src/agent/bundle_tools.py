@@ -3,7 +3,7 @@
 The tool takes no parameters. The model, the study frame and every scenario
 the runs need come from the session's own `bundle.yaml` and `specs.yaml`.
 Visible to an agent whose context-tree config names the `bundle` toolset
-(today just study), once the study is past scoping.
+(the study skill), once the study is past scoping.
 """
 
 from http import HTTPStatus

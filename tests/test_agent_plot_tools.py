@@ -37,8 +37,8 @@ async def deps(project: ProjectDirInfo):
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            # The consultant's turn: the plot tools are the study's.
-            active_agent="study",
+            # The study skill in effect: the plot tools are the study's.
+            skills=frozenset({"study"}),
             project=project,
         )
 

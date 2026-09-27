@@ -269,9 +269,8 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.cell_run",
     "pypsa_app.backend.services.agent.client -> agent.title",
     "pypsa_app.backend.services.agent.session -> agent.contract",
+    "pypsa_app.backend.services.agent.skill_state -> agent.contract",
     "pypsa_app.backend.services.agent.subagents -> agent.contract",
-    "pypsa_app.backend.services.agent.handover -> agent.contract",
-    "pypsa_app.backend.services.agent.study_start -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
@@ -289,13 +288,8 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.prompt",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.registry",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.schemas",
-    "pypsa_app.backend.services.agent.knowledge_docs -> agent.switching",
-    # The session response computes the agent switches on offer from the
-    # switch table, and the playground handover reads the toy index to
-    # name the concepts a slash-command exit did not summarise itself.
+    # The session response lists the primary agents on offer.
     "pypsa_app.backend.schemas.agent -> agent.contract",
-    "pypsa_app.backend.services.agent.playground -> agent.contract",
-    "pypsa_app.backend.services.agent.playground -> agent.knowledge",
 ]
 
 [[tool.importlinter.contracts]]

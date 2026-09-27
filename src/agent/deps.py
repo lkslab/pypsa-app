@@ -23,6 +23,11 @@ class TurnDeps:
     active_agent: str | None = None
     # The landing tile the session was opened from, see agent.study_types.
     study_type: str | None = None
+    # The skills in effect at turn start (agent.skillset), and how many of
+    # the run's messages are replayed history, so a load in this run is told
+    # from an earlier one.
+    skills: frozenset[str] = frozenset()
+    history_len: int = 0
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None

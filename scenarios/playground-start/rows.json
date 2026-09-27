@@ -25,7 +25,7 @@
     "name": "Why Gas Sets Electricity Prices",
     "model": null,
     "instructions": null,
-    "active_agent": "playground",
+    "active_agent": null,
     "study_type": "playground",
     "subagent_name": null,
     "report_id": "5a379dbb-d1eb-4b29-8ce4-ad5837eae407",

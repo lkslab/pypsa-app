@@ -13,8 +13,10 @@ are exercised without touching the packaged content.
 `skill_capabilities` turns `ContextTree.skills` into pydantic-ai `Capability`
 objects the module-level agent in `tools.py` passes as `capabilities=`, so
 each skill surfaces as a `load_capability`-loadable capability instead of an
-eagerly-loaded prompt fragment. The packaged tree ships no skill, so that
-list is empty and `tools.py`'s agent carries no `load_capability` tool.
+eagerly-loaded prompt fragment. A skill's body reaches the model once, as
+the `load_capability` tool's return; its `allowed-tools` toolsets show from
+then on (`agent.skillset` says which skills are in effect). The packaged
+tree ships two: `study` and `playground`.
 
 Frontmatter is the YAML block between a file's first two `---` lines,
 validated against a strict (`extra="forbid"`) schema before anything else
@@ -43,7 +45,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from pydantic_ai.capabilities import Capability
 
 from agent.deps import TurnDeps
@@ -81,7 +83,6 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "check",
         "findings",
         "project",
-        "floor",
         "dispatch",
         "plot",
         "toy",
@@ -112,6 +113,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "workflow-cloning": frozenset(),
     "workflow-failed": frozenset({"error"}),
     "workflow-absent": frozenset(),
+    "study-manner": frozenset(),
     "study-core": frozenset(),
     "stage-scoping": frozenset(),
     "stage-pre-bundle": frozenset(),
@@ -153,10 +155,15 @@ class AgentSpec(BaseModel, frozen=True):
 
 
 class SkillSpec(BaseModel, frozen=True):
-    """One parsed `skills/<name>/SKILL.md` capability."""
+    """One parsed `skills/<name>/SKILL.md` capability.
+
+    `tools` (the Agent Skills `allowed-tools` field) names the toolsets the
+    skill brings: they show once it is loaded (`agent.tools._visible`).
+    """
 
     name: str
     description: str
+    tools: tuple[str, ...] = ()
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] = {}
@@ -202,6 +209,14 @@ class ContextTree:
             msg = f"no nested agent named {name!r}"
             raise ContextError(msg)
         return spec
+
+    def skill(self, name: str) -> SkillSpec:
+        """The named skill. Raises `ContextError` for an unknown name."""
+        for spec in self.skills:
+            if spec.name == name:
+                return spec
+        msg = f"no skill named {name!r}"
+        raise ContextError(msg)
 
     def nested_agents(self) -> list[AgentSpec]:
         """Every nested agent, in file-name order."""
@@ -252,11 +267,12 @@ class _RawAgentFrontmatter(BaseModel, extra="forbid"):
     request_limit: int | None = None
 
 
-class _RawSkillFrontmatter(BaseModel, extra="forbid"):
+class _RawSkillFrontmatter(BaseModel, extra="forbid", populate_by_name=True):
     """The unvalidated shape of a `skills/<name>/SKILL.md` frontmatter block."""
 
     name: str
     description: str
+    allowed_tools: list[str] | None = Field(default=None, alias="allowed-tools")
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] | None = None
@@ -399,9 +415,15 @@ def _load_skill(skill_dir: Path) -> SkillSpec:
     if parsed.name == LOAD_TOOL_NAME:
         msg = f"{path}: a skill cannot be named {LOAD_TOOL_NAME!r}"
         raise ContextError(msg)
+    tools = tuple(parsed.allowed_tools or [])
+    for tool_name in tools:
+        if tool_name not in TOOLSET_NAMES:
+            msg = f"{path}: unknown toolset {tool_name!r}"
+            raise ContextError(msg)
     return SkillSpec(
         name=parsed.name,
         description=parsed.description,
+        tools=tools,
         license=parsed.license,
         compatibility=parsed.compatibility,
         metadata=parsed.metadata or {},

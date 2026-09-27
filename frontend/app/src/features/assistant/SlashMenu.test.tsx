@@ -140,6 +140,13 @@ describe("SlashMenu", () => {
     expect(box).toHaveValue("/study")
   })
 
+  it("opens no menu when Bob is the only agent, as the packaged tree ships", async () => {
+    setup({ active_agent: null, agent_options: [BOB] })
+    await userEvent.type(await composer(), "/")
+
+    expect(screen.queryByRole("listbox")).toBeNull()
+  })
+
   it("offers no command once the study is on, since the study has no exit", async () => {
     setup({ active_agent: "study", agent_options: [] })
     await userEvent.type(await composer(), "/study")

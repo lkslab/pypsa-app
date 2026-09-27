@@ -73,7 +73,7 @@ Agent routes (chat sessions and the service back-channel).
 
 Endpoints the agent service calls with a turn token.
 
-- `agents.py`: Model-proposed agent switches: opening the playground on a concept question, and, after the user confirms, entering the study or leaving the playground.
+- `agents.py`: Model-proposed agent activation, only after the user confirms in chat.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `bundle.py`: Agent bundle submission and its preview.
@@ -191,7 +191,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
 - `figures.py`: Figures a turn drops into chat.
 - `findings.py`: Findings: the session's plots-only report, curated block by block.
-- `handover.py`: The study's end: a passed submission imports its solved networks and hands the session to the main agent.
+- `handover.py`: The study's end: a passed submission imports its solved networks and closes the study.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
@@ -202,14 +202,13 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
 - `network_figures.py`: Draw one of the app's standard network figures for a session.
 - `overlay.py`: The overlay: the files a submission stitches onto the workflow checkout.
-- `playground.py`: The playground's handover: the note a session leaves for its next agent when it moves out of the playground.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
+- `skill_state.py`: Which of the assistant's skills are in effect for a session's next turn.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
-- `study_start.py`: The consultant's first turn, opened the moment a turn that entered the study ends.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
@@ -363,7 +362,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
-- `project_tools.py`: The project floor both agents share: networks, the workflow clone, files.
+- `project_tools.py`: The project floor: networks, the workflow clone, files.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
@@ -377,14 +376,14 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
+- `skillset.py`: The skills the assistant loads itself, and which are in effect for a request.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a nested agent inside an outer turn's tool call.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
-- `switching.py`: The moves a session may make between the context tree's primary agents.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
-- `tools.py`: The assistant agent: one pydantic-ai `Agent` for every primary agent of the context tree, its toolsets and its instructions.
+- `tools.py`: The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its skills and its instructions.
 - `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.
 

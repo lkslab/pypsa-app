@@ -44,7 +44,7 @@ async def http():
         yield client
 
 
-BOB_FLOOR = {"list_networks", "activate_agent"}
+BOB_FLOOR = {"list_networks", "load_capability"}
 BOB_DISPATCHES = {"scope_question", "research_policy"}
 BOB_PROJECT_TOOLS = {
     "list_workflow_configs",
@@ -86,10 +86,10 @@ async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) 
     """Bob's floor: the networks listing and the way into the study; the
     scoper's dispatches once the turn carries a knowledge config."""
     deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
-    assert await tool_names(deps, agent="bob") == BOB_FLOOR
+    assert await tool_names(deps, skills=()) == BOB_FLOOR
 
     deps.knowledge = KnowledgeConfig(root="/nonexistent")
-    assert await tool_names(deps, agent="bob") == BOB_FLOOR | BOB_DISPATCHES
+    assert await tool_names(deps, skills=()) == BOB_FLOOR | BOB_DISPATCHES
 
 
 async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
@@ -101,7 +101,7 @@ async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
 
-    names = await tool_names(deps, agent="bob")
+    names = await tool_names(deps, skills=())
 
     assert names == BOB_FLOOR | BOB_PROJECT_TOOLS
     assert "read_file" not in names
@@ -132,7 +132,7 @@ async def test_bob_reads_the_checkout_with_exec_and_analyses_results_at_post_ora
         exec_config=_exec() if exec_on else None,
     )
 
-    names = await tool_names(deps, agent="bob")
+    names = await tool_names(deps, skills=())
 
     assert names == BOB_FLOOR | BOB_PROJECT_TOOLS | expected
 
@@ -152,7 +152,7 @@ async def test_bob_never_sees_the_study_or_diagnosis_tools(
         knowledge=KnowledgeConfig(root="/nonexistent"),
     )
 
-    names = await tool_names(deps, agent="bob")
+    names = await tool_names(deps, skills=())
 
     assert names.isdisjoint(NEVER_BOBS)
     assert "analyse_results" in names
@@ -182,7 +182,7 @@ async def test_study_tools_present_when_study_active(
         turn_token="tok",
         http=http,
         project=project,
-        active_agent="study",
+        skills=frozenset({"study"}),
     )
 
     names = await tool_names(deps)

@@ -18,7 +18,7 @@
     "name": "CfDs and PPAs",
     "model": null,
     "instructions": null,
-    "active_agent": "playground",
+    "active_agent": null,
     "study_type": "playground",
     "subagent_name": null,
     "report_id": null,

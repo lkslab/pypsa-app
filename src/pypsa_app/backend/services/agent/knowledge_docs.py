@@ -41,11 +41,11 @@ from agent.registry import (
     registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from agent.switching import DEFAULT_AGENT
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.agent.landing import landing_state
+from pypsa_app.backend.services.agent.skill_state import session_skills
 from pypsa_app.backend.services.projects.workdir import (
     WorkflowNotReadyError,
     project_dir,
@@ -168,8 +168,9 @@ async def session_document(
 
 
 def _instructions_source(session: AgentSession) -> str:
-    """The active agent's own file in the context tree."""
-    return f"{CONTEXT_SOURCE}/agents/{session.active_agent or DEFAULT_AGENT}.md"
+    """The active agent's own file in the context tree (Bob's, `bob.md`,
+    unless an agent was activated on the session)."""
+    return f"{CONTEXT_SOURCE}/agents/{session.active_agent or 'bob'}.md"
 
 
 async def instructions_text(
@@ -178,13 +179,13 @@ async def instructions_text(
     """The instruction text a turn of this session is prompted with.
 
     Composed by the very function the live agent's instructions are
-    (`agent.prompt.compose`), off deps built the way a turn builds them: the
-    active agent's root and body with the agents it can switch to, the
-    project sentence at the workflow's current status, then Bob's landing
-    block, the study's stage block (the chat block without a project) or
-    the playground's toy index, the tile the chat was opened from and the
-    session's own instructions. No monitor notice: an observer is not a
-    turn.
+    (`agent.prompt.compose`), off deps built the way a turn builds them, the
+    skills in effect included (`services/agent/skill_state.py`): Bob's root
+    and body, the project sentence at the workflow's current status and his
+    landing block, then the study's blocks (the chat block without a
+    project) and the playground's toy index when their skills are in effect,
+    the tile the chat was opened from and the session's own instructions.
+    No monitor notice: an observer is not a turn.
     """
     async with httpx.AsyncClient() as http:
         deps = _session_deps(db, session, http, stage)
@@ -284,6 +285,7 @@ def _session_deps(
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
         active_agent=session.active_agent,
         study_type=session.study_type,
+        skills=frozenset(session_skills(db, session)),
     )
 
 

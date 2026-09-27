@@ -139,13 +139,15 @@ async def test_second_run_over_the_load_history_starts_loaded() -> None:
     assert "already available" in retry_part.content
 
 
-async def test_packaged_agent_exposes_no_load_capability_tool() -> None:
-    """The packaged tree ships no skill, so the packaged agent's capability
-    list is empty and it carries no `load_capability` tool at all."""
+async def test_packaged_agent_offers_load_capability_for_both_skills() -> None:
+    """The packaged tree ships the study and the playground as skills, so the
+    agent carries `load_capability` and its catalog names both."""
     captured: list[AgentInfo] = []
+    requests: list[ModelMessage] = []
 
     def call_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         captured.append(info)
+        requests.append(messages[-1])
         return ModelResponse(parts=[TextPart(content="ok")])
 
     async with httpx.AsyncClient() as client:
@@ -157,4 +159,7 @@ async def test_packaged_agent_exposes_no_load_capability_tool() -> None:
             await packaged_agent.run("hi", deps=deps, infer_name=False)
 
     assert captured, "the model was never called"
-    assert LOAD_TOOL_NAME not in {t.name for t in captured[0].function_tools}
+    assert LOAD_TOOL_NAME in {t.name for t in captured[0].function_tools}
+    catalog = str(getattr(requests[0], "instructions", ""))
+    assert "study" in catalog
+    assert "playground" in catalog

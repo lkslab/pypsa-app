@@ -3,7 +3,7 @@
 Thin wrapper over the artifacts/check back-channel, which judges
 specs.yaml; `check_artifacts_impl` returns the verdict with a flat fix
 list. Visible to an agent whose context-tree config names the `check`
-toolset (today just study), with a project, like the artifact tools.
+toolset: the study skill, with a project, like the artifact tools.
 """
 
 from typing import Any

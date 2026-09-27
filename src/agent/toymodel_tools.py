@@ -2,8 +2,8 @@
 
 The toy models (`toymodels/` in the knowledge checkout) are small PyPSA
 networks with a card, the code, the solved numbers and committed figure.json
-charts. These tools let the playground agent (`agents/playground.md`) and Bob,
-once he has opened the playground mid-turn, read them and put their charts
+charts. These tools are the playground skill's (`skills/playground/SKILL.md`):
+once Bob has loaded it they let him read them and put their charts
 in front of the user: `list_toy_models` and `open_toy_model` read the index
 and a card, `read_toy_code` the model's code, `show_toy_figure` posts a
 committed chart as a scriptless project figure bundle (the same back channel

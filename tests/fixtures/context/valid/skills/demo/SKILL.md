@@ -5,5 +5,6 @@ license: MIT
 compatibility: "1.0"
 metadata:
   owner: test
+allowed-tools: [plot]
 ---
 Demo skill body.

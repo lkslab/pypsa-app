@@ -1,32 +1,42 @@
-"""The assistant agent: one pydantic-ai `Agent` for every primary agent of the
-context tree, its toolsets and its instructions.
+"""The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its
+skills and its instructions.
 
-A session runs Bob (`agents/bob.md`, the default), the study consultant
-(`agents/study.md`) or the playground (`agents/playground.md`), picked per
-request by `deps.active_agent`. `TOOLSETS` maps every `TOOLSET_NAMES` entry
-(the names an `agents/*.md` file's `tools:` lists) to its toolset. Three are
+`TOOLSETS` maps every `TOOLSET_NAMES` entry (the names `agents/bob.md`'s
+`tools:` and a skill's `allowed-tools` list) to its toolset. Two are
 filtered views of a shared toolset: `analyse` is the run tools' results
-analyst alone (Bob's: the diagnostician prepares a fix Bob cannot submit),
-`floor` the project floor's `list_networks` and `activate_agent` (the
-playground's), `figure` the scripted chart-of-your-own tools (the
-playground's, no static images). `study` holds the consultant's own tools:
-`show_assumptions` charts the workflow's cost config and needs an exec
-config and a project, and the two that hand a run's outputs to the app,
-`promote_network` and `attach_figure`, wait for post-oracle on top of that.
+analyst alone (Bob's own: the diagnostician prepares a fix only the study
+submits), `figure` the scripted chart-of-your-own tools (the playground's,
+no static images); a view yields to its full toolset once both are in
+effect. `study` holds the study skill's own tools: `show_assumptions` charts
+the workflow's cost config and needs an exec config and a project, and the
+two that hand a run's outputs to the app, `promote_network` and
+`attach_figure`, wait for post-oracle on top of that.
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
-while the turn has not halted and the active agent's config names its
-toolset; per-tool `prepare` hooks (stage, project, exec, knowledge) stay on
-top of it. The instructions are `agent.prompt.compose`, re-read on every
-request, so the playground opened in Bob's turn (`activate_agent`) answers
-in that same turn with its own text and tools.
+while the turn has not halted and Bob's config or a skill in effect
+(`agent.skillset`) names its toolset; per-tool `prepare` hooks (stage,
+project, exec, knowledge) stay on top of it. The skills themselves are
+pydantic-ai deferred capabilities (`agent.context.skill_capabilities`), so
+the model loads one with `load_capability` and its tools show from the next
+step on. The instructions are `agent.prompt.compose`, re-read on every
+request, so a skill loaded mid-turn widens that same turn.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.capabilities import (
+    AbstractCapability,
+    CapabilityOrdering,
+    Instrumentation,
+)
+from pydantic_ai.capabilities._deferred_capability_loader import (
+    DeferredCapabilityLoader,
+)
+from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
@@ -45,6 +55,7 @@ from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
+from agent.skillset import active_skills
 from agent.subagents import dispatch_toolset
 from agent.toymodel_tools import toy_toolset
 from agent.workdir import promote_network_impl
@@ -59,7 +70,6 @@ TOOL_CALL_BUDGET = 25
 
 study_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
-_FLOOR = frozenset({"list_networks", "activate_agent"})
 _OWN_FIGURES = frozenset({"create_figure", "regenerate_figure"})
 
 
@@ -67,11 +77,6 @@ async def _analyse_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> 
     """Of the run tools, Bob dispatches the results analyst only: the
     diagnostician edits the checkout for a fix Bob cannot submit."""
     return tool_def.name == "analyse_results"
-
-
-async def _floor_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
-    """Of the project floor, the playground keeps the two back-channel tools."""
-    return tool_def.name in _FLOOR
 
 
 async def _own_figures(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
@@ -92,7 +97,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "check": check_toolset,
     "findings": findings_toolset,
     "project": project_toolset,
-    "floor": project_toolset.filtered(_floor_only),
     "dispatch": dispatch_toolset,
     "plot": plot_toolset,
     "toy": toy_toolset,
@@ -140,36 +144,78 @@ for _spec in TREE.primaries():
         raise RuntimeError(msg)
 
 
+def toolsets_in_effect(
+    deps: TurnDeps, messages: Sequence[ModelMessage] = ()
+) -> set[str]:
+    """The toolset names a request offers: Bob's own and those of every skill
+    in effect, a filtered view dropped once its full toolset is among them."""
+    names = set(TREE.primary(deps.active_agent).tools)
+    for skill in active_skills(deps, messages):
+        names |= set(TREE.skill(skill).tools)
+    full = {id(TOOLSETS[name]) for name in names}
+    return {
+        name
+        for name in names
+        if not (
+            isinstance(TOOLSETS[name], WrapperToolset)
+            and id(_underlying(TOOLSETS[name])) in full
+        )
+    }
+
+
 def _visible(
     name: str,
 ) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
     """The gate every `TOOLSETS` entry is wrapped in.
 
-    True once a turn has not halted and the active agent's context-tree
-    config names `name` among its `tools`.
+    True once a turn has not halted and `name` is among the toolsets in
+    effect (`toolsets_in_effect`).
     """
 
     async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
         del tool_def
-        return (
-            ctx.deps.halt is None and name in TREE.primary(ctx.deps.active_agent).tools
+        return ctx.deps.halt is None and name in toolsets_in_effect(
+            ctx.deps, ctx.messages
         )
 
     return visible
+
+
+async def _not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+    del tool_def
+    return ctx.deps.halt is None
+
+
+@dataclass
+class _HaltGate(AbstractCapability[TurnDeps]):
+    """Every tool is off once a halt fired, `load_capability` included: the
+    skills' loader wraps the toolsets from outside, so this gate wraps it."""
+
+    def get_ordering(self) -> CapabilityOrdering | None:
+        return CapabilityOrdering(
+            position="outermost",
+            wraps=[DeferredCapabilityLoader],
+            wrapped_by=[Instrumentation],
+        )
+
+    def get_wrapper_toolset(
+        self, toolset: AbstractToolset[TurnDeps]
+    ) -> AbstractToolset[TurnDeps] | None:
+        return toolset.filtered(_not_halted)
 
 
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=None,
     toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
-    capabilities=skill_capabilities(TREE),
+    capabilities=[_HaltGate(), *skill_capabilities(TREE)],
 )
 
 
 @agent.instructions
 def instructions(ctx: RunContext[TurnDeps]) -> str:
     """The turn's whole instruction text, block by block (`agent.prompt`)."""
-    return compose(ctx.deps)
+    return compose(ctx.deps, ctx.messages)
 
 
 async def _exec_enabled(

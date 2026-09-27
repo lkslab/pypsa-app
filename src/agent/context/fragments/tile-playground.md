@@ -1,1 +1,1 @@
-The session opened in the playground; a later event beginning 'Playground closed' says what they covered there.
+Load the `playground` skill before your first answer; the user came to learn on toy models.

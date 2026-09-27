@@ -40,7 +40,7 @@ async def deps():
             turn_token="tok",
             http=http,
             knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-            active_agent="playground",
+            skills=frozenset({"playground"}),
         )
 
 
@@ -190,22 +190,21 @@ async def test_show_toy_figure_relays_the_validators_rejection(deps: TurnDeps) -
 async def test_the_playground_agent_shows_reading_tools_without_a_project(
     deps: TurnDeps,
 ) -> None:
-    names = await tool_names(deps, agent="playground")
+    names = await tool_names(deps, skills={"playground"})
 
     assert {
         "list_toy_models",
         "open_toy_model",
         "read_toy_code",
     } <= names
-    assert {"list_networks", "activate_agent"} <= names
+    assert {"list_networks", "load_capability"} <= names
     assert "add_finding" not in names
     # A chart needs a project to file the bundle in, a rerun the exec config.
     assert "show_toy_figure" not in names
     assert "run_toy_script" not in names
     assert "create_figure" not in names
-    # Nothing of Bob's analysts or the consultant's study tools.
-    assert "plot_network" not in names
-    assert "scope_question" not in names
+    # Bob's own tools stay beside the toy tools; the study's do not come.
+    assert "scope_question" in names
     assert "attach_figure" not in names
 
 
@@ -213,7 +212,7 @@ async def test_the_playground_agent_shows_the_chart_tools_with_a_project(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     deps.project = _project(tmp_path)
-    names = await tool_names(deps, agent="playground")
+    names = await tool_names(deps, skills={"playground"})
     assert "show_toy_figure" in names
     assert "run_toy_script" not in names
 
@@ -225,5 +224,5 @@ async def test_the_playground_agent_shows_the_chart_tools_with_a_project(
         dryrun_timeout=10,
         report_run_timeout=600,
     )
-    names = await tool_names(deps, agent="playground")
+    names = await tool_names(deps, skills={"playground"})
     assert {"run_toy_script", "create_figure", "regenerate_figure"} <= names

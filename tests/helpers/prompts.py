@@ -1,23 +1,27 @@
 """The assistant's instruction text as tests name it, read off the context tree.
 
-The words live in `src/agent/context/` (`agents/*.md` bodies, fragments) and
-reach a turn through `agent.prompt`; these are the pieces tests pin, so a
-test reads the very text a request carries instead of a copy of it.
+The words live in `src/agent/context/` (`SYSTEM.md`, `agents/bob.md`, the
+skills' `SKILL.md` bodies, the fragments) and reach a turn through
+`agent.prompt`; these are the pieces tests pin, so a test reads the very
+text a request carries instead of a copy of it.
 """
 
 from agent.context import TREE
 from agent.prompt import agent_text, chat_text, study_method
 from agent.schemas import Stage
 
-# Each agent's whole static prompt: the root, its body, the switch list.
-BOB_INSTRUCTIONS = agent_text(None)
-CONSULTANT = agent_text("study")
-PLAYGROUND_INSTRUCTIONS = agent_text("playground")
+# Bob's whole static prompt: the root and his body.
+BOB_INSTRUCTIONS = agent_text()
 
-# The retrieval discipline every agent shares, the tree's root.
-KNOWLEDGE_RULES = TREE.system
+# The retrieval discipline, the root's last block.
+KNOWLEDGE_RULES = TREE.system[TREE.system.index("You answer questions") :]
 
-# The study's core, its per-stage blocks and the chat block.
+# The skills' bodies, what `load_capability` returns.
+STUDY_SKILL_BODY = TREE.skill("study").body
+PLAYGROUND_BODY = TREE.skill("playground").body
+
+# The study's manner, core, per-stage blocks and the chat block.
+STUDY_MANNER = TREE.render("study-manner") + "\n"
 STUDY_CORE = TREE.render("study-core") + "\n"
 STUDY_STAGES: dict[Stage, str] = {
     "scoping": TREE.render("stage-scoping") + "\n",

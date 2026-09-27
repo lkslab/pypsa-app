@@ -1,5 +1,5 @@
 """The study's end: a passed submission promotes its solved networks and
-hands the session to the main agent (`services/agent/handover.py`)."""
+closes the study (`services/agent/handover.py`, `skill_state.py`)."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from pypsa_app.backend.services.agent.handover import (
 )
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
+from pypsa_app.backend.services.agent.skill_state import session_skills
 from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
 from pypsa_app.backend.services.refs import network_ref
 from tests.test_agent_bundle import (
@@ -105,8 +106,6 @@ def _study_session(
     `stage`; the network there is the importable sample, since the promotion
     writes a record of it."""
     user, project, session = _system_session(db, tmp_path)
-    session.active_agent = "study"
-    db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     dest = project_dir(project) / path
@@ -141,7 +140,7 @@ def test_a_passed_submission_promotes_its_solved_network_and_ends_the_study(
     assert network.project_id == project.id
     assert networks[0].source_path == SOLVED
     db.refresh(session)
-    assert session.active_agent is None
+    assert "study" not in session_skills(db, session)
 
 
 @pytest.mark.usefixtures("clean_asserts")
@@ -192,7 +191,7 @@ def test_a_pass_on_a_prepared_network_only_keeps_the_study_open(
     assert line == UNSOLVED_LINE.format(names="study")
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_agent == "study"
+    assert "study" in session_skills(db, session)
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -212,7 +211,7 @@ def test_a_failed_run_hands_nothing_over(
     assert complete_study(db, run, settled) is None
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_agent == "study"
+    assert "study" in session_skills(db, session)
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -235,23 +234,21 @@ def test_a_failed_promotion_keeps_the_study_active(
     assert line == PROMOTE_FAILED_LINE.format(path=SOLVED)
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert session.active_agent == "study"
+    assert "study" in session_skills(db, session)
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
-def test_a_session_outside_the_study_hands_nothing_over(
+def test_a_run_handed_over_already_hands_nothing_over_again(
     db: Session, tmp_path: Path, nc_file: Path
 ) -> None:
-    _user, _project, session, run = _study_session(
+    _user, _project, _session, run = _study_session(
         db, tmp_path, nc_file, stage="solved", path=SOLVED
     )
-    session.active_agent = None
-    db.commit()
-
     settled = settle_bundle_run(db, run)
+    assert complete_study(db, run, settled) is not None
 
     assert complete_study(db, run, settled) is None
-    assert _networks_of(db, run) == []
+    assert len(_networks_of(db, run)) == 1
 
 
 @pytest.mark.usefixtures("app")
@@ -264,4 +261,4 @@ def test_a_settlement_that_never_resolved_hands_nothing_over(
 
     assert complete_study(db, run, SettledBundleRun("infra", None)) is None
     db.refresh(session)
-    assert session.active_agent == "study"
+    assert "study" in session_skills(db, session)

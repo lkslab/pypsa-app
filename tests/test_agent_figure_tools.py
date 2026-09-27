@@ -68,8 +68,8 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            # The consultant's turn: these are the study's tools.
-            active_agent="study",
+            # The study skill in effect: these are the study's tools.
+            skills=frozenset({"study"}),
             exec_config=exec_config,
             project=project,
             executor=LocalExecutor(),
@@ -246,7 +246,7 @@ async def test_the_figure_guide_rides_with_the_analyst_not_the_consultant() -> N
     """The consultant never authors a chart, so the ECharts contract is the
     analyst's instruction text, not part of every turn's."""
     assert FIGURE_GUIDE in RESULTS_INSTRUCTIONS
-    assert FIGURE_GUIDE not in agent_text("study")
+    assert FIGURE_GUIDE not in agent_text()
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:

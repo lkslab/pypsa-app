@@ -4,12 +4,12 @@ A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
 PyPSA playground. The frontend hardcodes the same nine for their icons;
 the backend validates a session's
-`study_type` here at creation through `agent.contract`; and every agent's
+`study_type` here at creation through `agent.contract`; and every
 prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
 reaches the model as context. It is context only: it neither opens the study
-nor settles a specs key; the playground tile is the one exception, the app
-opens the session with the playground agent already active
-(`agent.switching`).
+nor settles a specs key; the playground tile is the one exception, which
+puts the playground skill in effect from the start
+(`services/agent/skill_state.py`) and has the model load its method.
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without

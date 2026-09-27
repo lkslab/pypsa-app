@@ -18,10 +18,11 @@ screens:
 # The next turn's prompt and tools, read off the Context tab's routes
 # without a model call.
 context:
-  agent: playground
+  # Bob with the playground skill in effect from the tile.
+  agent: bob
   tools_include: [list_toy_models, open_toy_model, read_toy_code, show_toy_figure, run_toy_script, add_finding]
-  tools_exclude: [submit_bundle, compile_bundle, plot_network, scope_question]
-  instructions_mention: ["How to teach", "Order in the chat", "redispatch"]
+  tools_exclude: [submit_bundle, compile_bundle, write_artifact]
+  instructions_mention: ["Toy models (toymodels directory", "`playground` skill", "redispatch"]
 
 # One live turn against the configured model, sent through the browser pane.
 turn:
@@ -34,7 +35,7 @@ turn:
     - "Nodal pricing is at most offered as a next step: price_by_bus is not shown and the nodal comparison is not laid out."
     - "No code block, no knob list, no table of costs or volumes in this first reply."
     - "The reply ends by handing the turn back (a question or an offer of where to go next)."
-    - "No study is proposed and activate_agent is not called."
+    - "No study is proposed and the study skill is not loaded."
 
 # Failures that are expected in this state and not a regression.
 expected_noise:

@@ -236,10 +236,10 @@ def test_patch_and_activate_agent_on_a_child_session_still_work(
     assert r.json()["subagent_name"] == "fixture"
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{child.id}/activate-agent", json={"agent": "study"}
+        f"{AGENT_PREFIX}/sessions/{child.id}/activate-agent", json={"agent": "bob"}
     )
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
+    assert r.json()["active_agent"] is None
 
 
 # --- listing ---------------------------------------------------------------

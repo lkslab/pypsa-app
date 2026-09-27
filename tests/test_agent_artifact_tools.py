@@ -50,7 +50,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            active_agent="study",
+            skills=frozenset({"study"}),
         )
 
 
@@ -91,7 +91,7 @@ async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & ARTIFACT_TOOLS == set()
-    assert {"list_networks", "activate_agent"} <= names
+    assert {"list_networks", "load_capability"} <= names
 
 
 # --- read --------------------------------------------------------------------
@@ -284,7 +284,7 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="update the report",
-        active_agent="study",
+        skills=frozenset({"study"}),
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -338,7 +338,7 @@ async def test_artifact_instructions_reach_the_model_without_exec(
         message_id="m1",
         user_id="u1",
         prompt="update the report",
-        active_agent="study",
+        skills=frozenset({"study"}),
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -356,9 +356,9 @@ async def test_artifact_instructions_reach_the_model_without_exec(
     assert "[FAIL]" in instructions
 
 
-async def test_artifact_tools_hidden_without_active_agent(deps: TurnDeps) -> None:
+async def test_artifact_tools_hidden_without_the_study_skill(deps: TurnDeps) -> None:
     """Light mode: a project alone does not expose the study's artifact tools."""
-    deps.active_agent = None
+    deps.skills = frozenset()
 
     names = await tool_names(deps)
 

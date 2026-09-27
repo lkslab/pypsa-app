@@ -1,9 +1,9 @@
 """Line budget and drift checks for the study's instruction text vs its tools.
 
-The text is the context tree's `agents/study.md` (under the `SYSTEM.md`
-root) and its `study-core` and `stage-*` fragments. The method is
-stage-scoped: a turn carries the study's prompt, the core and one stage
-block, and the tools it sees are gated by the same stage. So
+The study is a skill Bob loads (`skills/study/SKILL.md`); once it is in
+effect a turn carries Bob's prompt (`SYSTEM.md` and `agents/bob.md`), then
+the study's `study-manner`, `study-core` and one `stage-*` fragment, and the
+tools it sees are gated by the same stage. So
 the budget is measured per turn, and every backticked tool mention in a
 block must name a tool the model can actually call at that stage.
 """
@@ -13,8 +13,8 @@ import re
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.context import TREE
 from agent.loop import turn_events
+from agent.prompt import agent_text, study_text
 from agent.schemas import (
     AppConfig,
     ExecConfig,
@@ -24,8 +24,11 @@ from agent.schemas import (
     Stage,
     TurnRequest,
 )
+from agent.skillset import SKILL_NAMES
 from agent.tools import agent
-from tests.helpers.prompts import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
+from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_STAGES
+
+CONSULTANT = agent_text()
 
 STAGES: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 
@@ -36,7 +39,8 @@ _TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
 
 
 def _backticked_tool_mentions(text: str) -> set[str]:
-    return set(_TOOL_MENTION_RE.findall(text))
+    """Backticked identifiers but the skills' own names (`study`)."""
+    return set(_TOOL_MENTION_RE.findall(text)) - SKILL_NAMES
 
 
 def _full_request(stage: Stage) -> TurnRequest:
@@ -51,7 +55,7 @@ def _full_request(stage: Stage) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="hello",
-        active_agent="study",
+        skills=["study"],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -100,22 +104,18 @@ async def _registered_tool_names(stage: Stage) -> set[str]:
 
 
 def test_the_full_method_is_the_core_and_every_stage_block() -> None:
-    assert STUDY.startswith(STUDY_CORE)
+    assert STUDY_CORE in STUDY
     for block in STUDY_STAGES.values():
         assert block in STUDY
 
 
 @pytest.mark.parametrize("stage", STAGES)
 def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None:
-    # The study's own prompt, the root and its body; the switch list after it
-    # is the tree's, not the study's.
-    prompt = TREE.prompt(TREE.primary("study"))
-    per_turn = (
-        prompt.count("\n") + STUDY_CORE.count("\n") + STUDY_STAGES[stage].count("\n")
-    )
-    # The scoping block enumerates the fourteen specs keys, one item each,
-    # and the assumptions sign-off step.
-    assert per_turn < 140
+    # Bob's prompt plus the study's blocks: one agent, so a study turn carries
+    # both (it read 139 lines as its own agent before the study became a
+    # skill; 200 at scoping since).
+    per_turn = agent_text().count("\n") + study_text(stage).count("\n")
+    assert per_turn < 210
 
 
 def test_scoping_dispatches_once_and_narrows_a_follow_up() -> None:
@@ -185,10 +185,9 @@ async def test_each_stage_block_mentions_only_tools_visible_at_that_stage(
     stage: Stage,
 ) -> None:
     """The block a turn reads must not name a tool that turn cannot call."""
-    mentioned = (
-        _backticked_tool_mentions(CONSULTANT)
-        | _backticked_tool_mentions(STUDY_CORE)
-        | _backticked_tool_mentions(STUDY_STAGES[stage])
+    # The study's own blocks; Bob's text names his analyst at every stage.
+    mentioned = _backticked_tool_mentions(STUDY_CORE) | _backticked_tool_mentions(
+        STUDY_STAGES[stage]
     )
     visible = await _registered_tool_names(stage)
     assert mentioned <= visible, mentioned - visible

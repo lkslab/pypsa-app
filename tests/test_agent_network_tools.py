@@ -36,13 +36,13 @@ class _Ctx:
 
 
 async def test_plot_network_shows_with_a_project_without_exec(deps: TurnDeps) -> None:
-    assert "plot_network" in await tool_names(deps, agent="bob")
+    assert "plot_network" in await tool_names(deps, skills=())
 
 
 async def test_plot_network_hidden_without_a_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    assert "plot_network" not in await tool_names(deps, agent="bob")
+    assert "plot_network" not in await tool_names(deps, skills=())
 
 
 async def test_plot_network_without_a_model_is_an_error(deps: TurnDeps) -> None:

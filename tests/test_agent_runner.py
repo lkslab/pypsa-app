@@ -146,8 +146,8 @@ async def deps():
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            # The consultant's turn: compile_bundle is the study's.
-            active_agent="study",
+            # The study skill in effect: compile_bundle is the study's.
+            skills=frozenset({"study"}),
             project=ProjectDirInfo(
                 project_id=PROJECT_ID,
                 workdir=f"/nonexistent/projects/{PROJECT_ID}",

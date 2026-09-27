@@ -28,11 +28,10 @@ from tests.helpers.prompts import (
     state_study,
 )
 
-# Bob's own body: his identity paragraph, then the citation rule and his method.
-BOB_BODY = TREE.primary("bob").body
-BOB = BOB_BODY.split("\n\n", 1)[0]
-BOB_METHOD = BOB_BODY[BOB_BODY.index("The project's networks and the study framing") :]
-STUDY_BODY = TREE.primary("study").body
+# Bob's identity opens the root; his body is his method.
+BOB = TREE.system.split("\n\n", 1)[0]
+BOB_METHOD = TREE.primary("bob").body
+STUDY_BODY = TREE.skill("study").body
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 SPECS = """\
@@ -176,8 +175,8 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         __import__("pathlib").Path(project.workdir), project.workflow_url, "ready"
     ).strip("\n")
     order = [
-        text.index(KNOWLEDGE_RULES.strip("\n")),
         text.index(BOB.strip("\n")),
+        text.index(KNOWLEDGE_RULES.strip("\n")),
         text.index(BOB_METHOD.strip("\n")),
         text.index(project_sentence),
         text.index(LANDING_HEADING),
@@ -185,7 +184,8 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         text.index("Answer in German."),
     ]
     assert order == sorted(order)
-    assert text.endswith("Answer in German.")
+    # Only pydantic-ai's skill catalog follows the session's own text.
+    assert "study" in text.split("Answer in German.", 1)[1]
 
 
 async def test_bob_without_a_study_type_carries_no_tile_block(
@@ -211,15 +211,14 @@ async def test_bob_without_a_project_carries_no_landing_block(
     text = await _instructions(deps)
 
     assert LANDING_HEADING not in text
-    assert text.startswith(KNOWLEDGE_RULES.strip("\n"))
-    assert BOB.strip("\n") in text
+    assert text.startswith(BOB.strip("\n"))
 
 
-def test_bob_shares_the_knowledge_rules_but_not_the_consultants_identity() -> None:
+def test_bob_carries_the_knowledge_rules_and_offers_the_skills() -> None:
     assert KNOWLEDGE_RULES in INSTRUCTIONS
     assert STUDY_BODY not in INSTRUCTIONS
     assert "PyPSA study consultant" not in INSTRUCTIONS
-    assert "study: a structured interview" in INSTRUCTIONS
+    assert "`study` builds a runnable study" in " ".join(INSTRUCTIONS.split())
 
 
 def test_bobs_text_is_under_the_line_budget() -> None:
@@ -247,6 +246,6 @@ async def test_every_bob_tool_mention_is_one_bob_can_call(
         knowledge=KnowledgeConfig(root="/nonexistent/knowledge"),
     )
 
-    visible = await tool_names(deps, agent="bob")
+    visible = await tool_names(deps, skills=())
 
     assert backticked_tool_mentions(INSTRUCTIONS) <= visible

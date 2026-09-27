@@ -449,15 +449,12 @@ export interface paths {
         put?: never;
         /**
          * Activate Agent
-         * @description Switch the session to a primary agent, validated against the switch
-         *     table like the session route.
+         * @description Switch the session's primary agent, in either direction, and it stays
+         *     active until switched again.
          *
-         *     The model opens the playground on its own reading of a concept question
-         *     and makes every other move only after the user has confirmed, so a
+         *     The model calls this only after the user has confirmed the switch, so a
          *     VIEWER's turn token is enough here, same as every other read the
-         *     assistant does on the caller's behalf. The summary fields become the
-         *     handover note when the playground closes. Entering the study returns
-         *     the takeover note: the consultant's first turn starts as this one ends.
+         *     assistant does on the caller's behalf.
          */
         post: operations["activate_agent_api_v1_agent_activate_agent_post"];
         delete?: never;
@@ -1166,11 +1163,11 @@ export interface paths {
         put?: never;
         /**
          * Activate Agent
-         * @description Deterministic, app-called agent switch (the composer's `/bob`,
-         *     `/study` and `/playground` controls), never routed through the model.
-         *     Validated against the switch table: an unknown agent is 422, a move the
-         *     table forbids 409, staying put an idempotent no-op. The response's
-         *     `agent_options` says what the session may switch to next.
+         * @description Deterministic, app-called activation of a primary agent, never routed
+         *     through the model. Switches to any known primary agent and stays active
+         *     until switched again, so re-activating the same agent is an idempotent
+         *     no-op. The packaged tree carries Bob alone; the study and the playground
+         *     are skills he loads himself.
          */
         post: operations["activate_agent_api_v1_agent_sessions__session_id__activate_agent_post"];
         delete?: never;
@@ -2902,36 +2899,18 @@ export interface components {
         };
         /**
          * AgentActivate
-         * @description Switch the session to a primary agent, validated against the context
-         *     tree (`is_known_agent`) and the switch table (`is_switch`), never a
-         *     hardcoded set, so a future agent slots in without a schema change.
+         * @description Activate a primary agent, validated against the registry
+         *     (`is_known_agent`), never a hardcoded set, so a future agent slots in
+         *     without a schema change.
          */
         AgentActivate: {
             /** Agent */
             agent: string;
         };
-        /**
-         * AgentActivateFromTurn
-         * @description The model-proposed switch, with the closing playground's own summary
-         *     for the handover note: what was covered, the toy models used, and the
-         *     topic card the study should scope from.
-         */
-        AgentActivateFromTurn: {
-            /** Agent */
-            agent: string;
-            /** Concepts */
-            concepts?: string[];
-            /** Suggested Topic */
-            suggested_topic?: string | null;
-            /** Toy Models */
-            toy_models?: string[];
-        };
         /** AgentActivatedResponse */
         AgentActivatedResponse: {
             /** Active Agent */
             active_agent: string;
-            /** Note */
-            note?: string | null;
         };
         /**
          * AgentArtifactCheckResponse
@@ -7358,7 +7337,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AgentActivateFromTurn"];
+                "application/json": components["schemas"]["AgentActivate"];
             };
         };
         responses: {

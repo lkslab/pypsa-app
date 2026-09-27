@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from agent.contract import PLAYGROUND_AGENT, PLAYGROUND_TILE, ToolSpec
+from agent.contract import ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -68,11 +68,13 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
 )
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
+    activate_agent as activate_agent_service,
+)
+from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
     find_tool_call,
     live_message_ids,
-    transition_agent,
     validate_study_type,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
@@ -194,8 +196,6 @@ def create_session(
         project_id=project.id,
         instructions=body.instructions or None,
         study_type=validate_study_type(body.study_type),
-        # The playground tile is the one tile that is a mode, not context.
-        active_agent=PLAYGROUND_AGENT if body.study_type == PLAYGROUND_TILE else None,
         report_id=report_id,
     )
     db.add(session)
@@ -237,14 +237,14 @@ def activate_agent(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
-    """Deterministic, app-called agent switch (the composer's `/bob`,
-    `/study` and `/playground` controls), never routed through the model.
-    Validated against the switch table: an unknown agent is 422, a move the
-    table forbids 409, staying put an idempotent no-op. The response's
-    `agent_options` says what the session may switch to next.
+    """Deterministic, app-called activation of a primary agent, never routed
+    through the model. Switches to any known primary agent and stays active
+    until switched again, so re-activating the same agent is an idempotent
+    no-op. The packaged tree carries Bob alone; the study and the playground
+    are skills he loads himself.
     """
     session = _own_session(db, user, session_id)
-    transition_agent(db, session, body.agent)
+    activate_agent_service(db, session, body.agent)
     db.refresh(session)
     return _session_response(db, session)
 

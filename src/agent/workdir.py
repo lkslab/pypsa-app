@@ -164,40 +164,6 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": detail}
 
 
-async def activate_agent_impl(
-    deps: TurnDeps,
-    agent: str,
-    *,
-    concepts: list[str] | None = None,
-    toy_models: list[str] | None = None,
-    suggested_topic: str | None = None,
-) -> dict[str, Any]:
-    """Switch the session to the primary agent `agent` through the app.
-
-    The app validates the move against the switch table; the optional
-    summary fields ride along so a playground that closes can leave its
-    handover note for the next agent.
-    """
-    body: dict[str, Any] = {"agent": agent}
-    if concepts:
-        body["concepts"] = concepts
-    if toy_models:
-        body["toy_models"] = toy_models
-    if suggested_topic:
-        body["suggested_topic"] = suggested_topic
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/activate-agent",
-            headers=_headers(deps),
-            json=body,
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not activate the agent: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
-
-
 async def workflow_status_impl(deps: TurnDeps) -> dict[str, Any]:
     """The project's clone status through the app: cloning, ready, failed or absent."""
     try:

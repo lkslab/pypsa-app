@@ -58,10 +58,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.agent.session import (
-    STUDY_TAKEOVER_NOTE,
-    study_opened_note,
-)
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
@@ -88,6 +84,7 @@ from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token, verify_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from runner.models import JobStatusResponse
+from tests.helpers.agent import skill_load
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -247,70 +244,24 @@ def test_backchannel_finding_joins_the_sessions_project(
 
 
 def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> None:
-    """The model-called route flips the same column the session endpoint does."""
+    """The model-called route switches the same column the session endpoint
+    does; Bob, the tree's one primary agent, is stored as null."""
     owner = add_user(db)
     project = _add_project(db, owner)
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "bob"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "study", "note": STUDY_TAKEOVER_NOTE}
+    assert r.json() == {"active_agent": "bob"}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
-    assert session.active_agent == "study"
-    # The row the consultant's first turn opens on, right after this one.
-    events = [m for m in session.messages if m.role == "event"]
-    assert [e.parts["parts"][0]["text"] for e in events] == [study_opened_note(None)]
-
-
-def test_backchannel_study_names_the_suggested_topic_in_its_row(
-    agent_client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "study", "suggested_topic": "clean-procurement"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    session = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
-    ).one()
-    (event,) = [m for m in session.messages if m.role == "event"]
-    shown, context = event.parts["parts"][0]["text"].split("\n")
-    assert shown == "Study started."
-    assert "topic_id='clean-procurement'" in context
-
-
-def test_backchannel_playground_has_no_takeover_note(
-    agent_client: TestClient, db: Session
-) -> None:
-    """Opening the playground answers in the same turn: no note, no row."""
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "playground"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "playground", "note": None}
-    session = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
-    ).one()
+    assert session.active_agent is None
     assert [m for m in session.messages if m.role == "event"] == []
 
 
@@ -541,18 +492,18 @@ def test_update_other_users_session_is_404(
 
 
 def test_activate_agent(agent_client, db: Session) -> None:
-    """The composer's /study writes no hand-off row: no turn follows it, the
-    user's next message runs the consultant."""
+    """Upstream's deterministic switch; the tree ships Bob alone, so the one
+    legal target is him, and no hand-off row is written."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "bob"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
+    assert r.json()["active_agent"] is None
     messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
     assert [m["role"] for m in messages.json()] == []
 
@@ -565,7 +516,7 @@ def test_activate_agent_on_other_users_session_is_404(
 
     r = other_user_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "bob"},
     )
 
     assert r.status_code == 404
@@ -607,15 +558,15 @@ def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
 
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "bob"},
     )
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "bob"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
+    assert r.json()["active_agent"] is None
 
 
 def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
@@ -625,9 +576,9 @@ def test_session_response_carries_agent_options(agent_client, db: Session) -> No
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
 
     assert r.status_code == 200, r.text
-    options = {o["name"]: o for o in r.json()["agent_options"]}
-    assert set(options) == {"study", "playground"}
-    assert options["study"]["default"] is False
+    assert [(o["name"], o["default"]) for o in r.json()["agent_options"]] == [
+        ("bob", True)
+    ]
 
 
 def test_create_session_creates_its_dir_eagerly(
@@ -3278,7 +3229,7 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions")
 
     assert r.status_code == 200
-    assert r.json()["source"] == "src/agent/context/agents/study.md"
+    assert r.json()["source"] == "src/agent/context/agents/bob.md"
     content = r.json()["content"]
     assert f"This session works in {project_dir(project)}" in content
     assert "A project session runs as a structured interview." in content
@@ -3287,8 +3238,8 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
 def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No active agent: the Context tab shows Bob's text, the landing block
-    and his tools, none of the study's."""
+    """No skill in effect: the Context tab shows Bob's text, the landing
+    block and his tools, none of the study's."""
     session_id, _project = _session_with_project(db, _caller(db))
 
     doc = agent_client.get(
@@ -3303,11 +3254,11 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     assert LANDING_HEADING in content
     assert "no keys settled yet" in content
     assert STATE_EMPTY in content
-    assert "PyPSA study consultant" not in content
+    assert "A project session runs as a structured interview." not in content
     assert tools.status_code == 200
     names = {t["name"] for t in tools.json()}
     assert {
-        "activate_agent",
+        "load_capability",
         "list_networks",
         "scope_question",
         "research_policy",
@@ -3348,11 +3299,11 @@ def test_a_strangers_knowledge_document_is_404(
 
 
 def _activate_study(db: Session, session_id: str) -> None:
-    """Flip the persisted agent the way the /study menu does, so the study
-    toolsets and instructions load for the session."""
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-    session.active_agent = "study"
+    """Store a turn that loaded the study skill, so the study's toolsets and
+    instructions are in effect for the session."""
+    load = skill_load("study")
+    load.session_id = uuid.UUID(session_id)
+    db.add(load)
     db.commit()
 
 
@@ -4011,12 +3962,13 @@ def test_agent_network_statistics_carry_a_profile_and_sum_groups(
     assert "needs parameters.bus_carrier" in results["needs_bus"]["error"]
 
 
-# --- agent switches and the playground tile ---------------------------------
+# --- the playground tile ---------------------------------
 
 
-def test_session_created_from_the_playground_tile_opens_in_the_playground(
+def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     agent_client, db: Session
 ) -> None:
+    """The tile is context: Bob loads the playground skill on its word."""
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={
@@ -4027,145 +3979,4 @@ def test_session_created_from_the_playground_tile_opens_in_the_playground(
     )
     assert r.status_code == 201, r.text
     assert r.json()["study_type"] == "playground"
-    assert r.json()["active_agent"] == "playground"
-    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "bob"]
-
-
-def test_a_fresh_session_offers_the_study_and_the_playground(
-    agent_client, db: Session
-) -> None:
-    session_id = _create_session(agent_client, _new_project_id(db))
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.json()["active_agent"] is None
-    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "playground"]
-
-
-def test_the_study_cannot_be_left_by_request(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client, _new_project_id(db))
-    agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "study"}
-    )
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "playground"},
-    )
-    assert r.status_code == 409, r.text
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "bob"}
-    )
-    assert r.status_code == 409, r.text
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
-    assert r.json()["active_agent"] == "study"
-    assert [o["name"] for o in r.json()["agent_options"]] == []
-
-
-def test_leaving_the_playground_for_the_study_writes_one_handover_event(
-    agent_client: TestClient, db: Session
-) -> None:
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "project_id": _new_project_id(db),
-            "name": "chat",
-            "study_type": "playground",
-        },
-    )
-    session_id = r.json()["id"]
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "study"}
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-    events = [m for m in session.messages if m.role == "event"]
-    assert len(events) == 1
-    text = events[0].parts["parts"][0]["text"]
-    assert text.startswith("Playground closed, study started.\n")
-    assert "model their own case" in text
-
-
-def test_leaving_the_playground_for_bob_clears_the_agent(
-    agent_client: TestClient, db: Session
-) -> None:
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "project_id": _new_project_id(db),
-            "name": "chat",
-            "study_type": "playground",
-        },
-    )
-    session_id = r.json()["id"]
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent", json={"agent": "bob"}
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] is None
-    assert [o["name"] for o in r.json()["agent_options"]] == ["study", "playground"]
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-    events = [m for m in session.messages if m.role == "event"]
-    assert len(events) == 1
-    assert "handled by the main agent" in events[0].parts["parts"][0]["text"]
-
-
-def test_backchannel_closes_the_playground_with_the_models_summary(
-    agent_client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-    session = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
-    ).one()
-    session.active_agent = "playground"
-    db.commit()
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={
-            "agent": "study",
-            "concepts": ["merit-order", "marginal-price"],
-            "toy_models": ["merit-order-dispatch"],
-            "suggested_topic": "marginal-price-prediction",
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "study", "note": STUDY_TAKEOVER_NOTE}
-    db.refresh(session)
-    assert session.active_agent == "study"
-    events = [m for m in session.messages if m.role == "event"]
-    assert len(events) == 1
-    text = events[0].parts["parts"][0]["text"]
-    assert "merit-order, marginal-price" in text
-    assert "(merit-order-dispatch)" in text
-    assert "topic_id='marginal-price-prediction'" in text
-
-
-def test_backchannel_refuses_leaving_the_study(
-    agent_client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-    agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "study"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "playground"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409, r.text

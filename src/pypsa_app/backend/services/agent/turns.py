@@ -34,8 +34,6 @@ from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
 )
-from pypsa_app.backend.services.agent.study_start import prepare_study_turn
-from pypsa_app.backend.services.agent.turn_open import abandon_turn
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
@@ -348,7 +346,6 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
             # the session, then open that follow-up before `done`, so the
             # client's refetch on done already finds its streaming row.
             titling = await _titling_snapshot(spec, request, acc)
-            await _open_study_turn(spec, acc, registry)
             await buffer.append(TurnEvent("done", {}))
             await _title_then_close(spec, request, titling, buffer)
         finally:
@@ -383,40 +380,6 @@ async def _titling_snapshot(
         )
         return None
     return None if exchange is None else (exchange, name_is_default)
-
-
-async def _open_study_turn(
-    spec: TurnSpec, acc: _PartsAccumulator, registry: TurnRegistry
-) -> None:
-    """Start the consultant's first turn when this one entered the study.
-
-    Best effort: a failure leaves the session in the study with its
-    hand-off row, and the user's next message runs the consultant as before.
-    """
-    if acc.status != "complete":
-        return
-    try:
-        follow_up = await asyncio.to_thread(
-            prepare_study_turn, spec.session_id, spec.message_id, spec.active_agent
-        )
-    except Exception:
-        logger.warning(
-            "Opening the study's first turn failed",
-            extra={"session_id": str(spec.session_id)},
-            exc_info=True,
-        )
-        return
-    if follow_up is None:
-        return
-    try:
-        registry.start(follow_up)
-    except Exception:
-        logger.warning(
-            "Starting the study's first turn failed",
-            extra={"message_id": str(follow_up.message_id)},
-            exc_info=True,
-        )
-        await asyncio.to_thread(abandon_turn, follow_up)
 
 
 async def _title_then_close(

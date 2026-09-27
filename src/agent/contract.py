@@ -11,36 +11,47 @@ pyproject.toml enforces this, and this module is what makes it true.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from agent.context import TREE
 from agent.inventory import ToolSpec
 from agent.schemas import TurnRequest
+from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL
 from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
 from agent.study_types import is_known_study_type
 from agent.subagents import DEPTH_CAP
-from agent.switching import (
-    DEFAULT_AGENT,
-    PLAYGROUND_AGENT,
-    STUDY_AGENT,
-    AgentOption,
-    agent_options,
-    agent_targets,
-    is_known_agent,
-    is_switch,
-    stored_agent,
-)
 
 __all__ = [
-    "DEFAULT_AGENT",
     "DEPTH_CAP",
-    "PLAYGROUND_AGENT",
+    "PLAYGROUND_SKILL",
     "PLAYGROUND_TILE",
-    "STUDY_AGENT",
+    "STUDY_SKILL",
     "AgentOption",
     "ToolSpec",
     "TurnRequest",
     "agent_options",
-    "agent_targets",
     "is_known_agent",
     "is_known_study_type",
-    "is_switch",
-    "stored_agent",
 ]
+
+
+@dataclass(frozen=True)
+class AgentOption:
+    """One primary agent the user can switch a session to."""
+
+    name: str
+    description: str
+    default: bool
+
+
+def is_known_agent(name: str) -> bool:
+    """Whether `name` names a primary agent in the packaged context tree."""
+    return any(spec.name == name for spec in TREE.primaries())
+
+
+def agent_options() -> list[AgentOption]:
+    """Every primary agent, in file-name order."""
+    return [
+        AgentOption(name=spec.name, description=spec.description, default=spec.default)
+        for spec in TREE.primaries()
+    ]

@@ -66,7 +66,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            active_agent="study",
+            skills=frozenset({"study"}),
         )
 
 
@@ -90,7 +90,7 @@ async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert "submit_bundle" not in names
-    assert {"list_networks", "activate_agent"} <= names
+    assert {"list_networks", "load_capability"} <= names
 
 
 # --- submit_bundle_impl -------------------------------------------------------
@@ -184,7 +184,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
-        active_agent="study",
+        skills=frozenset({"study"}),
     )
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(request)]
@@ -196,8 +196,8 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
     assert "submit_bundle" in instructions
 
 
-async def test_submit_bundle_hidden_without_active_agent(deps: TurnDeps) -> None:
+async def test_submit_bundle_hidden_without_the_study_skill(deps: TurnDeps) -> None:
     """Light mode: past scoping but without the study skill, no bundle tool."""
-    deps.active_agent = None
+    deps.skills = frozenset()
 
     assert "submit_bundle" not in await tool_names(deps)

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.models import AgentSession, Network
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -188,6 +188,19 @@ def _project_block(
     }
 
 
+def _skills(db: Session, spec: TurnSpec) -> list[str]:
+    """The skills in effect at turn start (`services/agent/skill_state.py`),
+    none for a subagent's own child session."""
+    from pypsa_app.backend.services.agent.skill_state import (  # noqa: PLC0415
+        session_skills,
+    )
+
+    session = db.get(AgentSession, spec.session_id)
+    if session is None or spec.subagent is not None:
+        return []
+    return session_skills(db, session)
+
+
 def build_turn_request(
     db: Session, spec: TurnSpec, *, workflow: WorkflowStatusInfo | None = None
 ) -> TurnRequest:
@@ -214,6 +227,7 @@ def build_turn_request(
         history=spec.history,
         instructions=spec.instructions,
         active_agent=spec.active_agent,
+        skills=_skills(db, spec),
         study_type=spec.study_type,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),

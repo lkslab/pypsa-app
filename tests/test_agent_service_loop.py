@@ -70,8 +70,8 @@ def _request(
     monitors: MonitorContext | None = None,
     study_type: str | None = None,
 ) -> TurnRequest:
-    """A consultant turn by default: outside the study the turn is Bob's,
-    whose stub answers nothing these tests exercise."""
+    """A turn with the study skill in effect by default; `active_agent=None`
+    is Bob's plain turn."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
@@ -79,7 +79,10 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
-        active_agent=active_agent,
+        # "study" is the study skill in effect on Bob; any other name is an
+        # agent the turn asks for (the unknown one degrades to Bob).
+        active_agent=None if active_agent == "study" else active_agent,
+        skills=["study"] if active_agent == "study" else [],
         study_type=study_type,
         monitors=monitors,
         model=ModelConfig(
@@ -96,14 +99,17 @@ def _exec_request(
     stage: Stage = "post-oracle",
     active_agent: str | None = "study",
 ) -> TurnRequest:
-    """A consultant turn with exec and a project; post-oracle, where the exec
+    """A study turn with exec and a project; post-oracle, where the exec
     tools show."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
-        active_agent=active_agent,
+        # "study" is the study skill in effect on Bob; any other name is an
+        # agent the turn asks for (the unknown one degrades to Bob).
+        active_agent=None if active_agent == "study" else active_agent,
+        skills=["study"] if active_agent == "study" else [],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -424,8 +430,8 @@ async def test_the_research_dispatches_reach_the_model_request() -> None:
 
 
 @respx.mock
-async def test_consultant_instructions_reach_every_request() -> None:
-    """The root prose and the agent-switch list are always on."""
+async def test_bobs_instructions_and_the_skill_catalog_reach_every_request() -> None:
+    """The root prose and pydantic-ai's skill catalog are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -438,8 +444,8 @@ async def test_consultant_instructions_reach_every_request() -> None:
 
     assert len(received) == 2
     for messages in received:
-        assert "PyPSA study consultant" in messages[-1].instructions
-        assert "/study" in messages[-1].instructions
+        assert "You are Bob" in messages[-1].instructions
+        assert "playground" in messages[-1].instructions
     # The chat block reaches only the session without a project.
     assert "no Findings" in received[0][-1].instructions
     assert "no Findings" not in received[1][-1].instructions
@@ -513,8 +519,9 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
     instructions = received[0][-1].instructions
     assert BOB_INSTRUCTIONS.strip("\n") in instructions
     assert LANDING_HEADING in instructions
-    assert instructions.endswith("Answer in German.")
-    assert "PyPSA study consultant" not in instructions
+    # Only pydantic-ai's skill catalog follows the session's own text.
+    assert "Answer in German." in instructions
+    assert "A project session runs as a structured interview" not in instructions
     assert "check_specs" not in instructions
     assert "submit_bundle" not in instructions
     assert events[-1][0] == "done"
@@ -814,7 +821,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="attach the chart",
-        active_agent="study",
+        skills=["study"],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -883,7 +890,7 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="show me the assumptions",
-        active_agent="study",
+        skills=["study"],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

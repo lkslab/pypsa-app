@@ -65,7 +65,7 @@ def test_playground_text_names_the_tile_and_no_topic_or_import_button() -> None:
     text = study_type_text(PLAYGROUND)
 
     assert "'PyPSA playground' tile" in text
-    assert "Playground closed" in text
+    assert "`playground` skill" in text
     assert "topic_id" not in text
     assert "Import network" not in text
 

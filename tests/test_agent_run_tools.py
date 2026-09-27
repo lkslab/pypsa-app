@@ -24,8 +24,8 @@ async def deps():
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            # The consultant's turn: the diagnostician is the study's.
-            active_agent="study",
+            # The study skill in effect: the diagnostician is the study's.
+            skills=frozenset({"study"}),
             exec_config=ExecConfig(
                 python="python3",
                 timeout=30,

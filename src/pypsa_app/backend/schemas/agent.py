@@ -297,10 +297,9 @@ class AgentSessionResponse(BaseModel):
     # the immediate ``TurnStartedResponse.message_id`` from its own post --
     # the messages list itself is history only.
     live_message_id: UUID | None = None
-    # The primary agents this session may be switched to from its current one
-    # (`agent.switching.TRANSITIONS`); what the composer's slash menu offers.
-    # Filled from ``active_agent`` on validation, so an ORM row and a
-    # hand-built response agree.
+    # Every primary agent the caller may switch this session to, from
+    # ``contract.agent_options()``; what the composer's slash menu offers.
+    # Filled on validation, so an ORM row and a hand-built response agree.
     agent_options: list[AgentOptionResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
@@ -309,8 +308,7 @@ class AgentSessionResponse(BaseModel):
     def _fill_agent_options(self) -> "AgentSessionResponse":
         if not self.agent_options:
             self.agent_options = [
-                AgentOptionResponse.model_validate(option)
-                for option in agent_options(self.active_agent)
+                AgentOptionResponse.model_validate(option) for option in agent_options()
             ]
         return self
 
@@ -348,29 +346,16 @@ class AgentSessionUpdate(BaseModel):
 
 
 class AgentActivate(BaseModel):
-    """Switch the session to a primary agent, validated against the context
-    tree (`is_known_agent`) and the switch table (`is_switch`), never a
-    hardcoded set, so a future agent slots in without a schema change.
+    """Activate a primary agent, validated against the registry
+    (`is_known_agent`), never a hardcoded set, so a future agent slots in
+    without a schema change.
     """
 
     agent: str = Field(min_length=1, max_length=64)
 
 
-class AgentActivateFromTurn(AgentActivate):
-    """The model-proposed switch, with the closing playground's own summary
-    for the handover note: what was covered, the toy models used, and the
-    topic card the study should scope from."""
-
-    concepts: list[str] = Field(default_factory=list, max_length=20)
-    toy_models: list[str] = Field(default_factory=list, max_length=20)
-    suggested_topic: str | None = Field(default=None, max_length=64)
-
-
 class AgentActivatedResponse(BaseModel):
     active_agent: str
-    # What the calling agent does with the rest of its reply, when the move
-    # changes who answers next (the study's consultant starts right after).
-    note: str | None = None
 
 
 class AgentSessionAdminResponse(BaseModel):

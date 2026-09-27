@@ -1,15 +1,15 @@
-"""The study's end: a passed submission imports its solved networks and hands
-the session to the main agent.
+"""The study's end: a passed submission imports its solved networks and
+closes the study.
 
-A session runs the study consultant only while its `active_agent` is
-`study`; the main agent (Bob, `agents/bob.md`) handles every other turn. The study ends
-itself here rather than on the model's say-so: once a submission settles with
-every scenario passed and a solved network, each network is promoted into the
-project (a `Network` row with `source_run_id`), the active agent is cleared, and the
-resume turn already runs as the main agent. Anything short of that (a failed
-verdict, a scenario whose only network is `prepared`, a promotion that fails)
-leaves the study active so the consultant's post-oracle failure path reports
-it. User activation stays one-way; only this module ends a study.
+The study is a skill Bob loads (`agent.skillset`); it ends itself here
+rather than on the model's say-so: once a submission settles with every
+scenario passed and a solved network, each network is promoted into the
+project (a `Network` row with `source_run_id`), which is what closes the
+study skill for the turns that follow (`services/agent/skill_state.py`), so
+the resume turn reads the landing's results rather than the study's method.
+Anything short of that (a failed verdict, a scenario whose only network is
+`prepared`, a promotion that fails) leaves the study open so its
+post-oracle failure path reports it.
 """
 
 from __future__ import annotations
@@ -17,7 +17,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from agent.contract import STUDY_AGENT
+from sqlalchemy import select
+
+from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.projects.workdir import promote_network
 
@@ -31,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 HANDOVER_LINE = (
     "The study is complete: networks {names} imported into the project; "
-    "this session is now handled by the main agent."
+    "the study is closed."
 )
 UNSOLVED_LINE = "Scenarios without a solved network: {names}; the study stays open."
 PROMOTE_FAILED_LINE = (
@@ -40,16 +42,22 @@ PROMOTE_FAILED_LINE = (
 )
 
 
+def _handed_over(db: Session, run: Run) -> bool:
+    """Whether the run's networks were promoted already."""
+    promoted = select(Network.id).where(Network.source_run_id == run.id).limit(1)
+    return db.scalar(promoted) is not None
+
+
 def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | None:
     """Promote every solved network of a passed submission and end the study.
 
     Returns the line to append to the resume text, or None when there is
-    nothing to hand over: the session is not in the study, or the settlement
-    is missing or did not pass. Never raises past a promotion failure; the
-    resume must reach the chat whatever happens here.
+    nothing to hand over: the run has no session or was handed over already,
+    or the settlement is missing or did not pass. Never raises past a
+    promotion failure; the resume must reach the chat whatever happens here.
     """
     session = run.agent_session
-    if session is None or session.active_agent != STUDY_AGENT:
+    if session is None or _handed_over(db, run):
         return None
     settlement = settled.settlement
     if settlement is None or settlement.verdict != "pass" or not settlement.results:
@@ -80,10 +88,9 @@ def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | No
             return PROMOTE_FAILED_LINE.format(path=path)
         names.append(f"{result.name}: {network.name or path} ({network.id})")
 
-    session.active_agent = None
     db.commit()
     logger.info(
-        "Study handed over to the main agent",
+        "Study closed, its networks imported",
         extra={"session_id": str(session.id), "run_id": str(run.id)},
     )
     return HANDOVER_LINE.format(names=", ".join(names))

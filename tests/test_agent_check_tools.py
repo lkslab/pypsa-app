@@ -62,7 +62,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            active_agent="study",
+            skills=frozenset({"study"}),
         )
 
 
@@ -85,7 +85,7 @@ async def test_check_specs_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await _tool_names(deps)
 
     assert "check_specs" not in names
-    assert {"list_networks", "activate_agent"} <= names
+    assert {"list_networks", "load_capability"} <= names
 
 
 # --- check_artifacts_impl -----------------------------------------------------
@@ -197,7 +197,7 @@ async def test_check_artifacts_surfaces_transport_error(deps: TurnDeps) -> None:
     assert "error" in result
 
 
-async def test_check_specs_hidden_without_active_agent(deps: TurnDeps) -> None:
-    deps.active_agent = None
+async def test_check_specs_hidden_without_the_study_skill(deps: TurnDeps) -> None:
+    deps.skills = frozenset()
 
     assert "check_specs" not in await _tool_names(deps)

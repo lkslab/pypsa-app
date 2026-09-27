@@ -1,0 +1,1 @@
+Fixture fragment study-manner.

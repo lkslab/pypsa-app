@@ -6,7 +6,6 @@ import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
-import { AgentChip } from "./AgentChip"
 import { matchSlashCommands, slashCommandsFor, SlashMenu } from "./SlashMenu"
 import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
@@ -78,10 +77,13 @@ export function ChatPane({
   // dismissal on further typing, so a fresh `/` always reopens the menu.
   const [slashHighlight, setSlashHighlight] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
-  const slashCommands = useMemo(
-    () => slashCommandsFor(agentSession?.agent_options ?? []),
-    [agentSession?.agent_options],
-  )
+  // Only the agents the session is not already on: with the packaged tree's
+  // single agent, Bob, that leaves nothing and the menu never opens.
+  const slashCommands = useMemo(() => {
+    const options = agentSession?.agent_options ?? []
+    const current = activeAgent ?? options.find((o) => o.default)?.name ?? null
+    return slashCommandsFor(options.filter((o) => o.name !== current))
+  }, [agentSession?.agent_options, activeAgent])
   const slashItems = slashDismissed ? [] : (matchSlashCommands(input, slashCommands) ?? [])
   const slashOpen = slashItems.length > 0
   // Ids the client has already seen through to a terminal state. The session
@@ -281,17 +283,10 @@ export function ChatPane({
         })
       }
       disabled={send.isPending}
-      placeholder={activeAgent === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
+      placeholder={studyType === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
       autoFocus={fill}
       chipSlot={
-        studyType || activeAgent ? (
-          <>
-            {studyType && <StudyTypeChip id={studyType} />}
-            {activeAgent && !(activeAgent === PLAYGROUND && studyType === PLAYGROUND) && (
-              <AgentChip agent={activeAgent} />
-            )}
-          </>
-        ) : undefined
+        studyType ? <StudyTypeChip id={studyType} /> : undefined
       }
       modelSlot={
         <ModelPicker

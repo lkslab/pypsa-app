@@ -51,6 +51,8 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].name == "demo"
     assert tree.skills[0].license == "MIT"
     assert tree.skills[0].metadata == {"owner": "test"}
+    assert tree.skills[0].tools == ("plot",)
+    assert tree.skill("demo") is tree.skills[0]
 
     from agent.context import FRAGMENTS
 
@@ -144,6 +146,7 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-bad-fragment-placeholder", "no-checkout.md"),
     ("broken-unknown-fragment-file", "typo.md"),
     ("broken-invalid-template", "chat.md"),
+    ("broken-skill-unknown-toolset", "SKILL.md"),
     ("broken-nested-with-tools", "scout.md"),
     ("broken-nested-with-grants", "scout.md"),
 ]
@@ -166,27 +169,24 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 # --- packaged tree -----------------------------------------------------------
 
 
-def test_packaged_tree_bob_is_default() -> None:
+def test_packaged_tree_bob_is_the_one_primary() -> None:
     bob = TREE.agents["bob"]
     assert bob is TREE.default
-    assert bob.mode == "primary"
+    assert TREE.primaries() == [bob]
     assert bob.tools == ("scope", "analyse", "network", "findings", "project")
 
 
-def test_packaged_tree_study_carries_the_study_toolsets() -> None:
-    study = TREE.agents["study"]
-    assert study.mode == "primary"
-    assert {"artifact", "bundle", "runner", "check", "study"} <= set(study.tools)
+def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
+    assert [skill.name for skill in TREE.skills] == ["playground", "study"]
+    assert TREE.skill("playground").tools == ("toy", "figure")
+    assert {"artifact", "bundle", "runner", "check", "study"} <= set(
+        TREE.skill("study").tools
+    )
+    with pytest.raises(ContextError):
+        TREE.skill("nope")
 
 
-def test_packaged_tree_playground_carries_the_toy_tools() -> None:
-    playground = TREE.agents["playground"]
-    assert playground.mode == "primary"
-    assert set(playground.tools) == {"toy", "figure", "findings", "floor"}
-
-
-def test_packaged_tree_has_no_skill_and_no_subagent() -> None:
-    assert TREE.skills == ()
+def test_packaged_tree_has_no_subagent() -> None:
     assert TREE.subagents() == []
 
 
@@ -208,7 +208,8 @@ def test_packaged_tree_agents_are_all_specs() -> None:
 
 
 def test_packaged_line_budget() -> None:
-    """system plus every primary body stays under 250 lines.
+    """system plus every primary body stays under 250 lines (skills and
+    fragments are measured with the turns that carry them).
 
     Moved from test_agent_interview.py's CONSULTANT/STUDY line-count check,
     now measured against the tree instead of the retired string constants.

@@ -265,13 +265,13 @@ imports `agent.knowledge` at module scope so citations resolve through the same 
 retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`is_known_agent`, `services/agent/handover.py` `STUDY_AGENT` and the session route `ToolSpec`, all
-through `agent.contract`, so the session route, the back channel and the handover share one agent
+`is_known_agent`, `services/agent/skill_state.py` the skill names and the session route `ToolSpec`,
+all through `agent.contract`, so the session route, the back channel and the skill state share one
 identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
 and the dispatcher tool agree on one nesting bound. Two further sanctioned edges are listed in the
 contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
 `agent.knowledge` like citations do, and `services/agent/knowledge_docs.py` reads the agent package
-wholesale (`agent.prompt`, `agent.inventory`, `agent.nested_agents`, `agent.switching`, ...) so the
+wholesale (`agent.prompt`, `agent.inventory`, `agent.nested_agents`, ...) so the
 Context tab shows a reader the very card, registry answer, instruction text or tool definitions a
 turn consumed, without ever fetching the knowledge base. The
 agent package imports runner only through its control, host, image and guest modules
@@ -301,13 +301,13 @@ marker: a topic is listed for a model when it has a section for it, and everythi
 `archive/` is usable.
 
 `src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
-constants (main's #323 system): a root `SYSTEM.md` (the knowledge rules every primary agent
-shares), one `agents/<name>.md` per agent (YAML frontmatter plus the body), skill capabilities
-under `skills/<name>/SKILL.md` (pydantic-ai deferred capabilities, none shipped yet), and the
-`fragments/<name>.md` that code renders with the values only it has (`$placeholder`s: paths,
-workflow status, the tile, the landing state, monitor state). An agent's `mode` is `primary`
-(one of the three a session runs: `bob`, the `default`, `study` and `playground`; its `tools:`
-names the toolsets it sees), `nested` (the assistant's own nested agents, below: the body is
+constants (main's #323 system): a root `SYSTEM.md` (Bob's identity, the citation rule and the
+knowledge rules), one `agents/<name>.md` per agent (YAML frontmatter plus the body), the skills
+under `skills/<name>/SKILL.md` (pydantic-ai deferred capabilities: `study` and `playground`, each
+a body and the `allowed-tools` toolsets it brings), and the `fragments/<name>.md` that code renders
+with the values only it has (`$placeholder`s: paths, workflow status, the tile, the landing state,
+the study's stage blocks, monitor state). An agent's `mode` is `primary` (`bob`, the `default` and
+the only one; its `tools:` names the toolsets it always sees), `nested` (the assistant's own nested agents, below: the body is
 the instructions, `request_limit` the cap, while the typed input and output, the tools and the
 dispatch tool stay in their module, which reads `TREE.nested(name)`) or `subagent` (upstream's
 child-session primitive, none shipped). `src/agent/context.py`'s loader (`load_tree`, the
@@ -317,83 +317,72 @@ instead of failing at first use; tests point `load_tree` at fixture trees under
 `tests/helpers/prompts.py`. The rule: every instruction text lives in the tree; tool docstrings,
 tool results and errors, and dispatch-prompt field labels stay in code.
 
-A session runs one of the tree's three primary agents, picked per request by its persisted
-`active_agent` (null is Bob, the default): `src/agent/tools.py` holds the one module-level
-`Agent`, whose `TOOLSETS` map every name an `agents/*.md` `tools:` list may use to a toolset
-(three are filtered views: `analyse`, the run tools' results analyst alone, Bob's; `floor`, the
-project floor's `list_networks`/`activate_agent`, the playground's; `figure`, the scripted
-chart-of-your-own tools, the playground's; `study` holds the consultant's own `promote_network`,
+The assistant is one agent, Bob, and there are no modes to switch: his context adapts per request
+to the turn's state and to the skills in effect. `src/agent/tools.py` holds the one module-level
+`Agent`, whose `TOOLSETS` map every name `agents/bob.md`'s `tools:` or a skill's `allowed-tools`
+may use to a toolset (two are filtered views that yield to their full toolset once both are in
+effect: `analyse`, the run tools' results analyst alone, Bob's own; `figure`, the scripted
+chart-of-your-own tools, the playground's; `study` holds the study skill's `promote_network`,
 `show_assumptions` and `attach_figure`), and `_visible` is the one gate each is wrapped in: a tool
-shows only while the turn has not halted and the active agent's config names its toolset, with
-each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The instructions are
+shows only while the turn has not halted and Bob's config or a skill in effect names its toolset,
+with each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The skills are
+pydantic-ai deferred capabilities (`context.skill_capabilities`): the model loads one with
+`load_capability`, its body arrives once as that tool's return and rides in the replayed history,
+and its tools show from the next step on. `src/agent/skillset.py` says which skills are in effect:
+the backend's `TurnRequest.skills` at turn start (`services/agent/skill_state.py`, read off the
+session's stored loads and state) plus any load in the run's new messages (past
+`TurnDeps.history_len`). The skill state: the playground is in effect once loaded, and from the
+start in a session opened from the playground tile (whose tile line has the model load the method);
+the study once loaded, or once specs.yaml carries a settled key or a bundle run exists, and it
+closes when its submission's networks are imported (`services/agent/handover.py` promotes them,
+`Network.source_run_id`; only a later load reopens it). The instructions are
 `src/agent/prompt.py`'s `compose`, re-read on every model request, which the Context tab
-(`knowledge_docs.instructions_text`) renders through the same `instruction_blocks`: the agent's
-root and body with the agents it can switch to, the project sentence (at the workflow's status),
-Bob's landing block, the study's core and stage block (the chat block without a project) or the
-playground's toy index, the tile the chat was opened from, the session's own instructions, then
-the monitor notice. Bob works from the landing state both paths share: a network in the project,
-a `specs.yaml` as context (filled by the interview, or the empty scaffold `ensure_specs` writes at
-session creation) and the project's workdir. The turn carries that state as
-`ProjectDirInfo.networks` and `.specs` (`services/agent/landing.py`'s `landing_state`, read in
-`turns._build_payload` so the resume turn after a handover already lists the promoted networks;
-the same summary backs the agent's `GET /agent/networks`, `solved` read per call off the record's
-output frames since pypsa's `objective` never survives the record round trip), and
-`prompt.landing_text` renders it with a State line (a study's results / the user's own network /
-no network yet). Bob's toolsets are the scoper's dispatches, `analyse`, the network analyst's
-`plot_network`, the Findings tools (`src/agent/findings_tools.py`, see the Findings paragraph
-below) and `src/agent/project_tools.py`'s floor (`list_networks`, `activate_agent`, the clone
-tools, `read_file`). On the handover resume he dispatches `analyse_results` on the run unasked (it
-needs the exec config, which a completed study implies); in a session the user brought a network
-to he offers the basic network plots unless the first message asks for them. The study is
-opt-in: the consultant, its interview and its toolsets load only while `active_agent` is
-`study`, set through the `/study` composer menu (`POST /agent/sessions/{id}/activate-agent`, body
-`{agent}`) or the model-called `activate_agent` tool after the user confirms. `src/agent/switching.py`
-holds the switch table (`TRANSITIONS`, `agent_targets`, `is_switch`, `agent_options`: Bob -> study
-or playground, playground -> study or Bob, the study has no exits by request), which
-`services/agent/session.py`'s `transition_agent` enforces for the session route and the back
-channel (`POST /agent/activate-agent`) alike (422 unknown, 409 forbidden;
-`AgentSessionResponse.agent_options` is what the composer's `/bob`, `/study`, `/playground` slash
-menu offers). Entering the study from Bob's turn opens the consultant's first turn as soon as that
-turn ends (`services/agent/study_start.py`); the study ends itself: when a bundle submission
-settles with every scenario passed and a solved network, `services/agent/handover.py`
-(`complete_study`, run when the run monitor armed on the submission fires, from
-`services/agent/monitors.py`'s fired-run text) promotes each solved network into the project
-(`Network.source_run_id`), clears `active_agent`, and appends its handover line to the delivery's
-event message, so the resumed turn is already Bob's. A pass on a `prepared` network only, or a
-promotion failure, leaves the study active with a line saying so. The stage stays post-oracle
-after a handover, so a re-run `/study` lands the consultant in its failure-only post-oracle block.
+(`knowledge_docs.instructions_text`) renders through the same `instruction_blocks`: Bob's root and
+body, the project sentence (at the workflow's status) and his landing block, then, with the study
+in effect, its manner, core and stage block (the chat block without a project), with the
+playground the toy index, then the tile the chat was opened from, the session's own instructions
+and the monitor notice. A skill loaded mid-turn therefore widens that same turn: saying yes to a
+study, or asking how the merit order works, is answered by the next step of the same reply.
+`active_agent` and the `/activate-agent` routes stay upstream's, for a tree with more than one
+primary; the composer's slash menu offers only the agents a session is not on, so none here.
 
-The playground is the third agent, for a user who wants a concept explained or a small what-if
-tried rather than the project's networks read or a study built. It is entered three ways: the
-"PyPSA playground" landing tile (`study_type` `playground`, the one tile that is an agent: the
-create route opens the session with it already active), the `/playground` composer command, or
-Bob himself on a concept question (his `activate_agent("playground")` call flips the turn's own
-`deps.active_agent`, so the very next request of his turn composes the playground's instructions
-and tools; the next turn runs it from the start). Its tools are `src/agent/toymodel_tools.py`
-over the knowledge submodule's `toymodels/` shelf (`src/agent/knowledge.py`'s `toymodel_*`
-loaders, path-guarded like the cards): `list_toy_models`, `open_toy_model` (card plus
-`results.yaml` values), `read_toy_code`, `show_toy_figure` (a committed `figures/<id>.json`
-posted as a scriptless project figure bundle, a live `custom-figure` chip), `run_toy_script` (a
-rerun with changed knobs through `create_figure_impl`, regenerable; `figure_run.run_figure_script`
-takes the knowledge root as an extra read-only path for the microVM, the host runtime reads it
-as-is), the Findings tools (a toy chart that carries a point is filed with `add_finding`), plus
-`create_figure`/`regenerate_figure` and the floor's `list_networks`/`activate_agent`. The Context
-tab serves `toymodels`, `toymodels/<slug>` and `toymodels/<slug>/model.py`. Leaving is by `/study`
-or `/bob`, or by the model's `activate_agent` (`"study"` or `"bob"`) after the user confirms,
-carrying `concepts`, `toy_models` and `suggested_topic`; `transition_agent` appends one `event`
-message built by `services/agent/playground.py` (`handover_note`: "Playground closed, ..." on its
-first line, the chat's, with the models used, recovered from the stored tool calls when the model
-gave none, and a checked `topic_id` for the study on the lines after), which the consultant's and
-Bob's texts read as prior context. The study's text is `agents/study.md` (the consultant's
-identity and manner) and the `study-core`, `chat` and `stage-*` fragments: the core is the specs
-contract of a project session, `chat` the block of a session without a project (no Findings
-there), and one block per referee stage (post-oracle is the failure path only: a passed
-submission never reaches the consultant), so a turn reads only the block for its stage. The
-backend computes the stage (`services/agent/stage.py`: post-oracle once a bundle run completed,
-pre-bundle once the specs' pre-bundle keys are settled, scoping otherwise) and passes it as
-`ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it (`submit_bundle` from pre-bundle;
-`promote_network`, `attach_figure` and the post-oracle dispatches from post-oracle), and the
-artifact writes are checked at it.
+Bob works from the landing state: a network in the project, a `specs.yaml` as context (filled by
+the study, or the empty scaffold `ensure_specs` writes at session creation) and the project's
+workdir. The turn carries that state as `ProjectDirInfo.networks` and `.specs`
+(`services/agent/landing.py`'s `landing_state`, read in `turns._build_payload` so the resume turn
+after a handover already lists the promoted networks; the same summary backs the agent's
+`GET /agent/networks`, `solved` read per call off the record's output frames since pypsa's
+`objective` never survives the record round trip), and `prompt.landing_text` renders it with a
+State line (a study's results / the user's own network / no network yet). His own toolsets are the
+scoper's dispatches, `analyse`, the network analyst's `plot_network`, the Findings tools
+(`src/agent/findings_tools.py`, see the Findings paragraph below) and `src/agent/project_tools.py`'s
+floor (`list_networks`, the clone tools, `read_file`). On the handover resume he dispatches
+`analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
+in a session the user brought a network to he offers the basic network plots unless the first
+message asks for them. The study skill brings the run tools, the artifact, check, bundle and runner
+toolsets, upstream's dispatch toolset, the plot registry and its own `study` toolset; its text is
+`skills/study/SKILL.md` (a short orientation) and the `study-manner`, `study-core`, `chat` and
+`stage-*` fragments: the core is the specs contract of a project session, `chat` the block of a
+session without a project (no Findings there), and one block per referee stage (post-oracle is the
+failure path only: a passed submission closes the study before the next turn), so a turn reads only
+the block for its stage. The backend computes the stage (`services/agent/stage.py`: post-oracle
+once a bundle run completed, pre-bundle once the specs' pre-bundle keys are settled, scoping
+otherwise) and passes it as `ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it
+(`submit_bundle` from pre-bundle; `promote_network`, `attach_figure` and the post-oracle
+dispatches from post-oracle), and the artifact writes are checked at it.
+
+The playground skill is for a user who wants a concept explained or a small what-if tried rather
+than the project's networks read or a study built; its body is `skills/playground/SKILL.md` (the
+teaching method and the toy script guide), its toolsets `toy` and `figure`, and the prompt carries
+the toy index while it is in effect. Its tools are `src/agent/toymodel_tools.py` over the knowledge
+submodule's `toymodels/` shelf (`src/agent/knowledge.py`'s `toymodel_*` loaders, path-guarded like
+the cards): `list_toy_models`, `open_toy_model` (card plus `results.yaml` values), `read_toy_code`,
+`show_toy_figure` (a committed `figures/<id>.json` posted as a scriptless project figure bundle, a
+live `custom-figure` chip), `run_toy_script` (a rerun with changed knobs through
+`create_figure_impl`, regenerable; `figure_run.run_figure_script` takes the knowledge root as an
+extra read-only path for the microVM, the host runtime reads it as-is), plus
+`create_figure`/`regenerate_figure`; a toy chart that carries a point is filed with `add_finding`.
+The Context tab serves `toymodels`, `toymodels/<slug>` and `toymodels/<slug>/model.py`.
 
 Neither agent reads a card, queries a table, debugs a run or draws a figure itself:
 it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
