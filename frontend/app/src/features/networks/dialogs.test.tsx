@@ -53,7 +53,7 @@ function LocationProbe() {
 /** A schema-complete project response, the stem-named project a no-`projectId`
  *  import creates for itself before importing into it. Routed with an explicit
  *  status regardless, since the harness's own schema check on this path would
- *  check the GET (list) shape rather than this create response — `satisfies`
+ *  check the GET (list) shape rather than this create response, `satisfies`
  *  here is what keeps this fixture itself honest instead. */
 const stemProject = (name: string) =>
   ({
@@ -171,7 +171,7 @@ describe("UploadNetworkDialog", () => {
 
 /**
  * With no `projectId` prop (e.g. reached from the palette with no active
- * project), Import stays enabled: the dialog creates a project of its own,
+ * project), Import stays enabled. The dialog creates a project of its own,
  * named after whatever names the source, and imports into that instead.
  */
 describe("UploadNetworkDialog with no project", () => {
@@ -207,7 +207,7 @@ describe("UploadNetworkDialog with no project", () => {
         http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
       ).toBe(true),
     )
-    // The project is created, and only then imported into — never the other
+    // The project is created, and only then imported into, never the other
     // way around, which would have nothing to import into yet.
     const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/networks/")
@@ -251,10 +251,8 @@ describe("UploadNetworkDialog with no project", () => {
     await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     const input = screen.getByLabelText(/url to network file/i)
     await userEvent.type(input, "///")
-    // A real click on Import would trigger the field's own `type="url"`
-    // constraint validation, which refuses to submit a malformed value like
-    // this one — so the form is submitted directly, the same outcome a
-    // browser reaches for any URL that parses but still reduces to nothing.
+    // The field's own `type="url"` validation would block a click-triggered
+    // submit of this malformed value, so the form is submitted directly instead.
     fireEvent.submit(input.closest("form")!)
 
     await waitFor(() => {

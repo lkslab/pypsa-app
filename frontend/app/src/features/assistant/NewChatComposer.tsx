@@ -10,13 +10,14 @@ import { ModelPicker } from "./ModelPicker"
 import { SUGGESTIONS } from "./suggestions"
 
 /**
- * The no-session hero (Direction A): a centered heading, the composer, opener
- * chips and the model picker. There is no session yet, so the first send creates
- * one with the model chosen here, then hands both back to the parent, which swaps
- * in the conversation. Picking a chip only loads the composer, the reader sends.
- * Without a `projectId` (the zero-projects landing), the first send creates the
- * project too, before the session; `onStarted`'s third argument names whichever
- * project the session landed in, so a caller that never passed one still learns it.
+ * The no-session hero, a centered heading, the composer, opener chips and the
+ * model picker. There is no session yet, so the first send creates one with
+ * the model chosen here, then hands both back to the parent, which swaps in
+ * the conversation. Picking a chip only loads the composer, the reader sends.
+ * Without a `projectId` (the zero-projects landing), the first send creates
+ * the project too, before the session. `onStarted`'s third argument names
+ * whichever project the session landed in, so a caller that never passed one
+ * still learns it.
  */
 export function NewChatComposer({
   projectId,
@@ -30,8 +31,8 @@ export function NewChatComposer({
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const createProject = useCreateProject()
-  // A retry after a failed session create must not make a second project:
-  // once the first send's own create succeeds, its id is kept here and
+  // A retry after a failed session create must not make a second project.
+  // Once the first send's own create succeeds, its id is kept here and
   // reused rather than asking createProject again.
   const createdProjectId = useRef<string | null>(null)
 
@@ -60,7 +61,7 @@ export function NewChatComposer({
       onStarted(session.id, text, resolvedProjectId)
     } catch (error) {
       // A failed project create is already reported by that mutation's own
-      // onError; resolvedProjectId only lands once that step has succeeded (or
+      // onError. resolvedProjectId only lands once that step has succeeded (or
       // a prior attempt's project is being reused), so its presence here means
       // the session create is what failed.
       if (resolvedProjectId) showApiError(error)

@@ -9,7 +9,7 @@ from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workflow
 
 
 def test_new_registered_user_owns_no_project(member: httpx.Client) -> None:
-    """Registration creates no project; the `member` fixture's user owns
+    """Registration creates no project. The `member` fixture's user owns
     none until they create one or are added to someone else's.
     """
     listing = member.get("/api/v1/projects/")

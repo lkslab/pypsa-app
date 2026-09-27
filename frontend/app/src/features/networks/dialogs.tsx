@@ -24,8 +24,8 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** A file or URL's stem — the last path segment with its final extension, if
- *  any, stripped — mirroring the backend's own `path.stem` naming for a
+/** A file or URL's stem, the last path segment with its final extension, if
+ *  any, stripped, mirroring the backend's own `path.stem` naming for a
  *  single-file registration. `undefined` when nothing survives (e.g. a URL
  *  reduced to nothing but slashes, or one with an empty path). Parsed with
  *  `URL` rather than a hand-rolled split, so a query string, fragment, or a
@@ -40,7 +40,7 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
             return segment ? decodeURIComponent(segment) : undefined
           } catch {
             // Not a parseable absolute URL (e.g. reduced to nothing but
-            // slashes) — no stem to name the project after.
+            // slashes). No stem to name the project after.
             return undefined
           }
         })()
@@ -53,8 +53,8 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
 /**
  * `initialFile` preloads the file tab, which is what a drop onto the list starts.
  * `projectId` files the new network under that project when opened inside a
- * workspace; without one, the dialog creates a project of its own — named
- * after the picked file or URL's stem — and imports into that instead.
+ * workspace. Without one, the dialog creates a project of its own, named
+ * after the picked file or URL's stem, and imports into that instead.
  */
 export function UploadNetworkDialog({
   open,
@@ -86,7 +86,7 @@ export function UploadNetworkDialog({
           targetProjectId = project.id
           navigate(`/projects/${project.id}`)
         } catch {
-          // The mutation's own onError already reported this; nothing to import into.
+          // The mutation's own onError already reported this. Nothing to import into.
           return
         }
       }

@@ -20,9 +20,8 @@ const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
-// Named export, not a page default: wrapped for `lazy`, same code-splitting the
-// pages above get, since this is the one caller reaching outside the assistant
-// barrel (`features/assistant/index.ts`'s own comment explains why).
+// Reaches past the assistant barrel directly so this import still gets its own
+// code-split chunk, like the pages above.
 const NewChatComposer = lazy(() =>
   import("@/features/assistant/NewChatComposer").then((m) => ({ default: m.NewChatComposer })),
 )
@@ -68,20 +67,10 @@ function RootLayout() {
 }
 
 /**
- * The index route. Nothing while the project count is still loading, so the
- * redirect below never flashes before a project-less account's first list
- * fetch lands; a failed fetch falls through to that same redirect rather
- * than strand the reader on a blank page. Zero projects with the assistant
- * ready get the project-less composer, full width, instead: the first send
- * creates the project (the backend's own "Untitled project N" placeholder)
- * and its session, hands the trio to the new project's own panel through the
- * handoff store, and lands there. That first send's own project creation
- * invalidates the project list this route reads, which would otherwise flip
- * the count to one and unmount the composer while its session create is
- * still in flight — `showComposer` makes the choice stick for the rest of
- * this mount once made, immune to a refetch racing the send. Otherwise the
- * plain projects redirect, which is what an account with projects — and
- * every e2e journey — still lands on.
+ * `showComposer` is a ref, not state, so it latches once the zero-projects
+ * composer shows. The first send's own project creation invalidates this
+ * query, and without latching, that refetch would flip total to one and
+ * unmount the composer mid-send.
  */
 function IndexRoute() {
   const { agent } = useAuth()

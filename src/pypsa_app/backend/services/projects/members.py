@@ -1,7 +1,7 @@
 """Project-membership service: add, promote/demote, remove and search members.
 
 Ownership lives only in ``project_members`` rows (no per-project creator
-column), so the only invariant here — no owner-less project — is enforced by
+column), so the only invariant here, no owner-less project, is enforced by
 counting membership rows rather than reading a stored "owner" field off the
 project itself.
 """

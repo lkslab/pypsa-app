@@ -904,13 +904,14 @@ export interface paths {
         put?: never;
         /**
          * Create Session
-         * @description Create a session in ``body.project_id``, which requires EDITOR there:
-         *     a viewer of it gets 403, a stranger's project id gets 404 -- both before
+         * @description Create a session in ``body.project_id``, which requires EDITOR there.
+         *
+         *     A viewer of it gets 403, a stranger's project id gets 404, both before
          *     ``body.report_id`` is looked at, so a viewer never learns whether a
          *     report id is valid.
          *
          *     A set ``report_id`` is validated against the resolved project and bound
-         *     to the new session; a report from another project or an unknown id both
+         *     to the new session. A report from another project or an unknown id both
          *     get the same 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
@@ -2999,7 +3000,7 @@ export interface components {
          * AgentSessionCreate
          * @description A session always names its project explicitly.
          *
-         *     A set ``report_id`` must name a report already in that project; it binds
+         *     A set ``report_id`` must name a report already in that project. It binds
          *     the new session to it so the assistant's saves land there.
          */
         AgentSessionCreate: {

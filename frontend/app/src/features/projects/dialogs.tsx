@@ -42,7 +42,7 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** A path's basename with its final extension, if any, stripped — the same
+/** A path's basename with its final extension, if any, stripped, the same
  *  `path.stem` naming the backend gives a single-file registration's project. */
 function fileStem(path: string): string | undefined {
   const base = path.replace(/\/+$/, "").split("/").pop() ?? ""
@@ -62,8 +62,8 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const registerNetwork = useRegisterNetwork()
   const busy = createProject.isPending || registerProject.isPending || registerNetwork.isPending
   // A retry after a failed register (the dialog stays open, since `close`
-  // only fires on that call's own success) must not make a second project:
-  // once a picked file's own create succeeds, its id is kept here and reused
+  // only fires on that call's own success) must not make a second project.
+  // Once a picked file's own create succeeds, its id is kept here and reused
   // rather than asking createProject again.
   const createdProjectId = useRef<string | null>(null)
 
@@ -77,8 +77,8 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
       registerNetwork.mutate({ path: pick.path, projectId: createdProjectId.current }, { onSuccess: close })
       return
     }
-    // A picked file has no project of its own yet: create one named after its
-    // own stem, mirroring the backend's single-file registration, then
+    // A picked file has no project of its own yet, so create one named after
+    // its own stem, mirroring the backend's single-file registration, then
     // register the file into it.
     createProject.mutate(
       { name: fileStem(pick.path) },

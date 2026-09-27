@@ -1304,7 +1304,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A session always names its project explicitly.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the assistant's saves land there.",
+    "description": "A session always names its project explicitly.\n\nA set ``report_id`` must name a report already in that project. It binds\nthe new session to it so the assistant's saves land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -10193,7 +10193,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, which requires EDITOR there:\na viewer of it gets 403, a stranger's project id gets 404 -- both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session; a report from another project or an unknown id both\nget the same 404.",
+    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404, both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session. A report from another project or an unknown id both\nget the same 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {

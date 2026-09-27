@@ -222,7 +222,7 @@ def _sole_owned_project_count(db: Session, user: User) -> int:
     """How many projects ``user`` is the only OWNER member of.
 
     Ownership lives only in ``project_members`` now, so this is the whole
-    check: a project where ``user`` holds the OWNER role and no other row
+    check, a project where ``user`` holds the OWNER role and no other row
     shares it.
     """
     owned = db.scalars(
@@ -250,8 +250,8 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
     """Delete a user and return the deleted username.
 
     Refuses while the user still owns a project outright, so nothing is left
-    ownerless. Memberships and sessions in other projects follow FK cascades;
-    content the user created elsewhere stays, now unattributed.
+    ownerless. Memberships and sessions in other projects follow FK cascades.
+    Content the user created elsewhere stays, now unattributed.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")

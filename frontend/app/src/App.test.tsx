@@ -186,11 +186,7 @@ describe("AppRoutes", () => {
   })
 })
 
-/**
- * The zero-projects landing gate. A project-less account with the assistant
- * ready gets the composer instead of the plain redirect; everyone else
- * (loading, no assistant, or a project already exists) keeps today's landing.
- */
+/** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
 describe("AppRoutes zero-projects landing", () => {
   it("shows the project-less composer when there are no projects and the assistant is ready", async () => {
     setup("/", (h) => {
@@ -244,15 +240,9 @@ describe("AppRoutes zero-projects landing", () => {
   })
 
   /**
-   * The Major regression this gate must never reintroduce: the first send's
-   * own project creation invalidates the project list this same route reads
-   * for its gate, and — before this fix — the resulting refetch flipped the
-   * count to one and unmounted the composer while the session create it just
-   * kicked off was still in flight, stranding the reader on /projects with an
-   * orphan project and their typed message gone. The project-list refetch
-   * here is the real one createProject's own (unmocked) invalidation
-   * triggers, not a simulated one, and the session create is held open on
-   * purpose so the refetch has every chance to land first.
+   * Guards against the refetch from the first send's own project creation
+   * unmounting the composer, and stranding the typed message, while the
+   * session create it kicked off is still in flight.
    */
   it("keeps the composer mounted through the first send, handing off only once the session lands", async () => {
     const NEW_ID = "66666666-6666-6666-6666-666666666666"
@@ -261,10 +251,8 @@ describe("AppRoutes zero-projects landing", () => {
 
     setup("/", (h) => {
       h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-      // The mount fetch sees zero projects, which is the gate's own condition
-      // for the composer; the refetch the send's own project creation
-      // triggers sees the project it just created — the real race the gate
-      // must survive.
+      // First call returns zero projects for the mount, second returns the new
+      // project for the refetch this test races.
       h.route("/api/v1/projects/", () => {
         listCalls += 1
         return listCalls === 1
@@ -296,9 +284,8 @@ describe("AppRoutes zero-projects landing", () => {
 
     await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
 
-    // Hold the session create in flight, so the project-list refetch
-    // createProject's own invalidation triggers gets every chance to land —
-    // and flip total to one — while the send is still pending.
+    // Hold the session create in flight so the project-list refetch has every
+    // chance to land first.
     let releaseSession!: () => void
     const sessionGate = new Promise<void>((resolve) => {
       releaseSession = resolve
@@ -331,8 +318,8 @@ describe("AppRoutes zero-projects landing", () => {
     await userEvent.type(screen.getByRole("textbox"), "Let's get started")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    // The refetch lands — total flips to one — while the session create is
-    // still gated open: the moment the bug used to unmount the composer.
+    // Refetch lands (total flips to one) while the session create is still
+    // gated open.
     await waitFor(() =>
       expect(
         http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/"),

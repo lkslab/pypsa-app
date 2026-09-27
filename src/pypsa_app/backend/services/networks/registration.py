@@ -47,9 +47,9 @@ def register_single_file(db: Session, path: Path, user: User) -> Network:
     the same path again finds the network it already filed (in a project
     ``user`` owns) and refreshes that row instead of creating a second project.
     Otherwise files a new stem-named project and registers into it, deleting
-    that project again if registering into it fails — a launch that never
-    succeeds must not leave an orphan project behind. A project reused from an
-    existing match is never deleted, whatever registering into it does.
+    that project again if registering into it fails, since a launch that
+    never succeeds must not leave an orphan project behind. A project reused
+    from an existing match is never deleted, whatever registering into it does.
     """
     _validate_registration_path(path)
 

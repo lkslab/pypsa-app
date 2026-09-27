@@ -364,7 +364,7 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 ## frontend/app/src/features
 
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `assistant`: The assistant domain's public surface is the project workspace's chat panel. `NewChatComposer` itself is not re-exported: its one cross-feature caller (`App.tsx`'s zero-projects landing gate) lazy-imports it directly for its own code-splitting, the sanctioned exception to the barrel rule. The landing gate's handoff store (`useFirstChatHandoff`) lives under `stores/first-chat-handoff` rather than here for the same reason: this barrel's static import of `ProjectAssistantPanel` would otherwise pull that lazily-split panel into the gate's own entry chunk.
+- `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.

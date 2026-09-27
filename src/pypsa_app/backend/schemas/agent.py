@@ -242,7 +242,7 @@ class AgentSessionResponse(BaseModel):
 class AgentSessionCreate(BaseModel):
     """A session always names its project explicitly.
 
-    A set ``report_id`` must name a report already in that project; it binds
+    A set ``report_id`` must name a report already in that project. It binds
     the new session to it so the assistant's saves land there.
     """
 

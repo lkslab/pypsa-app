@@ -1,5 +1,5 @@
 /**
- * Deleting a user removes their memberships and chats; content they created
+ * Deleting a user removes their memberships and chats. Content they created
  * elsewhere stays, unattributed. A project they own alone refuses the delete
  * with a 409. These tests pin that wording and the refusal path.
  */

@@ -14,7 +14,7 @@ export function DeleteUserConfirm({
   onOpenChange: (open: boolean) => void
 }) {
   const remove = useDeleteUser()
-  // Memberships and sessions elsewhere follow FK cascades; content the user
+  // Memberships and sessions elsewhere follow FK cascades. Content the user
   // created stays, now unattributed. A project they own alone refuses the
   // delete instead (the 409 below).
   const consequence = `“${request.label}”’s memberships and chats are removed. Content they created elsewhere stays, now unattributed, but a project they own alone blocks the delete until it is transferred or deleted.`

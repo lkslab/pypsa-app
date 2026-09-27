@@ -148,7 +148,7 @@ const HOME = "/home/ada"
 
 // A create/register response routed with an explicit status regardless, since
 // the harness's own schema check on "/api/v1/projects/" would check the GET
-// (list) shape rather than this one — `satisfies` is what keeps this fixture
+// (list) shape rather than this one, `satisfies` is what keeps this fixture
 // itself honest instead.
 const PROJECT = {
   id: PROJECT_ID,
@@ -249,7 +249,7 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(registerNetworkPost(http)).toBeDefined())
     expect(onOpenChange).not.toHaveBeenCalled()
 
-    // Retry: this time the register succeeds.
+    // Retry, this time the register succeeds.
     http.route("/api/v1/networks/register", { id: "n1" }, 201)
     await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
