@@ -16,7 +16,9 @@ import { FigureChart } from "./FigureChart"
 
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
-vi.mock("echarts", () => ({ init }))
+const registerMap = vi.fn()
+const getMap = vi.fn(() => undefined)
+vi.mock("echarts", () => ({ init, registerMap, getMap }))
 vi.mock("echarts/theme/dark", () => ({}))
 
 let http: FetchStub
@@ -112,6 +114,39 @@ describe("FigureChart", () => {
     expect(screen.getByText("Meta caption")).toBeInTheDocument()
     expect(screen.getByText("Source: Meta source")).toBeInTheDocument()
     await waitFor(() => expect(init).toHaveBeenCalled())
+  })
+
+  it("registers a map figure's GeoJSON before its option names it", async () => {
+    const region = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { name: "North" },
+          geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] },
+        },
+      ],
+    }
+    http.route(
+      figureRoute(),
+      {
+        version: 1,
+        option: { geo: { map: "region" }, series: [{ type: "map", map: "region", geoIndex: 0, data: [] }] },
+        datasets: {},
+        maps: { region },
+      },
+      200,
+    )
+    http.route(metaRoute(), META, 200)
+
+    mount()
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(registerMap).toHaveBeenCalledTimes(1)
+    const [name, geojson] = registerMap.mock.calls[0] as unknown as [string, unknown]
+    expect(geojson).toEqual(region)
+    const applied = setOption.mock.calls.at(-1)?.[0] as { geo: { map: string } }
+    expect(applied.geo.map).toBe(name)
   })
 
   it("draws at the bundle's own height when it declares one", async () => {

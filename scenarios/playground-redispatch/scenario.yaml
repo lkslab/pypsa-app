@@ -1,0 +1,13 @@
+name: playground-redispatch
+title: Playground redispatch
+description: 'Playground tile, a fresh session before its first question: the redispatch
+  exposition under test'
+open: /projects/{project}
+recorded_at: '2026-09-27T17:01:59Z'
+recorded_from:
+  data_dir: /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/7310ff09-d92b-4120-a30f-8075390904cc/scratchpad/build-playground-redispatch
+  user_id: 84033666-63a5-4cc2-8f9a-ae899fa528f0
+  app_version: 2026.9.0a0.post1.dev236+g02ec6d0d2.d20260927
+  project_id: 2e3be41a-78ef-4320-b921-d3e3e58c1d92
+workflow_sha: null
+notes: null

@@ -108,17 +108,23 @@ export function FigureChart({
   // dataset id), caught here rather than left to escape the bare `useMemo`, which would
   // white-screen the whole tab instead of showing the frame's own error slot.
   const style = useMemo<FigureStyle>(() => ({ colorFor, nameFor: (name) => name }), [colorFor])
-  const { option: boundOption, bindError, legendExtra } = useMemo<{
+  const {
+    option: boundOption,
+    maps,
+    bindError,
+    legendExtra,
+  } = useMemo<{
     option: EChartsOption | null
+    maps: Record<string, unknown>
     bindError: string | null
     legendExtra: number
   }>(() => {
-    if (!spec) return { option: null, bindError: null, legendExtra: 0 }
+    if (!spec) return { option: null, maps: {}, bindError: null, legendExtra: 0 }
     try {
       const bound = bindFigure(spec, style, { width: slotWidth })
-      return { option: bound.option, bindError: null, legendExtra: bound.legendHeight }
+      return { option: bound.option, maps: bound.maps, bindError: null, legendExtra: bound.legendHeight }
     } catch (err) {
-      return { option: null, bindError: err instanceof Error ? err.message : String(err), legendExtra: 0 }
+      return { option: null, maps: {}, bindError: err instanceof Error ? err.message : String(err), legendExtra: 0 }
     }
   }, [spec, style, slotWidth])
   // A bundle that declares its own height (every template figure does: a
@@ -176,7 +182,8 @@ export function FigureChart({
           className={cn(height === "aspect" && CHART_ASPECT_CLASSES)}
           style={height === "aspect" ? undefined : { height }}
         >
-          <EChart option={boundOption} onInit={setChart} />
+          {/* A map figure's GeoJSON, registered before the option names it. */}
+          <EChart option={boundOption} maps={maps} onInit={setChart} />
         </div>
       )}
     </ChartFrame>
