@@ -139,10 +139,6 @@ class ShellBackend:
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
         )
 
-        for rel_path, content in (spec.extra_files or {}).items():
-            target = str(PurePosixPath(workdir) / rel_path)
-            await self._transport.write_file(target, content)
-
         plugin_path = str(
             control.control_file(
                 workdir, job_id, f"{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}"

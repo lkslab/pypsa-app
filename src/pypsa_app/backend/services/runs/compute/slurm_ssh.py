@@ -256,11 +256,6 @@ class SlurmSshComputeBackend:
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
-        for rel_path, content in (spec.extra_files or {}).items():
-            target = Path(workdir) / rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-
         try:
             # The push excludes `.pypsa-app/`, and GNU rsync creates only the
             # destination's last path segment, so the control dir is made here.

@@ -114,20 +114,6 @@ class TestCreate:
 
         assert status.git_dirty is True
 
-    async def test_extra_files_land_in_the_workdir(
-        self, workdir: Path, pixi_dir: Path
-    ) -> None:
-        pixi = write_fake_pixi(pixi_dir)
-        backend = _backend(pixi)
-        spec = JobCreate(
-            workdir_path=str(workdir),
-            extra_files={"config/local.yaml": "a: 1\n"},
-        )
-
-        await backend.create(JOB_ID, spec)
-
-        assert (workdir / "config" / "local.yaml").read_text() == "a: 1\n"
-
     async def test_never_writes_to_git_exclude(
         self, workdir: Path, pixi_dir: Path
     ) -> None:

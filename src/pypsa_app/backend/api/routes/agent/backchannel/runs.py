@@ -58,7 +58,6 @@ async def create_agent_run(
         user=user,
         project=project,
         backend_id=body.backend_id,
-        extra_files=None,
         registry=registry,
     )
 

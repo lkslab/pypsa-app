@@ -150,7 +150,6 @@ class RunSpec:
     workflow_url: str
     configfile: str | None
     snakemake_args: list[str] | None
-    extra_files: dict[str, str] | None
     # rsync filter patterns handed to `collect`, workdir-relative. None pulls
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
@@ -183,7 +182,6 @@ def _spec_from(run: Run) -> RunSpec:
         workflow_url=run.workflow,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
-        extra_files=run.extra_files,
         pull=run.pull,
     )
 
@@ -221,7 +219,6 @@ def _job_create(spec: RunSpec) -> JobCreate:
         workdir_path=str(spec.workdir),
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
-        extra_files=spec.extra_files,
         max_duration_seconds=settings.run_max_duration,
     )
 
