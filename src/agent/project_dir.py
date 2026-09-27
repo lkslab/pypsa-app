@@ -70,6 +70,31 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
+def safe_write_path(root: Path, user_path: str) -> Path:
+    """Resolve a model-supplied write target, refusing dot-prefixed segments.
+
+    Dot paths (`.git/`, `.pypsa-app/`) hold git and app state the host acts
+    on, so no write tool may reach them, whether named directly or through a
+    symlink. The rule mirrors the app's `_resolve_visible` in
+    `projects/workdir.py`, duplicated because the agent cannot import it.
+    A symlink leaf that survives the checks is unlinked, so the write lands
+    in a fresh file rather than through the link.
+    """
+    resolved = safe_path(root, user_path)
+    lexical = Path(user_path).parts
+    rel = resolved.relative_to(root.resolve()).parts
+    if any(part.startswith(".") for part in (*lexical, *rel)):
+        msg = (
+            f"Path {user_path!r} has a dot-prefixed segment. Dot paths are "
+            "app-internal and not writable, pick a visible path."
+        )
+        raise ModelRetry(msg)
+    target = (root / user_path).parent.resolve() / Path(user_path).name
+    if target.is_symlink():
+        target.unlink()
+    return target
+
+
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     """The shared not-ready result, read live off GET /agent/workflow.
 

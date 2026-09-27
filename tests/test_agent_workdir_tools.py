@@ -285,6 +285,64 @@ async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) 
     assert outside.read_text() == "secret"
 
 
+@pytest.mark.parametrize(
+    "dot_path", [".git/config", ".pypsa-app/project.json", "config/.hidden"]
+)
+async def test_write_tools_refuse_dot_prefixed_paths(
+    deps: TurnDeps, dot_path: str
+) -> None:
+    target = _project_path(deps) / dot_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("original")
+
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await tools.write_file_impl(deps, dot_path, "planted")
+    with pytest.raises(ModelRetry, match="dot-prefixed"):
+        await tools.edit_file_impl(deps, dot_path, "original", "planted")
+    assert target.read_text() == "original"
+
+
+async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    git_config = path / ".git" / "config"
+    git_config.parent.mkdir()
+    git_config.write_text("[core]\n")
+    (path / "settings.yaml").symlink_to(git_config)
+    (path / "cfg").symlink_to(path / ".git")
+
+    for link_path in ("settings.yaml", "cfg/config"):
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await tools.write_file_impl(deps, link_path, "planted")
+        with pytest.raises(ModelRetry, match="dot-prefixed"):
+            await tools.edit_file_impl(deps, link_path, "[core]", "planted")
+    assert git_config.read_text() == "[core]\n"
+
+
+async def test_write_file_replaces_a_visible_symlink_leaf(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / "real.yaml").write_text("original")
+    (path / "alias.yaml").symlink_to(path / "real.yaml")
+
+    await tools.write_file_impl(deps, "alias.yaml", "new")
+
+    assert not (path / "alias.yaml").is_symlink()
+    assert (path / "alias.yaml").read_text() == "new"
+    assert (path / "real.yaml").read_text() == "original"
+
+
+async def test_write_file_nests_and_read_file_still_reads_dot_paths(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    await tools.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
+
+    assert (path / "config/sub/file.yaml").read_text() == "a: 1"
+    assert await tools.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
+
+
 class RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
