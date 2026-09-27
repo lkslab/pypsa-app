@@ -54,6 +54,11 @@ INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descript
 # backstop against a model stuck re-calling tools instead of ending its turn.
 TOOL_CALL_BUDGET = 25
 
+_EXEC_DISABLED = (
+    "Code execution is disabled on this deployment. Never imply you ran "
+    "code or state results only running it would give."
+)
+
 _EXEC_WORKFLOW_GUIDANCE = """\
 Check `git status` and `git diff` first, the tree may carry edits from
 earlier turns. A full workflow runs through the `snakemake` tool (dry-run
@@ -181,7 +186,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         f"are relative to it.{pypsa_app_clause} {empty_clause}"
     )
     if deps.exec_config is None:
-        return project_context
+        return f"{project_context} {_EXEC_DISABLED}"
     return f"{project_context}\n\n{_EXEC_WORKFLOW_GUIDANCE}\n{FIGURE_GUIDE}"
 
 

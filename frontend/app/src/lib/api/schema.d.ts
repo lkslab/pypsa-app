@@ -5465,6 +5465,8 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Exec Enabled */
+            exec_enabled: boolean;
             /** Map Style Url */
             map_style_url: string;
             /** Map Style Url Dark */

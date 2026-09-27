@@ -52,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     runsEnabled: version?.runs_enabled ?? false,
     agent: version?.agent ?? "unavailable",
     agentModels: version?.agent_models ?? [],
+    execEnabled: version?.exec_enabled ?? false,
     setupRequired,
     registrationEnabled,
     passwordLoginEnabled,
