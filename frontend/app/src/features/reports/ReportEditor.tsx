@@ -120,7 +120,7 @@ function ReportEditorBody({
   saveError: string | null
   retry: () => void
 }) {
-  const { run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
+  const { bindings, run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
   const clearOutputs = useClearReportOutputs()
 
   return (
@@ -129,7 +129,7 @@ function ReportEditorBody({
         className="print:hidden"
         actions={
           <>
-            {editable && (
+            {editable && bindings.length > 0 && (
               <ExecGate>
                 {(off) => (
                   <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
