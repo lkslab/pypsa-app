@@ -10,7 +10,6 @@ test_default_workflow_ref_matches_the_submodule_gitlink.
 import subprocess
 import tomllib
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -44,20 +43,8 @@ def _submodule_pin() -> str | None:
     return fields[2] if len(fields) >= 3 else None
 
 
-def _snakemake_git_pin(table: dict[str, Any]) -> dict[str, Any] | None:
-    """The first `snakemake` entry with a `git` key anywhere in a parsed manifest."""
-    entry = table.get("snakemake")
-    if isinstance(entry, dict) and "git" in entry:
-        return entry
-    for value in table.values():
-        if isinstance(value, dict) and (found := _snakemake_git_pin(value)):
-            return found
-    return None
-
-
 def _read_snakemake_pin(path: Path) -> tuple[str, str]:
-    pin = _snakemake_git_pin(tomllib.loads(path.read_text()))
-    assert pin is not None, f"no git-pinned snakemake in {path.name}"
+    pin = tomllib.loads(path.read_text())["pypi-dependencies"]["snakemake"]
     return pin["git"], pin["rev"]
 
 
@@ -118,16 +105,6 @@ def test_pinned_ref_matches_the_submodule_gitlink() -> None:
     entry = get_entry("pypsa-eur")
     assert entry is not None
     assert entry.pinned_ref == pin
-
-
-def test_snakemake_git_pin_finds_a_feature_table_entry() -> None:
-    manifest = {
-        "dependencies": {"snakemake": ">=9"},
-        "feature": {
-            "run": {"pypi-dependencies": {"snakemake": {"git": "u", "rev": "r"}}}
-        },
-    }
-    assert _snakemake_git_pin(manifest) == {"git": "u", "rev": "r"}
 
 
 def test_fixture_snakemake_matches_the_pypsa_eur_pin() -> None:
