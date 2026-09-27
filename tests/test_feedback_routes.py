@@ -91,9 +91,8 @@ def feedback_url(session_id: uuid.UUID, message_id: uuid.UUID) -> str:
 
 
 def _enable_sqlite_fk_cascades(db: Session) -> None:
-    """See test_users_service.py's own copy of this trick: SQLite ignores FK
-    actions (SET NULL / CASCADE) unless a connection opts in with this pragma
-    before any transaction starts on it."""
+    """SQLite ignores FK actions (SET NULL / CASCADE) unless a connection
+    opts in with this pragma before any transaction starts on it."""
     db.close()
     engine = db.get_bind()
     engine.dispose()

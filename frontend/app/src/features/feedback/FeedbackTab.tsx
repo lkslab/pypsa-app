@@ -1,6 +1,6 @@
 /**
  * Every feedback row, ratings and reports alike, admin only. A rating row
- * opens the conversation snapshot it was taken against; a report row opens
+ * opens the conversation snapshot it was taken against. A report row opens
  * its own submit-time context instead, since a report carries neither a
  * message nor a snapshot.
  */
@@ -90,7 +90,7 @@ const FEEDBACK_COLUMNS: ListColumn<FeedbackAdminResponse>[] = [
 ]
 
 /** One rated or reported turn, rendered as a role label plus its text and
- * tool-call parts; every other part kind is silent here, the snapshot is a
+ * tool-call parts. Every other part kind is silent here, the snapshot is a
  * read of what was said, not a full chat replay. */
 function SnapshotTurns({ snapshot }: { snapshot: Snapshot }) {
   return (

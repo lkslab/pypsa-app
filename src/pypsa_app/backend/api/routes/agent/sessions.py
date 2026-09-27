@@ -261,7 +261,7 @@ def list_messages(
     for message in session.messages:
         response = AgentMessageResponse.model_validate(message)
         # ratings_for_session only ever carries values RatingRequest wrote,
-        # always 1 or -1; the dict's plain `int` is the DB column's own type.
+        # 1 or -1, matching the DB column's plain int type.
         response.rating = cast("Literal[1, -1] | None", ratings.get(message.id))
         responses.append(response)
     return responses

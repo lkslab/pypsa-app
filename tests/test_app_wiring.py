@@ -348,7 +348,7 @@ FEEDBACK_MESSAGE_PATH = (
 
 
 def test_local_mode_omits_the_feedback_routes() -> None:
-    """Feedback is server-mode only; local mode stores nothing."""
+    """Feedback is server-mode only, local mode stores nothing."""
     server_paths = paths(build())
 
     assert f"{API_V1_PREFIX}/feedback" not in server_paths

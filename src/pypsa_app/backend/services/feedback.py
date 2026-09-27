@@ -1,7 +1,7 @@
 """Feedback service: rate/clear a message, submit a report, list and hydrate.
 
 The only module writing `Feedback` rows. A rating upserts on `(user_id,
-message_id)` and carries a capped conversation snapshot; a report carries
+message_id)` and carries a capped conversation snapshot. A report carries
 neither a message nor a snapshot.
 """
 
@@ -59,9 +59,8 @@ def _own_session(db: Session, user: User, session_id: UUID) -> AgentSession:
 
 
 def _truncate_parts(value: Any) -> Any:
-    """Recursively cut every `str` leaf over `PART_STRING_MAX` to that length,
-    with a trailing `…` marker. Dicts and lists are walked, other leaves pass
-    through unchanged."""
+    """Recursively cut every `str` leaf over `PART_STRING_MAX`, marked with a
+    trailing `…`."""
     if isinstance(value, str):
         if len(value) > PART_STRING_MAX:
             return value[:PART_STRING_MAX] + "…"
@@ -74,10 +73,8 @@ def _truncate_parts(value: Any) -> Any:
 
 
 def build_snapshot(session: AgentSession, upto: AgentMessage) -> dict[str, Any]:
-    """The conversation snapshot for a rating: `session.messages` ordered by
-    `created_at` up to and including `upto`, string leaves truncated, then
-    trimmed from the oldest message until the JSON encoding fits
-    `SNAPSHOT_MAX_BYTES`. The rated message is never dropped."""
+    """Build a rating's conversation snapshot, trimmed to `SNAPSHOT_MAX_BYTES`
+    from the oldest message but never dropping the rated message itself."""
     ordered = sorted(session.messages, key=lambda m: m.created_at)
     cutoff = next(i for i, m in enumerate(ordered) if m.id == upto.id)
     kept = ordered[: cutoff + 1]
@@ -131,8 +128,7 @@ def rate_message(
 
 
 def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) -> None:
-    """Delete the caller's rating on a message, if any. Idempotent: a no-op
-    when there is none."""
+    """Delete the caller's rating on a message, if any."""
     _own_session(db, user, session_id)
     row = db.scalar(
         select(Feedback).where(

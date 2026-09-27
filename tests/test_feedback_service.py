@@ -1,8 +1,7 @@
 """Unit tests for `build_snapshot`: string truncation and the size cap.
 
-Everything else in the feedback service (rate/clear/submit/list/hydrate) is
-exercised end-to-end through the routes in a later task; this file covers
-only the one pure-function seam the task spec names.
+Everything else in the feedback service is exercised end-to-end through the
+routes instead.
 """
 
 import json

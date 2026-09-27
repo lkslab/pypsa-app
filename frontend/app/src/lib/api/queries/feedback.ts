@@ -1,9 +1,8 @@
 /**
  * Turn ratings and general feedback: rate/clear a message's thumbs, submit a
- * report, and the admin listing over both. Rating writes the new value into
- * the cached message list optimistically (so a filled thumb never flickers
- * back while the request is in flight) and restore it on failure - there is
- * no success toast for a rating, the filled thumb is the confirmation.
+ * report, and the admin listing over both. A rating updates the cached
+ * message list optimistically and rolls back on failure, since a filled
+ * thumb (not a toast) is the only confirmation shown.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {

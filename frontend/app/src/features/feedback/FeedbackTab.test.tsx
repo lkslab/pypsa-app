@@ -97,14 +97,14 @@ describe("FeedbackTab", () => {
     expect(screen.getByText("bob")).toBeInTheDocument()
     expect(screen.getByText("Wrong numbers")).toBeInTheDocument()
     expect(screen.getByText("The map is blank")).toBeInTheDocument()
-    // "Rating" also names the Rating column header, so the row's Type badge
-    // is one of at least two matches; "Bug" has no such column.
+    // `Rating` also names the Rating column header, so the row's Type badge
+    // is one of at least two matches. `Bug` has no such column.
     expect(screen.getAllByText("Rating").length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText("Bug")).toBeInTheDocument()
   })
 
   it("sends a filter_q naming kind when the bug facet is selected", async () => {
-    // Only the rating row, so the "Bug" facet option is the sole match for its text.
+    // Only the rating row, so the `Bug` facet option is the sole match for its text.
     setup([rating])
     await screen.findByText("alice")
     await userEvent.click(screen.getByRole("button", { name: /kind/i }))

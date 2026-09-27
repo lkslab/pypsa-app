@@ -1,10 +1,8 @@
 /**
- * Thumbs on a completed assistant turn, server mode only - local mode stores
- * no feedback. A filled thumb is its own confirmation, no toast, and clicking
- * a filled thumb clears the rating. Thumbs-down opens a small popover for
- * optional chips and a comment before it rates, since a bad rating is worth a
- * reason; switching from up to down goes through the same popover, the PUT
- * replaces the row either way.
+ * Thumbs on a completed assistant turn, server mode only. A filled thumb is
+ * its own confirmation, no toast, and clicking it again clears the rating.
+ * Thumbs-down opens a popover for optional chips and a comment before it
+ * rates, since a bad rating is worth a reason.
  */
 import { useState } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
@@ -35,11 +33,11 @@ export function TurnFeedback({
   const [tags, setTags] = useState<FeedbackTag[]>([])
   const [comment, setComment] = useState("")
 
-  // Hooks run unconditionally above; only the render bails out in local mode.
+  // Hooks run unconditionally above. Only the render bails out in local mode.
   if (deploymentMode !== "server") return null
 
-  // While a mutation is in flight its own variables are the truest read of
-  // what the thumb should show - the `rating` prop only catches up once the
+  // While a mutation is in flight, its own variables are the truest read of
+  // what the thumb should show. The `rating` prop only catches up once the
   // invalidated message list refetches.
   const current = rate.isPending ? rate.variables.rating : clear.isPending ? null : (rating ?? null)
   const up = current === 1

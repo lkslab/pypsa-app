@@ -579,9 +579,9 @@ class Feedback(Base):
     """One rating or report, plain string ``kind`` for the same reason as
     ``AgentMessage.role``.
 
-    A rating (``kind="rating"``) carries ``message_id``, ``rating`` and a
-    ``snapshot`` of the conversation at rating time; a report (``bug``,
-    ``idea``, ``other``) carries neither ``rating`` nor ``snapshot`` and
+    A rating (``kind="rating"``) carries ``message_id``, ``rating``, and a
+    ``snapshot`` of the conversation at rating time. A report (``bug``,
+    ``idea``, ``other``) carries neither ``rating`` nor ``snapshot``, and
     ``message_id`` is null. ``message_id`` also goes null for a rating whose
     message was later deleted, orphaning the row rather than the rating
     itself. The unique constraint caps one row per user per message, so a

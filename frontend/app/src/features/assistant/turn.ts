@@ -22,7 +22,7 @@ export interface TurnView {
   usage?: AgentUsage | null
   error?: string | null
   /** The turn's own thumbs rating, server mode only. Undefined for the live
-   * turn (ChatPane passes none; it reloads from the list once settled). */
+   * turn until ChatPane reloads it from the list once the turn settles. */
   rating?: 1 | -1 | null
 }
 

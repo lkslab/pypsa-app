@@ -1,7 +1,7 @@
 """User-facing feedback routes: rate/clear a message's thumb, submit a report.
 
 Server mode only, mounted alongside ``auth.router`` in ``main.py``. Every call
-takes the user from the session; the request bodies never carry one.
+takes the user from the session. The request bodies never carry one.
 """
 
 from typing import Annotated

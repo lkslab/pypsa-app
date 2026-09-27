@@ -1,11 +1,8 @@
 /**
  * The "Send feedback" dialog, reached from the sidebar footer in every mode.
  * Assembles its own context (route, app version, deployment mode, browser,
- * and the active chat session, if any) and offers two ways out: Send, a POST
- * to /api/v1/feedback (server mode only - local mode stores nothing), or the
- * GitHub fallback available everywhere, which prefills an issue via
- * buildIssueLink and falls back to a clipboard copy plus a bare template link
- * once the encoded URL would be too long for a browser location bar.
+ * and the active chat session, if any). Send posts to /api/v1/feedback and
+ * only renders in server mode, the GitHub fallback works everywhere.
  */
 import { useState, type FormEvent } from "react"
 import { Loader2 } from "lucide-react"
@@ -29,8 +26,8 @@ const KINDS: ReportKind[] = ["bug", "idea", "other"]
 
 /**
  * First matching browser family, checked in an order that resolves the
- * overlap (Edge and Chrome user agents both carry "Safari", Chrome's also
- * carries "Chrome"), or the raw string cut to 40 chars when nothing matches.
+ * overlap (Edge and Chrome user agents both carry `Safari`, Chrome's also
+ * carries `Chrome`), or the raw string cut to 40 chars when nothing matches.
  */
 function browserName(userAgent: string): string {
   const families: [RegExp, string][] = [

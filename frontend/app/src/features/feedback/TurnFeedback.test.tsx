@@ -45,9 +45,9 @@ function renderThumbs(
 
 /**
  * A fetch stub whose response never resolves until the test calls `resolve`.
- * The plain harness stub answers synchronously enough that a mutation's
- * transient `isPending` window closes before a test can observe it - this
- * holds the request open so the optimistic render is the only thing to see.
+ * The plain harness stub answers too quickly for a mutation's transient
+ * `isPending` window to be observed, so this holds the request open until
+ * the optimistic render is the only thing left to see.
  */
 function deferredFetch() {
   const requests: { method: string; path: string; body: unknown }[] = []
