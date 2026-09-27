@@ -150,10 +150,16 @@ class ContextTree:
     def prompt(self, agent: AgentSpec) -> str:
         """The full instruction text for `agent`.
 
-        A primary agent's prompt is the root system prose plus its own body;
-        a subagent's is its body alone, since it never carries the root.
+        A primary agent's prompt is the root system prose plus its own body,
+        joined by a single blank line; an empty body (a legitimate primary
+        shape, e.g. the default consultant, whose whole prose lives in
+        SYSTEM.md) collapses to the system prose alone rather than leaving a
+        dangling join. A subagent's prompt is its body alone, since it never
+        carries the root.
         """
         if agent.mode == "primary":
+            if not agent.body:
+                return self.system
             return f"{self.system}\n{agent.body}"
         return agent.body
 

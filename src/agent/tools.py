@@ -198,9 +198,8 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone. The code-execution workflow lines (dispatch, promote,
     attach_figure, the figure guide) only apply when the turn also carries
-    an exec config. The .pypsa-app/ artifact-tools clause moved into the
-    study agent's own body (`agents/study.md`), so this function no longer
-    renders it.
+    an exec config. The study agent's own body (`agents/study.md`) carries
+    the .pypsa-app/ artifact-tools clause instead.
     """
     deps = ctx.deps
     if deps.project is None:
@@ -217,7 +216,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     text = f"{project_context} {empty_clause}"
     if deps.exec_config is None:
         return f"{text}\n\n{TREE.render('exec-disabled')}"
-    return f"{text}\n\n{TREE.render('exec-workflow')}\n{TREE.render('figure-guide')}"
+    return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('figure-guide')}"
 
 
 @agent.instructions

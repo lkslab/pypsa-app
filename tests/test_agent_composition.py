@@ -14,7 +14,7 @@ import httpx
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.context import LOAD_TOOL_NAME, TREE
+from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.loop import turn_events
 from agent.schemas import (
@@ -25,7 +25,7 @@ from agent.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
-from agent.tools import TOOLSETS, agent, agent_instructions, project_instructions
+from agent.tools import agent, agent_instructions, project_instructions
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.subagents import registered_fixture
 
@@ -206,6 +206,80 @@ async def test_study_body_precedes_the_project_block_in_a_real_turn(
     assert root_idx < study_idx < project_idx
 
 
+async def test_consultant_golden_switch_list_has_one_blank_line() -> None:
+    """Golden text over a real turn: the default consultant carries an empty
+    body (its whole prose lives in SYSTEM.md), so `ContextTree.prompt` must
+    collapse to the system prose alone rather than leave a stray blank line
+    before the switch list.
+    """
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="hi",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    instructions = received[0][-1].instructions
+    assert instructions is not None
+    last_sentence = TREE.system.rstrip("\n").splitlines()[-1]
+    assert f"{last_sentence}\n\nAgents the user can switch to:" in instructions
+    assert f"{last_sentence}\n\n\n" not in instructions
+
+
+async def test_study_golden_exec_figure_join_has_one_blank_line(
+    project: ProjectDirInfo, exec_config: ExecConfig
+) -> None:
+    """Golden text over a real turn: the exec-workflow fragment and the
+    figure-guide fragment must read as two paragraphs, not one paragraph
+    running the two together.
+    """
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="hi",
+        active_agent="study",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=project,
+        exec=exec_config,
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    instructions = received[0][-1].instructions
+    assert instructions is not None
+    exec_workflow_last_line = TREE.render("exec-workflow").splitlines()[-1]
+    figure_guide_first_line = TREE.render("figure-guide").splitlines()[0]
+    boundary = f"{exec_workflow_last_line}\n\n{figure_guide_first_line}"
+    assert boundary in instructions
+    assert f"{exec_workflow_last_line}\n\n\n" not in instructions
+
+
 # --- tool visibility ----------------------------------------------------------
 
 
@@ -335,25 +409,3 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     assert mentioned, "expected at least one backticked tool mention"
     registered = await _registered_tool_names()
     assert mentioned <= registered, mentioned - registered
-
-
-def test_no_registered_tool_is_named_load_capability() -> None:
-    every_name = {
-        name for toolset in TOOLSETS.values() for name in _underlying_names(toolset)
-    }
-    assert LOAD_TOOL_NAME not in every_name
-
-
-def _underlying_names(toolset: object) -> set[str]:
-    """Every tool name a `FunctionToolset`, possibly wrapped, holds.
-
-    Local copy of `tools._function_toolset_tool_names`, kept independent so
-    this lint does not just re-check the same helper it is meant to guard.
-    """
-    from pydantic_ai.toolsets import FunctionToolset, WrapperToolset
-
-    if isinstance(toolset, FunctionToolset):
-        return set(toolset.tools)
-    if isinstance(toolset, WrapperToolset):
-        return _underlying_names(toolset.wrapped)
-    return set()

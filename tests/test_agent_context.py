@@ -29,9 +29,9 @@ def test_context_module_and_root_resolve() -> None:
 
 def test_valid_fixture_loads() -> None:
     tree = load_tree(FIXTURES / "valid")
-    assert set(tree.agents) == {"main", "other", "helper"}
+    assert set(tree.agents) == {"main", "other", "quiet", "helper"}
     assert tree.default.name == "main"
-    assert [spec.name for spec in tree.primaries()] == ["main", "other"]
+    assert [spec.name for spec in tree.primaries()] == ["main", "other", "quiet"]
     assert [spec.name for spec in tree.subagents()] == ["helper"]
 
     helper = tree.agents["helper"]
@@ -74,6 +74,16 @@ def test_prompt_primary_is_system_then_body() -> None:
     tree = load_tree(FIXTURES / "valid")
     primary = tree.agents["main"]
     assert tree.prompt(primary) == f"{tree.system}\n{primary.body}"
+
+
+def test_prompt_primary_with_empty_body_is_system_alone() -> None:
+    """An empty body is a legitimate primary shape (e.g. a default agent
+    whose whole prose lives in SYSTEM.md): `prompt` collapses to the system
+    prose alone instead of leaving a dangling join."""
+    tree = load_tree(FIXTURES / "valid")
+    primary = tree.agents["quiet"]
+    assert primary.body == ""
+    assert tree.prompt(primary) == tree.system
 
 
 def test_prompt_subagent_is_body_alone() -> None:

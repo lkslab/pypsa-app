@@ -1,6 +1,6 @@
 ---
 name: study
-description: "a structured interview that scopes an energy question into a runnable PyPSA study and a report, ending in a submitted run"
+description: "A structured interview that scopes an energy question into a runnable PyPSA study and a report, ending in a submitted run."
 mode: primary
 tools: [core, knowledge, policy, plot, figure, dispatch, artifact, baseline, bundle, check]
 ---
