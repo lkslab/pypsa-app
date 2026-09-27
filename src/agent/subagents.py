@@ -104,6 +104,25 @@ type Grant = (
 )
 
 
+def grant_satisfied(grant: Grant, deps: TurnDeps) -> bool:
+    """Whether `grant`'s capability is actually available this turn.
+
+    A markdown subagent's visibility gate is the conjunction of this check
+    over its own grants: a knowledge grant needs `deps.knowledge`, the
+    workdir/artifacts/figures grants need `deps.project`, a shell grant needs
+    both `deps.project` and `deps.exec_config`, and a dispatch grant is always
+    satisfied since the dispatch toolset itself degrades to no peers rather
+    than refusing.
+    """
+    if isinstance(grant, KnowledgeGrant):
+        return deps.knowledge is not None
+    if isinstance(grant, ShellGrant):
+        return deps.project is not None and deps.exec_config is not None
+    if isinstance(grant, DispatchGrant):
+        return True
+    return deps.project is not None
+
+
 # --- deps and config -----------------------------------------------------
 
 
@@ -146,6 +165,12 @@ class SubagentConfig[InputT: BaseModel]:
     output_model: type[BaseModel] | None = None
     request_limit: int = DEFAULT_REQUEST_LIMIT
     gate: Callable[[TurnDeps], bool] = _always_visible
+
+
+class TaskInput(BaseModel):
+    """The input model for a markdown subagent: one free-text task."""
+
+    task: str
 
 
 # --- envelope -------------------------------------------------------------

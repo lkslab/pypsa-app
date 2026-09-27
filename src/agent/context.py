@@ -20,6 +20,12 @@ Frontmatter is the YAML block between a file's first two `---` lines,
 validated against a strict (`extra="forbid"`) schema before anything else
 runs; a file that fails validation raises `ContextError` naming the file and
 the rule it broke.
+
+`subagent_configs` turns every `mode: subagent` entry in a tree into a
+`SubagentConfig` (its body is the instructions, its grants gate its
+dispatcher tool's visibility) and `register_subagents` registers each into
+`agent.subagents`' shared registry, called once at import for `TREE`. The
+packaged tree ships no subagent today, so that call is a no-op.
 """
 
 import dataclasses
@@ -34,6 +40,7 @@ import yaml
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_ai.capabilities import Capability
 
+from agent.deps import TurnDeps
 from agent.subagents import (
     DEFAULT_REQUEST_LIMIT,
     ArtifactsGrant,
@@ -42,8 +49,12 @@ from agent.subagents import (
     Grant,
     KnowledgeGrant,
     ShellGrant,
+    SubagentConfig,
+    TaskInput,
     WorkdirReadGrant,
     WorkdirWriteGrant,
+    grant_satisfied,
+    register,
 )
 
 CONTEXT_ROOT = Path(__file__).parent / "context"
@@ -437,6 +448,49 @@ def load_tree(root: Path) -> ContextTree:
     )
 
 
+def subagent_configs(tree: ContextTree) -> list[SubagentConfig[TaskInput]]:
+    """Every markdown subagent in `tree` as a registerable `SubagentConfig`.
+
+    A markdown subagent always takes one free-text `task` and replies with
+    plain text: `input_model=TaskInput`, `output_model=None`. Its gate is the
+    conjunction of `grant_satisfied` over its own grants, so its dispatcher
+    tool is hidden the moment one of its capabilities is unavailable this
+    turn. Each gate binds its own `grants` as a default argument, since a
+    closure over the loop variable would have every gate see the last
+    subagent's grants instead of its own.
+    """
+    configs: list[SubagentConfig[TaskInput]] = []
+    for spec in tree.subagents():
+
+        def gate(deps: TurnDeps, grants: tuple[Grant, ...] = spec.grants) -> bool:
+            return all(grant_satisfied(grant, deps) for grant in grants)
+
+        configs.append(
+            SubagentConfig(
+                name=spec.name,
+                description=spec.description,
+                instructions=spec.body,
+                grants=spec.grants,
+                input_model=TaskInput,
+                output_model=None,
+                request_limit=spec.request_limit,
+                gate=gate,
+            )
+        )
+    return configs
+
+
+def register_subagents(tree: ContextTree) -> None:
+    """Register every markdown subagent in `tree` into the shared registry.
+
+    A no-op for a tree with no subagent, which is what the packaged tree
+    ships today. A duplicate name (against another markdown subagent or a
+    code-registered config) raises `ValueError` from `register`, unchanged.
+    """
+    for config in subagent_configs(tree):
+        register(config)
+
+
 def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
     """Every skill in `tree` as a pydantic-ai deferred capability.
 
@@ -457,3 +511,4 @@ def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
 
 
 TREE: ContextTree = load_tree(CONTEXT_ROOT)
+register_subagents(TREE)
