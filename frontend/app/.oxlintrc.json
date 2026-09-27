@@ -100,13 +100,23 @@
       }
     },
     {
+      // TabPage's InsideTabPage context is the frame's own nesting guard, so
+      // SectionBar can import it without a circular barrel; a kind's
+      // sections.tsx exports its TabKindDescriptor (data) alongside the
+      // section components it wraps, by design (its whole job is bundling them).
+      "files": ["src/components/shell/TabPage.tsx", "src/features/networks/sections.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
       // no-restricted-imports also flags the dynamic import() calls these files use to lazy-load feature code for code-splitting.
       "files": [
         "src/App.tsx",
         "src/components/shell/AppDialogs.tsx",
         "src/components/shell/EditorArea.tsx",
         "src/components/shell/editor-content.ts",
-        "src/features/networks/NetworkLens.tsx",
+        "src/features/networks/sections.tsx",
         "src/features/workspace/WorkspaceShell.tsx"
       ],
       "rules": {

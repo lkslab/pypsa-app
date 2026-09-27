@@ -419,6 +419,25 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   border-radius: var(--radius-2xl);
 }
 
+/* SectionBar's trigger text: shadcn/no-restyle denies typography classes on
+   Tabs*, so the 13px panel size comes from this [data-slot] rule instead of a
+   class on TabsTrigger. */
+[data-section-bar] [data-slot="tabs-trigger"] {
+  font-size: var(--text-panel);
+}
+/* The trailing fade masking the bar's scrollable cut edge — a sanctioned
+   exception to the no-gradients rule (DESIGN.md §9). */
+[data-section-bar]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 1.5rem;
+  background: linear-gradient(to right, transparent, var(--background));
+  pointer-events: none;
+}
+
 /* The report page's 900px reading column and its title, exact px per the
    report page contract rather than Tailwind's rem-based scale, set here
    instead of an arbitrary-value class so design-lint's px/rem rule (which

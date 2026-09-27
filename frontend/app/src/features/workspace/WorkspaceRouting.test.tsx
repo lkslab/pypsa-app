@@ -3,7 +3,7 @@
  * a run tab like any other artifact, and an unresolvable route keeps its URL
  * and shows "not found".
  */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
@@ -105,13 +105,20 @@ function renderAt(path: string) {
   return router
 }
 
+/**
+ * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker: a
+ * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
+ * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
+ */
+const editorTabStrip = () => document.querySelector("[data-tabstrip]") as HTMLElement
+
 describe("workspace page routing", () => {
   it("treats the withdrawn overview route as not found, keeping the URL and no tab", async () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
     act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
       await router.navigate("/projects/A/overview")
@@ -127,7 +134,7 @@ describe("workspace page routing", () => {
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
     act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
       await router.navigate("/projects/A/runs/r1")
@@ -151,7 +158,7 @@ describe("workspace page routing", () => {
     fetchStub.route("/api/v1/runs/r9", { detail: "Run not found" }, 404)
     const router = renderAt("/projects/A")
     act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
       await router.navigate("/projects/A/runs/r9")
@@ -167,7 +174,7 @@ describe("workspace page routing", () => {
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
     act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
       await router.navigate("/projects/A")

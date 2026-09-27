@@ -1,17 +1,20 @@
 /**
- * The shared Map/Tables lens for a network tab. What is pinned here is that the
- * toggle and the body agree on the "section" tab field, that a click writes it
- * through, that a seeded view lands on the right lens, and that the palette
- * commands sharing the field are offered only against a focused network.
+ * WorkspacePage wired to TabPage and NETWORK_KIND. What is pinned here is that
+ * the section bar defaults to Map, a click or a seeded tab state lands on the
+ * right section, an unknown value falls back to Map, there is no header bar
+ * naming the network, and the palette commands that write "section" are gated
+ * on a focused network tab.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { commands } from "@/components/palette/commands"
-import { NetworkLensBody, NetworkLensToggle } from "./NetworkLens"
+import { stubFetch, testQueryClient } from "@/test/query-harness"
+import WorkspacePage from "./WorkspacePage"
 
 const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
@@ -21,7 +24,7 @@ vi.mock("@/features/tables/TablesView", () => ({
 }))
 
 // MapView uses real maplibre/deck.gl and is untested on its own, this file
-// only covers the toggle/body wiring.
+// only covers the frame's wiring.
 vi.mock("@/features/map/MapView", () => ({
   default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">map:{networkId}</div>,
 }))
@@ -31,14 +34,13 @@ const entryOf = () => {
   return slice?.groups[0].entries.find((e) => e.key === KEY)
 }
 
-/** Reads the live tab entry from the store, so a view write re-renders both pieces. */
+/** Reads the live tab entry from the store, so a section write re-renders the page. */
 function Harness() {
   const entry = useTabStore((s) => s.projects.p1?.groups[0].entries.find((e) => e.key === KEY))
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <NetworkLensToggle />
-      <NetworkLensBody networkId={NETWORK_ID} />
+      <WorkspacePage />
     </TabProvider>
   )
 }
@@ -50,45 +52,57 @@ const setup = (state: Record<string, unknown> = {}) => {
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
   })
 
+  const client = testQueryClient()
   render(
     <MemoryRouter>
-      <Harness />
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
     </MemoryRouter>,
   )
 }
 
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  stubFetch()
 })
 
-describe("NetworkLensToggle and NetworkLensBody", () => {
-  it("renders the Map and Tables options, defaulting to the map lens", async () => {
+describe("WorkspacePage", () => {
+  it("lists Map and Tables in the section bar, Map selected by default", async () => {
     setup()
-    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
-    expect(screen.getByRole("button", { name: "Tables" })).not.toHaveAttribute("data-pressed")
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "false")
     expect(await screen.findByTestId("map-view")).toHaveTextContent(`map:${NETWORK_ID}`)
     expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
   })
 
-  it("writes section=tables into the tab state and renders TablesView on click", async () => {
+  it("writes section: tables into the tab state and renders TablesView on click", async () => {
     setup()
-    await userEvent.click(screen.getByRole("button", { name: "Tables" }))
+    await userEvent.click(screen.getByRole("tab", { name: "Tables" }))
 
     await waitFor(() => expect(entryOf()?.state.section).toBe("tables"))
     expect(await screen.findByTestId("tables-view")).toHaveTextContent(`tables:${NETWORK_ID}`)
-    expect(screen.getByRole("button", { name: "Tables" })).toHaveAttribute("data-pressed")
+    expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("selects Tables on mount when the tab arrives with section already set", async () => {
     setup({ section: "tables" })
     expect(await screen.findByTestId("tables-view")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Tables" })).toHaveAttribute("data-pressed")
+    expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("resolves an unrecognized section value to the map lens rather than crashing", () => {
+  it("resolves an unrecognized section value to the map", () => {
     setup({ section: "bogus" })
     expect(screen.getByTestId("map-view")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("data-pressed")
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("does not render a header bar naming the network", async () => {
+    const http = stubFetch()
+    http.route(`/api/v1/networks/${NETWORK_ID}`, { id: NETWORK_ID, name: "My Network", filename: "my.nc" }, 200)
+    setup()
+    await screen.findByTestId("map-view")
+    expect(screen.queryByText("My Network")).not.toBeInTheDocument()
   })
 })
 

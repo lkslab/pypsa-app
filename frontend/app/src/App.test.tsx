@@ -123,6 +123,14 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
 
 const location = () => screen.getByTestId("location").textContent
 
+/**
+ * The editor group's own open-tabs strip, scoped by its `data-tabstrip`
+ * marker rather than its bare "tablist" role: a network tab's SectionBar (its
+ * Map/Tables switch) is a second "tablist" once TabPage renders it, and a bare
+ * `getByRole("tablist")` is ambiguous the moment one is open.
+ */
+const editorTabStrip = () => document.querySelector("[data-tabstrip]") as HTMLElement
+
 describe("AppRoutes", () => {
   it("sends the root to the projects list", async () => {
     setup("/")
@@ -640,7 +648,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(
       () =>
         expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
+          within(editorTabStrip()).getByRole("tab", { name: /n1\.nc/ }),
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )
@@ -663,7 +671,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(
       () =>
         expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /Findings/ }),
+          within(editorTabStrip()).getByRole("tab", { name: /Findings/ }),
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )
@@ -709,7 +717,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
     })
     await waitFor(
-      () => expect(within(screen.getByRole("tablist")).getAllByRole("tab")).toHaveLength(1),
+      () => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1),
       { timeout: 5000 },
     )
   })

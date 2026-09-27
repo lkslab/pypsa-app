@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { Toolbar } from "@/components/shell/Toolbar"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -112,7 +113,20 @@ export default function TablesView({ networkId }: { networkId: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
+      <Toolbar
+        end={
+          <>
+            <ColumnsMenu
+              label="Attributes"
+              columns={columnOptions}
+              hidden={table.hiddenCols}
+              onChange={(v) => setTable({ hiddenCols: v })}
+            />
+            <span className="whitespace-nowrap">{total} rows</span>
+            <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setTable({ offset: o })} />
+          </>
+        }
+      >
         <Select
           value={component}
           onValueChange={(name) => name && select(name, null)}
@@ -141,17 +155,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
           onChange={(v) => setTable({ search: v, offset: 0 })}
         />
         {isFetching && <Spinner className="h-auto" />}
-        <div className="ml-auto flex items-center gap-2">
-          <ColumnsMenu
-            label="Attributes"
-            columns={columnOptions}
-            hidden={table.hiddenCols}
-            onChange={(v) => setTable({ hiddenCols: v })}
-          />
-          <span className="whitespace-nowrap text-xs text-muted-foreground">{total} rows</span>
-          <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setTable({ offset: o })} />
-        </div>
-      </div>
+      </Toolbar>
 
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (
