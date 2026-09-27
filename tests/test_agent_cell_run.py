@@ -546,3 +546,42 @@ async def test_prime_cancels_and_closes_the_generator_on_disconnect() -> None:
 
     assert result is None
     assert closed is True
+
+
+class _StageRecordingExecutor:
+    """Records what stream was handed and writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
+        raise NotImplementedError
+
+    async def stream(
+        self, argv: list[str], cwd: Path, *args: Any, **kwargs: Any
+    ) -> Any:
+        self.calls.append(
+            {"argv": argv, "cwd": cwd, "stage": dict(kwargs.get("stage") or {})}
+        )
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
+async def test_cell_driver_and_input_are_staged_and_the_workdir_stays_untouched(
+    tmp_path: Path,
+) -> None:
+    """The driver source and the cells' JSON reach the run via `stage`; with
+    an executor that writes nothing, the workdir is unchanged afterwards."""
+    recorder = _StageRecordingExecutor()
+
+    await _collect(recorder, cells=[_cell(0, PRINT_CODE)], project=_project(tmp_path))
+
+    [call] = recorder.calls
+    staged = call["stage"]
+    assert len(staged) == 2
+    assert all(rel.startswith(".pypsa-app/") for rel in staged)
+    contents = list(staged.values())
+    assert any("cells" in text for text in contents)  # the driver's input JSON
+    assert any("def " in text for text in contents)  # the driver source itself
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan

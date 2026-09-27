@@ -216,6 +216,28 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     assert list(path.glob("*.py")) == []
 
 
+async def test_run_python_stages_the_script_through_the_executor(
+    deps: TurnDeps,
+) -> None:
+    """The agent process never writes the temp script into the project tree:
+    the executor gets it via `stage`, keyed under `.pypsa-app`."""
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await tools.run_python_impl(deps, "print(1)")
+
+    [call] = rec.calls
+    [(rel, staged)] = call["stage"].items()
+    assert rel.startswith(".pypsa-app/")
+    assert rel.endswith(".py")
+    assert staged == "print(1)"
+    assert call["argv"] == [
+        deps.exec_config.python,
+        str(_project_path(deps) / rel),
+    ]
+    assert list(_project_path(deps).rglob("*")) == []
+
+
 async def test_run_python_runs_as_the_tool_job_class(deps: TurnDeps) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
@@ -300,6 +322,7 @@ class RecordingExecutor:
         *,
         job="tool",
         readonly_paths=(),
+        stage=None,
     ):
         self.calls.append(
             {
@@ -308,6 +331,7 @@ class RecordingExecutor:
                 "timeout": timeout,
                 "output_cap": output_cap,
                 "job": job,
+                "stage": dict(stage or {}),
             }
         )
         return ExecResult(
@@ -327,6 +351,7 @@ class BusyExecutor:
         *,
         job="tool",
         readonly_paths=(),
+        stage=None,
     ):
         raise VmBusyError("no VM slot available, try again shortly")
 

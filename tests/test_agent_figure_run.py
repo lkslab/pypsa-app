@@ -105,10 +105,14 @@ async def test_oversized_output_is_refused(tmp_path: Path) -> None:
 
 
 async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
-    """A script that unlinks sys.argv[1] and exits 0 leaves nothing for
-    lstat to find; that must come back as the same refusal as any other
-    non-regular-file replacement, not an unhandled FileNotFoundError."""
-    script = "import os, sys\nos.unlink(sys.argv[1])\n"
+    """A script that writes sys.argv[1] and unlinks it again leaves nothing
+    to read back; that must come back as the wrote-nothing refusal, not an
+    unhandled FileNotFoundError."""
+    script = (
+        "import os, sys\n"
+        "open(sys.argv[1], 'w').write('x')\n"
+        "os.unlink(sys.argv[1])\n"
+    )
 
     result = await run_figure_script(
         LocalExecutor(),
@@ -119,23 +123,17 @@ async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
 
     assert result.ok is False
     assert result.figure_json is None
-    assert result.error == (
-        "The script replaced sys.argv[1] with something other than a regular file"
-    )
+    assert result.error == "The script wrote nothing to sys.argv[1]"
 
 
 async def test_symlinked_output_is_refused_not_read(tmp_path: Path) -> None:
-    """A script that unlinks sys.argv[1] and symlinks it elsewhere must not
-    have that target read back to the caller as figure_json."""
+    """A script that symlinks sys.argv[1] elsewhere must not have that
+    target read back to the caller as figure_json."""
     workdir = tmp_path / "work"
     workdir.mkdir()
     secret = tmp_path / "secret.txt"
     secret.write_text("do not leak")
-    script = (
-        "import os, sys\n"
-        "os.unlink(sys.argv[1])\n"
-        f"os.symlink({str(secret)!r}, sys.argv[1])\n"
-    )
+    script = f"import os, sys\nos.symlink({str(secret)!r}, sys.argv[1])\n"
 
     result = await run_figure_script(
         LocalExecutor(),
@@ -229,3 +227,41 @@ def test_figures_run_maps_executor_error_to_503(
 
     assert response.status_code == 503
     assert response.json()["detail"] == "no VM slot available, try again shortly"
+
+
+class _StageRecordingExecutor:
+    """Records what run was handed and writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def run(self, argv: list[str], cwd: Path, *args: Any, **kwargs: Any) -> Any:
+        from agent.executor import ExecResult
+
+        self.calls.append(
+            {"argv": argv, "cwd": cwd, "stage": dict(kwargs.get("stage") or {})}
+        )
+        return ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
+async def test_figure_script_is_staged_and_the_workdir_stays_untouched(
+    tmp_path: Path,
+) -> None:
+    """The agent process writes nothing into the project tree: the script
+    reaches the run via `stage` and, with an executor that writes nothing,
+    the workdir is unchanged afterwards."""
+    recorder = _StageRecordingExecutor()
+
+    await run_figure_script(
+        recorder,
+        script="print('fig')",
+        exec_config=_exec_config(),
+        project=_project(tmp_path),
+    )
+
+    [call] = recorder.calls
+    assert list(call["stage"].values()) == ["print('fig')"]
+    assert all(rel.startswith(".pypsa-app/") for rel in call["stage"])
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan

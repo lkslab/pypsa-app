@@ -10,7 +10,7 @@ project.
 
 import logging
 import re
-import tempfile
+from collections.abc import Mapping
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -26,7 +26,7 @@ from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.figure_guide import FIGURE_GUIDE
 from agent.figure_tools import figure_toolset
 from agent.interview import CONSULTANT, study_instructions
@@ -274,6 +274,7 @@ async def _run_exec(
     *,
     timeout: int | None = None,  # noqa: ASYNC109 asyncio, not trio/anyio
     job: JobClass = "tool",
+    stage: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
@@ -291,6 +292,7 @@ async def _run_exec(
             exec_config.output_cap,
             job=job,
             readonly_paths=readonly_paths,
+            stage=stage,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -505,17 +507,21 @@ async def monitor_impl(
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script from a temp file inside the project dir."""
+    """Run a Python script, staged through the executor into the project dir.
+
+    Nothing is written by this process: under the microVM runtime the script
+    lands in the guest's throwaway `.pypsa-app` shadow, under the local
+    backing the executor removes its temp file after the call.
+    """
     exec_config, root = await _require_project_dir(deps)
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
-        dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
+    script_rel = stage_path(".py")
+    return await _run_exec(
+        deps,
+        exec_config,
+        [exec_config.python, str(root / script_rel)],
+        root,
+        stage={script_rel: script},
     )
-    try:
-        with tmp:
-            tmp.write(script)
-        return await _run_exec(deps, exec_config, [exec_config.python, tmp.name], root)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
