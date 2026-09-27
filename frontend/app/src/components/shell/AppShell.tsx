@@ -21,6 +21,7 @@ import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
 import { useBaselineTitle } from "@/lib/document-title"
 import { KEYS } from "@/lib/keys"
+import { GITHUB_ISSUES_URL } from "@/lib/links"
 import { readString, writeString } from "@/lib/storage"
 import { useRunCompletionNotices } from "@/features/runs"
 import { ChatToggle } from "@/features/workspace"
@@ -47,7 +48,7 @@ function DevBanner() {
       <span>
         This app is in early development. Report bugs or suggest features by opening an{" "}
         <a
-          href="https://github.com/PyPSA/pypsa-app/issues"
+          href={GITHUB_ISSUES_URL}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-0.5 underline underline-offset-2"
