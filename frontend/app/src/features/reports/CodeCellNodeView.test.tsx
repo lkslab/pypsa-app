@@ -9,7 +9,8 @@ import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { AuthProvider } from "@/stores/auth-provider"
+import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { cellHash } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
 import { CELL_LANGUAGE } from "./doc/code-block"
@@ -28,9 +29,11 @@ function mount(markdown: string, editable = true) {
   const editor = newReportEditor({ content: markdown, editable })
   const utils = render(
     <QueryClientProvider client={testQueryClient()}>
+      <AuthProvider>
       <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve(true)}>
         <EditorContent editor={editor} />
       </CellRunProvider>
+      </AuthProvider>
     </QueryClientProvider>,
   )
   return { editor, ...utils }
@@ -60,6 +63,8 @@ function cellPos(editor: ReturnType<typeof newReportEditor>, index = 0): number 
 
 beforeEach(() => {
   http = stubFetch()
+  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/auth/me", ME)
 })
 
 describe("CodeCellNodeView", () => {
@@ -289,6 +294,17 @@ describe("CodeCellNodeView", () => {
       editor.commands.setNodeSelection(cellPos(editor))
 
       expect(await screen.findByRole("button", { name: "Run to here" })).toBeDisabled()
+    })
+
+    it("disables Run to here when the deployment has code execution off", async () => {
+      http.route("/api/v1/version/", { ...VERSION, exec_enabled: false })
+      http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+      const { editor, container } = mount("```{python}\nx = 1\n```")
+      await waitFor(() => expect(cells(container)).toHaveLength(1))
+
+      editor.commands.setNodeSelection(cellPos(editor))
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Run to here" })).toBeDisabled())
     })
 
     it("deletes the cell node when Delete is clicked", async () => {

@@ -31,6 +31,8 @@ export interface AuthState {
   agent: AgentState
   /** Models users may pick for the assistant. The first entry is the default. */
   agentModels: string[]
+  /** Code execution (assistant tool calls, report cells) is on. */
+  execEnabled: boolean
   /** No admin account exists yet, so every route funnels to the setup screen. */
   setupRequired: boolean
   /** Self-service registration is open, so the login page offers a way to it. */
@@ -57,6 +59,7 @@ export const AuthContext = createContext<AuthState>({
   runsEnabled: false,
   agent: "unavailable",
   agentModels: [],
+  execEnabled: false,
   setupRequired: false,
   registrationEnabled: false,
   passwordLoginEnabled: true,

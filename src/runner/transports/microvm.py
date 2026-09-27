@@ -154,10 +154,10 @@ def run_volumes(
 
 
 def run_env(config: RunnerConfig) -> dict[str, str]:
-    """The run VM's whole guest environment. Nothing is inherited from the
-    runner's own process.
+    """The run VM's whole guest environment: `config.vm_env` under the
+    guest's own keys. Nothing is inherited from the runner's own process.
     """
-    return guest_env(_pixi_cache_dir(config))
+    return {**config.vm_env, **guest_env(_pixi_cache_dir(config))}
 
 
 def _make_run_bind_dirs(shadow_root: Path, config: RunnerConfig) -> None:

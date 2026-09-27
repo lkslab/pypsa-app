@@ -88,6 +88,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         max_vms=settings.run_vm_slots,
         pixi_cache_dir=settings.run_pixi_cache_dir,
         download_cache_dir=settings.run_download_cache_dir,
+        vm_env=settings.run_vm_env,
     )
 
 

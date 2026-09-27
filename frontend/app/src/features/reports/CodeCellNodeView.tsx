@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { CHART_PILL_ROOT_CLASSES } from "./ChartPill"
 import { useCellRun, type CellState } from "./cell-bindings"
+import { ExecGate } from "./ExecGate"
 import { isCellLanguage } from "./doc/code-block"
 
 const DOT_CLASSES: Record<CellState, string> = {
@@ -145,18 +146,22 @@ export function CodeCellNodeView({ editor, getPos, selected, deleteNode }: React
     <NodeViewWrapper data-type="codeCell" data-cell-state={state} className="relative">
       {selected && editor.isEditable && (
         <div className={CHART_PILL_ROOT_CLASSES} contentEditable={false}>
-          <Button
-            variant="ghost"
-            size="xs"
-            shape="pill"
-            disabled={isRunning || isStarting || ordinal === null}
-            onClick={() => {
-              if (ordinal !== null) start(ordinal - 1)
-            }}
-          >
-            <Play className="size-3.5" />
-            Run to here
-          </Button>
+          <ExecGate>
+            {(off) => (
+              <Button
+                variant="ghost"
+                size="xs"
+                shape="pill"
+                disabled={off || isRunning || isStarting || ordinal === null}
+                onClick={() => {
+                  if (ordinal !== null) start(ordinal - 1)
+                }}
+              >
+                <Play className="size-3.5" />
+                Run to here
+              </Button>
+            )}
+          </ExecGate>
           <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={deleteNode}>
             <Trash2 className="size-4" />
           </IconButton>

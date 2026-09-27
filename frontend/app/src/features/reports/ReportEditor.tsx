@@ -37,6 +37,7 @@ import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useCellRun } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
+import { ExecGate } from "./ExecGate"
 import { ReportProjectContext } from "./report-context"
 import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
@@ -129,10 +130,14 @@ function ReportEditorBody({
         actions={
           <>
             {editable && (
-              <Button variant="ghost" size="sm" disabled={isRunning || isStarting} onClick={() => start()}>
-                <Play className="size-4" />
-                Run all
-              </Button>
+              <ExecGate>
+                {(off) => (
+                  <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
+                    <Play className="size-4" />
+                    Run all
+                  </Button>
+                )}
+              </ExecGate>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton label="More actions" />}>

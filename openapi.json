@@ -7565,6 +7565,10 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
+     "exec_enabled": {
+      "title": "Exec Enabled",
+      "type": "boolean"
+     },
      "map_style_url": {
       "title": "Map Style Url",
       "type": "string"
@@ -7605,6 +7609,7 @@
      "runs_enabled",
      "agent",
      "agent_models",
+     "exec_enabled",
      "auth",
      "sharing",
      "map_style_url",

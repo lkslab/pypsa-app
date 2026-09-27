@@ -367,6 +367,15 @@ class TestRunEnv:
             "PYTHONUNBUFFERED": "1",
         }
 
+    def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
+        config = _config(
+            pixi_cache_dir="/cache/pixi",
+            vm_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
+        )
+        env = microvm.run_env(config)
+        assert env["GRB_LICENSE_FILE"] == "/lic"
+        assert env["PATH"] == "/usr/local/bin:/usr/bin:/bin"
+
 
 # --- spawn_detached ------------------------------------------------------------
 
