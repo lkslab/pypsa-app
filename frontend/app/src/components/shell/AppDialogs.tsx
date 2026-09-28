@@ -61,6 +61,9 @@ const ResetPasswordDialog = lazy(() =>
 const BackendAllowlistDialog = lazy(() =>
   import("@/features/admin/BackendAllowlistDialog").then((m) => ({ default: m.BackendAllowlistDialog })),
 )
+const FeedbackDialog = lazy(() =>
+  import("@/features/feedback/FeedbackDialog").then((m) => ({ default: m.FeedbackDialog })),
+)
 
 /** Every app dialog and confirm, mounted once. */
 export function AppDialogs() {
@@ -132,6 +135,7 @@ export function AppDialogs() {
       {open?.kind === "delete-project" && (
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
       )}
+      {open?.kind === "feedback" && <FeedbackDialog open onOpenChange={onOpenChange} />}
     </Suspense>
   )
 }

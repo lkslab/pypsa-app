@@ -28,6 +28,7 @@ from pypsa_app.backend.api.routes import (
     agent,
     auth,
     auth_oidc,
+    feedback,
     network_ingest,
     networks,
     plots,
@@ -318,6 +319,8 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
         api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
+        # Local mode stores no feedback, so this router is server mode only.
+        api.include_router(feedback.router, prefix=API_V1_PREFIX, tags=["feedback"])
         if settings.oidc_enabled:
             api.include_router(
                 auth_oidc.router,

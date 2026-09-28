@@ -5,6 +5,7 @@ import { SectionBar } from "@/components/shell/SectionBar"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { useNavigate, useParams } from "react-router"
+import { FeedbackTab } from "@/features/feedback"
 import { UsersTab } from "./tabs/UsersTab"
 import { ProjectsTab } from "./tabs/ProjectsTab"
 import { NetworksTab } from "./tabs/NetworksTab"
@@ -13,7 +14,16 @@ import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
 import { ModelsTab } from "./tabs/ModelsTab"
 
-const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions", "models"] as const
+const RESOURCES = [
+  "users",
+  "projects",
+  "networks",
+  "runs",
+  "backends",
+  "sessions",
+  "models",
+  "feedback",
+] as const
 type Resource = (typeof RESOURCES)[number]
 
 /** Display label for a resource, on its tab trigger and in the document title. */
@@ -49,7 +59,8 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, project, network, run, backend, assistant session and model on this server.
+            Every account, project, network, run, backend, assistant session, model and piece of
+            feedback on this server.
           </p>
         </div>
 
@@ -93,6 +104,11 @@ export default function AdminPage() {
           {active === "models" && (
             <div className="px-3 py-2">
               <ModelsTab />
+            </div>
+          )}
+          {active === "feedback" && (
+            <div className="px-3 py-2">
+              <FeedbackTab />
             </div>
           )}
         </div>

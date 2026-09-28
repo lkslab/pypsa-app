@@ -38,6 +38,7 @@ PyPSA App
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `network_ingest.py`: Network import routes (upload, from-url).
 - `networks.py`: Network routes.
 - `plots.py`: The plot registry's two synchronous routes: discovery and render.
@@ -55,6 +56,7 @@ Admin routes (users, networks, projects, runs, backends, cache).
 
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
+- `feedback.py`: Admin feedback listing: every rating and report, across every user.
 - `meta.py`: Admin meta endpoints (permission catalogue).
 - `networks.py`: Admin network management routes (bypasses project-membership rules).
 - `projects.py`: Admin project listing (bypasses project-membership rules).
@@ -146,6 +148,7 @@ Pydantic schemas for API request/response models.
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
 - `common.py`: Common response schemas shared across routes
+- `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
 - `plots.py`: Plot registry schemas: discovery, render request/response.
@@ -160,6 +163,7 @@ Pydantic schemas for API request/response models.
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
+- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
@@ -371,6 +375,7 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
+- `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.

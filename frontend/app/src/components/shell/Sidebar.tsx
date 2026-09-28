@@ -8,7 +8,7 @@
  * account profile. Collapsed, labels move into right-side tooltips.
  */
 import { useEffect, type ComponentType } from "react"
-import { ChevronsUpDown, LogOut, Search, Settings, Shield } from "lucide-react"
+import { ChevronsUpDown, LogOut, MessageSquare, Search, Settings, Shield } from "lucide-react"
 import { NavLink, Link, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -36,6 +36,7 @@ import {
 import { isMac, KEYS } from "@/lib/keys"
 import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
+import { showDialog } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ProjectSwitcher } from "./ProjectSwitcher"
@@ -220,6 +221,12 @@ export function Sidebar() {
 
       <SidebarFooter>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton tooltip="Send feedback" onClick={() => showDialog({ kind: "feedback" })}>
+              <MessageSquare className="size-4" />
+              <span>Send feedback</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <NavItem to="/settings" icon={Settings} label="Settings" />
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />

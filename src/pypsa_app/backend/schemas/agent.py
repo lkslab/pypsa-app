@@ -326,6 +326,9 @@ class AgentMessageResponse(BaseModel):
     # Null until the turn reports usage, or if the provider reported none.
     cache_read_tokens: int | None = None
     cache_write_tokens: int | None = None
+    # The caller's own rating on this message, hydrated by the route from
+    # `Feedback`, never the ORM message row itself. None means unrated.
+    rating: Literal[1, -1] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

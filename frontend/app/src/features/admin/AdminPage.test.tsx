@@ -29,8 +29,9 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-function renderAt(path: string): FetchStub {
+function renderAt(path: string, routes?: (http: FetchStub) => void): FetchStub {
   const http = stubFetch()
+  routes?.(http)
   const client = testQueryClient()
   render(
     <AuthContext.Provider value={AUTH}>
@@ -53,11 +54,17 @@ describe("AdminPage", () => {
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("lists the resource bar from Users through Models and marks the routed one selected", async () => {
+  it("renders the Feedback tab at /admin/feedback", async () => {
+    renderAt("/admin/feedback", (http) => http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META }))
+    expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("lists the resource bar from Users through Feedback and marks the routed one selected", async () => {
     renderAt("/admin/models")
     await screen.findByLabelText("Base URL")
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
-    expect(tabs).toEqual(["Users", "Projects", "Networks", "Runs", "Backends", "Sessions", "Models"])
+    expect(tabs).toEqual(["Users", "Projects", "Networks", "Runs", "Backends", "Sessions", "Models", "Feedback"])
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
   })
 

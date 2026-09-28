@@ -20,7 +20,7 @@
  * lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
- * settings), keys.ts for the cache-key factories every hook and mutation draws
+ * feedback, settings), keys.ts for the cache-key factories every hook and mutation draws
  * from (plus the invalidations that pair an owner list with its admin mirror),
  * and shared.ts for the filter AST and the error toast. This barrel is the
  * module's public surface: every caller imports `@/lib/api/queries` rather
@@ -36,4 +36,5 @@ export * from "./reports"
 export * from "./runs"
 export * from "./admin"
 export * from "./agent"
+export * from "./feedback"
 export * from "./settings"

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0030
+Revision ID: 0031
 Revises:
-Create Date: 2026-09-27 18:17:34.023492
+Create Date: 2026-09-27 22:51:18.847130
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0030"
+revision: str = "0031"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -423,6 +423,37 @@ def upgrade() -> None:
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
+    op.create_table(
+        "feedback",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("kind", sa.String(length=16), nullable=False),
+        sa.Column("message_id", sa.Uuid(), nullable=True),
+        sa.Column("rating", sa.Integer(), nullable=True),
+        sa.Column("tags", sa.JSON(), nullable=False),
+        sa.Column("comment", sa.Text(), nullable=True),
+        sa.Column("context", sa.JSON(), nullable=False),
+        sa.Column("snapshot", sa.JSON(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["message_id"], ["agent_messages.id"], ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id", "message_id", name="uq_feedback_user_message"),
+    )
+    op.create_index(
+        op.f("ix_feedback_created_at"), "feedback", ["created_at"], unique=False
+    )
+    op.create_index(
+        op.f("ix_feedback_message_id"), "feedback", ["message_id"], unique=False
+    )
+    op.create_index(op.f("ix_feedback_user_id"), "feedback", ["user_id"], unique=False)
     op.create_table(
         "networks",
         sa.Column("id", sa.Uuid(), nullable=False),

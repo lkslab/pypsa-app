@@ -638,6 +638,21 @@
      "parts": {
       "$ref": "#/components/schemas/AgentMessageParts"
      },
+     "rating": {
+      "anyOf": [
+       {
+        "enum": [
+         1,
+         -1
+        ],
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rating"
+     },
      "role": {
       "enum": [
        "user",
@@ -2423,6 +2438,302 @@
      "entries"
     ],
     "title": "DirectoryListingResponse",
+    "type": "object"
+   },
+   "FeedbackAdminResponse": {
+    "description": "One feedback row as the admin listing sees it, with the rater's\nusername and the ratings-only conversation snapshot.",
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "context": {
+      "additionalProperties": true,
+      "title": "Context",
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "rating",
+       "bug",
+       "idea",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "rating": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rating"
+     },
+     "snapshot": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "user_id",
+     "kind",
+     "message_id",
+     "rating",
+     "tags",
+     "comment",
+     "context",
+     "created_at",
+     "username",
+     "snapshot"
+    ],
+    "title": "FeedbackAdminResponse",
+    "type": "object"
+   },
+   "FeedbackContext": {
+    "additionalProperties": false,
+    "description": "Where feedback was raised from, captured client-side at submit time.",
+    "properties": {
+     "app_version": {
+      "maxLength": 64,
+      "title": "App Version",
+      "type": "string"
+     },
+     "mode": {
+      "enum": [
+       "local",
+       "server"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "route": {
+      "maxLength": 512,
+      "title": "Route",
+      "type": "string"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "user_agent": {
+      "maxLength": 512,
+      "title": "User Agent",
+      "type": "string"
+     }
+    },
+    "required": [
+     "route",
+     "app_version",
+     "mode",
+     "user_agent"
+    ],
+    "title": "FeedbackContext",
+    "type": "object"
+   },
+   "FeedbackCreate": {
+    "additionalProperties": false,
+    "description": "A general report (bug, idea, or other), not tied to a message.",
+    "properties": {
+     "comment": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Comment",
+      "type": "string"
+     },
+     "context": {
+      "$ref": "#/components/schemas/FeedbackContext"
+     },
+     "kind": {
+      "enum": [
+       "bug",
+       "idea",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "comment",
+     "context"
+    ],
+    "title": "FeedbackCreate",
+    "type": "object"
+   },
+   "FeedbackListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/FeedbackAdminResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "FeedbackListResponse",
+    "type": "object"
+   },
+   "FeedbackResponse": {
+    "description": "One feedback row as its own author sees it, no snapshot or username.",
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "context": {
+      "additionalProperties": true,
+      "title": "Context",
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "rating",
+       "bug",
+       "idea",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "rating": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rating"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "user_id",
+     "kind",
+     "message_id",
+     "rating",
+     "tags",
+     "comment",
+     "context",
+     "created_at"
+    ],
+    "title": "FeedbackResponse",
     "type": "object"
    },
    "FigureListItemResponse": {
@@ -5025,6 +5336,52 @@
      "path"
     ],
     "title": "PromoteRequest",
+    "type": "object"
+   },
+   "RatingRequest": {
+    "additionalProperties": false,
+    "description": "A thumbs rating on one assistant message. The message and rater come\nfrom the route path and session, never the body.",
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 4000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "rating": {
+      "enum": [
+       1,
+       -1
+      ],
+      "title": "Rating",
+      "type": "integer"
+     },
+     "tags": {
+      "default": [],
+      "items": {
+       "enum": [
+        "not_factual",
+        "ignored_instructions",
+        "wrong_data",
+        "too_long",
+        "other"
+       ],
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     }
+    },
+    "required": [
+     "rating"
+    ],
+    "title": "RatingRequest",
     "type": "object"
    },
    "RedisStatsResponse": {
@@ -7982,6 +8339,133 @@
     ]
    }
   },
+  "/api/v1/admin/feedback": {
+   "get": {
+    "operationId": "list_feedback_api_v1_admin_feedback_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     },
+     {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
+      "in": "query",
+      "name": "filter_q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
+       "title": "Filter Q"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "After"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeedbackListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Feedback",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
   "/api/v1/admin/networks": {
    "get": {
     "description": "List every network (admin only), regardless of project membership.",
@@ -10831,6 +11315,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/messages": {
    "get": {
+    "description": "The session's messages, each carrying the caller's own rating if any.\n\nIn local mode ``ratings_for_session`` returns an empty dict (no\n``Feedback`` row can exist there), so no mode branch is needed.",
     "operationId": "list_messages_api_v1_agent_sessions__session_id__messages_get",
     "parameters": [
      {
@@ -10925,6 +11410,113 @@
     "summary": "Post Message",
     "tags": [
      "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/messages/{message_id}/feedback": {
+   "delete": {
+    "operationId": "clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Clear",
+    "tags": [
+     "feedback"
+    ]
+   },
+   "put": {
+    "operationId": "rate_api_v1_agent_sessions__session_id__messages__message_id__feedback_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RatingRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeedbackResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rate",
+    "tags": [
+     "feedback"
     ]
    }
   },
@@ -11313,6 +11905,47 @@
     "summary": "Setup",
     "tags": [
      "auth"
+    ]
+   }
+  },
+  "/api/v1/feedback": {
+   "post": {
+    "operationId": "submit_api_v1_feedback_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FeedbackCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeedbackResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Submit",
+    "tags": [
+     "feedback"
     ]
    }
   },
