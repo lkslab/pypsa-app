@@ -804,6 +804,8 @@ async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> None:
+    """A successful dispatch runs the clone in the background: the turn keeps
+    its tools so the model can carry on while the armed monitor waits."""
     route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
@@ -816,7 +818,8 @@ async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> 
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "http://repo", "ref": "main"}
     assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-    assert deps.halt == "monitor mon-1 armed on task workflow clone"
+    assert deps.halt is None
+    assert "clone_workflow" in await tool_names(deps)
 
 
 async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
