@@ -27,6 +27,7 @@ from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
 from runner.models import JobStatusResponse
+from tests.helpers.git import mark_checkout
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
 
 
@@ -53,8 +54,7 @@ def add_pinned_project(db: Session, workflow_url: str) -> Project:
     project = Project(name="p", workflow_url=workflow_url)
     db.add(project)
     db.commit()
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
-    (project_dir(project) / ".git" / "HEAD").touch()
+    mark_checkout(project_dir(project))
     return project
 
 

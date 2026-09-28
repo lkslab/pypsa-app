@@ -42,6 +42,7 @@ from tests.helpers.compute import (
     wait_for_create_calls,
 )
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
+from tests.helpers.git import mark_checkout
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -135,8 +136,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
         project = db_session.get(Project, uuid.UUID(project_id))
         project.workflow_url = WORKFLOW
         db_session.commit()
-    (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
-    (provisioned_dir(project_id) / ".git" / "HEAD").touch()
+    mark_checkout(provisioned_dir(project_id))
 
     res = client.post(
         "/runs/",

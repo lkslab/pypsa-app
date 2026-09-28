@@ -34,6 +34,7 @@ from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
+from tests.helpers.git import mark_checkout
 
 _DEFAULT_PREPARED = PreparedImage(
     ref="ghcr.io/example/runner:latest",
@@ -323,8 +324,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 
 def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
-    (cwd / ".git" / "HEAD").touch()
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
@@ -367,8 +367,7 @@ def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
 
 def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
-    (cwd / ".git" / "HEAD").touch()
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
@@ -383,8 +382,7 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     tmp_path: Path,
 ) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
-    (cwd / ".git" / "HEAD").touch()
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     record_a = tmp_path / "networks" / "a"

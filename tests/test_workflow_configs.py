@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from pypsa_app.backend.services.agent.workflow_configs import list_workflow_configs
+from tests.helpers.git import mark_checkout
 
 
 def test_lists_nested_and_top_level_config_yamls(tmp_path: Path) -> None:
@@ -33,8 +34,7 @@ def test_includes_yml_extension_too(tmp_path: Path) -> None:
 def test_excludes_dot_segment_directories(tmp_path: Path) -> None:
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "config.yaml").write_text("a: 1\n")
-    (tmp_path / ".git").mkdir()
-    (tmp_path / ".git" / "HEAD").touch()
+    mark_checkout(tmp_path)
     (tmp_path / ".git" / "config.yaml").write_text("a: 1\n")
     (tmp_path / "config" / ".snakemake").mkdir()
     (tmp_path / "config" / ".snakemake" / "hidden.yaml").write_text("a: 1\n")

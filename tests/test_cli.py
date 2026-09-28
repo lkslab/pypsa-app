@@ -23,6 +23,7 @@ from pypsa_app.backend.services.networks.registration import (
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
+from tests.helpers.git import mark_checkout
 
 
 @pytest.fixture(autouse=True)
@@ -191,8 +192,7 @@ def test_version_exits_without_serving(cli):
 
 def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
     workdir = tmp_path / "study"
-    (workdir / ".git").mkdir(parents=True)
-    (workdir / ".git" / "HEAD").touch()
+    mark_checkout(workdir)
     calls = cli(workdir, "--no-browser")
 
     assert calls.migrations.called
@@ -203,8 +203,7 @@ def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
 
 def test_relative_directory_target_is_registered_absolute(cli, tmp_path: Path):
     workdir = tmp_path / "study"
-    (workdir / ".git").mkdir(parents=True)
-    (workdir / ".git" / "HEAD").touch()
+    mark_checkout(workdir)
     with CliRunner().isolated_filesystem(temp_dir=tmp_path) as cwd:
         calls = cli(Path(os.path.relpath(workdir, cwd)), "--no-browser")
     registered = calls.project.call_args.args[1]
@@ -255,8 +254,7 @@ def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path)
 def test_target_in_server_mode_is_a_usage_error(cli, tmp_path: Path):
     os.environ["MODE"] = "server"
     workdir = tmp_path / "study"
-    (workdir / ".git").mkdir(parents=True)
-    (workdir / ".git" / "HEAD").touch()
+    mark_checkout(workdir)
     calls = cli(workdir, exit_code=2)
     assert not calls.project.called
     assert not calls.migrations.called

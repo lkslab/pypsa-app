@@ -33,6 +33,7 @@ from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
+from tests.helpers.git import mark_checkout
 from tests.helpers.report import fill_todo as _fill_todo
 from tests.helpers.report import plot_directive as _plot_directive
 
@@ -72,8 +73,7 @@ iterations:
 
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
-    (project_dir(project) / ".git" / "HEAD").touch()
+    mark_checkout(project_dir(project))
 
 
 @pytest.fixture

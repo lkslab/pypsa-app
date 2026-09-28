@@ -52,6 +52,7 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.git import mark_checkout
 
 pytestmark = pytest.mark.prefect
 
@@ -109,8 +110,7 @@ def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     db.commit()
     db.refresh(project)
     root = project_dir(project)
-    (root / ".git").mkdir(parents=True)
-    (root / ".git" / "HEAD").touch()
+    mark_checkout(root)
     _materialize_config_default(root)
     return db, project
 

@@ -53,6 +53,7 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
+from tests.helpers.git import mark_checkout
 from tests.helpers.xattr import plant_guest_stat
 
 
@@ -75,8 +76,7 @@ def registered_env(app_factory, tmp_path: Path):
     """A project registered on a directory the user owns, outside projects_path."""
     app_factory()
     owned = tmp_path / "my-workflow"
-    (owned / ".git").mkdir(parents=True)
-    (owned / ".git" / "HEAD").touch()
+    mark_checkout(owned)
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
         project = Project(
@@ -92,8 +92,7 @@ def registered_env(app_factory, tmp_path: Path):
 def materialize(project: Project) -> Path:
     """What a clone leaves behind, as far as the store cares: a .git marker."""
     root = project_dir(project)
-    (root / ".git").mkdir(parents=True, exist_ok=True)
-    (root / ".git" / "HEAD").touch()
+    mark_checkout(root)
     return root
 
 
@@ -269,8 +268,7 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
 def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / ".git").mkdir()
-    (tmp_path / ".git" / "HEAD").touch()
+    mark_checkout(tmp_path)
 
     exclude_app_dir(tmp_path)
 
@@ -280,8 +278,7 @@ def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
 
 
 def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
-    (tmp_path / ".git").mkdir()
-    (tmp_path / ".git" / "HEAD").touch()
+    mark_checkout(tmp_path)
 
     exclude_app_dir(tmp_path)
     exclude_app_dir(tmp_path)
