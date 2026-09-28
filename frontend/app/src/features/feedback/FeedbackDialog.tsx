@@ -124,7 +124,7 @@ export function FeedbackDialog({
         if (!next) reset()
       }}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
         </DialogHeader>
