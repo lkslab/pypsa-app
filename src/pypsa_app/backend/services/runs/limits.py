@@ -31,7 +31,7 @@ import logging
 import time
 import uuid  # noqa: TC003 used at runtime by ensure_run_limits_sync's signature
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING
 
 import httpx
@@ -46,7 +46,11 @@ from prefect.concurrency._sync import (  # the one private import besides _lease
     release_concurrency_slots_with_lease,
 )
 from prefect.concurrency.asyncio import ConcurrencySlotAcquisitionError
-from prefect.exceptions import ObjectNotFound, PrefectHTTPStatusError
+from prefect.exceptions import (
+    ObjectAlreadyExists,
+    ObjectNotFound,
+    PrefectHTTPStatusError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -98,13 +102,22 @@ def project_run_limit(project_id: uuid.UUID) -> str:
 
 async def _upsert_limit(client: PrefectClient, name: str, limit: int) -> None:
     """Create `name` at `limit` if Prefect has never heard of it, else
-    correct its limit in place when the configured value has moved."""
+    correct its limit in place when the configured value has moved.
+
+    The read-then-create is not atomic, so two callers can both read
+    `ObjectNotFound` and both try to create: the loser's create raises
+    `ObjectAlreadyExists` (409), which is swallowed here rather than
+    propagated, since every creator for a given `name` always passes the
+    same `limit` — the winner's create already left the limit this call
+    would have set.
+    """
     try:
         existing = await client.read_global_concurrency_limit_by_name(name)
     except ObjectNotFound:
-        await client.create_global_concurrency_limit(
-            GlobalConcurrencyLimitCreate(name=name, limit=limit, active=True)
-        )
+        with suppress(ObjectAlreadyExists):
+            await client.create_global_concurrency_limit(
+                GlobalConcurrencyLimitCreate(name=name, limit=limit, active=True)
+            )
         return
     if existing.limit != limit:
         await client.update_global_concurrency_limit(

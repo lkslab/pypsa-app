@@ -109,6 +109,39 @@ async def test_ensure_run_limits_without_a_project_only_touches_shared_limit() -
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 4
 
 
+async def test_ensure_run_limits_tolerates_a_concurrent_creator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two flows racing `ensure_run_limits` for the same fresh project both
+    read `ObjectNotFound` and both try to create; the loser's create gets a
+    409. This does not reproduce reliably as a genuine thread race against
+    the real Prefect harness, so instead the client is patched to reproduce
+    exactly what the race's loser would see: `ObjectNotFound` on read, then
+    `ObjectAlreadyExists` on create. Red against the prior code, which let
+    that 409 propagate and failed the run."""
+    from prefect.client.orchestration import PrefectClient
+    from prefect.exceptions import ObjectAlreadyExists
+
+    project_id = uuid.uuid4()
+
+    async def _read_not_found(self, *args, **kwargs):
+        raise ObjectNotFound(http_exc=Exception("404"))
+
+    async def _create_conflicts(self, *args, **kwargs):
+        raise ObjectAlreadyExists(http_exc=Exception("409"))
+
+    monkeypatch.setattr(
+        PrefectClient, "read_global_concurrency_limit_by_name", _read_not_found
+    )
+    monkeypatch.setattr(
+        PrefectClient, "create_global_concurrency_limit", _create_conflicts
+    )
+
+    # Must not raise: someone else winning the create race is success, not
+    # an error, since every creator uses the same limit value for this name.
+    await ensure_run_limits(project_id=project_id)
+
+
 def test_acquire_run_slots_calls_on_wait_and_acquires_once_released(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
