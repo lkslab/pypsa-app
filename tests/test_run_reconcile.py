@@ -144,11 +144,15 @@ def add_project_and_backend(db: Session) -> tuple[Project, ComputeBackendRow]:
 @pytest.mark.parametrize(
     ("current", "state_type", "expected"),
     [
-        # Advances: a later coarse stage always wins.
-        (RunStatus.QUEUED, StateType.RUNNING, RunStatus.RUNNING),
-        (RunStatus.QUEUED, StateType.CANCELLING, RunStatus.RUNNING),
+        # A terminal mapped status always wins, whatever the row currently is.
         (RunStatus.QUEUED, StateType.COMPLETED, RunStatus.COMPLETED),
         (RunStatus.RUNNING, StateType.FAILED, RunStatus.FAILED),
+        (RunStatus.RUNNING, StateType.COMPLETED, RunStatus.COMPLETED),
+        # Forward step: Prefect RUNNING/CANCELLING never promotes a QUEUED
+        # row on its own — that only happens once the row's own launch
+        # writes RUNNING.
+        (RunStatus.QUEUED, StateType.RUNNING, RunStatus.QUEUED),
+        (RunStatus.QUEUED, StateType.CANCELLING, RunStatus.QUEUED),
         # Regression blocked: a RUNNING row never falls back to QUEUED.
         (RunStatus.RUNNING, StateType.SCHEDULED, RunStatus.RUNNING),
         (RunStatus.RUNNING, StateType.PENDING, RunStatus.RUNNING),
@@ -320,6 +324,97 @@ async def test_reconcile_queued_row_with_stale_everything_is_untouched(
         assert fresh.get(Run, run.id).status == RunStatus.QUEUED
 
 
+# --- queued rows waiting on a lock stay alive -------------------------------
+#
+# A run blocked behind its project's lock or a VM slot has a Prefect flow
+# that is genuinely RUNNING (`_acquire_or_take_over`'s wait loop), but the row
+# itself must stay QUEUED until its own `launch` writes RUNNING, and must
+# still be caught as worker-lost if that flow dies mid-wait.
+
+
+async def test_reconcile_queued_row_running_flow_stays_queued_while_fresh(
+    db: Session,
+) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+
+    first = await reconcile.reconcile_runs()
+    second = await reconcile.reconcile_runs()
+
+    assert first == []
+    assert second == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.QUEUED
+
+
+async def test_reconcile_queued_row_stale_heartbeat_crashes_and_releases_lease(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A QUEUED row whose flow is RUNNING but has stopped heartbeating is
+    caught by rule 1 the same as a RUNNING row would be: probed, and forced
+    CRASHED once the probe proves the job gone. Its stored lease is released
+    (the job is dead, its slots are not worth keeping) and cleared."""
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        status=RunStatus.QUEUED,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    lease_id = uuid.uuid4()
+    run.concurrency_lease_id = lease_id
+    db.commit()
+    install_fake_backend(
+        monkeypatch, FakeComputeBackend([JobNotFoundError(404, "gone")])
+    )
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
+    assert released == [lease_id]
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.CRASHED
+        assert row.status_reason == REASON_WORKER_LOST
+        assert row.concurrency_lease_id is None
+
+
+async def test_reconcile_queued_row_with_fresh_flow_start_time_is_not_probed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_heartbeat_stale` falls back to the flow run's own `start_time` before
+    `started_at`/`created_at`, so a flow that just started reads as alive
+    even though the row's own heartbeat has never been set and its
+    `created_at` is old — closing the window a tick landing right after
+    pickup, before the flow's first bump, would otherwise misread as dead."""
+    flow_run_id = _new_flow_run()
+    run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    dispatched = _record_dispatches(monkeypatch)
+    await _set_state(flow_run_id, StateType.RUNNING)  # stamps a fresh start_time
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == []  # never probed, so never routed to adoption either
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
+
+
 # --- queue-age and duration caps --------------------------------------------
 #
 # Both thresholds are server settings, shrunk per test through app_factory so
@@ -382,6 +477,59 @@ async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker
     assert callbacks == []
     with new_session() as fresh:
         row = fresh.get(Run, queued_id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
+
+
+async def test_reconcile_queued_row_past_cap_with_own_fresh_heartbeat_is_not_failed(
+    app_factory,
+) -> None:
+    """The row's own heartbeat is proof enough on its own, without needing
+    another run's heartbeat or a live Prefect RUNNING state to back it up."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.SCHEDULED)
+    with new_session() as db:
+        run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.created_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now
+        db.commit()
+        run_id = run.id
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
+
+
+async def test_reconcile_fresh_heartbeat_queued_row_keeps_another_queued_row_alive(
+    app_factory,
+) -> None:
+    """`_worker_alive` counts a fresh-heartbeat row of any non-terminal
+    status now, not just RUNNING — a QUEUED row waiting on the project lock
+    heartbeats too, and that alone is proof a worker is out there."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    alive_flow_run_id = _new_flow_run()
+    stuck_flow_run_id = _new_flow_run()
+    with new_session() as db:
+        alive = add_run(db, run_id=alive_flow_run_id, status=RunStatus.QUEUED)
+        alive.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+        stuck = add_run(db, run_id=stuck_flow_run_id, status=RunStatus.QUEUED)
+        stuck.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+            seconds=10
+        )
+        db.commit()
+        stuck_id = stuck.id
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, stuck_id)
         assert row.status == RunStatus.QUEUED
         assert row.status_reason is None
 
@@ -640,6 +788,45 @@ async def test_reconcile_stale_heartbeat_with_live_probe_adopts_instead_of_crash
     async with get_client() as client:
         flow_run = await client.read_flow_run(flow_run_id)
     assert flow_run.state_type is StateType.RUNNING
+
+
+async def test_reconcile_adoption_renews_lease_before_dispatch(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The candidate's stored lease is renewed before adoption is dispatched,
+    so the resumed flow gets a full lease window. A False renewal (the lease
+    already lapsed) still lets dispatch proceed — dispatch_adoption's own
+    fallback acquires a fresh one."""
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, project_id=project.id, backend_id=backend.id)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    lease_id = uuid.uuid4()
+    run.concurrency_lease_id = lease_id
+    db.commit()
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend([JobStatusResponse(job_id="x", state="running")]),
+    )
+    calls: list[str] = []
+
+    def _renew(lid: uuid.UUID) -> bool:
+        assert lid == lease_id
+        calls.append("renew")
+        return False
+
+    async def _dispatch(run_id: uuid.UUID) -> None:
+        assert run_id == run.id
+        calls.append("dispatch")
+
+    monkeypatch.setattr(reconcile, "renew_lease", _renew)
+    monkeypatch.setattr(reconcile, "dispatch_adoption", _dispatch)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert calls == ["renew", "dispatch"]
 
 
 async def test_reconcile_exited_probe_also_adopts_for_the_final_drain(
@@ -904,19 +1091,27 @@ async def test_reconcile_batches_flow_run_queries_past_the_page_cap(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A page cap smaller than the id count must not silently drop the tail
-    into "missing" and falsely mark it CRASHED; chunking must cover every id."""
+    into "missing" and falsely mark it CRASHED; chunking must cover every id.
+
+    A terminal state proves each id's flow run was actually fetched: a row a
+    chunking bug dropped would read as "missing" instead (a fresh row is
+    still within the submit-visibility lag, so it would stay QUEUED rather
+    than reach the forced-CRASHED path), distinguishable from COMPLETED here
+    — unlike RUNNING, which the forward step now blocks on a QUEUED row
+    regardless of whether its flow run was actually read.
+    """
     monkeypatch.setattr(reconcile, "_FLOW_RUN_QUERY_BATCH", 2)
     runs = []
     for _ in range(5):
         flow_run_id = _new_flow_run()
-        await _set_state(flow_run_id, StateType.RUNNING)
+        await _set_state(flow_run_id, StateType.COMPLETED)
         runs.append(add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED))
 
     await reconcile.reconcile_runs()
 
     with new_session() as fresh:
         for run in runs:
-            assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+            assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
 
 
 async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_write(

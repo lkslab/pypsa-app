@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
 from prefect import get_client
@@ -36,6 +36,7 @@ from sqlalchemy import select
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
+    from datetime import datetime
 
     from prefect.client.schemas.objects import FlowRun
 
@@ -47,6 +48,7 @@ from pypsa_app.backend.services.runs.callback import PendingCallback, pending_ca
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.control import cancel_prefect_run
 from pypsa_app.backend.services.runs.dispatch import dispatch_adoption
+from pypsa_app.backend.services.runs.limits import release_lease, renew_lease
 from pypsa_app.backend.services.runs.status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
@@ -109,7 +111,7 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
         age = utcnow() - (run.created_at or utcnow())
         if age < _SUBMIT_VISIBILITY_LAG:
             return None
-        if run.status is RunStatus.RUNNING and not _heartbeat_stale(run):
+        if run.status is RunStatus.RUNNING and not _heartbeat_stale(run, None):
             return RunStatus.RUNNING
         return RunStatus.CRASHED
     if flow_run.state_type is None:
@@ -117,15 +119,40 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
     return coarse_from_prefect_state(flow_run.state_type)
 
 
-def _heartbeat_stale(run: Run) -> bool:
-    """True when a RUNNING row's worker has gone silent past the stale threshold.
+def _naive_utc(value: datetime | None) -> datetime | None:
+    """Strip a Prefect timestamp's tzinfo, matching the row's naive-UTC columns."""
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    return value
 
-    Falls back through ``started_at`` to ``created_at`` for a row whose flow
-    only just reached RUNNING and has not had a chance to bump the heartbeat
-    yet, same as ``_coarse_status``'s own fallback for a missing flow run.
+
+def _heartbeat_stale(run: Run, flow_run: FlowRun | None) -> bool:
+    """True when a row's worker has gone silent past the stale threshold.
+
+    Falls back through ``heartbeat_at``, then the flow run's own
+    ``start_time``, then ``started_at``, then ``created_at`` for a row that
+    has not had a chance to bump its own heartbeat yet. The ``start_time``
+    step closes the window where a row sat SCHEDULED past
+    ``_HEARTBEAT_STALE``, its flow just started, and a tick lands before the
+    flow's first bump — falling straight through to ``started_at``/
+    ``created_at`` there would misread a brand new flow as a dead worker.
     """
-    last_seen = run.heartbeat_at or run.started_at or run.created_at or utcnow()
+    last_seen = (
+        run.heartbeat_at
+        or _naive_utc(flow_run.start_time if flow_run is not None else None)
+        or run.started_at
+        or run.created_at
+        or utcnow()
+    )
     return utcnow() - last_seen > _HEARTBEAT_STALE
+
+
+def _fresh_heartbeat(run: Run, now: datetime) -> bool:
+    """True when ``run.heartbeat_at`` alone (no fallback) is within the stale
+    window — a row's own proof of life, not a guess from when it was created."""
+    return run.heartbeat_at is not None and now - run.heartbeat_at <= _HEARTBEAT_STALE
 
 
 class _Outcome(NamedTuple):
@@ -137,31 +164,31 @@ class _Outcome(NamedTuple):
 
 
 class _AdoptionCandidate(NamedTuple):
-    """A RUNNING row whose worker looks gone, held for the probe step.
+    """A row whose worker looks gone, held for the probe step.
 
     ``workdir``/``backend_id`` are None when the row has no project or backend
-    left to probe through, which the probe step reads as dead.
+    left to probe through, which the probe step reads as dead. ``lease_id`` is
+    the row's own stored ``concurrency_lease_id``, renewed before adoption is
+    dispatched so the resumed flow gets a full lease window.
     """
 
     run_id: uuid.UUID
     workdir: str | None
     backend_id: uuid.UUID | None
+    lease_id: uuid.UUID | None
 
 
 def _worker_alive(rows: Sequence[Run]) -> bool:
-    """True when any re-selected RUNNING row's heartbeat is still fresh.
+    """True when any re-selected non-terminal row's own heartbeat is fresh.
 
     Only ``heartbeat_at`` counts, unlike ``_heartbeat_stale``'s
     started_at/created_at fallback. A row that has merely just started is
     not proof that a worker is out there for some *other*, still-queued run.
+    Any non-terminal status counts, not just RUNNING: a QUEUED row heartbeats
+    too now, while it waits on its project's lock or a VM slot.
     """
     now = utcnow()
-    return any(
-        row.status is RunStatus.RUNNING
-        and row.heartbeat_at is not None
-        and now - row.heartbeat_at <= _HEARTBEAT_STALE
-        for row in rows
-    )
+    return any(_fresh_heartbeat(row, now) for row in rows)
 
 
 def _reconcile_row(
@@ -173,12 +200,15 @@ def _reconcile_row(
     first match wins, setting ``status``, ``status_reason`` and
     ``completed_at`` together.
 
-    1. RUNNING with a stale heartbeat means the worker looks gone: no write,
-       ``probe_adoption`` — the probe step decides between re-adoption and
-       CRASHED ``REASON_WORKER_LOST``. Checked first so a dead worker reads
-       as crashed, not timed out.
-    2. QUEUED past ``run_max_queue_age`` with no other run's heartbeat alive
-       becomes FAILED, ``REASON_NO_WORKER``.
+    1. Prefect reporting RUNNING with a stale heartbeat means the worker looks
+       gone: no write, ``probe_adoption`` — the probe step decides between
+       re-adoption and CRASHED ``REASON_WORKER_LOST``. Its guard reads the
+       Prefect-derived status, not the row's, so it also covers a QUEUED row
+       whose flow is RUNNING (waiting on its project's lock or a VM slot) but
+       has stopped heartbeating. Checked first so a dead worker reads as
+       crashed, not timed out.
+    2. QUEUED past ``run_max_queue_age`` with no other run's heartbeat alive,
+       and no fresh heartbeat of its own, becomes FAILED, ``REASON_NO_WORKER``.
     3. RUNNING with a ``started_at`` past ``run_max_duration`` becomes FAILED,
        ``REASON_TIMED_OUT``. Skipped while ``started_at`` is unset, an HPC
        wrapper whose job is still PENDING on the cluster.
@@ -186,6 +216,13 @@ def _reconcile_row(
        worker looks gone, so ``probe_adoption`` again; on a QUEUED row it
        becomes CRASHED, ``REASON_RECORD_LOST``, with no cancellation and no
        probe — nothing ever launched a job to probe.
+
+    After the forced rules, a forward step blocks Prefect's own RUNNING (or
+    CANCELLING, also mapped to RUNNING) from ever promoting a QUEUED row: a
+    run waiting on its project's lock or a VM slot has a Prefect flow that is
+    genuinely running, but the row itself stays QUEUED until its own
+    ``launch`` writes RUNNING. Only a terminal mapped status (forced above,
+    or Prefect itself reporting one) moves a QUEUED row.
 
     Anything else keeps its status as Prefect reported it, or as blocked by
     the forward-only check, with no reason and no cancellation.
@@ -195,7 +232,7 @@ def _reconcile_row(
     reason: str | None = None
     cancel = False
 
-    if new_status is RunStatus.RUNNING and _heartbeat_stale(run):
+    if new_status is RunStatus.RUNNING and _heartbeat_stale(run, flow_run):
         return _Outcome(
             fresh_terminal=False, cancel_flow_run=False, probe_adoption=True
         )
@@ -205,6 +242,7 @@ def _reconcile_row(
         and run.created_at is not None
         and now - run.created_at > timedelta(seconds=settings.run_max_queue_age)
         and not worker_alive
+        and not _fresh_heartbeat(run, now)
     ):
         new_status = RunStatus.FAILED
         reason = REASON_NO_WORKER
@@ -223,6 +261,9 @@ def _reconcile_row(
                 fresh_terminal=False, cancel_flow_run=False, probe_adoption=True
             )
         reason = REASON_RECORD_LOST
+
+    if new_status is RunStatus.RUNNING and run.status is RunStatus.QUEUED:
+        new_status = RunStatus.QUEUED
 
     if new_status is None or not _advances(run.status, new_status):
         return _Outcome(fresh_terminal=False, cancel_flow_run=False)
@@ -308,6 +349,7 @@ def _apply_updates(
                             else None
                         ),
                         backend_id=row.backend_id,
+                        lease_id=row.concurrency_lease_id,
                     )
                 )
         db.commit()
@@ -319,7 +361,7 @@ def _apply_updates(
 
 def _probe_candidates(
     candidates: list[_AdoptionCandidate],
-) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+) -> tuple[list[_AdoptionCandidate], list[uuid.UUID]]:
     """Split the candidates into (adoptable, dead) by asking their backends.
 
     Blocking (sync compute backends), run off the event loop by the caller.
@@ -332,8 +374,11 @@ def _probe_candidates(
     process, so the row is left untouched — its heartbeat stays stale and the
     next pass probes again. ``compute_backend_for`` is reached as a module
     attribute so a test's patched registry covers the probe too.
+
+    Adoptable candidates carry their own ``lease_id`` along, so the caller can
+    renew it before dispatching adoption.
     """
-    adoptable: list[uuid.UUID] = []
+    adoptable: list[_AdoptionCandidate] = []
     dead: list[uuid.UUID] = []
     for candidate in candidates:
         if candidate.workdir is None or candidate.backend_id is None:
@@ -356,7 +401,7 @@ def _probe_candidates(
                 exc_info=True,
             )
         else:
-            adoptable.append(candidate.run_id)
+            adoptable.append(candidate)
     return adoptable, dead
 
 
@@ -367,23 +412,34 @@ def _force_worker_lost(
 
     The same non-terminal re-check as ``_apply_updates``: a row the flow (or a
     route) settled between the probe and this write is left alone rather than
-    clobbered with a duplicate callback.
+    clobbered with a duplicate callback. A row's stored ``concurrency_lease_id``
+    is cleared in this same write, and released (best-effort) after the
+    commit — a proven-dead job holds no slots worth keeping.
     """
     db = new_session()
     try:
         rows = db.scalars(
             select(Run).where(Run.id.in_(run_ids), Run.status.notin_(TERMINAL_STATUSES))
         ).all()
+        lease_ids = [
+            row.concurrency_lease_id
+            for row in rows
+            if row.concurrency_lease_id is not None
+        ]
         for row in rows:
             row.status = RunStatus.CRASHED
             row.status_reason = REASON_WORKER_LOST
             if row.completed_at is None:
                 row.completed_at = utcnow()
+            row.concurrency_lease_id = None
         db.commit()
         callbacks = [cb for row in rows if (cb := pending_callback(row))]
-        return callbacks, [row.id for row in rows]
+        crashed_ids = [row.id for row in rows]
     finally:
         db.close()
+    for lease_id in lease_ids:
+        release_lease(lease_id)
+    return callbacks, crashed_ids
 
 
 async def reconcile_runs() -> list[PendingCallback]:
@@ -402,11 +458,16 @@ async def reconcile_runs() -> list[PendingCallback]:
     callbacks already written, nor stops the rest of the ids from being asked.
 
     Worker-lost rows are not crashed on sight: the probe step asks each one's
-    compute backend whether the job is still there. A live job gets the
-    adoption flow dispatched and its heartbeat bumped (so the stale rule stays
-    quiet for a full window; if the adoption flow itself dies, the heartbeat
-    goes stale again and the next pass retries — self-healing, no in-process
-    dedupe state). A dead one is forced CRASHED in a second write pass. A
+    compute backend whether the job is still there. A live job's stored lease
+    is renewed first, so the adoption flow it dispatches gets a full lease
+    window to resume monitoring in — a renewal returning False (the lease
+    already lapsed) or raising is only logged at WARNING, since
+    ``dispatch_adoption``'s own fallback acquires a fresh lease when the
+    stored one is gone. The adoption flow is then dispatched and the row's
+    heartbeat bumped (so the stale rule stays quiet for a full window; if the
+    adoption flow itself dies, the heartbeat goes stale again and the next
+    pass retries — self-healing, no in-process dedupe state). A dead job is
+    forced CRASHED in a second write pass, releasing its stored lease. A
     dispatch failure only logs: the row stays for the next pass.
     """
     ids = await asyncio.to_thread(_select_non_terminal_ids)
@@ -440,16 +501,36 @@ async def reconcile_runs() -> list[PendingCallback]:
                         run_id,
                         exc_info=True,
                     )
-        for run_id in adoptable:
+        for candidate in adoptable:
+            if candidate.lease_id is not None:
+                try:
+                    renewed = await asyncio.to_thread(renew_lease, candidate.lease_id)
+                    if not renewed:
+                        logger.warning(
+                            "Lease %s for run %s was already gone before adoption "
+                            "dispatch, adoption will acquire a fresh one",
+                            candidate.lease_id,
+                            candidate.run_id,
+                        )
+                except Exception:
+                    logger.warning(
+                        "Failed to renew lease %s for run %s before adoption "
+                        "dispatch, adoption will acquire a fresh one",
+                        candidate.lease_id,
+                        candidate.run_id,
+                        exc_info=True,
+                    )
             try:
-                await dispatch_adoption(run_id)
+                await dispatch_adoption(candidate.run_id)
             except Exception:
                 logger.warning(
-                    "Failed to dispatch adoption for run %s", run_id, exc_info=True
+                    "Failed to dispatch adoption for run %s",
+                    candidate.run_id,
+                    exc_info=True,
                 )
                 continue
-            logger.info("Dispatched adoption for run %s", run_id)
-            await asyncio.to_thread(bump_heartbeat, run_id)
+            logger.info("Dispatched adoption for run %s", candidate.run_id)
+            await asyncio.to_thread(bump_heartbeat, candidate.run_id)
     return callbacks
 
 
