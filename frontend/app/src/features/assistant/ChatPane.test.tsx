@@ -61,8 +61,7 @@ const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGE
 const messageGets = () =>
   http.requests.filter((r) => r.method === "GET" && r.path === MESSAGES_PATH).length
 
-/** Holds one path's response back so its pending state is observable. Pass a
- * method to hold only it (e.g. the send POST but not the GET refetches). */
+/** Holds one path's (optionally one method's) response back so its pending state is observable. */
 const holdBack = (path: string, ms = 150, method?: string) => {
   const inner = globalThis.fetch
   vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
@@ -819,7 +818,7 @@ describe("ChatPane composer", () => {
     await userEvent.type(box, "First question{enter}")
     await waitFor(() => expect(box).toBeDisabled())
 
-    // The browser drops focus from a disabled element; jsdom neither does that
+    // The browser drops focus from a disabled element. jsdom neither does that
     // nor lets a disabled element blur, so park focus on the body by hand.
     document.body.tabIndex = -1
     document.body.focus()

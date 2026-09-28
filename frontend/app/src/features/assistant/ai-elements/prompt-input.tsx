@@ -57,8 +57,8 @@ function PromptInput({
   const wasDisabled = useRef(false)
   useEffect(() => {
     // The browser drops focus from a textarea that goes disabled (a send's
-    // pending blip). Give it back when the blip ends, but only while focus
-    // still sits on the body, so focus the user moved elsewhere stays put.
+    // pending blip), so give it back when the blip ends, unless the user
+    // parked focus elsewhere meanwhile.
     if (wasDisabled.current && !disabled && document.activeElement === document.body) {
       textareaRef.current?.focus()
     }
