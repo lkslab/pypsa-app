@@ -33,9 +33,9 @@ check isolated \
 
 # KVM_GID=0 so this renders on any host, including ones with no /dev/kvm.
 KVM_GID=0 \
-  check sandbox \
+  check microvm \
   -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
-  -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.sandbox.yaml" \
+  -f "$compose_dir/compose.fakellm.yaml" -f "$compose_dir/compose.microvm.yaml" \
   --env-file "$compose_dir/.env.local"
 
 # The overlay's build context needs no rendering here (`config` never builds

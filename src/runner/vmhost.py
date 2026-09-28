@@ -2,8 +2,8 @@
 CPU count and memory.
 
 No microsandbox import here, so these run unconditionally in the unit suite
-regardless of whether the host has KVM or the `sandbox` extra installed.
-Shared by the agent's tool-sandbox runtime and runner's microVM
+regardless of whether the host has KVM or the `microvm` extra installed.
+Shared by the agent's tool-call VM runtime and runner's microVM
 transport (`transports/microvm.py`), both of which refuse to start when
 `check_vm_host` raises.
 """

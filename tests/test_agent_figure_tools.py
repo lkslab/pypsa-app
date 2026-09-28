@@ -1,5 +1,5 @@
 """Figure tools: attach_figure (plain static image), create_figure and
-regenerate_figure (a model-authored script run through the sandbox and
+regenerate_figure (a model-authored script run through the VM and
 handed to the project-figures back channel)."""
 
 import json

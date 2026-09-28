@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from runner.config import RunnerConfig
     from runner.control import Stream
     from runner.models import JobCreate, JobState
+    from runner.settings import VmSettings
     from runner.transport import Transport
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ class LaunchError(RuntimeError):
 class LocalRunsDisabledError(RuntimeError):
     """`local_runtime` is `disabled`.
 
-    Runs are refused outright rather than launched unsandboxed.
+    Runs are refused outright rather than launched unconfined.
     """
 
 
@@ -71,7 +72,7 @@ class WorkdirBusyError(RuntimeError):
 class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
-    Raised by the microVM transport when `max_vms` sandboxes are already
+    Raised by the microVM transport when `max_vms` VMs are already
     live. `routes.py` maps it to 503 so the app's own retry on
     `TRANSIENT_STATUSES` gives a slot time to free up.
     """
@@ -80,6 +81,19 @@ class RunnerBusyError(RuntimeError):
         self, message: str = "All run VM slots on this backend are busy"
     ) -> None:
         super().__init__(message)
+
+
+def _vm_settings(config: RunnerConfig) -> VmSettings | None:
+    """`config.vm` under the `microvm` runtime, `None` for every other
+    runtime. Mirrors `transports.microvm._vm_settings`'s narrowing without
+    that module's eager `microsandbox` import, which `build_backend` below
+    defers until `microvm` is actually selected."""
+    if config.local_runtime != "microvm":
+        return None
+    if config.vm is None:  # pragma: no cover, RunnerConfig enforces this
+        msg = "vm settings are required for the microvm runtime"
+        raise LaunchError(msg)
+    return config.vm
 
 
 class ShellBackend:
@@ -255,7 +269,7 @@ class ShellBackend:
             # A terminal derivation, whether the exit file was already there
             # or just appeared above, is this run's one chance to free
             # whatever execution resource it held (a no-op for a plain
-            # process, real work for a sandbox).
+            # process, real work for a VM).
             await self._transport.release(job_id, workdir)
 
         git_sha: str | None = None
@@ -385,14 +399,19 @@ class ShellBackend:
         """
         transport_ok = await self._transport.probe()
         is_microvm = self._config.local_runtime == "microvm"
+        vm = _vm_settings(self._config)
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
             image_digest=self._transport.image_digest,
             kvm_available=self._transport.kvm_available,
-            vm_cpus=self._config.resolved_vm_cpus if is_microvm else None,
-            vm_memory_mib=self._config.resolved_vm_memory_mib if is_microvm else None,
+            vm_cpus=vm.resolved_run_cpus if vm is not None else None,
+            vm_memory_mib=(
+                vm.resolved_run_memory_mib(self._config.max_vms)
+                if vm is not None
+                else None
+            ),
             max_vms=self._config.max_vms if is_microvm else None,
             host_memory_mib=host_memory_mib() if is_microvm else None,
         )
@@ -407,7 +426,7 @@ def build_backend(config: RunnerConfig) -> ShellBackend:
                 MicroVMTransport,
             )
         except ModuleNotFoundError as exc:
-            msg = "microsandbox is not installed, install the sandbox extra"
+            msg = "microsandbox is not installed, install the microvm extra"
             raise LaunchError(msg) from exc
         transport = MicroVMTransport(config)
     else:

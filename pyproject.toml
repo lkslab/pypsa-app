@@ -80,7 +80,7 @@ server = [
     "sentry-sdk[fastapi]>=2.30,<3",
 ]
 
-sandbox = [
+microvm = [
     # Pinned exactly: the KVM CI job is the only one that runs microsandbox
     # against real hardware, so it gates every bump of this pin.
     "microsandbox==0.6.18",
@@ -168,7 +168,7 @@ markers = [
     "prefect: submits or executes Prefect flows and needs the harness",
     "prefect_serve: drives the real serve loop instead of the eager test seam",
     "eval: runs a real model, needs EVAL_MODEL_URL",
-    "kvm: boots microVMs, needs /dev/kvm and a sandbox image",
+    "kvm: boots microVMs, needs /dev/kvm and a guest image",
     "slurm: needs the Slurm fixture container in the test stack",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
@@ -279,10 +279,14 @@ type = "forbidden"
 source_modules = ["agent"]
 forbidden_modules = ["runner"]
 ignore_imports = [
-    "agent.sandbox -> runner.control",
-    "agent.sandbox -> runner.vmhost",
-    "agent.sandbox -> runner.vmimage",
-    "agent.sandbox -> runner.vmguest",
+    "agent.vm -> runner.control",
+    "agent.vm -> runner.vmhost",
+    "agent.vm -> runner.vmimage",
+    "agent.vm -> runner.vmguest",
+    "agent.vm -> runner.vmlaunch",
+    "agent.vm -> runner.caching",
+    # VmSettings, the VM host settings shared with the run transport.
+    "agent.* -> runner.settings",
 ]
 
 [[tool.importlinter.contracts]]

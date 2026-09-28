@@ -165,7 +165,7 @@ async def _stream_cells_local(
                 yield event
     except ExecutorError as e:
         # Mirrors the agent service's own /cells/run mapping (main.py's
-        # post_cells_run): admission exhaustion or a sandbox that failed to
+        # post_cells_run): admission exhaustion or a VM that failed to
         # start is a retryable service condition, not a run bug.
         raise AgentServiceError(503, e.detail) from e
 

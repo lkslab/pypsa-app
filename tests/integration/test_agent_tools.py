@@ -4,8 +4,8 @@ Each test creates its own uniquely named session and drives it with a
 `!shell`/`!python`/`!dryrun` directive. `tests/helpers/fakellm.py` turns that
 into the matching `run_shell`/`run_python`/`snakemake` tool call and echoes
 the executed tool's result dict back as the turn's text, so `tool_result` can
-assert on it directly. Two tests need no sandbox and pass on both CI shapes,
-three assert on sandbox isolation and skip under `unsafe-process`.
+assert on it directly. Two tests need no VM and pass on both CI shapes,
+three assert on VM isolation and skip under `unsafe-process`.
 """
 
 import re
@@ -110,7 +110,7 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
 def test_sandbox_hides_app_state_and_sibling_projects(
     api: httpx.Client, project: dict[str, Any], sandboxed_stack: None
 ) -> None:
-    """A tool-call sandbox sees its own workdir, not `.pypsa-app/` or other projects."""
+    """A tool-call VM sees its own workdir, not `.pypsa-app/` or other projects."""
     ensure_workflow(api, project)
 
     created = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})

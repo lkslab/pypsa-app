@@ -55,13 +55,3 @@ updates:
   groups:
     e2e:
       patterns: ["*"]
-
-- package-ecosystem: "pip"
-  directory: "/docker/sandbox"
-  schedule:
-    interval: "weekly"
-  cooldown:
-    default-days: 7
-  groups:
-    sandbox-image:
-      patterns: ["*"]

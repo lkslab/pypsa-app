@@ -1,6 +1,6 @@
 """Command execution seam for the agent service.
 
-LocalExecutor runs commands as unsandboxed subprocesses on the host. A future
+LocalExecutor runs commands as unconfined subprocesses on the host. A future
 gVisor-backed executor implements the same Executor protocol behind this seam.
 """
 
@@ -75,12 +75,12 @@ class ExecutorError(Exception):
         self.detail = detail
 
 
-class SandboxBusyError(ExecutorError):
-    """Admission could not get a sandbox slot within the configured wait."""
+class VmBusyError(ExecutorError):
+    """Admission could not get a VM slot within the configured wait."""
 
 
-class SandboxStartError(ExecutorError):
-    """A sandbox failed to start."""
+class VmStartError(ExecutorError):
+    """A VM failed to start."""
 
 
 def workdir_lock(cwd: Path) -> asyncio.Lock:
@@ -136,7 +136,7 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
 @dataclass
 class _LineStreamOutcome:
     """Out-parameter `_stream_lines_bounded` fills in, mirroring
-    `agent.sandbox._StreamOutcome`'s shape for the same reason: an async
+    `agent.vm._StreamOutcome`'s shape for the same reason: an async
     generator can't also return a value."""
 
     timed_out: bool = False

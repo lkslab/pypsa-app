@@ -11,7 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import tools
-from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
+from agent.executor import ExecResult, LocalExecutor, VmBusyError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
@@ -382,7 +382,7 @@ class RecordingExecutor:
 
 
 class BusyExecutor:
-    """Always raises SandboxBusyError, simulating admission exhaustion."""
+    """Always raises VmBusyError, simulating admission exhaustion."""
 
     async def run(
         self,
@@ -394,7 +394,7 @@ class BusyExecutor:
         job="tool",
         readonly_paths=(),
     ):
-        raise SandboxBusyError("no sandbox slot available, try again shortly")
+        raise VmBusyError("no VM slot available, try again shortly")
 
 
 async def test_run_python_reports_executor_error_as_error_dict(
@@ -404,7 +404,7 @@ async def test_run_python_reports_executor_error_as_error_dict(
 
     result = await tools.run_python_impl(deps, "print(1)")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) -> None:
@@ -412,7 +412,7 @@ async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) ->
 
     result = await tools.run_shell_impl(deps, "ls")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
@@ -422,7 +422,7 @@ async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
 
     result = await tools.snakemake_impl(deps, configfile="config.yaml")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:

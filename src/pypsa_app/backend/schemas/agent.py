@@ -434,7 +434,7 @@ class AgentNetworkListItem(BaseModel):
     """One network the agent may query, scoped to the session's project.
 
     `record_path` is the one deliberate path exposure in the agent-facing
-    surface, a sandboxed script needs it.
+    surface, a VM-run script needs it.
     """
 
     id: UUID

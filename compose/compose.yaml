@@ -96,7 +96,7 @@ services:
       # start.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       # A run executes pixi in-process here (unsafe-process by default, the
-      # sandbox overlay flips this to microvm). Puts pixi's package cache
+      # microvm overlay flips this to microvm). Puts pixi's package cache
       # on the /data bind mount instead of the container's writable layer, so
       # a CI cache step can persist it.
       PIXI_CACHE_DIR: /data/runner/pixi-cache
@@ -212,8 +212,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      # Bumped to 180s by compose.sandbox.yaml: a microvm runtime loads the
-      # sandbox image tarball at boot, which takes far longer than a plain
+      # Bumped to 180s by compose.microvm.yaml: a microvm runtime loads the
+      # guest image tarball at boot, which takes far longer than a plain
       # uvicorn start.
       start_period: 30s
 

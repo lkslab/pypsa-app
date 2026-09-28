@@ -15,8 +15,8 @@ from agent.executor import (
     ExecResult,
     ExecutorError,
     LocalExecutor,
-    SandboxBusyError,
-    SandboxStartError,
+    VmBusyError,
+    VmStartError,
     decode_capped,
     workdir_lock,
 )
@@ -56,10 +56,10 @@ def test_executor_error_detail_is_the_model_facing_message() -> None:
     assert err.detail == "something went wrong"
 
 
-def test_sandbox_busy_and_start_errors_are_executor_errors() -> None:
-    assert isinstance(SandboxBusyError("busy"), ExecutorError)
-    assert isinstance(SandboxStartError("boom"), ExecutorError)
-    assert SandboxBusyError("busy").detail == "busy"
+def test_vm_busy_and_start_errors_are_executor_errors() -> None:
+    assert isinstance(VmBusyError("busy"), ExecutorError)
+    assert isinstance(VmStartError("boom"), ExecutorError)
+    assert VmBusyError("busy").detail == "busy"
 
 
 async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:

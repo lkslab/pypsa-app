@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from runner.config import RunnerConfig
+from runner.settings import VmSettings
 
 
 class TestLocalRuntime:
@@ -17,15 +18,17 @@ class TestLocalRuntime:
 
         assert config.local_runtime == "unsafe-process"
 
-    def test_microvm_requires_image_and_pixi_cache_dir(self):
+    def test_microvm_requires_vm(self):
         with pytest.raises(ValidationError):
             RunnerConfig(local_runtime="microvm")
 
-    def test_microvm_is_accepted_with_image_and_pixi_cache_dir(self):
+    def test_microvm_is_accepted_with_vm_image_and_pixi_cache_dir(self):
         config = RunnerConfig(
             local_runtime="microvm",
-            image="ghcr.io/example/runner:latest",
-            pixi_cache_dir="/data/pixi-cache",
+            vm=VmSettings(
+                image="ghcr.io/example/runner:latest",
+                pixi_cache_dir="/data/pixi-cache",
+            ),
         )
 
         assert config.local_runtime == "microvm"
@@ -56,43 +59,36 @@ class TestCacheDir:
 
 
 class TestMicrovmRuntimeRequirements:
-    def test_microvm_alone_fails_naming_image(self):
-        with pytest.raises(ValidationError, match="image is required"):
+    def test_microvm_with_no_vm_fails_naming_vm(self):
+        with pytest.raises(ValidationError, match="vm is required"):
             RunnerConfig(local_runtime="microvm")
+
+    def test_microvm_with_vm_but_no_image_fails(self):
+        with pytest.raises(ValidationError, match="image is required"):
+            RunnerConfig(
+                local_runtime="microvm",
+                vm=VmSettings(pixi_cache_dir="/data/pixi-cache"),
+            )
 
     def test_microvm_with_image_but_no_pixi_cache_dir_fails(self):
         with pytest.raises(ValidationError, match="pixi_cache_dir is required"):
-            RunnerConfig(local_runtime="microvm", image="ghcr.io/example/runner:latest")
+            RunnerConfig(
+                local_runtime="microvm",
+                vm=VmSettings(image="ghcr.io/example/runner:latest"),
+            )
 
     def test_microvm_with_image_and_pixi_cache_dir_passes(self):
         config = RunnerConfig(
             local_runtime="microvm",
-            image="ghcr.io/example/runner:latest",
-            pixi_cache_dir="/data/pixi-cache",
+            vm=VmSettings(
+                image="ghcr.io/example/runner:latest",
+                pixi_cache_dir="/data/pixi-cache",
+            ),
         )
 
-        assert config.image == "ghcr.io/example/runner:latest"
-        assert config.pixi_cache_dir == "/data/pixi-cache"
-
-    def test_relative_pixi_cache_dir_fails(self):
-        with pytest.raises(ValidationError, match="pixi_cache_dir must be"):
-            RunnerConfig(
-                local_runtime="microvm",
-                image="ghcr.io/example/runner:latest",
-                pixi_cache_dir="relative/pixi-cache",
-            )
-
-    def test_relative_download_cache_dir_fails(self):
-        with pytest.raises(ValidationError, match="download_cache_dir must be"):
-            RunnerConfig(download_cache_dir="relative/download-cache")
-
-    def test_vm_memory_mib_below_floor_fails(self):
-        with pytest.raises(ValidationError):
-            RunnerConfig(vm_memory_mib=512)
-
-    def test_vm_cpus_below_one_fails(self):
-        with pytest.raises(ValidationError):
-            RunnerConfig(vm_cpus=0)
+        assert config.vm is not None
+        assert config.vm.image == "ghcr.io/example/runner:latest"
+        assert config.vm.pixi_cache_dir == "/data/pixi-cache"
 
     def test_max_vms_below_one_fails(self):
         with pytest.raises(ValidationError):
@@ -101,46 +97,10 @@ class TestMicrovmRuntimeRequirements:
     def test_vm_field_defaults(self):
         config = RunnerConfig()
 
-        assert config.image is None
-        assert config.vm_cpus is None
-        assert config.vm_memory_mib is None
-        assert config.vm_rootfs_mib == 8192
-        assert config.workdir_quota_mib == 204800
-        assert config.cache_quota_mib == 512000
+        assert config.vm is None
         assert config.max_vms == 1
-        assert config.pixi_cache_dir is None
-        assert config.download_cache_dir is None
 
+    def test_non_microvm_runtime_does_not_require_vm(self):
+        config = RunnerConfig(local_runtime="unsafe-process")
 
-class TestResolvedVmCpus:
-    def test_explicit_value_wins(self, monkeypatch):
-        monkeypatch.setattr("runner.config.host_cpu_count", lambda: 16)
-        config = RunnerConfig(vm_cpus=2)
-
-        assert config.resolved_vm_cpus == 2
-
-    def test_falls_back_to_host_minus_one(self, monkeypatch):
-        monkeypatch.setattr("runner.config.host_cpu_count", lambda: 16)
-        config = RunnerConfig()
-
-        assert config.resolved_vm_cpus == 15
-
-    def test_never_goes_below_one_on_a_single_core_host(self, monkeypatch):
-        monkeypatch.setattr("runner.config.host_cpu_count", lambda: 1)
-        config = RunnerConfig()
-
-        assert config.resolved_vm_cpus == 1
-
-
-class TestResolvedVmMemoryMib:
-    def test_explicit_value_wins(self, monkeypatch):
-        monkeypatch.setattr("runner.config.host_memory_mib", lambda: 65536)
-        config = RunnerConfig(vm_memory_mib=4096)
-
-        assert config.resolved_vm_memory_mib == 4096
-
-    def test_falls_back_to_host_minus_headroom(self, monkeypatch):
-        monkeypatch.setattr("runner.config.host_memory_mib", lambda: 65536)
-        config = RunnerConfig(max_vms=2)
-
-        assert config.resolved_vm_memory_mib == 65536 - 3072
+        assert config.vm is None

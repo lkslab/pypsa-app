@@ -25,11 +25,11 @@ from pypsa_app.backend.tasks.serving import LocalPrefect
 
 logger = logging.getLogger(__name__)
 
-# "unsandboxed" is informational, not a failure: `unsafe-process` is a
+# "unconfined" is informational, not a failure: `unsafe-process` is a
 # deliberate, honestly-reported deployment choice (see `agent_exec_runtime`'s
 # own description), so it never degrades the aggregate `status` the way
 # `unhealthy` does.
-CheckStatus = Literal["healthy", "unhealthy", "skipped", "unsandboxed"]
+CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
 WORKER_STALE_AFTER = timedelta(seconds=60)
 
@@ -56,8 +56,8 @@ def _unhealthy(detail: str) -> Check:
     return {"status": "unhealthy", "detail": detail}
 
 
-def _unsandboxed(detail: str) -> Check:
-    return {"status": "unsandboxed", "detail": detail}
+def _unconfined(detail: str) -> Check:
+    return {"status": "unconfined", "detail": detail}
 
 
 def _check_database_sync() -> Check:
@@ -146,7 +146,7 @@ def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
     """The reported-runtime half of `_check_agent`, split out to keep the
     return-statement count in either function low."""
     if runtime == "unsafe-process":
-        return _unsandboxed("unsafe-process")
+        return _unconfined("unsafe-process")
     if runtime == "microvm":
         if image_digest is None:
             return _unhealthy("microvm runtime reports no image digest")
@@ -156,7 +156,7 @@ def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
 
 async def _check_agent(settings: Settings) -> Check:
     """The assistant's exec spawner: skipped where there is none to ask,
-    `unsandboxed` (not unhealthy) when it honestly reports running unsafely,
+    `unconfined` (not unhealthy) when it honestly reports running unsafely,
     `unhealthy` when its runtime disagrees with this process's setting. The
     boot-time `verify_agent_runtime` skips that comparison while the agent is
     still coming up, so this is where a misconfigured pair surfaces afterwards.
@@ -181,8 +181,8 @@ async def _check_agent(settings: Settings) -> Check:
 def _check_runs(settings: Settings) -> Check:
     """The resolved run runtime, not a probe. It is this process's own config,
     not a remote spawner to ask, so `disabled` and `microvm` always report
-    healthy since a lying config fails the real sandboxed run tests instead.
-    A server-mode `unsafe-process` mirrors the agent check's `unsandboxed`
+    healthy since a lying config fails the real confined run tests instead.
+    A server-mode `unsafe-process` mirrors the agent check's `unconfined`
     convention (an honestly reported unsafe runtime, not a failure); local
     mode always resolves to `unsafe-process` too but stays plain healthy,
     since single-user local mode has no other runtime to choose. `detail`
@@ -191,7 +191,7 @@ def _check_runs(settings: Settings) -> Check:
     """
     runtime = settings.resolved_run_runtime
     if not settings.is_local and runtime == "unsafe-process":
-        return _unsandboxed(runtime)
+        return _unconfined(runtime)
     return _healthy(runtime)
 
 
@@ -203,7 +203,7 @@ async def check_health(
     """The report `/health` publishes, one status per dependency plus an overall status.
 
     `unhealthy` when the database is down, `degraded` when only some other
-    check failed, `healthy` otherwise. `unsandboxed` is informational (an
+    check failed, `healthy` otherwise. `unconfined` is informational (an
     honestly reported unsafe runtime, not a failure) and never degrades the
     aggregate. `checks` never disagrees with `status` about whether the app
     can serve requests.
