@@ -828,6 +828,24 @@ describe("ChatPane composer", () => {
     await waitFor(() => expect(box).toHaveFocus())
   })
 
+  it("leaves focus alone when the user moved it during a send", async () => {
+    setup({ messages: [] })
+    const box = await screen.findByPlaceholderText(/ask/i)
+
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    holdBack(MESSAGES_PATH, 150, "POST")
+    await userEvent.type(box, "First question{enter}")
+    await waitFor(() => expect(box).toBeDisabled())
+
+    const elsewhere = screen.getByRole("button", { name: "Attach" })
+    elsewhere.focus()
+
+    await waitFor(() => expect(box).toHaveValue(""))
+    await waitFor(() => expect(box).toBeEnabled())
+    expect(elsewhere).toHaveFocus()
+  })
+
   it("leaves a draft alone when a failed turn is retried", async () => {
     setup({ messages: failed })
     const box = await screen.findByPlaceholderText(/ask/i)
