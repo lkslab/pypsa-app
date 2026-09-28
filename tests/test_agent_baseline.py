@@ -110,6 +110,7 @@ def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     db.refresh(project)
     root = project_dir(project)
     (root / ".git").mkdir(parents=True)
+    (root / ".git" / "HEAD").touch()
     _materialize_config_default(root)
     return db, project
 

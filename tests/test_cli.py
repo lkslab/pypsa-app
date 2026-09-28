@@ -192,6 +192,7 @@ def test_version_exits_without_serving(cli):
 def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
     workdir = tmp_path / "study"
     (workdir / ".git").mkdir(parents=True)
+    (workdir / ".git" / "HEAD").touch()
     calls = cli(workdir, "--no-browser")
 
     assert calls.migrations.called
@@ -203,6 +204,7 @@ def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
 def test_relative_directory_target_is_registered_absolute(cli, tmp_path: Path):
     workdir = tmp_path / "study"
     (workdir / ".git").mkdir(parents=True)
+    (workdir / ".git" / "HEAD").touch()
     with CliRunner().isolated_filesystem(temp_dir=tmp_path) as cwd:
         calls = cli(Path(os.path.relpath(workdir, cwd)), "--no-browser")
     registered = calls.project.call_args.args[1]
@@ -254,6 +256,7 @@ def test_target_in_server_mode_is_a_usage_error(cli, tmp_path: Path):
     os.environ["MODE"] = "server"
     workdir = tmp_path / "study"
     (workdir / ".git").mkdir(parents=True)
+    (workdir / ".git" / "HEAD").touch()
     calls = cli(workdir, exit_code=2)
     assert not calls.project.called
     assert not calls.migrations.called

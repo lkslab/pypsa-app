@@ -76,6 +76,7 @@ def registered_env(app_factory, tmp_path: Path):
     app_factory()
     owned = tmp_path / "my-workflow"
     (owned / ".git").mkdir(parents=True)
+    (owned / ".git" / "HEAD").touch()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
         project = Project(
@@ -92,6 +93,7 @@ def materialize(project: Project) -> Path:
     """What a clone leaves behind, as far as the store cares: a .git marker."""
     root = project_dir(project)
     (root / ".git").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "HEAD").touch()
     return root
 
 
@@ -268,6 +270,7 @@ def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
     tmp_path: Path,
 ) -> None:
     (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").touch()
 
     exclude_app_dir(tmp_path)
 
@@ -278,6 +281,7 @@ def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
 
 def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").touch()
 
     exclude_app_dir(tmp_path)
     exclude_app_dir(tmp_path)

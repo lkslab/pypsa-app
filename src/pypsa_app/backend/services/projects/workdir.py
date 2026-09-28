@@ -92,20 +92,38 @@ def snakemake_cache_dir() -> Path:
     return settings.projects_path / SNAKEMAKE_CACHE_DIR
 
 
+def is_checkout(path: Path) -> bool:
+    """True when `path` holds a git checkout.
+
+    Keyed on `.git/HEAD`, not `.git`, since a microVM tool call before the
+    first clone leaves an empty `.git` behind as its read-only mountpoint
+    (`agent.vm.tool_volumes`).
+    """
+    return (path / ".git" / "HEAD").is_file()
+
+
 def has_workflow(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
-    return (project_dir(project) / ".git").exists()
+    return is_checkout(project_dir(project))
+
+
+def _is_empty_dir(path: Path) -> bool:
+    return path.is_dir() and not any(path.iterdir())
 
 
 def dir_holds_only_app_dir(path: Path) -> bool:
     """True when `path` is absent or holds nothing but the app-owned dir.
 
     A provisioned project's `.pypsa-app/` container exists before its first
-    clone, so this counts as empty for cloning purposes.
+    clone, and an empty `.git` is a VM mountpoint (`is_checkout`) that `git
+    init` fills in place, so both count as empty for cloning purposes.
     """
     if not path.is_dir():
         return True
-    return all(child.name == APP_DIR for child in path.iterdir())
+    return all(
+        child.name == APP_DIR or (child.name == ".git" and _is_empty_dir(child))
+        for child in path.iterdir()
+    )
 
 
 # The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a

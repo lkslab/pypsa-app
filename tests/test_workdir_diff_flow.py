@@ -136,6 +136,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
         project.workflow_url = WORKFLOW
         db_session.commit()
     (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
+    (provisioned_dir(project_id) / ".git" / "HEAD").touch()
 
     res = client.post(
         "/runs/",

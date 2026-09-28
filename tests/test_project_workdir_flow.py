@@ -98,6 +98,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
         project.workflow_url = workflow_url
         session.commit()
     (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
+    (provisioned_dir(project_id) / ".git" / "HEAD").touch()
 
 
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:

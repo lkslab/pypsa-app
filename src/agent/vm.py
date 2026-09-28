@@ -135,7 +135,9 @@ def tool_volumes(
     then execute when it runs git in this checkout (`services/projects/git.py`,
     same uid, so git's ownership check would not trip). A workdir with no
     checkout yet gets an empty read-only shadow instead, so the guest cannot
-    pre-plant a `.git` for the later clone to inherit. `readonly_paths`
+    pre-plant a `.git` for the later clone to inherit. The guest creates the
+    empty `<cwd>/.git` mountpoint on the host through the workdir share, which
+    the app's checkout check (`is_checkout`) ignores. `readonly_paths`
     (the project's network records) are each bound read-only at their own
     host path, guest path == host path; a path nested under the `.pypsa-app`
     shadow (a promoted network) still surfaces, since the run transport

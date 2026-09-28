@@ -78,7 +78,7 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
                 raise ValueError(msg)
             dest = project_workdir.project_dir(project)
 
-        if (dest / ".git").is_dir():
+        if project_workdir.is_checkout(dest):
             sha = workdir_git.head_sha_at(dest)
             if sha is not None:
                 with new_session() as db:

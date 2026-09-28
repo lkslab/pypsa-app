@@ -54,6 +54,7 @@ def add_pinned_project(db: Session, workflow_url: str) -> Project:
     db.add(project)
     db.commit()
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / ".git" / "HEAD").touch()
     return project
 
 

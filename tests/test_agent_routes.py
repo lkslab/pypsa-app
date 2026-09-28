@@ -1937,6 +1937,7 @@ def _mark_workflow_cloned(project: Project) -> None:
     Only the presence check needs satisfying here, not a real git repository.
     """
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / ".git" / "HEAD").touch()
 
 
 def _mock_client(
@@ -2149,6 +2150,7 @@ def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = tmp_path / "study"
     (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "HEAD").touch()
     project.path = str(repo)
     db.commit()
     _add_backend(agent_client.app, db, "remote")

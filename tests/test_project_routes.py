@@ -801,6 +801,7 @@ def test_upload_over_the_limit_is_a_413(
     owner = admin_user(db)
     project = add_project(db, owner)
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / ".git" / "HEAD").touch()
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
 
     res = TestClient(app).post(

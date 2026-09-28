@@ -34,6 +34,7 @@ def test_excludes_dot_segment_directories(tmp_path: Path) -> None:
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "config.yaml").write_text("a: 1\n")
     (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").touch()
     (tmp_path / ".git" / "config.yaml").write_text("a: 1\n")
     (tmp_path / "config" / ".snakemake").mkdir()
     (tmp_path / "config" / ".snakemake" / "hidden.yaml").write_text("a: 1\n")

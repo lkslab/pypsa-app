@@ -73,6 +73,7 @@ iterations:
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / ".git" / "HEAD").touch()
 
 
 @pytest.fixture

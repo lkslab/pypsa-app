@@ -252,6 +252,7 @@ def _project(db: Session) -> Project:
 
 def _make_clone_dir(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / ".git" / "HEAD").touch()
 
 
 def _backend(db: Session) -> ComputeBackendRow:
