@@ -130,6 +130,14 @@ describe("ReportTab", () => {
     expect(screen.getByText("Some text.")).toBeInTheDocument()
   })
 
+  it("renders no section bar, the report's one section fills the pane", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+  })
+
   it("types an edit, then saves the serialized markdown with the token", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route("/api/v1/reports/r1", report())

@@ -182,8 +182,8 @@ npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-types
 **Import rules:** cross-feature imports, and `components/shell/` importing from a feature, go
 through the feature's barrel (`@/features/<domain>`); imports within the same feature are
 relative, not through the barrel; dynamic `import()` — the shell's lazy dialogs, `App.tsx`'s lazy
-routes, `editor-content.ts`'s lazy tab panels, `WorkspaceShell`/`NetworkLens`'s lazy sub-views —
-always keeps deep paths so code splitting stays intact.
+routes, `editor-content.ts`'s lazy tab panels, `WorkspaceShell`/`features/networks/sections.tsx`'s
+lazy sub-views — always keeps deep paths so code splitting stays intact.
 
 **Dialog host:** `components/shell/AppDialogs.tsx` + `stores/dialogs.ts` is the one dialog seam.
 A `DialogRequest` (a discriminated union tagged by `kind`, carrying whatever the dialog needs — an
