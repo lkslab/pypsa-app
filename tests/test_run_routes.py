@@ -47,7 +47,7 @@ from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
 from runner.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.git import git
+from tests.helpers.git import git, mark_checkout
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -430,7 +430,7 @@ def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
     project = Project(name="p", workflow_url=workflow_url)
     db.add(project)
     db.commit()
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
     return project
 
 

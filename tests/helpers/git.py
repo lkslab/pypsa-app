@@ -19,3 +19,9 @@ def git(*args: str, cwd: Path) -> str:
         text=True,
     )
     return result.stdout.strip()
+
+
+def mark_checkout(path: Path) -> None:
+    """Leave what a clone leaves, as far as `is_checkout` cares: `.git/HEAD`."""
+    (path / ".git").mkdir(parents=True, exist_ok=True)
+    (path / ".git" / "HEAD").touch()
