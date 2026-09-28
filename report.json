@@ -1,0 +1,70 @@
+[
+ {
+  "route": "/admin/feedback",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/feedback",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_feedback-1280-light.png"
+ },
+ {
+  "route": "/admin/feedback",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/feedback",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "admin_feedback-1280-dark.png"
+ },
+ {
+  "route": "/admin/feedback",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/feedback",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "div.group/tabs-list.inline-flex",
+    "button#base-ui-_r_1g_.relative.inline-flex",
+    "button#base-ui-_r_1h_.relative.inline-flex",
+    "button#base-ui-_r_1i_.relative.inline-flex",
+    "table.w-full.caption-bottom"
+   ],
+   "count": 48
+  },
+  "file": "admin_feedback-375-light.png"
+ },
+ {
+  "route": "/admin/feedback",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/admin/feedback",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "div.group/tabs-list.inline-flex",
+    "button#base-ui-_r_1g_.relative.inline-flex",
+    "button#base-ui-_r_1h_.relative.inline-flex",
+    "button#base-ui-_r_1i_.relative.inline-flex",
+    "table.w-full.caption-bottom"
+   ],
+   "count": 48
+  },
+  "file": "admin_feedback-375-dark.png"
+ }
+]
