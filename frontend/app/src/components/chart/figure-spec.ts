@@ -231,13 +231,6 @@ function itemName(p: TooltipParams): string {
   return ""
 }
 
-/**
- * Renders a tooltip the way ECharts' default does (a header, one marker
- * line per series), but with display names for every id and the value
- * axis unit beside the number, so ids never reach the reader. A template the
- * figure carried ("{b}: {c} TWh ({d}%)") is honoured with the same
- * substitutions, since it names the unit the client cannot know.
- */
 /** Category axis entries of the form `{value, note: [ids]}`: the ids related to a category. */
 function categoryNotes(axes: AxisEntry[]): Map<string, string[]> {
   const notes = new Map<string, string[]>()
@@ -272,6 +265,15 @@ function itemDetail(p: TooltipParams): string {
   return data && typeof data === "object" && typeof data.detail === "string" ? data.detail : ""
 }
 
+/**
+ * Renders a tooltip the way ECharts' default does (a header, one marker
+ * line per series), but with display names for every id and the value
+ * axis unit beside the number, so ids never reach the reader. Under an axis
+ * trigger a line names its series alone: the item name is the axis value the
+ * header already shows (a timestamp, a category). A template the figure
+ * carried ("{b}: {c} TWh ({d}%)") is honoured with the same substitutions,
+ * since it names the unit the client cannot know.
+ */
 function tooltipFormatter(
   template: string | undefined,
   unitFor: (p: TooltipParams) => string,
@@ -297,7 +299,7 @@ function tooltipFormatter(
     const detail = itemDetail(p)
     const tail = detail ? `<br/>${muted(detail)}` : ""
     if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
-    const label = series && name && series !== name ? `${series} · ${name}` : series || name
+    const label = !axisTriggered && series && name && series !== name ? `${series} · ${name}` : series || name
     return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}${tail}`
   }
   return (params: TooltipParams | TooltipParams[]) => {

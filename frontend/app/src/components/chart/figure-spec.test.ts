@@ -341,6 +341,38 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(single).toContain("120.5 / 0")
   })
 
+  it("names only the series on an axis-triggered line, since the header carries the axis value", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "time" },
+        yAxis: { type: "value", name: "EUR/MWh" },
+        tooltip: { trigger: "axis" },
+        series: [
+          { type: "line", name: "upper", datasetId: "d", encode: { x: "t", y: "upper" } },
+          { type: "line", name: "lower", datasetId: "d", encode: { x: "t", y: "lower" } },
+        ],
+      },
+      datasets: { d: { columns: ["t", "upper", "lower"], rows: [["2025-04-21T21:00:00", -0.02, -0.01]] } },
+    })
+    const out = bindFigure(input, plain).option as { tooltip: { formatter: (p: unknown) => string } }
+    const point = (seriesIndex: number, seriesName: string, dim: number) => ({
+      seriesIndex,
+      seriesName,
+      seriesType: "line",
+      value: ["2025-04-21T21:00:00", -0.02, -0.01],
+      encode: { x: [0], y: [dim] },
+      axisValueLabel: "2025-04-21 21:00:00",
+      axisType: "xAxis.time",
+      marker: "",
+    })
+    const lines = out.tooltip.formatter([point(0, "upper", 1), point(1, "lower", 2)]).split("<br/>")
+    expect(lines[0]).toBe("2025-04-21 21:00:00")
+    expect(lines[1]).toBe("upper <b>-0.02</b> EUR/MWh")
+    expect(lines[2]).toBe("lower <b>-0.01</b> EUR/MWh")
+    // An item-triggered point has no header, so it keeps the item name.
+    expect(out.tooltip.formatter({ ...point(0, "upper", 1), name: "Apr 21" })).toContain("upper · Apr 21")
+  })
+
   it("honours a template tooltip with display names substituted", () => {
     const input = spec({
       option: { tooltip: { trigger: "item", formatter: "{b}: {c} TWh ({d}%)" }, series: [] },
