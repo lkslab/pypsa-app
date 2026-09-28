@@ -468,9 +468,10 @@ async def reconcile_runs() -> list[PendingCallback]:
     compute backend whether the job is still there. A live job's stored lease
     is renewed first, so the adoption flow it dispatches gets a full lease
     window to resume monitoring in — a renewal returning False (the lease
-    already lapsed) or raising is only logged at WARNING, since
-    ``dispatch_adoption``'s own fallback acquires a fresh lease when the
-    stored one is gone. The adoption flow is then dispatched and the row's
+    already lapsed) or raising is only logged at WARNING, since the adoption
+    flow's own fallback (``_acquire_or_take_over`` in ``tasks/run_flow.py``)
+    acquires a fresh lease when the stored one is gone. The adoption flow is
+    then dispatched and the row's
     heartbeat bumped (so the stale rule stays quiet for a full window; if the
     adoption flow itself dies, the heartbeat goes stale again and the next
     pass retries — self-healing, no in-process dedupe state). A dead job is

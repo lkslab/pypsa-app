@@ -651,6 +651,16 @@ class _CancelState:
     # finished) inside `_held_slots`'s span, so `_supervise`'s own fallback
     # never doubles it.
     cancelled_within_lease: bool = False
+    # True once `_monitor_within_lease` has actually started — set
+    # unconditionally as its first statement, fresh run and adoption alike.
+    # A failure for adoption that never reaches this point (acquiring or
+    # taking over the lease, persisting its id, entering `hold_lease`) means
+    # this flow never re-confirmed the job's liveness itself, so `_supervise`
+    # gates its cancel-and-finalize fallback on this flag for adoption: crash
+    # bare instead, leaving the row for the next reconcile pass to re-probe
+    # and re-dispatch. Unused for a fresh run, whose own pre-launch failures
+    # already have nothing live to cancel and do need the terminal write.
+    monitor_started: bool = False
 
 
 def _monitor_within_lease(
@@ -668,6 +678,7 @@ def _monitor_within_lease(
     second run blocked on this project's lease never wakes to find the
     backend still reporting this job live.
     """
+    state.monitor_started = True
     try:
         if adoption:
             job_status = monitor(
@@ -724,7 +735,10 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     `finalize`'s own guard is what actually protects that row.
 
     Raises `WorkflowFailedError` when the run ends FAILED or CRASHED, so the
-    flow run's state and the row's status tell the same story.
+    flow run's state and the row's status tell the same story. The one
+    exception: an adoption failure before `_monitor_within_lease` ever starts
+    propagates its own original exception untouched, with no terminal write
+    and no cancel — see the `finally` block below.
     """
     status = RunStatus.CANCELLED
     exit_code: int | None = None
@@ -781,21 +795,30 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
         )
         raise
     finally:
-        # The fallback for every case `_monitor_within_lease` never ran (or
-        # finished) a cancel for: `_held_slots` failed to acquire (or take
-        # over) the lease, so that span — and any cancel attempt inside it —
-        # never happened at all; a normal exit, a `JobNotFoundError`, or a
-        # `_BackendUnreachableError` each already ruled the job not-running
-        # from inside that span, needing no cancel there; or a cancellation
-        # that lands after `_monitor_within_lease` returned but before
-        # `_held_slots` fully unwound.
-        if (
-            not state.already_cancelled_by_launch
-            and not state.cancelled_within_lease
-            and (state.may_still_be_running or status is RunStatus.CANCELLED)
-        ):
-            _best_effort_cancel(spec, backend)
-        finalize(spec, backend, status, exit_code, reason)
+        # An adoption failure that never reached `_monitor_within_lease` (a
+        # dead `renew_lease`, the fallback's `ensure_run_limits_sync` or
+        # `acquire_run_slots`, `_write_lease_id`, `hold_lease` entry — all of
+        # them inside `_held_slots`'s own `__enter__`) skips this whole
+        # fallback: this flow never re-confirmed the job's liveness, so it
+        # must not cancel a job the reconciler's probe just proved alive, nor
+        # force the row terminal. The exception above propagates bare, the
+        # row keeps its prior status, and its now-stale heartbeat is what
+        # brings the next reconcile pass back to re-probe and re-dispatch
+        # adoption — the self-healing contract intact.
+        if not (adoption and not state.monitor_started):
+            # The fallback for every case `_monitor_within_lease` never ran
+            # (or finished) a cancel for: a normal exit, a `JobNotFoundError`,
+            # or a `_BackendUnreachableError` each already ruled the job
+            # not-running from inside that span, needing no cancel there; or
+            # a cancellation that lands after `_monitor_within_lease`
+            # returned but before `_held_slots` fully unwound.
+            if (
+                not state.already_cancelled_by_launch
+                and not state.cancelled_within_lease
+                and (state.may_still_be_running or status is RunStatus.CANCELLED)
+            ):
+                _best_effort_cancel(spec, backend)
+            finalize(spec, backend, status, exit_code, reason)
 
     if status in (RunStatus.FAILED, RunStatus.CRASHED):
         msg = f"run {spec.run_id} ended {status.value}"

@@ -953,6 +953,43 @@ def test_adoption_fires_the_callback_exactly_once(
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
 
 
+def test_adoption_pre_monitor_failure_crashes_without_cancel_or_terminal_write(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure before `_monitor_within_lease` ever starts — here
+    `renew_lease` itself raising — must not best-effort-cancel a job the
+    reconciler's probe just proved alive, and must not force the row
+    terminal: the flow run crashes bare, the row is left exactly as it was,
+    and its now-stale heartbeat is what brings the next reconcile pass back
+    to re-probe and re-dispatch adoption."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    run.concurrency_lease_id = uuid.uuid4()
+    db.commit()
+
+    def _boom(_lease_id: uuid.UUID) -> bool:
+        msg = "renew blew up"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "renew_lease", _boom)
+
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(RuntimeError, match="renew blew up"):
+        _adopt(run)
+
+    assert fake.cancelled == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.RUNNING
+    assert row.completed_at is None
+
+
 # --- transient tail errors mid-monitor -----------------------------------
 
 
