@@ -1130,6 +1130,47 @@ def test_held_slots_clears_lease_id_before_releasing_the_lease(
     assert observed == [None]
 
 
+def test_best_effort_cancel_runs_before_the_lease_is_released(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run blocked on this project's lease must never wake to find
+    the backend still reporting the cancelled job as live: the best-effort
+    cancel (which blocks until the backend confirms the job terminal) has to
+    complete before `_held_slots` releases the lease, never after."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = _CancellingFake(cancel_after=1)
+    install_fake_backend(monkeypatch, fake)
+
+    call_order: list[str] = []
+    real_release = limits_module.release_lease
+
+    def _spy_release(lease_id: uuid.UUID) -> None:
+        call_order.append("release_lease")
+        real_release(lease_id)
+
+    monkeypatch.setattr(limits_module, "release_lease", _spy_release)
+
+    real_cancel = fake.cancel
+
+    def _spy_cancel(job_id: str, workdir: str) -> JobStatusResponse:
+        call_order.append("cancel")
+        return real_cancel(job_id, workdir)
+
+    monkeypatch.setattr(fake, "cancel", _spy_cancel)
+
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(TerminationSignal):
+            _execute(run)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert call_order == ["cancel", "release_lease"]
+
+
 def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
