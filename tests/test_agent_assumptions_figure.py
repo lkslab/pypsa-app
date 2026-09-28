@@ -223,18 +223,30 @@ def test_build_figure_validates_with_one_series_per_horizon_and_panel() -> None:
     # Four panels the data provides (investment per kW and per kWh, efficiency,
     # fuel), each over the technologies that have the quantity, one series
     # per horizon: bars on the cost panels, points on the efficiency one.
-    assert [(t["text"], t["subtext"]) for t in figure["option"]["title"]] == [
-        ("Investment", "EUR/kW"),
-        ("Storage", "EUR/kWh"),
-        ("Efficiency", "per unit · round trip for storage"),
-        ("Fuel cost", "EUR/MWh th"),
+    # Each panel is titled, its unit is its value axis' name (the hover's
+    # unit), and grid and title carry the `panel` id the client keeps.
+    option = figure["option"]
+    assert [(t["text"], t["subtext"]) for t in option["title"]] == [
+        ("Investment", ""),
+        ("Storage energy", ""),
+        ("Efficiency", ""),
+        ("Fuel cost", ""),
     ]
+    assert [y["name"] for y in option["yAxis"]] == [
+        "EUR/kW",
+        "EUR/kWh",
+        "per unit",
+        "EUR/MWh th",
+    ]
+    ids = [f"panel-{i}" for i in range(4)]
+    assert [t["id"] for t in option["title"]] == [g["id"] for g in option["grid"]]
+    assert [t["id"] for t in option["title"]] == ids
     # The battery's power capacity (its inverter) joins the per-kW panel and
-    # its round trip the efficiency one.
-    assert [x["data"] for x in figure["option"]["xAxis"]] == [
-        ["onwind", "CCGT", "battery storage"],
+    # its round trip the efficiency one, each tick saying what it reads in.
+    assert [x["data"] for x in option["xAxis"]] == [
+        ["onwind", "CCGT", {"value": "battery storage", "unit": "EUR/kW power"}],
         ["battery storage"],
-        ["CCGT", "battery storage"],
+        ["CCGT", {"value": "battery storage", "unit": "round trip"}],
         # The fuel panel is keyed by the fuel, naming what burns it.
         [{"value": "gas", "note": ["CCGT"]}],
     ]
@@ -271,7 +283,7 @@ def test_build_figure_validates_with_one_series_per_horizon_and_panel() -> None:
         s for s in figure["option"]["series"] if s["name"] == "battery storage"
     )
     assert round_trip["data"][0]["value"] == ["battery storage", 0.92]
-    assert round_trip["label"]["formatter"] == "{@[1]}\n{t|round trip}"
+    assert round_trip["label"]["formatter"] == "{@[1]}"
     assert rows["CCGT"]["fuel_eur_per_mwh_th"] == pytest.approx(28.4)
     # onwind has no efficiency or fuel row: fill values draw nothing.
     assert rows["onwind"]["efficiency"] is None
@@ -316,12 +328,14 @@ def test_capacity_factors_draw_a_range_with_the_mean_beside_efficiencies() -> No
 
     validate_figure(json.dumps(figure).encode(), max_bytes=1 << 20)
     titles = {t["text"]: t["subtext"] for t in figure["option"]["title"]}
-    assert titles["Efficiency"].startswith("per unit · ")
-    assert "capacity factor" in titles["Efficiency"]
+    assert titles["Efficiency"] == "range: lowest to highest region, dash at the mean"
     efficiency = figure["option"]["xAxis"][
         [t["text"] for t in figure["option"]["title"]].index("Efficiency")
     ]
-    assert efficiency["data"] == ["onwind", "CCGT"]
+    assert efficiency["data"] == [
+        {"value": "onwind", "unit": "capacity factor"},
+        "CCGT",
+    ]
     by_kind = {(s["type"], s["name"]): s for s in figure["option"]["series"]}
     span = by_kind[("line", "onwind")]
     assert [(d["name"], d["value"]) for d in span["data"]] == [
@@ -330,7 +344,7 @@ def test_capacity_factors_draw_a_range_with_the_mean_beside_efficiencies() -> No
     ]
     mean = by_kind[("scatter", "onwind")]
     assert mean["data"][0]["value"] == ["onwind", 0.27]
-    assert mean["data"][0]["label"]["formatter"] == "capacity factor"
+    assert "label" not in mean["data"][0]
     points = by_kind[("scatter", "2030")]
     assert points["data"] == [{"name": "CCGT", "value": ["CCGT", 0.58]}]
     assert figure["datasets"]["capacity_factors"]["rows"] == [

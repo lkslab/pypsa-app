@@ -239,6 +239,41 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(html).toContain(">IEA WEO</span>")
   })
 
+  it("shows a tick's own unit under its label and in the hover, per axis", () => {
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        grid: [{}, {}],
+        xAxis: [
+          { type: "category", gridIndex: 0, data: [{ value: "battery storage", unit: "EUR/kW power" }, "solar"] },
+          { type: "category", gridIndex: 1, data: [{ value: "battery storage", unit: "round trip" }, "nuclear"] },
+        ],
+        yAxis: [
+          { type: "value", gridIndex: 0, name: "EUR/kW" },
+          { type: "value", gridIndex: 1, name: "per unit" },
+        ],
+        tooltip: { trigger: "axis" },
+        series: [
+          { type: "bar", name: "2030", xAxisIndex: 0, yAxisIndex: 0, data: [214, 683] },
+          { type: "scatter", name: "battery storage", xAxisIndex: 1, yAxisIndex: 1, data: [{ name: "round_trip", value: ["battery storage", 0.92] }] },
+        ],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, plain).option as {
+      xAxis: { axisLabel: { formatter: (v: unknown) => string } }[]
+      tooltip: { formatter: (p: unknown) => string }
+    }
+    expect(out.xAxis[0].axisLabel.formatter("battery storage")).toBe("battery storage\n[EUR/kW power]")
+    expect(out.xAxis[0].axisLabel.formatter("solar")).toBe("solar")
+    expect(out.xAxis[1].axisLabel.formatter("battery storage")).toBe("battery storage\n[round trip]")
+    const hover = (seriesIndex: number, axisValueLabel: string, value: unknown) =>
+      out.tooltip.formatter([{ axisType: "xAxis.category", axisValueLabel, seriesIndex, seriesName: "2030", seriesType: "bar", value, marker: "" }])
+    expect(hover(0, "battery storage", 214)).toContain("<b>214</b> EUR/kW power")
+    expect(hover(0, "solar", 683)).toContain("<b>683</b> EUR/kW")
+    expect(hover(1, "battery storage", ["battery storage", 0.92])).toContain("<b>0.92</b> round trip")
+  })
+
   it("installs name formatters on the legend, category axes and labels without renaming anything", () => {
     const input = spec({
       option: {

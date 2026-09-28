@@ -301,7 +301,7 @@ def test_assumptions_variants_come_from_the_real_builder() -> None:
     # factors of the renewables as ranges.
     assert [t["text"] for t in three["option"]["title"]] == [
         "Investment",
-        "Storage",
+        "Storage energy",
         "Fuel cost",
         "Efficiency",
     ]
@@ -330,7 +330,7 @@ def test_assumptions_variants_come_from_the_real_builder() -> None:
     # row; the efficiency panel stays for the renewables' capacity factors.
     assert [t["text"] for t in sparse["option"]["title"]] == [
         "Investment",
-        "Storage",
+        "Storage energy",
         "Efficiency",
     ]
 
@@ -350,7 +350,17 @@ def test_assumptions_variants_come_from_the_real_builder() -> None:
         if s["type"] == "scatter" and s["data"] and s["data"][0]["name"] == "cop"
     ]
     assert len(cops) == 3
-    assert cops[0]["label"]["formatter"] == "{@[1]}\n{t|COP}"
+    # The COP is named on its tick, not beside the point.
+    assert cops[0]["label"]["formatter"] == "{@[1]}"
+    cop_tech = cops[0]["data"][0]["value"][0]
+    ticks = [
+        e
+        for x in heating["option"]["xAxis"]
+        if x["type"] == "category"
+        for e in x["data"]
+        if isinstance(e, dict) and e["value"] == cop_tech
+    ]
+    assert ticks == [{"value": cop_tech, "unit": "COP"}]
 
     fuels = row["variants"][4]["spec"]
     hollow = [s for s in fuels["option"]["series"] if s.get("symbol") == "emptyCircle"]

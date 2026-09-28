@@ -252,6 +252,20 @@ function categoryNotes(axes: AxisEntry[]): Map<string, string[]> {
   return notes
 }
 
+/** Category axis entries of the form `{value, unit}`: a tick whose quantity or unit differs
+ *  from its value axis (a heat pump's COP on an efficiency axis). Per axis, since one id can
+ *  sit on several subplots and mean a different quantity on each. */
+function categoryUnits(axis: AxisEntry): Map<string, string> {
+  const units = new Map<string, string>()
+  if (axis.type !== "category" || !Array.isArray(axis.data)) return units
+  for (const entry of axis.data as unknown[]) {
+    if (!entry || typeof entry !== "object") continue
+    const { value, unit } = entry as { value?: unknown; unit?: unknown }
+    if (typeof value === "string" && typeof unit === "string" && unit) units.set(value, unit)
+  }
+  return units
+}
+
 /** A data item's `detail`: free text the hover shows under the value (a source, say). */
 function itemDetail(p: TooltipParams): string {
   const data = p.data as { detail?: unknown } | null | undefined
@@ -410,6 +424,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
 
   const axes = [...asList<AxisEntry>(option.xAxis), ...asList<AxisEntry>(option.yAxis)]
   const notes = categoryNotes(axes)
+  const unitsOf = new Map(axes.map((axis) => [axis, categoryUnits(axis)]))
   const noteFor = (value: string) => {
     const ids = notes.get(value)
     return ids?.length ? ids.map(nameFor).join(", ") : ""
@@ -421,12 +436,14 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       const fontSize = typeof label?.fontSize === "number" ? label.fontSize : 12
       // Plain text on purpose: a rich-text label would switch off ECharts'
       // width-based word wrapping for the whole label.
+      const units = unitsOf.get(axis) ?? new Map<string, string>()
       axis.axisLabel = {
         ...axis.axisLabel,
         formatter: (value: unknown) => {
           const name = breakAtHyphens(nameFor(String(value)), width, fontSize)
           const note = noteFor(String(value))
-          return note ? `${name}\n(${note})` : name
+          const unit = units.get(String(value))
+          return [name, note && `(${note})`, unit && `[${unit}]`].filter(Boolean).join("\n")
         },
       }
     }
@@ -442,6 +459,14 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const isValue = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")
   const valueAxisNames = [...yAxes, ...xAxes].filter(isValue).map((a) => a.name ?? "")
   const axisIndex = (v: unknown) => (typeof v === "number" ? v : 0)
+  // A tick's own unit wins over its value axis name: the category is the
+  // axis-triggered header, or the point's own category value.
+  const tickUnit = (p: TooltipParams, category: AxisEntry | undefined) => {
+    const units = category && unitsOf.get(category)
+    if (!units?.size) return undefined
+    const raw = p.axisValueLabel ?? (Array.isArray(p.value) ? p.value[0] : p.name)
+    return units.get(String(raw ?? ""))
+  }
   const unitFor = (p: TooltipParams) => {
     if (p.seriesType === "pie" || p.seriesType === "sankey") return ""
     const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
@@ -449,6 +474,8 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       const y = yAxes[axisIndex(entry.yAxisIndex)]
       const x = xAxes[axisIndex(entry.xAxisIndex)]
       const own = isValue(y) ? y : isValue(x) ? x : undefined
+      const tick = tickUnit(p, own === y ? x : y)
+      if (tick) return tick
       if (own) return own.name ?? ""
     }
     return valueAxisNames.find(Boolean) ?? ""

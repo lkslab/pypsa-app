@@ -92,6 +92,44 @@ describe("layoutOption", () => {
     expect(bound).not.toHaveProperty("title")
   })
 
+  it("contains a template's panel grid in its own rect", () => {
+    const bound = layoutOption({
+      grid: [
+        { id: "panel-0", left: "2%", width: "40%", top: 60, containLabel: true },
+        { left: "55%", top: 20, containLabel: true },
+      ],
+      series: [],
+    })
+    expect((bound.grid as Record<string, unknown>[])[0]).toEqual({
+      id: "panel-0",
+      left: "2%",
+      width: "40%",
+      top: 60,
+      outerBoundsMode: "same",
+      outerBoundsContain: "all",
+    })
+    expect((bound.grid as Record<string, unknown>[])[1]).toHaveProperty("outerBounds")
+  })
+
+  it("keeps a lone panel grid's own rect", () => {
+    const bound = layoutOption({ grid: { id: "panel-0", left: "2%", top: 68 }, series: [] })
+    expect(bound.grid).toEqual([
+      { id: "panel-0", left: "2%", top: 68, outerBoundsMode: "same", outerBoundsContain: "all" },
+    ])
+  })
+
+  it("keeps a template's panel titles and drops the rest", () => {
+    const bound = layoutOption({
+      title: [
+        { id: "panel-capex", text: "Investment", subtext: "EUR/kW" },
+        { text: "figure header" },
+        { id: "other", text: "x" },
+      ],
+      series: [],
+    })
+    expect(bound.title).toEqual([{ id: "panel-capex", text: "Investment", subtext: "EUR/kW" }])
+  })
+
   it("does not mutate the input option", () => {
     const input: EChartsOption = {
       title: { text: "x" },

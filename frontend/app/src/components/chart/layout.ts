@@ -9,6 +9,14 @@
  * `node_modules/echarts/lib/coord/cartesian/Grid.js`,
  * `prepareOuterBounds`/`layOutGridByOuterBounds`) shrinks it further inward
  * so axis names and labels never draw past the reserved edges.
+ *
+ * The frame owns a chart's title, so any `title` an option carries is
+ * dropped, with one exception: an entry whose `id` starts with `panel` is a
+ * subplot label an app-drawn template placed beside the grid it sized for
+ * it (the assumptions chart's "Investment", a treemap's cost panel), part
+ * of the chart body rather than a second header, and is kept. A `panel*`
+ * grid, even a lone one, likewise keeps the rect its template sized and
+ * contains its labels there.
  */
 import type { EChartsOption } from "./EChart"
 
@@ -90,11 +98,21 @@ function bandGrid(band: Band): Obj {
   }
 }
 
+function isPanel(entry: unknown): boolean {
+  if (!entry || typeof entry !== "object") return false
+  const id = (entry as Obj).id
+  return typeof id === "string" && id.startsWith("panel")
+}
+
 /** The multi-grid case (agent subplots): each grid keeps its own rect, only
  *  `containLabel` is dropped and the shared band becomes its `outerBounds`,
- *  so no subplot's axis labels overflow into the reserved chrome. */
+ *  so no subplot's axis labels overflow into the reserved chrome. A template's
+ *  panel grid (`panel*` id) sized its rect to hold its labels, axis name and
+ *  title row itself, so it contains them in that rect instead: under the band
+ *  a middle panel's labels would spill into its neighbour. */
 function subplotGrid(grid: Obj, band: Band): Obj {
   const { containLabel: _containLabel, ...rest } = grid
+  if (isPanel(grid)) return { ...rest, outerBoundsMode: "same", outerBoundsContain: "all" }
   return {
     ...rest,
     outerBoundsContain: "all",
@@ -104,7 +122,9 @@ function subplotGrid(grid: Obj, band: Band): Obj {
 
 export function layoutOption(option: EChartsOption): EChartsOption {
   const source = option as unknown as Obj
-  const { title: _title, ...rest } = source
+  const { title, ...rest } = source
+  const panelTitles = asList<unknown>(title as unknown).filter(isPanel)
+  if (panelTitles.length) rest.title = panelTitles
 
   const hasLegend = rest.legend !== undefined
   const dataZoomIsArray = Array.isArray(rest.dataZoom)
@@ -124,7 +144,10 @@ export function layoutOption(option: EChartsOption): EChartsOption {
   }
 
   const gridList = asList<Obj>(rest.grid as Obj | Obj[] | undefined)
-  rest.grid = gridList.length <= 1 ? bandGrid(band) : gridList.map((grid) => subplotGrid(grid, band))
+  // A lone template panel keeps its rect too: the band would pull it up
+  // under its own title.
+  const single = gridList.length <= 1 && !gridList.some(isPanel)
+  rest.grid = single ? bandGrid(band) : gridList.map((grid) => subplotGrid(grid, band))
 
   return rest as unknown as EChartsOption
 }

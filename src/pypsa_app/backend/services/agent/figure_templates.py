@@ -1987,9 +1987,11 @@ def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
     titles: list[dict[str, Any]] = []
     series = []
     top = 0
-    for title, panel_items, panel_height in panels:
+    for index, (title, panel_items, panel_height) in enumerate(panels):
         titles.append(
             {
+                # Kept by the client's layout step, unlike an agent's title.
+                "id": f"panel-{index}",
                 "text": f"{title} · {data.scenario}" if data.scenario else title,
                 "left": 0,
                 "top": top,
@@ -2616,14 +2618,14 @@ def time_series(data: TimeSeriesData) -> Drawn:
 
 # ── assumptions ───────────────────────────────────────────────────────────
 
-# The quantities the assumptions chart draws: dataset column, panel title
-# with its unit, the prepared table's value column and the `has_<attr>`
+# The quantities the assumptions chart draws: dataset column, panel title,
+# its value axis unit, the prepared table's value column and the `has_<attr>`
 # column that says whether the raw data provided it (a fill value draws
 # nothing). Investment is split by its unit so per-kW and per-kWh never
 # share an axis; a capex in neither unit (DAC's per tCO2/h) is not charted.
 _ASSUMPTION_PANELS: tuple[tuple[str, str, str, str, str], ...] = (
     ("capex_eur_per_kw", "Investment", "EUR/kW", "investment", "has_investment"),
-    ("capex_eur_per_kwh", "Storage", "EUR/kWh", "investment", "has_investment"),
+    ("capex_eur_per_kwh", "Storage energy", "EUR/kWh", "investment", "has_investment"),
     ("efficiency", "Efficiency", "per unit", "efficiency", "has_efficiency"),
     ("fuel_eur_per_mwh_th", "Fuel cost", "EUR/MWh th", "fuel", "has_fuel"),
 )
@@ -2637,7 +2639,6 @@ _MAX_ROW_SLOTS = 7
 # The card width the templates lay out for; slot widths derive from it.
 _CANVAS_WIDTH = 690
 _WIDE_SLOT = 70
-_TAG_SLOT = 110
 _ROW_TITLE = 52
 _PANEL_GAP = 6.0
 _PANEL_MIN_SHARE = 0.28
@@ -2677,11 +2678,12 @@ def _horizon_legend(horizons: list[str]) -> dict[str, Any]:
 
 
 EfficiencyKind = Literal["efficiency", "cop", "round_trip"]
-_KIND_TAG: dict[str, str] = {"cop": "COP", "round_trip": "round trip"}
-_KIND_NOTE: dict[str, str] = {
-    "cop": "COP for heat pumps",
-    "round_trip": "round trip for storage",
-}
+# What a tick on the efficiency panel reads as when it is not a plain
+# efficiency, shown under the tick and as the hover's unit.
+_KIND_TICK: dict[str, str] = {"cop": "COP", "round_trip": "round trip"}
+_CF_TICK = "capacity factor"
+# A storage's bar on the per-kW panel is its charger and discharger's cost.
+_LINK_TICK = "EUR/kW power"
 
 
 class CapacityFactor(BaseModel):
@@ -2889,6 +2891,8 @@ class _Context:
     capacity_factors: dict[str, CapacityFactor]
     efficiencies: dict[str, Efficiency]
     sectors: dict[str, str]
+    # Storages whose per-kW investment is their charger and discharger's.
+    linked: set[str] = field(default_factory=set)
     fuels: list[str] = field(default_factory=list)
     used_by: dict[str, list[str]] = field(default_factory=dict)
     sources: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -3065,11 +3069,10 @@ def _point_label(*, show: bool, tag: str | None) -> dict[str, Any]:
 
 
 def _range_series(
-    *, x_index: int, y_index: int, tech: str, cf: CapacityFactor, tag: bool
+    *, x_index: int, y_index: int, tech: str, cf: CapacityFactor
 ) -> list[dict[str, Any]]:
     """A capacity factor as a line from the lowest to the highest region
-    with a dash at the mean; the "capacity factor" tag beside the dash only
-    when the slot is wide enough for it."""
+    with a dash at the mean; the tick says it is a capacity factor."""
     low, high, mean = round(cf.low, 2), round(cf.high, 2), round(cf.mean, 2)
     ends = [
         (cf.low_region, low, "bottom"),
@@ -3111,15 +3114,6 @@ def _range_series(
                 {
                     "name": "mean",
                     "value": [tech, mean],
-                    "label": {
-                        **_LABEL_STYLE,
-                        "show": tag,
-                        "position": "right",
-                        "distance": 12,
-                        "fontSize": 9,
-                        "fontStyle": "italic",
-                        "formatter": "capacity factor",
-                    },
                 }
             ],
         },
@@ -3140,7 +3134,7 @@ def _efficiency_series(
             "symbol": "circle",
             "symbolSize": 12,
             "z": 3,
-            "label": _point_label(show=labels, tag=_KIND_TAG.get(eff.kind)),
+            "label": _point_label(show=labels, tag=None),
             "data": [{"name": eff.kind, "value": [tech, round(eff.value, 2)]}],
         }
     ]
@@ -3170,7 +3164,7 @@ def _efficiency_series(
 
 
 def _performance_series(
-    *, x_index: int, y_index: int, panel: _Panel, ctx: _Context, tag: bool
+    *, x_index: int, y_index: int, panel: _Panel, ctx: _Context
 ) -> list[dict[str, Any]]:
     """The efficiency panel: ranges for capacity factors, tagged points for
     given efficiencies, plain points per horizon from the cost table."""
@@ -3179,9 +3173,7 @@ def _performance_series(
     for tech in panel.techs:
         if (cf := ctx.capacity_factors.get(tech)) is not None:
             series.extend(
-                _range_series(
-                    x_index=x_index, y_index=y_index, tech=tech, cf=cf, tag=tag
-                )
+                _range_series(x_index=x_index, y_index=y_index, tech=tech, cf=cf)
             )
         elif (eff := ctx.efficiencies.get(tech)) is not None:
             series.extend(
@@ -3224,12 +3216,11 @@ def _performance_series(
 
 
 def _efficiency_subtext(panel: _Panel, ctx: _Context) -> str:
-    """What the efficiency panel's marks mean, only the parts it shows."""
-    parts = ["per unit"]
+    """What the efficiency panel's marks mean, only the parts it shows; the
+    unit is the axis name's and a tick names its own quantity."""
+    parts = []
     if any(t in ctx.capacity_factors for t in panel.techs):
-        parts.append("renewables: capacity factor, lowest to highest region")
-    kinds = {ctx.efficiencies[t].kind for t in panel.techs if t in ctx.efficiencies}
-    parts.extend(note for kind, note in _KIND_NOTE.items() if kind in kinds)
+        parts.append("range: lowest to highest region, dash at the mean")
     if any(
         ctx.efficiencies[t].side_products for t in panel.techs if t in ctx.efficiencies
     ):
@@ -3244,12 +3235,27 @@ _LABEL_LINE_HEIGHT = 14
 _BASE_LABEL_LINES = 2
 
 
-def _label_metrics(panel: _Panel, slot_px: float) -> tuple[int, int]:
+def _tick_unit(panel: _Panel, tech: str, ctx: _Context) -> str | None:
+    """The quantity a tick reads in when it is not its panel's axis unit:
+    a capacity factor, a COP or a round trip on the efficiency panel, a
+    storage's power-side cost on the per-kW one."""
+    if panel.key == _CF_KEY:
+        if tech in ctx.capacity_factors:
+            return _CF_TICK
+        eff = ctx.efficiencies.get(tech)
+        return None if eff is None else _KIND_TICK.get(eff.kind)
+    if panel.key == _POWER_KEY and tech in ctx.linked:
+        return _LINK_TICK
+    return None
+
+
+def _label_metrics(panel: _Panel, slot_px: float, ctx: _Context) -> tuple[int, int]:
     """The category labels' font size and line count for a slot width.
 
     Display names are the client's, so the ids stand in for them (with two
     characters of slack): the font shrinks when the longest word would not
-    fit the slot, and the line count says how much room the row needs.
+    fit the slot, and the line count says how much room the row needs,
+    counting a tick's own unit (bracketed) on the lines under its name.
     """
     label_width = max(44, int(slot_px) - 8)
     longest_word = max((len(w) for t in panel.techs for w in t.split()), default=1)
@@ -3258,17 +3264,35 @@ def _label_metrics(panel: _Panel, slot_px: float) -> tuple[int, int]:
         9,
     )
     per_line = max(1, int(label_width / _CHAR_WIDTH[font]))
-    lines = max((math.ceil((len(t) + 2) / per_line) for t in panel.techs), default=1)
-    return font, min(lines, 4)
+
+    def depth(tech: str) -> int:
+        lines = math.ceil((len(tech) + 2) / per_line)
+        unit = _tick_unit(panel, tech, ctx)
+        if unit:
+            lines += math.ceil((len(unit) + 4) / per_line)
+        return lines
+
+    lines = max((depth(t) for t in panel.techs), default=1)
+    return font, min(lines, 5)
 
 
-def _row_extra_height(row: list[_Panel], widths: list[float]) -> int:
+def _row_extra_height(row: list[_Panel], widths: list[float], ctx: _Context) -> int:
     """Extra row height for category labels deeper than two lines."""
     deepest = 0
     for panel, width in zip(row, widths, strict=True):
         slot_px = width / 100 * _CANVAS_WIDTH / len(panel.techs)
-        deepest = max(deepest, _label_metrics(panel, slot_px)[1])
+        deepest = max(deepest, _label_metrics(panel, slot_px, ctx)[1])
     return max(0, deepest - _BASE_LABEL_LINES) * _LABEL_LINE_HEIGHT
+
+
+def _category(panel: _Panel, tech: str, ctx: _Context) -> str | dict[str, Any]:
+    """A panel's x-axis entry: the bare id, or with its consumers and unit."""
+    entry: dict[str, Any] = {"value": tech}
+    if panel.key == _FUEL_KEY and ctx.used_by.get(tech):
+        entry["note"] = ctx.used_by[tech]
+    if unit := _tick_unit(panel, tech, ctx):
+        entry["unit"] = unit
+    return entry if len(entry) > 1 else tech
 
 
 def _add_panel(
@@ -3284,15 +3308,20 @@ def _add_panel(
     """One panel: its grid, axes and title into the layout, then its series."""
     width_px = width / 100 * _CANVAS_WIDTH
     slot_px = width_px / len(panel.techs)
-    font, _lines = _label_metrics(panel, slot_px)
+    font, _lines = _label_metrics(panel, slot_px, ctx)
     blocks = _sector_blocks(panel.techs, ctx.sectors)
     grouped = len(blocks) > 1
     grid_index = len(layout.grids)
     x_index = len(layout.x_axes)
     y_index = len(layout.y_axes)
     is_cf = panel.key == _CF_KEY
+    # A `panel` id tells the client's layout step this grid and its title
+    # are a template's subplot: the grid keeps its labels inside its own
+    # rect and the title stays, where an agent's would be dropped.
+    panel_id = f"panel-{grid_index}"
     layout.grids.append(
         {
+            "id": panel_id,
             "left": f"{left:.2f}%",
             "width": f"{width:.2f}%",
             "top": row_top + _ROW_TITLE,
@@ -3305,14 +3334,10 @@ def _add_panel(
         {
             "type": "category",
             "gridIndex": grid_index,
-            # A category may name related ids; the client shows them under
-            # the label in parentheses and in the hover header.
-            "data": [
-                {"value": t, "note": ctx.used_by[t]}
-                if panel.key == _FUEL_KEY and ctx.used_by.get(t)
-                else t
-                for t in panel.techs
-            ],
+            # A category may name related ids, which the client shows under
+            # the label in parentheses and in the hover header, and its own
+            # unit, shown bracketed under it and as the hover's unit.
+            "data": [_category(panel, t, ctx) for t in panel.techs],
             "axisTick": {"show": False},
             "axisLine": {"lineStyle": {"color": "#d1d5db"}},
             "axisLabel": {
@@ -3330,6 +3355,10 @@ def _add_panel(
         {
             "type": "value",
             "gridIndex": grid_index,
+            "name": panel.unit,
+            "nameLocation": "middle",
+            "nameGap": 34,
+            "nameTextStyle": {"fontSize": 10, "color": "#6b7280"},
             "min": 0,
             "axisLabel": {**_AXIS_LABEL, "fontSize": 10},
             "axisLine": {"show": False},
@@ -3340,9 +3369,10 @@ def _add_panel(
             "boundaryGap": ["0%", "45%" if grouped else "18%"],
         }
     )
-    subtext = _efficiency_subtext(panel, ctx) if is_cf else panel.unit
+    subtext = _efficiency_subtext(panel, ctx) if is_cf else ""
     layout.titles.append(
         {
+            "id": panel_id,
             "text": panel.title,
             "subtext": subtext,
             "left": f"{left:.2f}%",
@@ -3364,7 +3394,6 @@ def _add_panel(
                 y_index=y_index,
                 panel=panel,
                 ctx=ctx,
-                tag=slot_px >= _TAG_SLOT,
             )
         )
     else:
@@ -3464,6 +3493,7 @@ def assumptions(  # noqa: PLR0913 the chart's inputs, keyword-only
             **(efficiencies or {}),
         },
         sectors=all_sectors,
+        linked=set(links),
         fuels=read.fuels,
         used_by=read.used_by,
         sources=read.sources,
@@ -3489,7 +3519,7 @@ def assumptions(  # noqa: PLR0913 the chart's inputs, keyword-only
             shares = [max(s, _PANEL_MIN_SHARE) for s in shares]
             shares = [s / sum(shares) for s in shares]
         widths = [usable * share for share in shares]
-        this_height = row_height + _row_extra_height(row_panels, widths)
+        this_height = row_height + _row_extra_height(row_panels, widths, ctx)
         left = 2.0
         for panel, width in zip(row_panels, widths, strict=True):
             _add_panel(
