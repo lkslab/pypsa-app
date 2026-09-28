@@ -4,6 +4,7 @@ agent service's lifespan/health/turns wiring on top of it."""
 import sys
 import types
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic_ai.models.test import TestModel
 
 import agent.main as agent_main
-from agent.executor import LocalExecutor
+from agent.executor import ExecutorError, LocalExecutor
 from agent.runtime import (
     DisabledExecutor,
     DisabledRuntime,
@@ -122,6 +123,13 @@ async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result(
     result = items[0]
     assert result.stderr == "Code execution is disabled on this instance."
     assert result.exit_code == -1
+
+
+async def test_disabled_runtime_executor_refuses_write_text(tmp_path: Path) -> None:
+    executor = DisabledRuntime().executor_for("u1")
+    with pytest.raises(ExecutorError, match="disabled"):
+        await executor.write_text("a.txt", "hi", tmp_path)
+    assert not (tmp_path / "a.txt").exists()
 
 
 def test_health_endpoint_reports_the_disabled_runtime(

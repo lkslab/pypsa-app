@@ -109,10 +109,12 @@ def test_oversized_output_error_renders_sub_mib_caps_in_kib() -> None:
 
 
 async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
-    """A script that unlinks sys.argv[1] and exits 0 leaves nothing for
-    lstat to find; that must come back as the same refusal as any other
-    non-regular-file replacement, not an unhandled FileNotFoundError."""
-    script = "import os, sys\nos.unlink(sys.argv[1])\n"
+    """A script that writes sys.argv[1] and unlinks it again leaves nothing
+    to read back; that must come back as the wrote-nothing refusal, not an
+    unhandled FileNotFoundError."""
+    script = (
+        "import os, sys\nopen(sys.argv[1], 'w').write('x')\nos.unlink(sys.argv[1])\n"
+    )
 
     result = await run_script(
         LocalExecutor(),
@@ -124,23 +126,17 @@ async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
 
     assert result.ok is False
     assert result.output is None
-    assert result.error == (
-        "The script replaced sys.argv[1] with something other than a regular file"
-    )
+    assert result.error == "The script wrote nothing to sys.argv[1]"
 
 
 async def test_symlinked_output_is_refused_not_read(tmp_path: Path) -> None:
-    """A script that unlinks sys.argv[1] and symlinks it elsewhere must not
-    have that target read back to the caller as output."""
+    """A script that symlinks sys.argv[1] elsewhere must not have that
+    target read back to the caller as output."""
     workdir = tmp_path / "work"
     workdir.mkdir()
     secret = tmp_path / "secret.txt"
     secret.write_text("do not leak")
-    script = (
-        "import os, sys\n"
-        "os.unlink(sys.argv[1])\n"
-        f"os.symlink({str(secret)!r}, sys.argv[1])\n"
-    )
+    script = f"import os, sys\nos.symlink({str(secret)!r}, sys.argv[1])\n"
 
     result = await run_script(
         LocalExecutor(),
@@ -244,3 +240,121 @@ async def test_stream_script_early_close_still_unlinks_temp_files(
     assert not workdir_lock(
         tmp_path.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
     ).locked()
+
+
+class _StageRecordingExecutor:
+    """Records what run/stream were handed and writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def run(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap: int,
+        *,
+        job: str = "tool",
+        readonly_paths: Any = (),
+        stage: dict[str, str] | None = None,
+    ) -> ExecResult:
+        self.calls.append({"argv": argv, "cwd": cwd, "stage": dict(stage or {})})
+        return ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+    async def stream(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap: int,
+        *,
+        job: str = "tool",
+        readonly_paths: Any = (),
+        stage: dict[str, str] | None = None,
+    ) -> Any:
+        self.calls.append({"argv": argv, "cwd": cwd, "stage": dict(stage or {})})
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
+async def test_run_script_stages_the_script_and_writes_nothing_itself(
+    tmp_path: Path,
+) -> None:
+    """The agent process hands the script over via `stage` instead of writing
+    it into the workdir: with an executor that writes nothing, the workdir
+    stays empty."""
+    recorder = _StageRecordingExecutor()
+    script = "print(1)\n"
+
+    await run_script(
+        recorder,
+        script=script,
+        exec_config=_exec_config(),
+        project=_project(tmp_path),
+        output_max_bytes=8 * 1024 * 1024,
+    )
+
+    [call] = recorder.calls
+    [(rel, staged)] = call["stage"].items()
+    assert rel.startswith(".pypsa-app/")
+    assert rel.endswith(".py")
+    assert staged == script
+    assert call["argv"][0] == sys.executable
+    assert call["argv"][1] == str(tmp_path / rel)
+    out_arg = call["argv"][2]
+    assert out_arg.startswith(str(tmp_path / ".script-"))
+    assert out_arg.endswith(".json")
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+
+
+async def test_missing_output_reports_the_wrote_nothing_message(
+    tmp_path: Path,
+) -> None:
+    """The reserved output path is never pre-created, so a script that writes
+    nothing leaves no file at all - the same refusal as an empty one."""
+    recorder = _StageRecordingExecutor()
+
+    result = await run_script(
+        recorder,
+        script="pass\n",
+        exec_config=_exec_config(),
+        project=_project(tmp_path),
+        output_max_bytes=8 * 1024 * 1024,
+    )
+
+    assert result.ok is False
+    assert result.error == "The script wrote nothing to sys.argv[1]"
+
+
+async def test_stream_script_stages_script_and_input_and_writes_nothing_itself(
+    tmp_path: Path,
+) -> None:
+    recorder = _StageRecordingExecutor()
+    script = "import sys\nprint(open(sys.argv[1]).read())\n"
+
+    items = [
+        item
+        async for item in stream_script(
+            recorder,
+            script=script,
+            input_text='{"cells": []}',
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+            timeout=10,
+        )
+    ]
+
+    assert isinstance(items[-1], ExecResult)
+    [call] = recorder.calls
+    staged = call["stage"]
+    assert sorted(v for v in staged.values()) == sorted([script, '{"cells": []}'])
+    assert all(rel.startswith(".pypsa-app/") for rel in staged)
+    script_rel = next(rel for rel, v in staged.items() if v == script)
+    input_rel = next(rel for rel, v in staged.items() if v == '{"cells": []}')
+    assert call["argv"][1] == str(tmp_path / script_rel)
+    assert call["argv"][2] == str(tmp_path / input_rel)
+    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan

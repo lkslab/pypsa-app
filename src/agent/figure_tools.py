@@ -19,6 +19,7 @@ from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.figure_run import run_figure_script
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
 
@@ -42,7 +43,8 @@ async def attach_figure_impl(
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
     try:
-        data = target.read_bytes()
+        with _open_verified(target) as handle:
+            data = handle.read()
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e

@@ -8,13 +8,13 @@ runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
 settings shared with the run transport.
 """
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel
 
-from agent.executor import ExecResult, Executor, JobClass, LocalExecutor
+from agent.executor import ExecResult, Executor, ExecutorError, JobClass, LocalExecutor
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
@@ -55,6 +55,7 @@ class DisabledExecutor:
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
             stdout="",
@@ -73,6 +74,7 @@ class DisabledExecutor:
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
     ) -> AsyncGenerator[str | ExecResult]:
         yield ExecResult(
             stdout="",
@@ -81,6 +83,15 @@ class DisabledExecutor:
             truncated=False,
             timed_out=False,
         )
+
+    async def write_text(
+        self,
+        path: str,  # noqa: ARG002 Executor protocol, unused when disabled
+        content: str,  # noqa: ARG002 Executor protocol, unused when disabled
+        cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
+    ) -> None:
+        msg = "Code execution is disabled on this instance."
+        raise ExecutorError(msg)
 
 
 class ProcessRuntime:
