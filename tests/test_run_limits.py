@@ -1,17 +1,19 @@
 """Tests for the Prefect global concurrency limits that queue runs.
 
-`ensure_run_limits`/`hold_run_slots` are exercised directly against the
-session's real Prefect API harness first, then through the run flow itself
-(`FakeComputeBackend` reporting the `microvm` runtime) to prove the flow
-actually holds its slots around launch+monitor rather than just calling into a
-mocked seam.
+`ensure_run_limits` and the lease primitives (`acquire_run_slots`,
+`hold_lease`, `renew_lease`, `release_lease`) are exercised directly against
+the session's real Prefect API harness first, then through the run flow
+itself (`FakeComputeBackend` reporting the `microvm` runtime) to prove the
+flow actually holds its slots around launch+monitor rather than just calling
+into a mocked seam. `hold_run_slots` is now a thin wrapper over the
+primitives, kept only until the run-flow supervisor replaces it; its own
+wiring-spy test below is the one thing that still exercises it directly.
 """
 
 from __future__ import annotations
 
 import asyncio
 import threading
-import time
 import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -30,17 +32,21 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import limits as limits_module
 from pypsa_app.backend.services.runs.limits import (
     RUN_VM_SLOTS_LIMIT,
+    acquire_run_slots,
     ensure_run_limits,
-    hold_run_slots,
     project_run_limit,
+    release_lease,
+    renew_lease,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
+from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -109,117 +115,118 @@ async def test_ensure_run_limits_without_a_project_only_touches_shared_limit() -
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 4
 
 
-def test_hold_run_slots_blocks_a_second_holder_until_the_first_releases() -> None:
-    project_a, project_b = uuid.uuid4(), uuid.uuid4()
-
-    asyncio.run(ensure_run_limits(slots=1, project_id=project_a))
-    asyncio.run(ensure_run_limits(slots=1, project_id=project_b))
-
-    first_acquired = threading.Event()
-    release_first = threading.Event()
-    second_acquired = threading.Event()
-
-    def _hold_first() -> None:
-        with hold_run_slots(project_a, vm=True):
-            first_acquired.set()
-            release_first.wait(timeout=10)
-
-    def _hold_second() -> None:
-        with hold_run_slots(project_b, vm=True):
-            second_acquired.set()
-
-    t1 = threading.Thread(target=_hold_first)
-    t2 = threading.Thread(target=_hold_second)
-    t1.start()
-    assert first_acquired.wait(timeout=10)
-    t2.start()
-
-    # The shared "run-vm-slots" limit is at 1, so the second holder must
-    # still be blocked behind the first, even though its own project's lock
-    # is free.
-    time.sleep(0.2)
-    assert not second_acquired.is_set()
-
-    release_first.set()
-    t1.join(timeout=10)
-    assert second_acquired.wait(timeout=10)
-    t2.join(timeout=10)
-
-
-def test_hold_run_slots_serializes_one_project_without_a_vm() -> None:
-    """The project lock alone queues a same-project run on any runtime."""
+def test_acquire_run_slots_calls_on_wait_and_acquires_once_released(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second acquirer blocked on a held project lock calls `on_wait` at
+    least twice while it waits, and finally acquires once the first lease is
+    released."""
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project_id = uuid.uuid4()
     asyncio.run(ensure_run_limits(project_id=project_id))
 
-    first_acquired = threading.Event()
-    release_first = threading.Event()
-    second_acquired = threading.Event()
+    first_lease = acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
 
-    def _hold_first() -> None:
-        with hold_run_slots(project_id, vm=False):
-            first_acquired.set()
-            release_first.wait(timeout=10)
+    wait_calls: list[None] = []
+    acquired = threading.Event()
+    second_lease_id = {}
 
-    def _hold_second() -> None:
-        with hold_run_slots(project_id, vm=False):
-            second_acquired.set()
+    def _second() -> None:
+        lease_id = acquire_run_slots(
+            project_id, vm=False, on_wait=lambda: wait_calls.append(None)
+        )
+        second_lease_id["id"] = lease_id
+        acquired.set()
 
-    t1 = threading.Thread(target=_hold_first)
-    t2 = threading.Thread(target=_hold_second)
-    t1.start()
-    assert first_acquired.wait(timeout=10)
-    t2.start()
+    t = threading.Thread(target=_second)
+    t.start()
 
-    time.sleep(0.2)
-    assert not second_acquired.is_set()
+    wait_for(
+        lambda: True if len(wait_calls) >= 2 else None,
+        timeout=10,
+        message="on_wait was not called at least twice while blocked",
+    )
+    assert not acquired.is_set()
 
-    release_first.set()
-    t1.join(timeout=10)
-    assert second_acquired.wait(timeout=10)
-    t2.join(timeout=10)
+    release_lease(first_lease)
+    assert acquired.wait(timeout=10)
+    t.join(timeout=10)
+    release_lease(second_lease_id["id"])
 
 
-def test_hold_run_slots_two_holders_overlap_when_capacity_allows_it() -> None:
-    """The counterpart to the blocking test above. Two projects, each with
-    their own per-project headroom, both hold the shared limit at once once its
-    capacity allows it (2), rather than queuing behind one another."""
+def test_acquire_run_slots_vm_waiter_does_not_occupy_the_vm_slot_while_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run wanting a VM slot but still blocked on its own project's lock
+    must not be holding the VM slot meanwhile - proven here by a second,
+    unrelated project successfully taking the host's only VM slot while the
+    first project's second acquirer is stuck waiting on the project lock."""
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project_a, project_b = uuid.uuid4(), uuid.uuid4()
-    asyncio.run(ensure_run_limits(slots=2, project_id=project_a))
-    asyncio.run(ensure_run_limits(slots=2, project_id=project_b))
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_a))
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_b))
 
-    both_acquired = threading.Event()
-    acquired = set()
-    release = threading.Event()
-    lock = threading.Lock()
+    first_lease = acquire_run_slots(project_a, vm=False, on_wait=lambda: None)
 
-    def _hold(project_id: uuid.UUID, key: str) -> None:
-        with hold_run_slots(project_id, vm=True):
-            with lock:
-                acquired.add(key)
-                if len(acquired) == 2:
-                    both_acquired.set()
-            release.wait(timeout=10)
+    blocked_calls: list[None] = []
+    blocked_acquired = threading.Event()
+    blocked_lease_id = {}
 
-    t1 = threading.Thread(target=_hold, args=(project_a, "a"))
-    t2 = threading.Thread(target=_hold, args=(project_b, "b"))
-    t1.start()
-    t2.start()
+    def _blocked_vm_waiter() -> None:
+        lease_id = acquire_run_slots(
+            project_a, vm=True, on_wait=lambda: blocked_calls.append(None)
+        )
+        blocked_lease_id["id"] = lease_id
+        blocked_acquired.set()
 
-    assert both_acquired.wait(timeout=10)
-    release.set()
-    t1.join(timeout=10)
-    t2.join(timeout=10)
+    t = threading.Thread(target=_blocked_vm_waiter)
+    t.start()
+    wait_for(
+        lambda: True if blocked_calls else None,
+        timeout=10,
+        message="vm waiter never blocked on the project lock",
+    )
+
+    # The host's only VM slot must still be free: project_b's own acquire,
+    # vm=True, succeeds immediately despite project_a's waiter also wanting it.
+    other_lease = acquire_run_slots(project_b, vm=True, on_wait=lambda: None)
+    release_lease(other_lease)
+
+    release_lease(first_lease)
+    assert blocked_acquired.wait(timeout=10)
+    t.join(timeout=10)
+    release_lease(blocked_lease_id["id"])
 
 
-def test_hold_run_slots_raises_when_the_project_limit_is_missing() -> None:
+def test_renew_lease_true_while_live_false_after_release() -> None:
+    project_id = uuid.uuid4()
+    asyncio.run(ensure_run_limits(project_id=project_id))
+
+    lease_id = acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
+
+    assert renew_lease(lease_id) is True
+
+    release_lease(lease_id)
+
+    assert renew_lease(lease_id) is False
+
+
+def test_release_lease_twice_does_not_raise() -> None:
+    project_id = uuid.uuid4()
+    asyncio.run(ensure_run_limits(project_id=project_id))
+
+    lease_id = acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
+
+    release_lease(lease_id)
+    release_lease(lease_id)
+
+
+def test_acquire_run_slots_raises_when_the_project_limit_is_missing() -> None:
     project_id = uuid.uuid4()
     asyncio.run(_delete_limit(project_run_limit(project_id)))
 
-    with (
-        pytest.raises(ConcurrencySlotAcquisitionError),
-        hold_run_slots(project_id, vm=False),
-    ):
-        pytest.fail("should never enter the block")
+    with pytest.raises(ConcurrencySlotAcquisitionError):
+        acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
 
 
 # --- settings ------------------------------------------------------------

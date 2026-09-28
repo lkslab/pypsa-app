@@ -10,11 +10,23 @@ how many run VMs exist on runner's host at once. Limits are upserted
 without hand-editing Prefect's own state, and held `strict=True` so a limit
 Prefect has no record of blocks the run rather than letting it through
 uncounted.
+
+Slots are held through explicit lease primitives rather than Prefect's own
+`concurrency()` context manager, which never exposes the lease id it
+acquires: `acquire_run_slots` blocks (retrying past its own per-attempt
+timeout) until a lease is granted and hands back its id, `hold_lease` renews
+that lease in the background for the span of a `with` block and releases it
+on exit, and `renew_lease`/`release_lease` let a caller drive a lease it
+acquired earlier by id alone. That split is what lets a run's supervisor
+persist the lease id on the run row: a reconciler that later adopts a dead
+flow's run can renew the same lease instead of re-acquiring it, so an
+adopted run keeps the slots its dead flow held.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid  # noqa: TC003 used at runtime by ensure_run_limits_sync's signature
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -25,27 +37,56 @@ from prefect.client.schemas.actions import (
     GlobalConcurrencyLimitCreate,
     GlobalConcurrencyLimitUpdate,
 )
-from prefect.concurrency.sync import concurrency
-from prefect.exceptions import ObjectNotFound
+from prefect.concurrency._leases import maintain_concurrency_lease
+from prefect.concurrency._sync import (  # the one private import besides _leases
+    acquire_concurrency_slots_with_lease,
+    release_concurrency_slots_with_lease,
+)
+from prefect.concurrency.asyncio import AcquireConcurrencySlotTimeoutError
+from prefect.exceptions import ObjectNotFound, PrefectHTTPStatusError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from prefect.client.orchestration import PrefectClient
 
 __all__ = [
+    "ACQUIRE_ATTEMPT_SECONDS",
+    "LEASE_SECONDS",
     "RUN_VM_SLOTS_LIMIT",
+    "acquire_run_slots",
     "ensure_run_limits",
     "ensure_run_limits_sync",
+    "hold_lease",
     "hold_run_slots",
     "project_run_limit",
+    "release_lease",
+    "renew_lease",
 ]
+
+logger = logging.getLogger(__name__)
 
 # The host-wide cap on concurrent run VMs, sized by `Settings.run_vm_slots`.
 RUN_VM_SLOTS_LIMIT = "run-vm-slots"
 
-# How long a killed flow's slots stay taken before Prefect reclaims them.
-_LEASE_SECONDS = 60
+# How long a lease stays valid without a renewal before Prefect reclaims its
+# slots. Must stay above the reconciler's own idea of "dead": `_HEARTBEAT_STALE`
+# (120s, services/runs/reconcile.py) plus one `run_sync_interval` tick (10s
+# default) for the reconciler to notice and renew a dead flow's lease before it
+# lapses, so a run that is merely slow to heartbeat never loses its slots out
+# from under it.
+LEASE_SECONDS = 180
+
+# The per-attempt timeout `acquire_run_slots` gives one acquire call before
+# treating it as a wait and retrying. Bounds how long a wait can go unreported
+# through `on_wait`, not how long the caller waits overall.
+ACQUIRE_ATTEMPT_SECONDS = 30
+
+# Statuses Prefect's concurrency-lease API uses for "this lease is gone":
+# renew answers 410 once a lease has expired, and a not-found lookup would be
+# a 404 - handled the same way here since either means the caller is free to
+# stop treating the lease as live.
+_LEASE_GONE_STATUSES = frozenset({404, 410})
 
 
 def project_run_limit(project_id: uuid.UUID) -> str:
@@ -108,25 +149,120 @@ def ensure_run_limits_sync(
         pool.submit(asyncio.run, coro).result()
 
 
-@contextmanager
-def hold_run_slots(project_id: uuid.UUID, *, vm: bool) -> Iterator[None]:
-    """Hold the project's run lock, plus a run VM slot when `vm`.
+def acquire_run_slots(
+    project_id: uuid.UUID, *, vm: bool, on_wait: Callable[[], None]
+) -> uuid.UUID:
+    """Block until the project lock, plus a run VM slot when `vm`, are held.
 
-    Both are acquired in one all-or-nothing call, so a run waiting on its
-    project never sits on a host VM slot. The lease is renewed in the
-    background, so its duration only bounds how long a killed flow's slots
-    stay taken. A renewal failure is logged, not raised, so a Prefect API blip
-    never kills a long run. runner's busy check still guards the workdir
-    if the lease lapses.
+    Every attempt requests all names in one all-or-nothing call, so a caller
+    blocked behind another holder of the same project lock never sits on a
+    run VM slot meanwhile. Each attempt is bounded by
+    `ACQUIRE_ATTEMPT_SECONDS`; a timeout calls `on_wait` (the caller's own
+    liveness signal, e.g. a QUEUED heartbeat) and retries, forever, until the
+    slots are granted. A missing limit under `strict` propagates as
+    `ConcurrencySlotAcquisitionError` rather than retrying, since no amount of
+    waiting fixes that.
     """
     names = [project_run_limit(project_id)]
     if vm:
         names.append(RUN_VM_SLOTS_LIMIT)
-    with concurrency(
-        names,
-        occupy=1,
-        strict=True,
-        lease_duration=_LEASE_SECONDS,
-        raise_on_lease_renewal_failure=False,
-    ):
+    while True:
+        try:
+            response = acquire_concurrency_slots_with_lease(
+                names,
+                1,
+                timeout_seconds=ACQUIRE_ATTEMPT_SECONDS,
+                lease_duration=LEASE_SECONDS,
+                strict=True,
+            )
+        except AcquireConcurrencySlotTimeoutError:
+            on_wait()
+            continue
+        return response.lease_id
+
+
+@contextmanager
+def hold_lease(lease_id: uuid.UUID) -> Iterator[None]:
+    """Renew `lease_id` in the background for the span of the `with` block.
+
+    Wraps `maintain_concurrency_lease` with
+    `raise_on_lease_renewal_failure=False`, so a transient Prefect API blip
+    never kills a long run; runner's own busy check still guards the workdir
+    if the lease actually lapses. Always releases the lease on exit, success
+    or not.
+    """
+    try:
+        with maintain_concurrency_lease(
+            lease_id, LEASE_SECONDS, raise_on_lease_renewal_failure=False
+        ):
+            yield
+    finally:
+        release_lease(lease_id)
+
+
+def renew_lease(lease_id: uuid.UUID) -> bool:
+    """Renew `lease_id` for another `LEASE_SECONDS`.
+
+    Returns `False` when Prefect no longer knows the lease (expired or
+    already released) instead of raising, so a caller like the reconciler can
+    treat that as "safe to adopt" without a broad except of its own. Any
+    other error propagates - the caller decides whether that is fatal.
+    """
+    with get_client(sync_client=True) as client:
+        try:
+            client.renew_concurrency_lease(
+                lease_id=lease_id, lease_duration=LEASE_SECONDS
+            )
+        except PrefectHTTPStatusError as exc:
+            if exc.response.status_code in _LEASE_GONE_STATUSES:
+                return False
+            raise
+    return True
+
+
+def _is_lease_gone(exc: Exception) -> bool:
+    """Whether `exc` means Prefect had already forgotten the lease."""
+    if isinstance(exc, ObjectNotFound):
+        return True
+    return (
+        isinstance(exc, PrefectHTTPStatusError)
+        and exc.response.status_code in _LEASE_GONE_STATUSES
+    )
+
+
+def release_lease(lease_id: uuid.UUID) -> None:
+    """Best-effort, idempotent release of `lease_id`.
+
+    Safe to call more than once and safe to call on a lease Prefect has
+    already reclaimed - that case is silent, not a failure. A genuine failure
+    is logged rather than raised, since the caller is always in a cleanup
+    path (`hold_lease`'s `finally`, or the reconciler proving a job gone)
+    where releasing is a courtesy, not something the run's own outcome should
+    hinge on.
+    """
+    try:
+        release_concurrency_slots_with_lease(lease_id)
+    except Exception as exc:
+        if _is_lease_gone(exc):
+            return
+        logger.warning(
+            "Failed to release lease %s",
+            lease_id,
+            exc_info=True,
+            extra={"lease_id": str(lease_id)},
+        )
+
+
+@contextmanager
+def hold_run_slots(project_id: uuid.UUID, *, vm: bool) -> Iterator[None]:
+    """Hold the project's run lock, plus a run VM slot when `vm`.
+
+    A thin wrapper over `acquire_run_slots` + `hold_lease`, kept only for
+    `run_flow.py`'s and `workflow.py`'s existing callers; the run-flow
+    supervisor that replaces both calls the two primitives directly so it can
+    persist the lease id on the run row instead of losing it to this
+    context manager's own scope.
+    """
+    lease_id = acquire_run_slots(project_id, vm=vm, on_wait=lambda: None)
+    with hold_lease(lease_id):
         yield
