@@ -113,8 +113,9 @@ export function FeedbackDialog({
     )
   }
 
-  const sessionLabel = sessionId ? ` · chat ${sessionId.slice(0, 8)}` : ""
-  const contextLine = `Attached: ${route} · v${appVersion} · ${mode} · ${browserName(userAgent)}${sessionLabel}`
+  // A no-break space before each separator keeps it on the segment it follows.
+  const sessionLabel = sessionId ? `\u00a0· chat ${sessionId.slice(0, 8)}` : ""
+  const contextLine = `Attached: ${route}\u00a0· v${appVersion}\u00a0· ${mode}\u00a0· ${browserName(userAgent)}${sessionLabel}`
 
   return (
     <Dialog
@@ -124,7 +125,7 @@ export function FeedbackDialog({
         if (!next) reset()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
         </DialogHeader>
@@ -159,12 +160,12 @@ export function FeedbackDialog({
               onChange={(e) => setComment(e.target.value)}
             />
           </Field>
-          <p className="font-mono text-2xs text-muted-foreground">{contextLine}</p>
-          <DialogFooter>
+          <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{contextLine}</p>
+          <DialogFooter className="flex-wrap">
             <Button type="button" variant="link" onClick={openIssue} disabled={!valid}>
               Open a GitHub issue instead
             </Button>
-            <Button type="button" variant="outline" onClick={() => close()}>
+            <Button type="button" variant="outline" className="min-w-24" onClick={() => close()}>
               Cancel
             </Button>
             {mode === "server" && (
