@@ -139,7 +139,16 @@ global concurrency limit (`services/runs/limits.py`) the run flow acquires befor
 doubles as the library's own `max_vms` cap, so one setting feeds both and there is no cross-knob
 mismatch to check at boot. Every run, on any runtime, also holds its project's size-1
 `project-run-<id>` limit, so a second run on the same project waits QUEUED instead of hitting a
-workdir-busy refusal.
+workdir-busy refusal. A run waiting on either limit stays QUEUED and alive rather than blocking or
+crashing: `limits.py` acquires both through explicit lease primitives (a per-attempt timeout to
+acquire, a background renewal while held, release by id) instead of Prefect's own `concurrency()`
+context manager, and the run flow bumps the row's `heartbeat_at` every ~30s while it waits, so the
+reconciler (`services/runs/reconcile.py`) reads a fresh-heartbeat QUEUED row as alive and never
+promotes it to RUNNING on Prefect's say-so alone — only the row's own `launch` step does that. The
+lease id lives on the row itself (`Run.concurrency_lease_id`), so when a flow dies mid-wait or
+mid-run, the reconciler renews that stored lease before dispatching adoption, and the adoption flow
+resumes holding the same slots rather than racing a fresh acquire against the dead flow's still-live
+lease.
 
 ### Test suites
 

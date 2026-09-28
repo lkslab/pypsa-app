@@ -616,6 +616,91 @@ def finalize(
         send_pending(pending)
 
 
+@dataclass
+class _CancelState:
+    """Cancel-bookkeeping `_supervise` and `_monitor_within_lease` share,
+    threaded through as one mutable object so a flag `_monitor_within_lease`
+    sets lands immediately — including on its way out via a re-raised
+    exception, before `_supervise` itself resumes to read it.
+    """
+
+    # True from the moment the job might be running until monitor confirms
+    # it exited (or a 404 confirms it is already gone): the window in which
+    # a cancel must still be attempted. Starts True for adoption (the job
+    # was already live when this flow picked it up) and flips True right
+    # before `launch` for a fresh run, not any earlier — nothing is running
+    # yet while still preparing or waiting on the project lock. A stray
+    # cancel against a job that in fact never got created is harmless:
+    # `_best_effort_cancel` swallows a 404 as a warning.
+    may_still_be_running: bool
+    # True once launch's own already-terminal branch has cancelled the job
+    # it just created, so no code path below ever asks for a second,
+    # redundant cancel on top of it. Fresh runs only.
+    already_cancelled_by_launch: bool = False
+    # True once a cancel has already been attempted inside `_held_slots`'s
+    # span, so `_supervise`'s own fallback never doubles it. Stays False
+    # only when that span was never entered at all — `_held_slots` itself
+    # failed to acquire (or, for adoption, to take over) the lease — in
+    # which case the fallback is the one and only attempt.
+    cancelled_within_lease: bool = False
+
+
+def _monitor_within_lease(
+    spec: RunSpec, backend: ComputeBackend, *, adoption: bool, state: _CancelState
+) -> JobStatusResponse:
+    """Launch (fresh run) or resume (adoption), then monitor to a terminal
+    status — cancelling the backend job, before returning or propagating,
+    whenever it might still be running.
+
+    Called only from within `_held_slots`'s `with` block: a cancel that
+    might still be needed has to land there, before that span releases the
+    project's lease, since both `ComputeBackend.cancel` implementations
+    (local and slurm-ssh) block until the job is confirmed terminal, or a
+    bounded force-kill elapses, before returning — so doing it here means a
+    second run blocked on this project's lease never wakes to find the
+    backend still reporting this job live.
+    """
+    try:
+        if adoption:
+            job_status = monitor(
+                spec,
+                backend,
+                console_offset=storage.console_size(spec.run_id),
+                events_offset=0,
+            )
+        else:
+            state.may_still_be_running = True
+            launch(spec, backend)
+            job_status = monitor(spec, backend)
+    except _AlreadyTerminalError:
+        # launch already cancelled the job it just created.
+        state.already_cancelled_by_launch = True
+        raise
+    except JobNotFoundError:
+        # Confirmed gone (a 404), never cancelled by this flow: nothing left
+        # to try stopping.
+        state.may_still_be_running = False
+        raise
+    except _BackendUnreachableError:
+        # Given up on as unreachable, not confirmed gone: a job merely
+        # unreachable behind a flaky backend should not also be asked to
+        # cancel itself on top of being given up on locally.
+        state.may_still_be_running = False
+        raise
+    else:
+        state.may_still_be_running = False
+        return job_status
+    finally:
+        # Whatever the outcome above, a cancel is due exactly when the job
+        # might still be running — the exceptions caught above each already
+        # said no, and Prefect's own cancellation, a BaseException none of
+        # them catch, leaves this at whatever it was, which is True unless
+        # something already ruled it out.
+        if not state.already_cancelled_by_launch and state.may_still_be_running:
+            _best_effort_cancel(spec, backend)
+            state.cancelled_within_lease = True
+
+
 def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> None:
     """The whole flow body once the spec is loaded and the backend resolved:
     the union of what `run_workflow_flow` and `adopt_run_flow` each drove
@@ -639,19 +724,7 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     # from REASON_PREPARATION_FAILED apart in the catch-all below. Adoption's
     # own catch-all never consults this.
     reached_launch = False
-    # True from the moment the job might be running until monitor confirms
-    # it exited (or a 404 confirms it is already gone): the window in which
-    # the finally below must still try to stop it. Starts True for adoption
-    # (the job was already live when this flow picked it up) and flips True
-    # right before `launch` for a fresh run, not any earlier — nothing is
-    # running yet while still preparing or waiting on the project lock. A
-    # stray cancel against a job that in fact never got created is harmless:
-    # `_best_effort_cancel` swallows a 404 as a warning.
-    may_still_be_running = adoption
-    # True once launch's own already-terminal branch has cancelled the job
-    # it just created, so the finally below never asks for a second,
-    # redundant cancel on top of it. Fresh runs only.
-    already_cancelled_by_launch = False
+    state = _CancelState(may_still_be_running=adoption)
 
     # Resolved once up front and shared by `ensure_run_limits_sync` (fresh
     # runs only) and `_held_slots` (both paths): two separate health probes
@@ -667,18 +740,9 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
                 project_id=spec.project_id,
             )
         with _held_slots(spec, adoption=adoption, vm=vm):
-            if adoption:
-                job_status = monitor(
-                    spec,
-                    backend,
-                    console_offset=storage.console_size(spec.run_id),
-                    events_offset=0,
-                )
-            else:
-                may_still_be_running = True
-                launch(spec, backend)
-                job_status = monitor(spec, backend)
-        may_still_be_running = False
+            job_status = _monitor_within_lease(
+                spec, backend, adoption=adoption, state=state
+            )
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:
             logger.info(
@@ -688,21 +752,13 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     except _AlreadyTerminalError:
         # launch already cancelled the job it just created; the row is left
         # exactly as it already settled, with no callback from here.
-        already_cancelled_by_launch = True
         return
     except PreparationError:
         status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
         raise
     except JobNotFoundError:
-        # Confirmed gone (a 404), never cancelled by this flow: nothing left
-        # to try stopping.
-        may_still_be_running = False
         status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
     except _BackendUnreachableError:
-        # Given up on as unreachable, not confirmed gone: a job merely
-        # unreachable behind a flaky backend should not also be asked to
-        # cancel itself on top of being given up on locally.
-        may_still_be_running = False
         status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
     except Exception:
         status = RunStatus.FAILED
@@ -715,8 +771,14 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
         )
         raise
     finally:
-        if not already_cancelled_by_launch and (
-            may_still_be_running or status is RunStatus.CANCELLED
+        # The fallback for the one case `_monitor_within_lease` never ran a
+        # cancel for at all: `_held_slots` itself failed to acquire (or take
+        # over) the lease, so an adoption's already-live job never got a
+        # chance to be stopped from inside a span it was never granted.
+        if (
+            not state.already_cancelled_by_launch
+            and not state.cancelled_within_lease
+            and (state.may_still_be_running or status is RunStatus.CANCELLED)
         ):
             _best_effort_cancel(spec, backend)
         finalize(spec, backend, status, exit_code, reason)
