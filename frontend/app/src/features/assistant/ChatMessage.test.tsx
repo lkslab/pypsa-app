@@ -771,7 +771,17 @@ describe("inline reference chips in text", () => {
       assistantTurn([{ type: "text", text: `Example:\n\n\`\`\`\n:run{id="${RUN_ID}"}\n\`\`\`\n` }]),
     )
 
-    expect(screen.getByText(/:run\{id=/)).toBeInTheDocument()
+    expect(screen.getByText(/:run\{id=/, { selector: "code, code *" })).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("leaves a code span with an id-less or a second directive literal", () => {
+    stubFetch()
+    const pair = `:run{id="${RUN_ID}"}:run{id="${RUN_ID}"}`
+    renderTurn(assistantTurn([{ type: "text", text: `Try \`:run{}\` or \`${pair}\`.` }]))
+
+    expect(screen.getByText(":run{}", { selector: "code" })).toBeInTheDocument()
+    expect(screen.getByText(pair, { selector: "code" })).toBeInTheDocument()
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 })
