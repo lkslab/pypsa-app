@@ -1099,6 +1099,37 @@ def test_fresh_run_lease_is_cleared_after_prefect_cancellation(
     assert row.concurrency_lease_id is None
 
 
+def test_held_slots_clears_lease_id_before_releasing_the_lease(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row's `concurrency_lease_id` must read `None` by the time the
+    lease itself is released: releasing first would free the project lock
+    for a second run to take while this row still claims a lease that is
+    already gone."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    observed: list[uuid.UUID | None] = []
+    real_release = limits_module.release_lease
+
+    def _spy_release(lease_id: uuid.UUID) -> None:
+        with new_session() as peek:
+            observed.append(peek.get(Run, run.id).concurrency_lease_id)
+        real_release(lease_id)
+
+    monkeypatch.setattr(limits_module, "release_lease", _spy_release)
+
+    _execute(run)
+
+    assert observed == [None]
+
+
 def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1285,7 +1316,9 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
     """`_supervise` wires a fresh run to the real `limits` seam through
     `_held_slots`: `ensure_run_limits_sync` upserts with a VM slot count only
     when the backend reports `microvm`, and `_held_slots` is entered exactly
-    once for this run's own project, not in adoption mode.
+    once for this run's own project, not in adoption mode. The backend's
+    `health()` is probed exactly once — `_supervise` resolves `vm` a single
+    time and hands it to `_held_slots` rather than each computing its own.
 
     (Moved from `test_run_limits.py`'s `hold_run_slots` wiring spy, now that
     `_held_slots` is what the flow actually calls.)
@@ -1298,13 +1331,13 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
         ensure_calls.append(kwargs)
         real_ensure(**kwargs)
 
-    held_calls: list[tuple[uuid.UUID, bool]] = []
+    held_calls: list[tuple[uuid.UUID, bool, bool]] = []
     real_held = run_flow._held_slots
 
     @contextmanager
-    def _spy_held(spec: object, backend: object, *, adoption: bool):
-        held_calls.append((spec.project_id, adoption))  # type: ignore[attr-defined]
-        with real_held(spec, backend, adoption=adoption):  # type: ignore[arg-type]
+    def _spy_held(spec: object, *, adoption: bool, vm: bool):
+        held_calls.append((spec.project_id, adoption, vm))  # type: ignore[attr-defined]
+        with real_held(spec, adoption=adoption, vm=vm):  # type: ignore[arg-type]
             yield
 
     monkeypatch.setattr(run_flow, "ensure_run_limits_sync", _spy_ensure)
@@ -1323,4 +1356,5 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
     _execute(run)
 
     assert ensure_calls == [{"slots": slots, "project_id": project.id}]
-    assert held_calls == [(project.id, False)]
+    assert held_calls == [(project.id, False, slots is not None)]
+    assert fake.health_calls == 1

@@ -462,11 +462,11 @@ def _write_lease_id(run_id: uuid.UUID, lease_id: uuid.UUID) -> None:
 
 
 def _clear_lease_id(run_id: uuid.UUID) -> None:
-    """Best-effort clear of the row's stored lease id on release.
+    """Best-effort clear of the row's stored lease id, called before release.
 
-    A failure here must not fail the run: `release_lease` below is what
-    actually frees the slots, and a lingering id on an otherwise-settled row
-    is harmless — the reconciler only ever reads it for a row it already
+    A failure here must not fail the run: `release_lease` is what actually
+    frees the slots, and a lingering id on an otherwise-settled row is
+    harmless — the reconciler only ever reads it for a row it already
     considers adoptable.
     """
     try:
@@ -482,30 +482,38 @@ def _clear_lease_id(run_id: uuid.UUID) -> None:
 
 
 @contextmanager
-def _held_slots(
-    spec: RunSpec, backend: ComputeBackend, *, adoption: bool
-) -> Iterator[None]:
+def _held_slots(spec: RunSpec, *, adoption: bool, vm: bool) -> Iterator[None]:
     """Acquire (or take over) the run's slots, persisting the lease id on the
     row for as long as they are held, then release them.
+
+    `vm` is the caller's own, already-resolved reading of the backend's
+    runtime (`_supervise` computes it once from `_backend_runtime`) rather
+    than a second health probe here: two probes can disagree on a transport
+    blip, which would launch a VM without ever holding a `run-vm-slots` slot.
 
     The lease id lands on the row in its own commit right after it is
     acquired or taken over, before the caller does anything with the slots
     it grants — so a flow that crashes anywhere after this point, and before
     ever reaching this context manager's own exit, still leaves that id on
-    the row for the reconciler to renew or release by id alone. On exit the
-    row is cleared first, then the lease released — `release_lease` is
-    idempotent and safe to call again, so a crash between the two still
-    leaves nothing worse than a lease it is safe to release a second time.
+    the row for the reconciler to renew or release by id alone. A failure to
+    persist it releases the just-acquired lease rather than leaving it held
+    until `LEASE_SECONDS` lapses. On exit the row is cleared first, *then*
+    the lease released: clearing happens inside `hold_lease`'s own `with`
+    block (nested around the yield), so it runs before `hold_lease`'s
+    `finally` releases — never after, which would free the slots while the
+    row still claims a lease that is already gone.
     """
-    vm = _backend_runtime(backend) == "microvm"
     lease_id = _acquire_or_take_over(spec, vm=vm, adoption=adoption)
-    _write_lease_id(spec.run_id, lease_id)
     try:
-        with hold_lease(lease_id):
-            yield
-    finally:
-        _clear_lease_id(spec.run_id)
+        _write_lease_id(spec.run_id, lease_id)
+    except Exception:
         release_lease(lease_id)
+        raise
+    with hold_lease(lease_id):
+        try:
+            yield
+        finally:
+            _clear_lease_id(spec.run_id)
 
 
 def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
@@ -645,17 +653,20 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     # redundant cancel on top of it. Fresh runs only.
     already_cancelled_by_launch = False
 
+    # Resolved once up front and shared by `ensure_run_limits_sync` (fresh
+    # runs only) and `_held_slots` (both paths): two separate health probes
+    # can disagree on a transport blip, which would launch a VM without ever
+    # holding a `run-vm-slots` slot.
+    vm = _backend_runtime(backend) == "microvm"
     try:
         if not adoption:
             prepare(spec)
             reached_launch = True
             ensure_run_limits_sync(
-                slots=settings.run_vm_slots
-                if _backend_runtime(backend) == "microvm"
-                else None,
+                slots=settings.run_vm_slots if vm else None,
                 project_id=spec.project_id,
             )
-        with _held_slots(spec, backend, adoption=adoption):
+        with _held_slots(spec, adoption=adoption, vm=vm):
             if adoption:
                 job_status = monitor(
                     spec,
