@@ -54,6 +54,7 @@ from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
+from tests.helpers.git import mark_checkout
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -84,7 +85,7 @@ def _project(db: Session, **kwargs: object) -> Project:
 
 def _make_clone_dir(project: Project) -> None:
     """A `.git` marker, all `prepare` checks for; no real git repo needed."""
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
 
 
 def _backend(db: Session) -> ComputeBackendRow:
@@ -709,7 +710,7 @@ def test_earliest_run_pins_workflow_sha_once_and_never_for_registered_project(
     assert db.get(Project, project.id).workflow_sha == "sha1"
 
     reg_dir = tmp_path / "registered"
-    (reg_dir / ".git").mkdir(parents=True)
+    mark_checkout(reg_dir)
     reg_project = _project(db, path=str(reg_dir), workflow_sha="pinned")
     reg_run = _queued_run(db, reg_project, backend_row, workflow=str(reg_dir))
     fake3 = FakeComputeBackend(

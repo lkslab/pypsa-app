@@ -50,7 +50,7 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflow_catalog import CATALOG
-from tests.helpers.git import git
+from tests.helpers.git import git, mark_checkout
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import (
     add_member,
@@ -800,7 +800,7 @@ def test_upload_over_the_limit_is_a_413(
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
 
     res = TestClient(app).post(

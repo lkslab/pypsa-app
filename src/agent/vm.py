@@ -135,7 +135,9 @@ def tool_volumes(
     then execute when it runs git in this checkout (`services/projects/git.py`,
     same uid, so git's ownership check would not trip). A workdir with no
     checkout yet gets an empty read-only shadow instead, so the guest cannot
-    pre-plant a `.git` for the later clone to inherit. `readonly_paths`
+    pre-plant a `.git` for the later clone to inherit. The guest creates the
+    empty `<cwd>/.git` mountpoint on the host through the workdir share, which
+    the app's checkout check (`is_checkout`) ignores. `readonly_paths`
     (the project's network records) are each bound read-only at their own
     host path, guest path == host path; a path nested under the `.pypsa-app`
     shadow (a promoted network) still surfaces, since the run transport
@@ -169,10 +171,9 @@ def dryrun_volumes(
     at its real host path: the run VM stores a cacheable rule's output there
     and symlinks it back into the workdir
     (`runner.transports.microvm.run_volumes`), so a dry-run that could not
-    see the cache would dangle on that symlink and fail to stat it. It is
-    created if missing so the bind never fails on a workdir whose project
-    has not populated the cache yet. Unset (`vm.cache_dir` is `None`) skips
-    the bind entirely, the same as an unset download cache.
+    see the cache would dangle on that symlink and fail to stat it. Unset
+    (`vm.cache_dir` is `None`) skips the bind entirely, the same as an unset
+    download cache.
     """
     volumes = tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
     pixi_cache_dir = _dryrun_pixi_cache_dir(vm)
@@ -183,7 +184,6 @@ def dryrun_volumes(
         )
     if vm.cache_dir is not None:
         output_cache_dir = output_cache_path(vm.cache_dir)
-        Path(output_cache_dir).mkdir(parents=True, exist_ok=True)
         volumes[output_cache_dir] = cache_mount(
             output_cache_dir, vm.cache_quota_mib, readonly=True
         )

@@ -45,6 +45,7 @@ from pypsa_app.backend.tasks import run_flow
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
+from tests.helpers.git import mark_checkout
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
@@ -363,7 +364,7 @@ def _project(db: Session) -> Project:
 
 
 def _make_clone_dir(project: Project) -> None:
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
 
 
 def _backend(db: Session) -> ComputeBackendRow:

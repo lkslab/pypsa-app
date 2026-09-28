@@ -34,6 +34,7 @@ from tests.helpers.compute import (
     wait_for_create_calls,
 )
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
+from tests.helpers.git import mark_checkout
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -98,7 +99,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
         project = session.get(Project, uuid.UUID(project_id))
         project.workflow_url = workflow_url
         session.commit()
-    (provisioned_dir(project_id) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(provisioned_dir(project_id))
 
 
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:

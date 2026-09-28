@@ -53,16 +53,27 @@ def test_readonly_mount_is_readonly_with_the_three_no_flags_and_no_quota() -> No
     assert mount.quota_mib is None
 
 
-def test_cache_mount_readonly_is_readonly_with_the_quota() -> None:
-    mount = vmguest.cache_mount("/cache/output", 512, readonly=True)
+def test_cache_mount_readonly_is_readonly_with_the_quota(tmp_path: Path) -> None:
+    cache = str(tmp_path / "output")
+    mount = vmguest.cache_mount(cache, 512, readonly=True)
 
-    assert mount.bind == "/cache/output"
+    assert mount.bind == cache
     assert mount.readonly is True
     assert mount.quota_mib == 512
 
 
-def test_cache_mount_defaults_to_read_write() -> None:
-    mount = vmguest.cache_mount("/cache/pixi", 1024)
+def test_cache_mount_defaults_to_read_write(tmp_path: Path) -> None:
+    mount = vmguest.cache_mount(str(tmp_path / "pixi"), 1024)
 
     assert mount.readonly is False
     assert mount.quota_mib == 1024
+
+
+def test_cache_mount_creates_a_missing_host_dir(tmp_path: Path) -> None:
+    """A fresh data volume holds no caches, and microsandbox refuses a bind
+    whose source is missing."""
+    cache = tmp_path / "data" / "pixi-cache"
+
+    vmguest.cache_mount(str(cache), 1024)
+
+    assert cache.is_dir()

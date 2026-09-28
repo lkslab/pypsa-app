@@ -12,6 +12,7 @@ level.
 """
 
 import asyncio
+import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,10 @@ from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
+from tests.helpers.git import mark_checkout
+
+# A real dir, since `vmguest.cache_mount` creates its host path.
+CACHE = tempfile.mkdtemp(prefix="vm-cache-")
 
 _DEFAULT_PREPARED = PreparedImage(
     ref="ghcr.io/example/runner:latest",
@@ -95,7 +100,7 @@ def _settings(**overrides: Any) -> AgentSettings:
 def _vm(**overrides: Any) -> VmSettings:
     values: dict[str, Any] = {
         "image": "ghcr.io/example/runner:latest",
-        "pixi_cache_dir": "/cache/pixi",
+        "pixi_cache_dir": f"{CACHE}/pixi",
         "dryrun_cpus": 1,
         "dryrun_memory_mib": 512,
     }
@@ -323,7 +328,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 
 def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
@@ -366,7 +371,7 @@ def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
 
 def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
@@ -381,7 +386,7 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     tmp_path: Path,
 ) -> None:
     cwd = tmp_path / "project"
-    (cwd / ".git").mkdir(parents=True)
+    mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     record_a = tmp_path / "networks" / "a"
@@ -481,7 +486,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 
 
 def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
-    vm = _vm(pixi_cache_dir="/cache/pixi")
+    vm = _vm(pixi_cache_dir=f"{CACHE}/pixi")
 
     env = vm_module.dryrun_env(vm)
 
@@ -489,7 +494,7 @@ def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
         "HOME": "/home/appuser",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": "/cache/pixi",
+        "PIXI_CACHE_DIR": f"{CACHE}/pixi",
         "PYTHONUNBUFFERED": "1",
     }
 
