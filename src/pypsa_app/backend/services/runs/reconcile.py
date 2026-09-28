@@ -102,17 +102,20 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
     still within the submit-visibility lag, or (in principle) it reports no
     state at all yet.
 
-    A missing flow run past the lag on a RUNNING row with a fresh heartbeat
-    reads as RUNNING, not CRASHED: that state is exactly "an adoption flow is
-    monitoring it under its own flow-run id", and reading it as healthy is
-    what stops re-dispatching adoption every pass.
+    A missing flow run past the lag with a fresh heartbeat reads as whatever
+    the row's own status already is, not CRASHED - regardless of whether
+    that is RUNNING or QUEUED: that state is exactly "an adoption flow is
+    monitoring it under its own flow-run id" (a QUEUED row heartbeats too,
+    while it waits on its project's lock or a VM slot), and reading it as
+    healthy is what stops re-dispatching adoption, or crashing a live wait,
+    every pass.
     """
     if flow_run is None:
         age = utcnow() - (run.created_at or utcnow())
         if age < _SUBMIT_VISIBILITY_LAG:
             return None
-        if run.status is RunStatus.RUNNING and not _heartbeat_stale(run, None):
-            return RunStatus.RUNNING
+        if not _heartbeat_stale(run, None):
+            return run.status
         return RunStatus.CRASHED
     if flow_run.state_type is None:
         return None
@@ -182,10 +185,11 @@ def _worker_alive(rows: Sequence[Run]) -> bool:
     """True when any re-selected non-terminal row's own heartbeat is fresh.
 
     Only ``heartbeat_at`` counts, unlike ``_heartbeat_stale``'s
-    started_at/created_at fallback. A row that has merely just started is
-    not proof that a worker is out there for some *other*, still-queued run.
-    Any non-terminal status counts, not just RUNNING: a QUEUED row heartbeats
-    too now, while it waits on its project's lock or a VM slot.
+    ``flow_run.start_time``/started_at/created_at fallback chain. A row that
+    has merely just started is not proof that a worker is out there for some
+    *other*, still-queued run. Any non-terminal status counts, not just
+    RUNNING: a QUEUED row heartbeats too now, while it waits on its project's
+    lock or a VM slot.
     """
     now = utcnow()
     return any(_fresh_heartbeat(row, now) for row in rows)
@@ -207,15 +211,19 @@ def _reconcile_row(
        whose flow is RUNNING (waiting on its project's lock or a VM slot) but
        has stopped heartbeating. Checked first so a dead worker reads as
        crashed, not timed out.
-    2. QUEUED past ``run_max_queue_age`` with no other run's heartbeat alive,
-       and no fresh heartbeat of its own, becomes FAILED, ``REASON_NO_WORKER``.
+    2. QUEUED past ``run_max_queue_age`` with no run in this pass's own batch
+       heartbeating (``worker_alive``, which already counts this row's own
+       heartbeat) becomes FAILED, ``REASON_NO_WORKER``.
     3. RUNNING with a ``started_at`` past ``run_max_duration`` becomes FAILED,
        ``REASON_TIMED_OUT``. Skipped while ``started_at`` is unset, an HPC
        wrapper whose job is still PENDING on the cluster.
-    4. A flow run missing past the submit-visibility lag: on a RUNNING row the
-       worker looks gone, so ``probe_adoption`` again; on a QUEUED row it
-       becomes CRASHED, ``REASON_RECORD_LOST``, with no cancellation and no
-       probe — nothing ever launched a job to probe.
+    4. A flow run missing past the submit-visibility lag with a stale
+       heartbeat: on a RUNNING row the worker looks gone, so
+       ``probe_adoption`` again; on a QUEUED row it becomes CRASHED,
+       ``REASON_RECORD_LOST``, with no cancellation and no probe — nothing
+       ever launched a job to probe. A fresh heartbeat instead reads as
+       whatever the row's own status already is (``_coarse_status``), never
+       reaching this rule at all.
 
     After the forced rules, a forward step blocks Prefect's own RUNNING (or
     CANCELLING, also mapped to RUNNING) from ever promoting a QUEUED row: a
@@ -242,7 +250,6 @@ def _reconcile_row(
         and run.created_at is not None
         and now - run.created_at > timedelta(seconds=settings.run_max_queue_age)
         and not worker_alive
-        and not _fresh_heartbeat(run, now)
     ):
         new_status = RunStatus.FAILED
         reason = REASON_NO_WORKER

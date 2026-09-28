@@ -192,6 +192,84 @@ def test_acquire_run_slots_vm_waiter_does_not_occupy_the_vm_slot_while_blocked(
     release_lease(blocked_lease_id["id"])
 
 
+def test_acquire_run_slots_vm_slot_blocks_a_second_project_until_the_first_releases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`RUN_VM_SLOTS_LIMIT` is a host-wide cap, not a per-project one: with it
+    sized 1, a second project's own `vm=True` acquire stays blocked - even
+    though its own project lock is free - until the first project's holder
+    releases the shared VM slot."""
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project_a, project_b = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_a))
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_b))
+
+    first_lease = acquire_run_slots(project_a, vm=True, on_wait=lambda: None)
+
+    wait_calls: list[None] = []
+    acquired = threading.Event()
+    second_lease_id = {}
+
+    def _second() -> None:
+        lease_id = acquire_run_slots(
+            project_b, vm=True, on_wait=lambda: wait_calls.append(None)
+        )
+        second_lease_id["id"] = lease_id
+        acquired.set()
+
+    t = threading.Thread(target=_second)
+    t.start()
+
+    wait_for(
+        lambda: True if len(wait_calls) >= 2 else None,
+        timeout=10,
+        message="on_wait was not called at least twice while blocked",
+    )
+    assert not acquired.is_set()
+
+    release_lease(first_lease)
+    assert acquired.wait(timeout=10)
+    t.join(timeout=10)
+    release_lease(second_lease_id["id"])
+
+
+def test_acquire_run_slots_vm_slot_two_holders_overlap_when_capacity_allows_it() -> (
+    None
+):
+    """The counterpart to the blocking test above. Two projects, each with
+    their own per-project headroom, both hold the shared VM limit at once
+    once its capacity allows it (2), rather than queuing behind one another -
+    proven by holding both leases open until each thread has confirmed the
+    other also acquired, before either releases."""
+    project_a, project_b = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(ensure_run_limits(slots=2, project_id=project_a))
+    asyncio.run(ensure_run_limits(slots=2, project_id=project_b))
+
+    both_acquired = threading.Event()
+    acquired: set[str] = set()
+    release = threading.Event()
+    lock = threading.Lock()
+
+    def _hold(project_id: uuid.UUID, key: str) -> None:
+        lease_id = acquire_run_slots(project_id, vm=True, on_wait=lambda: None)
+        with lock:
+            acquired.add(key)
+            if len(acquired) == 2:
+                both_acquired.set()
+        release.wait(timeout=10)
+        release_lease(lease_id)
+
+    t1 = threading.Thread(target=_hold, args=(project_a, "a"))
+    t2 = threading.Thread(target=_hold, args=(project_b, "b"))
+    t1.start()
+    t2.start()
+
+    assert both_acquired.wait(timeout=10)
+    release.set()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+
+
 def test_renew_lease_true_while_live_false_after_release() -> None:
     project_id = uuid.uuid4()
     asyncio.run(ensure_run_limits(project_id=project_id))

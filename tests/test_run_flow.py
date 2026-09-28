@@ -1130,6 +1130,56 @@ def test_held_slots_clears_lease_id_before_releasing_the_lease(
     assert observed == [None]
 
 
+def test_write_lease_id_failure_releases_the_lease_without_entering_hold_lease(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `_write_lease_id` failure releases the just-acquired lease rather
+    than leaving it held until `LEASE_SECONDS` lapses, never enters
+    `hold_lease` at all, and lets the original error propagate."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    class _WriteFailedError(RuntimeError):
+        pass
+
+    def _fake_write_lease_id(_run_id: uuid.UUID, _lease_id: uuid.UUID) -> None:
+        raise _WriteFailedError("write failed")
+
+    monkeypatch.setattr(run_flow, "_write_lease_id", _fake_write_lease_id)
+
+    release_calls: list[uuid.UUID] = []
+    real_release = run_flow.release_lease
+
+    def _spy_release(lease_id: uuid.UUID) -> None:
+        release_calls.append(lease_id)
+        real_release(lease_id)
+
+    monkeypatch.setattr(run_flow, "release_lease", _spy_release)
+
+    hold_calls: list[uuid.UUID] = []
+    real_hold = run_flow.hold_lease
+
+    @contextmanager
+    def _spy_hold(lease_id: uuid.UUID):
+        hold_calls.append(lease_id)
+        with real_hold(lease_id):
+            yield
+
+    monkeypatch.setattr(run_flow, "hold_lease", _spy_hold)
+
+    with pytest.raises(_WriteFailedError):
+        _execute(run)
+
+    assert len(release_calls) == 1
+    assert hold_calls == []
+
+
 def test_best_effort_cancel_runs_before_the_lease_is_released(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -497,22 +497,36 @@ def _held_slots(spec: RunSpec, *, adoption: bool, vm: bool) -> Iterator[None]:
     ever reaching this context manager's own exit, still leaves that id on
     the row for the reconciler to renew or release by id alone. A failure to
     persist it releases the just-acquired lease rather than leaving it held
-    until `LEASE_SECONDS` lapses. On exit the row is cleared first, *then*
-    the lease released: clearing happens inside `hold_lease`'s own `with`
-    block (nested around the yield), so it runs before `hold_lease`'s
+    until `LEASE_SECONDS` lapses — `except BaseException`, since Prefect's own
+    cancellation would otherwise skip straight past this and leave the lease
+    held for the full `LEASE_SECONDS` with nothing to show for it;
+    `release_lease` itself never raises. On exit the row is cleared first,
+    *then* the lease released: clearing happens inside `hold_lease`'s own
+    `with` block (nested around the yield), so it runs before `hold_lease`'s
     `finally` releases — never after, which would free the slots while the
-    row still claims a lease that is already gone.
+    row still claims a lease that is already gone. `entered` covers the one
+    case that inner clear never runs for: `hold_lease`'s own `__enter__`
+    (`maintain_concurrency_lease`'s) failing before the block is ever
+    entered — `hold_lease`'s `finally` still releases the lease in that case,
+    so the row is left clearing a lease already gone rather than one still
+    held.
     """
     lease_id = _acquire_or_take_over(spec, vm=vm, adoption=adoption)
     try:
         _write_lease_id(spec.run_id, lease_id)
-    except Exception:
+    except BaseException:
         release_lease(lease_id)
         raise
-    with hold_lease(lease_id):
-        try:
-            yield
-        finally:
+    entered = False
+    try:
+        with hold_lease(lease_id):
+            entered = True
+            try:
+                yield
+            finally:
+                _clear_lease_id(spec.run_id)
+    finally:
+        if not entered:
             _clear_lease_id(spec.run_id)
 
 
@@ -637,11 +651,16 @@ class _CancelState:
     # it just created, so no code path below ever asks for a second,
     # redundant cancel on top of it. Fresh runs only.
     already_cancelled_by_launch: bool = False
-    # True once a cancel has already been attempted inside `_held_slots`'s
-    # span, so `_supervise`'s own fallback never doubles it. Stays False
-    # only when that span was never entered at all — `_held_slots` itself
-    # failed to acquire (or, for adoption, to take over) the lease — in
-    # which case the fallback is the one and only attempt.
+    # True once a cancel has already been attempted (not necessarily
+    # finished) inside `_held_slots`'s span, so `_supervise`'s own fallback
+    # never doubles it. Stays False on every path that never needed one
+    # there: `_held_slots` itself failed to acquire (or, for adoption, take
+    # over) the lease, so that span was never entered at all; a normal exit,
+    # a `JobNotFoundError`, or a `_BackendUnreachableError`, each of which
+    # already rules `may_still_be_running` out from inside the span; or a
+    # cancellation that lands after `_monitor_within_lease` has already
+    # returned but before `_held_slots`'s own span has fully unwound. The
+    # fallback below covers all of those.
     cancelled_within_lease: bool = False
 
 
@@ -695,10 +714,15 @@ def _monitor_within_lease(
         # might still be running — the exceptions caught above each already
         # said no, and Prefect's own cancellation, a BaseException none of
         # them catch, leaves this at whatever it was, which is True unless
-        # something already ruled it out.
+        # something already ruled it out. The flag marks the attempt, not
+        # its completion: set before the call so a second signal arriving
+        # while `_best_effort_cancel` still blocks (another TerminationSignal,
+        # or `backend.cancel` raising something other than `ComputeError`)
+        # finds it already True instead of racing `_supervise`'s own fallback
+        # into a second, redundant cancel after the lease is already released.
         if not state.already_cancelled_by_launch and state.may_still_be_running:
-            _best_effort_cancel(spec, backend)
             state.cancelled_within_lease = True
+            _best_effort_cancel(spec, backend)
 
 
 def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> None:
@@ -726,12 +750,15 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     reached_launch = False
     state = _CancelState(may_still_be_running=adoption)
 
-    # Resolved once up front and shared by `ensure_run_limits_sync` (fresh
-    # runs only) and `_held_slots` (both paths): two separate health probes
-    # can disagree on a transport blip, which would launch a VM without ever
-    # holding a `run-vm-slots` slot.
-    vm = _backend_runtime(backend) == "microvm"
     try:
+        # Resolved once up front and shared by `ensure_run_limits_sync`
+        # (fresh runs only) and `_held_slots` (both paths): two separate
+        # health probes can disagree on a transport blip, which would launch
+        # a VM without ever holding a `run-vm-slots` slot. Inside the `try`
+        # so a raising `health()` still reaches the `finally` below and gets
+        # settled as FAILED, rather than skipping it and leaving the row for
+        # the reconciler to notice instead.
+        vm = _backend_runtime(backend) == "microvm"
         if not adoption:
             prepare(spec)
             reached_launch = True
@@ -771,10 +798,14 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
         )
         raise
     finally:
-        # The fallback for the one case `_monitor_within_lease` never ran a
-        # cancel for at all: `_held_slots` itself failed to acquire (or take
-        # over) the lease, so an adoption's already-live job never got a
-        # chance to be stopped from inside a span it was never granted.
+        # The fallback for every case `_monitor_within_lease` never ran (or
+        # finished) a cancel for: `_held_slots` failed to acquire (or take
+        # over) the lease, so that span — and any cancel attempt inside it —
+        # never happened at all; a normal exit, a `JobNotFoundError`, or a
+        # `_BackendUnreachableError` each already ruled the job not-running
+        # from inside that span, needing no cancel there; or a cancellation
+        # that lands after `_monitor_within_lease` returned but before
+        # `_held_slots` fully unwound.
         if (
             not state.already_cancelled_by_launch
             and not state.cancelled_within_lease

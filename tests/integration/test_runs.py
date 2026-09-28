@@ -302,12 +302,13 @@ def test_second_run_on_the_same_project_stays_queued_until_the_first_frees_it(
     Run A (`config/slow.yaml`) holds the project's run lock for 600s once
     running (`slow_step`'s sleep, comfortably longer than the sampling window
     below). Run B, submitted on the *same* project while A is running, cannot
-    take the lock: sampled every 2s for 30s -- three of the stack's
-    reconcile ticks (`RUN_SYNC_INTERVAL=1.0` in `compose/compose.test.yaml`)
-    -- it must read QUEUED every time, rather than the reconciler promoting
-    it to RUNNING regardless or failing it outright. Cancelling A frees the
-    lock, and B then runs the fixture workflow to completion on its own,
-    proving the wait was real rather than a dead end.
+    take the lock: sampled every 2s for 30s -- spanning some thirty of the
+    stack's reconcile ticks (`RUN_SYNC_INTERVAL=1.0` in
+    `compose/compose.test.yaml`) -- it must read QUEUED every time, rather
+    than the reconciler promoting it to RUNNING regardless or failing it
+    outright. Cancelling A frees the lock, and B then runs the fixture
+    workflow to completion on its own, proving the wait was real rather than
+    a dead end.
     """
     ensure_workflow(api, project)
     run_a = submit_run(api, project, local_backend_id, "config/slow.yaml")
@@ -319,7 +320,7 @@ def test_second_run_on_the_same_project_stays_queued_until_the_first_frees_it(
     run_b = submit_run(api, project, local_backend_id, "config/config.yaml")
 
     sample_interval = 2.0
-    sample_count = 15  # 15 * 2s = 30s, spanning three 1s reconcile ticks.
+    sample_count = 15  # 15 * 2s = 30s, spanning some thirty 1s reconcile ticks.
     for _ in range(sample_count):
         response = api.get(f"/api/v1/runs/{run_b['id']}")
         assert response.status_code == 200, response.text

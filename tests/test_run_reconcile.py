@@ -829,6 +829,46 @@ async def test_reconcile_adoption_renews_lease_before_dispatch(
     assert calls == ["renew", "dispatch"]
 
 
+async def test_reconcile_adoption_dispatches_even_when_renew_lease_raises(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `renew_lease` failure (any error besides the lease being gone) is
+    only logged at WARNING; adoption is still dispatched, the same as a
+    clean `False` renewal - dispatch_adoption's own fallback acquires a
+    fresh lease when the stored one could not be renewed either way."""
+    project, backend = add_project_and_backend(db)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, project_id=project.id, backend_id=backend.id)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    lease_id = uuid.uuid4()
+    run.concurrency_lease_id = lease_id
+    db.commit()
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend([JobStatusResponse(job_id="x", state="running")]),
+    )
+    calls: list[str] = []
+
+    def _renew(lid: uuid.UUID) -> bool:
+        assert lid == lease_id
+        calls.append("renew")
+        msg = "prefect api unreachable"
+        raise RuntimeError(msg)
+
+    async def _dispatch(run_id: uuid.UUID) -> None:
+        assert run_id == run.id
+        calls.append("dispatch")
+
+    monkeypatch.setattr(reconcile, "renew_lease", _renew)
+    monkeypatch.setattr(reconcile, "dispatch_adoption", _dispatch)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert calls == ["renew", "dispatch"]
+
+
 async def test_reconcile_exited_probe_also_adopts_for_the_final_drain(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -965,6 +1005,33 @@ async def test_reconcile_missing_flow_run_queued_row_still_crashes_without_probe
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.CRASHED
         assert row.status_reason == REASON_RECORD_LOST
+
+
+async def test_reconcile_missing_flow_run_queued_row_with_fresh_heartbeat_is_left_alone(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The QUEUED counterpart to the RUNNING case above: a missing flow run
+    past the lag on a QUEUED row whose heartbeat is fresh is exactly "an
+    adoption flow is monitoring a live job under its own flow-run id, and
+    this row is still waiting on its project's lock or a VM slot" - left
+    untouched, not forced CRASHED with no probe."""
+    project, backend = add_project_and_backend(db)
+    run = add_run(
+        db, status=RunStatus.QUEUED, project_id=project.id, backend_id=backend.id
+    )
+    run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+    dispatched = _record_dispatches(monkeypatch)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert dispatched == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
 
 
 async def test_reconcile_failed_adoption_dispatch_leaves_the_row_for_the_next_pass(
