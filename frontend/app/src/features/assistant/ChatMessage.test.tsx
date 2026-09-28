@@ -740,13 +740,38 @@ describe("inline reference chips in text", () => {
     expect(screen.getByText(/:run\{id="ab/)).toBeInTheDocument()
   })
 
-  it("leaves a directive inside inline code literal", () => {
+  it("renders a code span holding exactly one directive as a chip", async () => {
+    const fetch = stubFetch()
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      project_id: "p1",
+      status: "COMPLETED",
+      configfile: "config/test/config.validator.yaml",
+    })
+    renderTurn(assistantTurn([{ type: "text", text: `Run \`:run{id="${RUN_ID}"}\` finished.` }]))
+
+    const link = await screen.findByRole("link", { name: /config\/test\/config\.validator\.yaml/ })
+    expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
+    expect(screen.queryByText(/:run\{/)).not.toBeInTheDocument()
+  })
+
+  it("leaves a directive inside a mixed-content code span literal", () => {
+    stubFetch()
+    const span = `:run{id="${RUN_ID}"} in a sentence`
+    renderTurn(assistantTurn([{ type: "text", text: `Use \`${span}\` in code.` }]))
+
+    expect(screen.getByText(span, { selector: "code" })).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("leaves a directive inside a fenced block literal", () => {
     stubFetch()
     renderTurn(
-      assistantTurn([{ type: "text", text: `Use \`:run{id="${RUN_ID}"}\` in code.` }]),
+      assistantTurn([{ type: "text", text: `Example:\n\n\`\`\`\n:run{id="${RUN_ID}"}\n\`\`\`\n` }]),
     )
 
-    expect(screen.getByText(`:run{id="${RUN_ID}"}`, { selector: "code" })).toBeInTheDocument()
+    expect(screen.getByText(/:run\{id=/)).toBeInTheDocument()
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 })
