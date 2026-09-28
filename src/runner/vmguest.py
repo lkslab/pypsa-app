@@ -14,12 +14,9 @@ install. `Sandbox.create` itself, and the boot probe built on it, live in
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 from microsandbox import HostPermissions, MountConfig, MountKind
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 GUEST_HOME = "/home/appuser"
 
@@ -117,7 +114,11 @@ def cache_mount(
 ) -> MountConfig:
     """A quota'd bind of a shared cache directory (pixi, download, output)
     onto itself in the guest, `readonly` for a cache this VM only reads.
+
+    Creates `host_path` if missing, since microsandbox refuses a bind whose
+    source does not exist and a fresh data volume holds no caches yet.
     """
+    Path(host_path).mkdir(parents=True, exist_ok=True)
     return MountConfig(
         kind=MountKind.BIND,
         bind=host_path,

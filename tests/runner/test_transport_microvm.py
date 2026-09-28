@@ -50,6 +50,9 @@ from runner.transports import microvm
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
 
+# A real dir, since `vmguest.cache_mount` creates its host path.
+CACHE = tempfile.mkdtemp(prefix="vm-cache-")
+
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
 
@@ -70,7 +73,7 @@ def _config(**overrides: object) -> RunnerConfig:
         if key.startswith("vm_")
     }
     vm_overrides.setdefault("image", "runner:loaded")
-    vm_overrides.setdefault("pixi_cache_dir", "/cache/pixi")
+    vm_overrides.setdefault("pixi_cache_dir", f"{CACHE}/pixi")
     vm_overrides.setdefault("run_cpus", 2)
     vm_overrides.setdefault("run_memory_mib", 2048)
     overrides.setdefault("local_runtime", "microvm")
@@ -321,7 +324,7 @@ def _shadow_root_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 class TestRunVolumes:
     def test_seven_paths_with_every_cache_set(self, tmp_path: Path) -> None:
         config = _config(
-            cache_dir="/cache/shared", vm_download_cache_dir="/cache/downloads"
+            cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         assert len(volumes) == 7
@@ -335,7 +338,7 @@ class TestRunVolumes:
         self, tmp_path: Path
     ) -> None:
         config = _config(
-            cache_dir="/cache/shared", vm_download_cache_dir="/cache/downloads"
+            cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         for mount in volumes.values():
@@ -371,19 +374,19 @@ class TestRunVolumes:
 
 class TestRunEnv:
     def test_exactly_five_keys(self) -> None:
-        config = _config(vm_pixi_cache_dir="/cache/pixi")
+        config = _config(vm_pixi_cache_dir=f"{CACHE}/pixi")
         env = microvm.run_env(config)
         assert env == {
             "HOME": microvm.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
-            "PIXI_CACHE_DIR": "/cache/pixi",
+            "PIXI_CACHE_DIR": f"{CACHE}/pixi",
             "PYTHONUNBUFFERED": "1",
         }
 
     def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
         config = _config(
-            vm_pixi_cache_dir="/cache/pixi",
+            vm_pixi_cache_dir=f"{CACHE}/pixi",
             vm_run_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
         )
         env = microvm.run_env(config)

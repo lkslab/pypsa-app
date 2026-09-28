@@ -12,6 +12,7 @@ level.
 """
 
 import asyncio
+import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,9 @@ from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
 from tests.helpers.git import mark_checkout
+
+# A real dir, since `vmguest.cache_mount` creates its host path.
+CACHE = tempfile.mkdtemp(prefix="vm-cache-")
 
 _DEFAULT_PREPARED = PreparedImage(
     ref="ghcr.io/example/runner:latest",
@@ -96,7 +100,7 @@ def _settings(**overrides: Any) -> AgentSettings:
 def _vm(**overrides: Any) -> VmSettings:
     values: dict[str, Any] = {
         "image": "ghcr.io/example/runner:latest",
-        "pixi_cache_dir": "/cache/pixi",
+        "pixi_cache_dir": f"{CACHE}/pixi",
         "dryrun_cpus": 1,
         "dryrun_memory_mib": 512,
     }
@@ -482,7 +486,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 
 
 def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
-    vm = _vm(pixi_cache_dir="/cache/pixi")
+    vm = _vm(pixi_cache_dir=f"{CACHE}/pixi")
 
     env = vm_module.dryrun_env(vm)
 
@@ -490,7 +494,7 @@ def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
         "HOME": "/home/appuser",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": "/cache/pixi",
+        "PIXI_CACHE_DIR": f"{CACHE}/pixi",
         "PYTHONUNBUFFERED": "1",
     }
 
