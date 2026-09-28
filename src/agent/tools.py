@@ -53,7 +53,6 @@ from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
-from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
 from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import open_verified as _open_verified
@@ -353,12 +352,7 @@ async def clone_workflow_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
-        body = json_dict(response)
-        halt_turn(
-            deps,
-            f"monitor {body['monitor_id']} armed on task {_WORKFLOW_CLONE_TASK_NAME}",
-        )
-        return body
+        return json_dict(response)
     detail = _back_channel_error(response)
     if response.status_code == HTTPStatus.CONFLICT:
         if "already has a workflow" in detail:
