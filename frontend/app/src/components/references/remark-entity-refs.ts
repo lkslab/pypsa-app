@@ -48,9 +48,10 @@ function splitEntityRefs(value: string): (Text | EntityRefNode)[] | null {
 
 /**
  * Remark plugin turning `:run{id="…"}` / `:network{…}` / `:report{…}` directives inside
- * running text into `entityRef` nodes, which `response.tsx` maps to `ReferenceChip`. Only
- * `text` nodes are visited, so a directive written inside a code span or fenced block
- * stays literal. A directive missing `id` is left as text, since a chip needs it to
+ * running text into `entityRef` nodes, which `response.tsx` maps to `ReferenceChip`. A code
+ * span holding exactly one directive and nothing else becomes a chip too, since the model
+ * sometimes backticks a ref it meant to cite; any other code span and every fenced block
+ * stays literal, so code examples still show as code. A directive missing `id` is left as text, since a chip needs it to
  * resolve anything, and a kind other than the three known ones never matches at all.
  */
 export function remarkEntityRefs() {
@@ -61,6 +62,13 @@ export function remarkEntityRefs() {
       if (nodes === null) return undefined
       parent.children.splice(index, 1, ...nodes)
       return index + nodes.length
+    })
+    visit(tree, "inlineCode", (node, index, parent) => {
+      if (parent === undefined || index === undefined) return undefined
+      const nodes = splitEntityRefs(node.value)
+      if (nodes?.length !== 1 || nodes[0].type !== "entityRef") return undefined
+      parent.children.splice(index, 1, nodes[0])
+      return index + 1
     })
   }
 }
