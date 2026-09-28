@@ -301,7 +301,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     The tarball-vs-registry decision itself is exercised in
     tests/runner/test_vmimage.py, not here."""
     prepared = PreparedImage(
-        ref="pypsa-app-guest:loaded",
+        ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafef00d",
     )
@@ -311,7 +311,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     await runtime.start()
 
     assert runtime.image is not None
-    assert runtime.image.ref == "pypsa-app-guest:loaded"
+    assert runtime.image.ref == "pypsa-app-vm:loaded"
     assert runtime.image.pull_policy == PullPolicy.NEVER
     assert runtime.image_digest == "sha256:cafef00d"
     assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER

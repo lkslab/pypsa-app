@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 # The one tarball tag for the pixi guest, shared by the run transport's
 # `start()` and the agent's dry-run runner, so both reference the same tag
 # regardless of the tarball's own image name.
-GUEST_LOADED_TAG = "pypsa-app-guest:loaded"
+GUEST_LOADED_TAG = "pypsa-app-vm:loaded"
 
 
 class VmConfigError(RuntimeError):

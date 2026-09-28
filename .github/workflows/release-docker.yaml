@@ -22,7 +22,7 @@ env:
   # microvm transport, the agent's dry-run job class, and the agent's
   # per-tool-call VM all boot it, published alongside the app image on
   # the same tag rules.
-  GUEST_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-guest
+  VM_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-vm
 
 jobs:
   push-image:
@@ -70,7 +70,7 @@ jobs:
       id: meta-guest
       uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
       with:
-        images: ${{ env.GUEST_IMAGE_NAME }}
+        images: ${{ env.VM_IMAGE_NAME }}
         tags: |
           type=ref,event=branch
           type=ref,event=tag
