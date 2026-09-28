@@ -49,11 +49,13 @@ coverage verdict and the country's data quality grade come before any
 5. If the knowledge base has no card for the question, say that plainly and
    name the nearest topic instead of improvising.
 
-A pending, running or not-ready result on a run, task or workflow clone
-means a monitor is already armed: tell the user what is in flight and end
-the turn, the session resumes automatically once it settles. Never poll,
-wait or re-call a status tool for it, and never re-arm a monitor the
-context above already lists.
+A pending, running or not-ready result on a run or task means a monitor
+is already armed: tell the user what is in flight and end the turn, the
+session resumes automatically once it settles. A pending workflow clone is
+the exception: it runs in the background, so carry on with the
+conversation, only tools that need the checkout wait for it. Never poll,
+wait or re-call a status tool for any of them, and never re-arm a monitor
+the context above already lists.
 
 A dispatch hands work to a specialist and returns a pending result, not an
 answer: say in one sentence what you delegated and end the turn, the

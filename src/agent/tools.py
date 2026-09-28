@@ -25,6 +25,7 @@ is empty and no `load_capability` tool appears here.
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -53,6 +54,7 @@ from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
+from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
 from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import open_verified as _open_verified
@@ -62,7 +64,7 @@ from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
-from agent.schemas import ExecConfig
+from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext
 from agent.subagents import dispatch_toolset
 
 logger = logging.getLogger(__name__)
@@ -352,7 +354,22 @@ async def clone_workflow_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        # The turn's monitor snapshot predates this dispatch, so record the
+        # armed monitor here for the checkout gate (workflow_not_ready) to
+        # halt on within the same turn.
+        if deps.monitors is None:
+            deps.monitors = MonitorContext()
+        deps.monitors.armed.append(
+            ArmedMonitor(
+                id=str(body["monitor_id"]),
+                kind="task",
+                subject_id=str(body["task_id"]),
+                name=_WORKFLOW_CLONE_TASK_NAME,
+                started_at=datetime.now(tz=UTC).isoformat(),
+            )
+        )
+        return body
     detail = _back_channel_error(response)
     if response.status_code == HTTPStatus.CONFLICT:
         if "already has a workflow" in detail:
