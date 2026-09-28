@@ -86,6 +86,9 @@ class FakeComputeBackend:
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
         self.tail_calls: list[tuple[Stream, int]] = []
+        # How many times `health()` was called, so a test can prove the flow
+        # probes the backend's runtime only once per supervised run.
+        self.health_calls = 0
 
     def _next(self, job_id: str) -> JobStatusResponse:
         index = min(self._position, len(self._statuses) - 1)
@@ -142,6 +145,7 @@ class FakeComputeBackend:
         self.deleted.append(job_id)
 
     def health(self) -> HealthResponse | None:
+        self.health_calls += 1
         return self.health_response
 
     def collect(

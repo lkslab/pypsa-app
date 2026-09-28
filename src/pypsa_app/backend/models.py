@@ -782,6 +782,10 @@ class Run(Base):
     # reconcile poller's own signal that a RUNNING row's worker is still there,
     # distinct from Prefect's own state which a SIGKILLed worker never updates.
     heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # Set while a flow (either wrapper) holds the run's project-lock and VM-slot
+    # leases, cleared once they are released. Lets a dead flow's leases be
+    # renewed, then released, by id instead of by the flow that acquired them.
+    concurrency_lease_id: Mapped[uuid.UUID | None] = mapped_column()
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
     # The workflow's DAG, projected from the backend's `rulegraph` event.

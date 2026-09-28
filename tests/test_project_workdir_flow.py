@@ -26,6 +26,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import limits as limits_module
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
@@ -273,8 +274,18 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
 
 
 def test_second_run_on_the_same_project_queues_then_completes(
-    local_app: TestClient,
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The second run genuinely queues behind the first's project lock and
+    then completes, rather than crashing or being silently dropped.
+
+    `_poll`'s budget is seconds, not `ACQUIRE_ATTEMPT_SECONDS`' real-world
+    30s between retries (fine for a production queue, far too slow for the
+    first's near-instant fake-pixi run to free the lock within this test),
+    so this shrinks it the same way `test_run_limits.py` does for its own
+    blocked-acquirer tests.
+    """
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project_id = create_project_full(local_app)
     first = _submit(local_app, project_id)
     second = _submit(local_app, project_id)

@@ -243,7 +243,7 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
-        # hold_run_slots' strict=True only enforces the limit once it
+        # acquire_run_slots' strict=True only enforces the limit once it
         # exists, so an unreachable Prefect API must fail boot here instead of
         # letting every microvm run through uncounted.
         if not settings.is_local and settings.runs_enabled:
