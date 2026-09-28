@@ -804,8 +804,8 @@ async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> None:
-    """A successful dispatch runs the clone in the background: the turn keeps
-    its tools so the model can carry on while the armed monitor waits."""
+    """A successful dispatch keeps the turn alive, so the model carries on
+    while the armed monitor waits on the background clone."""
     route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
