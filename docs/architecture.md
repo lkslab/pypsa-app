@@ -303,7 +303,7 @@ Background flows, their serving layer, and dispatch helpers.
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `admission.py`: Sandbox admission: bounded, in-process global and per-user concurrency caps.
+- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
 - `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
@@ -326,7 +326,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
-- `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
@@ -335,6 +334,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent and its tools.
+- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 ## src/runner
 
@@ -348,10 +348,12 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
+- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
+- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/plugin
@@ -375,7 +377,7 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
-- `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).

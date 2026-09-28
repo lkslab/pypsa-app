@@ -6,7 +6,7 @@
  * section off its tab, so the harness mounts it inside a live tab.
  */
 import { useState } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -28,6 +28,7 @@ import {
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
+import type { components } from "@/lib/api/schema"
 import { DeleteRunConfirm } from "./confirms"
 import RunPage from "./RunPage"
 
@@ -102,6 +103,20 @@ const run = (overrides: Partial<typeof RUN> = {}) => ({
   ...overrides,
 })
 
+// For the role line, which names the project the role comes from.
+const PROJECT = {
+  id: PROJECT_ID,
+  name: "Nordics",
+  description: null,
+  effective_role: "editor" as const,
+  instance_visible: false,
+  via_admin: false,
+  path_missing: false,
+  name_is_default: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+} satisfies components["schemas"]["ProjectResponse"]
+
 let http: FetchStub
 
 beforeEach(() => {
@@ -118,6 +133,10 @@ function LocationProbe() {
 }
 
 const pathname = () => screen.getByTestId("pathname").textContent
+// The frame's section bar renders once the run has loaded, whatever section
+// is active, so it is a section-independent "the page is up" signal, unlike
+// "pypsa-eur", which only shows on Overview.
+const loaded = () => screen.findByRole("tab", { name: /overview/i })
 /** The run tab's own state, where section and job live. */
 const tabState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state ?? {}
 const runTabOpen = () => groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === `run:${RUN_ID}`))
@@ -181,6 +200,8 @@ const setup = ({
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
   // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
   http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
+  // Overview's meta line names the project the role comes from.
+  http.route(`/api/v1/projects/${PROJECT_ID}`, PROJECT)
 
   return renderPage(state, activeProjectId)
 }
@@ -194,47 +215,38 @@ describe("RunPage", () => {
   })
 
   it("shows the run once it loads", async () => {
-    setup()
+    setup({ runOverrides: { status: "COMPLETED" } })
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
     expect(screen.getByText(/cluster/)).toBeInTheDocument()
   })
 
-  it("renders the header chip strip with sha and backend", async () => {
-    setup()
-    await screen.findByText("pypsa-eur")
+  it("shows the Overview metadata line with sha, backend, configfile and the project role", async () => {
+    setup({ runOverrides: { status: "COMPLETED", configfile: "config/test/config.validator.yaml" } })
+    await loaded()
     expect(screen.getByText("abcdef12")).toBeInTheDocument()
     expect(screen.getByText("cluster")).toBeInTheDocument()
+    expect(screen.getByText("config/test/config.validator.yaml")).toBeInTheDocument()
+    // The project fetch behind the role line resolves after the run itself.
+    expect(await screen.findByText("Editor via Nordics")).toBeInTheDocument()
   })
 
   it("labels the Jobs tile with done/total and the percent as its context line", async () => {
     setup({ runOverrides: { status: "COMPLETED", jobs_finished: 1, total_job_count: 4 } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(await screen.findByText("1/4")).toBeInTheDocument()
     expect(screen.getByText("25%")).toBeInTheDocument()
   })
 
-  it("shows exit 1 in the header for a nonzero exit code", async () => {
-    setup({ runOverrides: { exit_code: 1 } })
-    await screen.findByText("pypsa-eur")
+  it("shows exit 1 on Overview for a nonzero exit code", async () => {
+    setup({ runOverrides: { status: "COMPLETED", exit_code: 1 } })
+    await loaded()
     expect(screen.getByText("exit 1")).toBeInTheDocument()
   })
 
   it("shows no exit code badge for a zero or missing exit code", async () => {
-    setup({ runOverrides: { exit_code: 0 } })
-    await screen.findByText("pypsa-eur")
+    setup({ runOverrides: { status: "COMPLETED", exit_code: 0 } })
+    await loaded()
     expect(screen.queryByText(/^exit /)).not.toBeInTheDocument()
-  })
-
-  it("carries the status reason as the status badge's title", async () => {
-    setup({ runOverrides: { status_reason: "cancelled by admin" } })
-    await screen.findByText("pypsa-eur")
-    expect(screen.getByTitle("cancelled by admin")).toBeInTheDocument()
-  })
-
-  it("shows the configfile in the header strip", async () => {
-    setup({ runOverrides: { configfile: "config/test/config.validator.yaml" } })
-    await screen.findByText("pypsa-eur")
-    expect(screen.getByText("config/test/config.validator.yaml")).toBeInTheDocument()
   })
 
   it("lists skipped paths on the overview when a collect skipped some", async () => {
@@ -244,7 +256,7 @@ describe("RunPage", () => {
         skipped_paths: ["results/base.nc", "logs/solve.log"],
       },
     })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("Kept the project's newer copy")).toBeInTheDocument()
     expect(screen.getByText("results/base.nc")).toBeInTheDocument()
@@ -253,7 +265,7 @@ describe("RunPage", () => {
 
   it("hides the skipped-paths block when nothing was skipped", async () => {
     setup({ runOverrides: { status: "COMPLETED", skipped_paths: [] } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.queryByText("Kept the project's newer copy")).not.toBeInTheDocument()
   })
 
@@ -273,7 +285,7 @@ describe("RunPage", () => {
       },
     })
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    await screen.findByText("pypsa-eur")
+    await loaded()
 
     expect(await screen.findByText("2/3")).toBeInTheDocument()
     expect(screen.getByText("1 failed")).toBeInTheDocument()
@@ -296,7 +308,7 @@ describe("RunPage", () => {
       },
     })
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    await screen.findByText("pypsa-eur")
+    await loaded()
 
     expect(await screen.findByText("write_output")).toBeInTheDocument()
     expect(screen.getByText(/job 3 of 3/)).toBeInTheDocument()
@@ -322,7 +334,7 @@ describe("RunPage", () => {
       ...RUN_JOBS,
       rules: RUN_JOBS.rules.map((r) => ({ ...r, peak_rss_mb: null })),
     })
-    await screen.findByText("pypsa-eur")
+    await loaded()
 
     expect(await screen.findByText("no benchmarks")).toBeInTheDocument()
     expect(screen.getAllByText("–").length).toBeGreaterThan(0)
@@ -343,7 +355,7 @@ describe("RunPage", () => {
     // The Jobs tab fetches this on mount, so job 3 must be in the payload, or
     // the page's own handling for a missing job clears the field being asserted on.
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    await screen.findByText("pypsa-eur")
+    await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
 
     // The drawer is a modal, so Base UI marks the rest of the page inert.
@@ -352,71 +364,62 @@ describe("RunPage", () => {
     expect(tabState()).toMatchObject({ section: "jobs", job: "3" })
   })
 
+  it("lands on Logs from the failure banner's Open logs", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
+    await loaded()
+    await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
+
+    expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
+    expect(tabState()).toMatchObject({ section: "logs" })
+  })
+
   it("reopens the dispatching chat on the session that owns it, without navigating away", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { agent_session_id: "sess-1" } })
+    setup({ runOverrides: { status: "COMPLETED", agent_session_id: "sess-1" } })
 
     await userEvent.click(await screen.findByRole("button", { name: /dispatched from chat/i }))
 
     expect(useWorkspaceLayout.getState().activeSessions[PROJECT_ID]).toBe("sess-1")
     expect(useWorkspaceLayout.getState().chat).toBe(true)
-    // Still on the run's own header, nothing to navigate away to.
+    // Still on the run's own tab, nothing to navigate away to.
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
-  it("shows no chat link for a run without a session", async () => {
-    setup()
-    await screen.findByText("pypsa-eur")
+  it("shows no chat link on Overview for a run without a session", async () => {
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await loaded()
     expect(screen.queryByRole("button", { name: /dispatched from chat/i })).not.toBeInTheDocument()
   })
 
-  it("shows Cancel visible while running, keeping Delete behind the overflow menu", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup()
-    expect(await screen.findByRole("button", { name: /^cancel$/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
-  })
+  it.each([
+    ["owner", "RUNNING"],
+    ["owner", "COMPLETED"],
+    ["editor", "RUNNING"],
+    ["editor", "COMPLETED"],
+    ["viewer", "RUNNING"],
+    ["viewer", "COMPLETED"],
+  ] as const)(
+    "offers no Cancel or More actions button, whatever the role or the run's status (%s, %s)",
+    async (effective_role, status) => {
+      const { default: userEvent } = await import("@testing-library/user-event")
+      setup({ runOverrides: { effective_role, status } })
+      await screen.findByRole("tab", { name: /overview/i })
+      expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
 
-  it("drops Cancel once the run is terminal and offers no rerun", async () => {
-    setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
-    expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /run again/i })).not.toBeInTheDocument()
-  })
+      await userEvent.click(screen.getByRole("tab", { name: /overview/i }))
+      expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
+    },
+  )
 
-  it("Delete run reachable via the header overflow menu", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
-    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /delete/i }))
-
-    expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
-  })
-
-  it("offers neither cancel nor the overflow menu to a viewer", async () => {
-    setup({ runOverrides: { effective_role: "viewer" } })
-    await screen.findByText("pypsa-eur")
-    expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
-  })
-
-  it("offers cancel and delete to an editor", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { effective_role: "editor" } })
-    expect(await screen.findByRole("button", { name: /^cancel$/i })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
-  })
-
-  it("acts on a run reached only through the admin role, same as an owner", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { status: "COMPLETED", effective_role: "owner" } })
-    await userEvent.click(await screen.findByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
+  it("shows no status badge or role line outside Overview", async () => {
+    setup() // a live run, defaulting to Logs
+    await loaded()
+    expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByText("Running")).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Editor via /)).not.toBeInTheDocument()
   })
 
   it("offers Close tab for a run that is gone, instead of spinning", async () => {
@@ -433,7 +436,7 @@ describe("RunPage", () => {
   it("closes its tab after deleting the run being viewed", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     const client = setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
 
     // The confirm shares the page's query client, as in the real app.
     function ConfirmHarness() {
@@ -464,7 +467,7 @@ describe("RunPage", () => {
 
   it("renders no Output files card on the overview and never asks for an outputs list", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByText("Output files")).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}/outputs`)).toBe(false)
@@ -478,7 +481,7 @@ describe("RunPage", () => {
   it("asks for compare candidates from this project only", async () => {
     vi.mocked(useRunConfig).mockReturnValue(cfg({ data: "run:\n  co2limit: 0" }))
     setup({ runOverrides: { status: "COMPLETED" }, state: { section: "config" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     await waitFor(() => {
       const list = http.requests.find((r) => r.path === "/api/v1/runs/")
       const filter = list && new URL(list.url).searchParams.get("filter_q")
@@ -489,39 +492,38 @@ describe("RunPage", () => {
 })
 
 describe("RunPage sections", () => {
-  it("shows the workflow name and status badge in the identity bar", async () => {
-    setup()
+  it("shows the workflow name on Overview", async () => {
+    setup({ runOverrides: { status: "COMPLETED" } })
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
-    expect(screen.getByText("Running")).toBeInTheDocument()
   })
 
   it("shows a Baseline badge for a baseline run", async () => {
-    setup({ runOverrides: { kind: "baseline" } })
-    await screen.findByText("pypsa-eur")
+    setup({ runOverrides: { status: "COMPLETED", kind: "baseline" } })
+    await loaded()
     expect(screen.getByText("Baseline")).toBeInTheDocument()
   })
 
   it("shows no Baseline badge for a study run", async () => {
-    setup({ runOverrides: { kind: "study" } })
-    await screen.findByText("pypsa-eur")
+    setup({ runOverrides: { status: "COMPLETED", kind: "study" } })
+    await loaded()
     expect(screen.queryByText("Baseline")).not.toBeInTheDocument()
   })
 
   it("shows a Bundle badge for a bundle run", async () => {
-    setup({ runOverrides: { kind: "bundle" } })
-    await screen.findByText("pypsa-eur")
+    setup({ runOverrides: { status: "COMPLETED", kind: "bundle" } })
+    await loaded()
     expect(screen.getByText("Bundle")).toBeInTheDocument()
   })
 
   it("shows no Bundle badge for a study run", async () => {
-    setup({ runOverrides: { kind: "study" } })
-    await screen.findByText("pypsa-eur")
+    setup({ runOverrides: { status: "COMPLETED", kind: "study" } })
+    await loaded()
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
   it("renders the section tabs, Jobs after Overview, in order", async () => {
     setup()
-    await screen.findByText("pypsa-eur")
+    await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
     expect(tabs).toEqual(["Overview", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
@@ -529,13 +531,13 @@ describe("RunPage sections", () => {
 
   it("lands a live run on Logs", async () => {
     setup()
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
   })
 
   it("lands a finished run on Overview", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
   })
 
@@ -543,14 +545,14 @@ describe("RunPage sections", () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID ? cfg({ data: "run:\n  co2limit: 0" }) : cfg({})) as typeof useRunConfig)
     setup({ state: { section: "config" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /config/i })).toHaveAttribute("aria-selected", "true")
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
   it("falls back to the default section for a stale section the retired Workflow tab left behind", async () => {
     setup({ runOverrides: { status: "COMPLETED" }, state: { section: "workflow" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
@@ -569,7 +571,7 @@ describe("RunPage sections", () => {
         },
       },
     })
-    await screen.findByText("pypsa-eur")
+    await loaded()
 
     expect(await screen.findByText("solve_network")).toBeInTheDocument()
     expect(screen.getByText(/network=elec/)).toBeInTheDocument()
@@ -584,13 +586,13 @@ describe("RunPage sections", () => {
 
   it("shows the run's error text for a failed run with only error set", async () => {
     setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(await screen.findByText("workflow could not be parsed")).toBeInTheDocument()
   })
 
   it("falls back to the generic failure line when a failed run has neither error nor failed_job", async () => {
     setup({ runOverrides: { status: "FAILED" } })
-    await screen.findByText("pypsa-eur")
+    await loaded()
     expect(
       await screen.findByText(/failed without reporting a rule error/i),
     ).toBeInTheDocument()
@@ -599,10 +601,40 @@ describe("RunPage sections", () => {
   it("writes the section into the tab's state on a section click", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup()
-    await screen.findByText("pypsa-eur")
+    await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
     expect(tabState()).toMatchObject({ section: "outputs" })
     expect(screen.getByRole("tab", { name: /outputs/i })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("keeps a log filter across a switch to Jobs and back, the tab holding section:logs throughout", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup() // a live run, defaulting to Logs
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    await loaded()
+
+    await userEvent.type(screen.getByPlaceholderText("Filter lines…"), "solve")
+
+    await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+
+    expect(screen.getByPlaceholderText("Filter lines…")).toHaveValue("solve")
+    expect(tabState()).toMatchObject({ section: "logs" })
+  })
+
+  it("resets Autoscroll to on when returning to Logs after switching it off", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup() // a live run, defaulting to Logs
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    await loaded()
+
+    await userEvent.click(screen.getByRole("switch", { name: "Autoscroll" }))
+    expect(screen.getByRole("switch", { name: "Autoscroll" })).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+
+    expect(screen.getByRole("switch", { name: "Autoscroll" })).toBeChecked()
   })
 })
 
@@ -617,7 +649,7 @@ const summary = (over: Partial<typeof RUN> = {}) => ({
 
 const openConfigTab = async () => {
   const { default: userEvent } = await import("@testing-library/user-event")
-  await screen.findByText("pypsa-eur")
+  await loaded()
   await userEvent.click(screen.getByRole("tab", { name: /config/i }))
   return userEvent
 }
@@ -637,7 +669,7 @@ describe("RunPage outputs tab", () => {
       entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
     })
 
-    await screen.findByText("pypsa-eur")
+    await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
     expect(await screen.findByText("Promoted networks")).toBeInTheDocument()
@@ -661,7 +693,7 @@ describe("RunPage outputs tab", () => {
       entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
     })
 
-    await screen.findByText("pypsa-eur")
+    await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
     await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
@@ -692,9 +724,14 @@ describe("RunPage config tab", () => {
     expect(screen.getByText('"glpk"')).toBeInTheDocument()
     expect(screen.getByText('"gurobi"')).toBeInTheDocument()
     expect(screen.queryByTestId("config-file")).not.toBeInTheDocument()
+
+    // The toggle lives in the Config toolbar, Deviations pressed by default.
+    const toggle = screen.getByRole("group", { name: "Config view" })
+    expect(within(toggle).getByRole("button", { name: "Deviations" })).toHaveAttribute("data-pressed")
+    expect(within(toggle).getByRole("button", { name: "Raw" })).not.toHaveAttribute("data-pressed")
   })
 
-  it("switches to the raw snapshot on the Raw lens", async () => {
+  it("switches to the raw snapshot on the Raw lens, and the choice survives leaving for Logs and back", async () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID ? cfg({ data: "run:\n  co2limit: 0" }) : cfg({})) as typeof useRunConfig)
     vi.mocked(useRunConfigDeviations).mockReturnValue(
@@ -712,6 +749,14 @@ describe("RunPage config tab", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /raw/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
+
+    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /config/i }))
+
+    expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
+    expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("data-pressed")
+    // The tab's own state, not just the rendered lens, holds the choice.
+    expect(tabState()).toMatchObject({ "section:config": { lens: "raw" } })
   })
 
   it("falls back to the raw view with the lens hidden when deviations 404", async () => {
@@ -783,6 +828,43 @@ describe("RunPage config tab", () => {
     expect(screen.getByTestId("diff-old")).toHaveTextContent("22222222")
     expect(screen.getByTestId("diff-new")).toHaveTextContent("11111111")
   })
+
+  it("hides the toggle once a compare run is selected, and restores it when compare clears", async () => {
+    vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
+      id === RUN_ID
+        ? cfg({ data: "run:\n  co2limit: 0" })
+        : id === OTHER_ID
+          ? cfg({ data: "run:\n  co2limit: 100" })
+          : cfg({})) as typeof useRunConfig)
+    vi.mocked(useRunConfigDeviations).mockReturnValue(
+      dev({
+        data: {
+          base_sha: "abcdef1234",
+          configfile: "config/test.yaml",
+          default_config_path: "config/default.yaml",
+          deviations: [],
+        },
+      }),
+    )
+    setup({
+      runOverrides: { status: "COMPLETED" },
+      runsList: [summary({ id: RUN_ID }), summary({ id: OTHER_ID })],
+    })
+    const userEvent = await openConfigTab()
+
+    expect(screen.getByRole("button", { name: "Deviations" })).toBeInTheDocument()
+
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: "Compare with another run" }),
+    )
+    await userEvent.click(await screen.findByRole("option", { name: /22222222/ }))
+
+    expect(await screen.findByTestId("config-diff")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Deviations" })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /single file/i }))
+    expect(await screen.findByRole("button", { name: "Deviations" })).toBeInTheDocument()
+  })
 })
 
 describe("RunPage duration chip", () => {
@@ -793,13 +875,16 @@ describe("RunPage duration chip", () => {
   it("ticks the elapsed time while the run is running", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date("2026-01-01T00:00:30Z"))
-    setup({ runOverrides: { started_at: "2026-01-01T00:00:00Z" } })
+    // Forced onto Overview, since a live run otherwise defaults to Logs, and the
+    // chip under test lives in Overview's meta line.
+    setup({ runOverrides: { started_at: "2026-01-01T00:00:00Z" }, state: { section: "overview" } })
 
-    expect(await screen.findByText("30s")).toBeInTheDocument()
+    // RunMetaLine's chip and the Overview Duration tile both read it.
+    expect(await screen.findAllByText("30s")).not.toHaveLength(0)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
-    expect(await screen.findByText("35s")).toBeInTheDocument()
+    expect(await screen.findAllByText("35s")).not.toHaveLength(0)
   })
 
   it("freezes at started to completed once terminal", async () => {
@@ -813,7 +898,7 @@ describe("RunPage duration chip", () => {
       },
     })
 
-    // The header chip and the Overview Duration tile both read it, so more
+    // RunMetaLine's chip and the Overview Duration tile both read it, so more
     // than one match is expected here.
     expect(await screen.findAllByText("1h 12m")).not.toHaveLength(0)
     await act(async () => {

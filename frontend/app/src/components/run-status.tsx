@@ -45,11 +45,22 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
   )
 }
 
-export function RunStatusDot({ status, className }: { status: RunStatus; className?: string }) {
+export function RunStatusDot({
+  status,
+  title,
+  className,
+}: {
+  status: RunStatus
+  /** Overrides the status label as both the accessible name and the tooltip, e.g. to append a status reason. */
+  title?: string
+  className?: string
+}) {
   const { icon: Icon, className: tint } = STATUS_GLYPH[status]
-  const label = RUN_STATUS_LABEL[status]
+  const label = title ?? RUN_STATUS_LABEL[status]
   // The dot is the only status indicator in a narrow dock, so it carries the
-  // label for anyone not reading colour.
+  // label for anyone not reading colour. Both live on the icon itself (its own
+  // aria-label and svg <title>), not a wrapping element — an ancestor's title
+  // attribute does not reliably win the tooltip over the svg's own <title>.
   return (
     <Icon
       role="img"

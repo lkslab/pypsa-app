@@ -67,8 +67,8 @@ class ProjectDirInfo(BaseModel):
     networks: list[ProjectNetworkInfo] = Field(default_factory=list)
 
     def record_paths(self) -> list[Path]:
-        """The project's network records, as host paths for a sandbox's
-        read-only mounts (`agent.sandbox.tool_volumes`)."""
+        """The project's network records, as host paths for a VM's
+        read-only mounts (`agent.vm.tool_volumes`)."""
         return [Path(n.record_path) for n in self.networks]
 
 

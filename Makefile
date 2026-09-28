@@ -4,18 +4,18 @@
 # hardened further. Only probed when nothing already set KVM_GID, so an
 # environment or command-line value always wins - including forcing the
 # overlay off on a KVM host with `KVM_GID= make dev`. Exported so docker
-# compose (invoked below) can interpolate it for compose.sandbox.yaml.
+# compose (invoked below) can interpolate it for compose.microvm.yaml.
 ifeq ($(origin KVM_GID),undefined)
 KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm 2>/dev/null)
 endif
 export KVM_GID
 
 # The KVM overlay, picked up only when KVM_GID is non-empty.
-SANDBOX_OVERLAY := $(if $(KVM_GID),-f compose/compose.sandbox.yaml,)
+MICROVM_OVERLAY := $(if $(KVM_GID),-f compose/compose.microvm.yaml,)
 
-# Depend on the sandbox image tarball only on a KVM host; elsewhere the overlay
+# Depend on the guest image tarball only on a KVM host; elsewhere the overlay
 # isn't in play and nothing needs it.
-SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
+GUEST_IMAGE_DEP := $(if $(KVM_GID),guest-image,)
 
 # The Slurm fixture cluster overlay, opt-in since it needs `privileged: true`
 # and is only exercised by the slurm-ssh backend's own tests. Folded into the
@@ -24,17 +24,17 @@ SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
 SLURM_OVERLAY := $(if $(SLURM_STACK),-f compose/compose.slurm.yaml,)
 SLURM_DEP := $(if $(SLURM_STACK),slurm-fixture,)
 
-COMPOSE := docker compose -f compose/compose.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
+COMPOSE := docker compose -f compose/compose.yaml $(MICROVM_OVERLAY) --env-file compose/.env.local
 
 # The same stack plus the fixture git server, the test-only env overrides and
 # the scripted fake model (compose.fakellm.yaml) that lets the integration
 # suite drive an assistant turn without a real provider key.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(SANDBOX_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(MICROVM_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
 
 # The test stack isolated for side-by-side runs: reset container names, publish
 # only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
 # and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
+COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(MICROVM_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -44,7 +44,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e sandbox-images slurm-fixture
+.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -67,7 +67,7 @@ knowledge:
 # into the image build, so the container never needs .git.
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
-dev: knowledge $(SANDBOX_DEP)
+dev: knowledge $(GUEST_IMAGE_DEP)
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE) up -d --build --wait
@@ -97,16 +97,16 @@ check:
 check-compose:
 	bash scripts/check_compose.sh
 
-# Builds both microVM guest images and saves them as
-# data/sandbox-images/{sandbox,runner}.tar (settings load them at boot, or
-# point at a registry reference instead). The agent's tool-call sandbox, and
-# the run VM guest the worker and the agent's dry-run job class both boot.
-# A prerequisite of dev/test-stack-up on a KVM host, so this needs the
-# script's own staleness check first per target. Without it, every
-# invocation would rebuild and re-export the multi-hundred-MB tarballs even
-# when they already reflect the current Dockerfile and pinned requirements.
-sandbox-images:
-	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
+# Builds the one microVM guest image and saves it as
+# data/guest-image/guest.tar (settings load it at boot, or point at a
+# registry reference instead). The agent's tool-call VM, its dry-run job
+# class, and the run VM guest the worker boots all share it. A prerequisite
+# of dev/test-stack-up on a KVM host, so this needs the script's own
+# staleness check first. Without it, every invocation would rebuild and
+# re-export the multi-GB tarball even when it already reflects the current
+# Dockerfile and pinned tool lock.
+guest-image:
+	bash scripts/build_guest_image.sh --check || bash scripts/build_guest_image.sh
 
 # Generates the Slurm fixture cluster's SSH key material into
 # data/slurm-fixture/ (idempotent; see the script). A prerequisite of
@@ -125,7 +125,7 @@ logs:
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
 # container serves.
-test-stack-up: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
+test-stack-up: knowledge $(GUEST_IMAGE_DEP) $(SLURM_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -133,7 +133,7 @@ test-stack-up: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
 
 # Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
 # COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
-test-stack-up-isolated: knowledge $(SANDBOX_DEP) $(SLURM_DEP)
+test-stack-up-isolated: knowledge $(GUEST_IMAGE_DEP) $(SLURM_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build

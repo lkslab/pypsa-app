@@ -242,7 +242,7 @@ def _with_agent(**overrides: object) -> Any:
     )
 
 
-def test_agent_unsafe_process_is_unsandboxed_but_overall_healthy(
+def test_agent_unsafe_process_is_unconfined_but_overall_healthy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -260,7 +260,7 @@ def test_agent_unsafe_process_is_unsandboxed_but_overall_healthy(
     assert response.status_code == 200
     body = response.json()
     assert body["checks"]["agent"] == {
-        "status": "unsandboxed",
+        "status": "unconfined",
         "detail": "unsafe-process",
     }
     assert body["status"] == "healthy"
@@ -364,10 +364,10 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
 # --- runs -------------------------------------------------------------------
 
 
-def test_server_health_runs_check_is_unsandboxed_for_unsafe_process(
+def test_server_health_runs_check_is_unconfined_for_unsafe_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Server-mode `unsafe-process` mirrors the agent check's `unsandboxed`
+    """Server-mode `unsafe-process` mirrors the agent check's `unconfined`
     convention: an honestly reported unsafe runtime, not a failure, so it
     must not degrade the aggregate status either (every other dependency
     mocked healthy here, mirroring `test_server_health_fresh_worker_is_healthy`)."""
@@ -388,7 +388,7 @@ def test_server_health_runs_check_is_unsandboxed_for_unsafe_process(
     assert response.status_code == 200
     body = response.json()
     assert body["checks"]["runs"] == {
-        "status": "unsandboxed",
+        "status": "unconfined",
         "detail": "unsafe-process",
     }
     assert body["status"] == "healthy"

@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Same pixi pin as the root Dockerfile's runner stage: the slurm-ssh backend
+# Same pixi pin as the root Dockerfile's guest stage: the slurm-ssh backend
 # resolves a workflow's conda env with it on the remote side too.
 ADD https://pixi.sh/install.sh /pixi-installer.sh
 RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \

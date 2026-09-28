@@ -1,5 +1,5 @@
 """Figure tools: attach_figure (plain static image), create_figure and
-regenerate_figure (a model-authored script run through the sandbox and
+regenerate_figure (a model-authored script run through the VM and
 handed to the project-figures back channel)."""
 
 import json
@@ -122,6 +122,34 @@ async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
 async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
         await attach_figure_impl(deps, bad_path, "Chart")
+
+
+async def test_attach_figure_refuses_a_symlink_outside_the_project(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"secret")
+    (_project_path(deps) / "chart.png").symlink_to(outside)
+
+    with pytest.raises(ModelRetry):
+        await attach_figure_impl(deps, "chart.png", "Chart")
+
+
+async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink swapped in after the path check must be refused by the
+    open itself, not read through."""
+    import agent.figure_tools as figure_tools_module
+
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"secret")
+    root = _project_path(deps)
+    (root / "chart.png").symlink_to(outside)
+    monkeypatch.setattr(figure_tools_module, "_safe_path", lambda _root, p: root / p)
+
+    with pytest.raises(ModelRetry, match="Could not read"):
+        await attach_figure_impl(deps, "chart.png", "Chart")
 
 
 @respx.mock

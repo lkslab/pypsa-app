@@ -420,3 +420,14 @@ export function recordInvalidations(client: QueryClient): unknown[][] {
   })
   return seen
 }
+
+/**
+ * The editor's own open-tabs strip, scoped by its `data-tabstrip` marker. A
+ * network tab's SectionBar (its Map/Tables switch) is a second "tab"-rooted
+ * widget once it mounts, so a bare `findByRole("tab")` turns ambiguous.
+ */
+export function editorTabStrip(): HTMLElement {
+  const el = document.querySelector<HTMLElement>("[data-tabstrip]")
+  if (!el) throw new Error("editorTabStrip: no [data-tabstrip] element is rendered")
+  return el
+}

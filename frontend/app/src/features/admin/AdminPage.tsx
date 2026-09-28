@@ -1,7 +1,7 @@
 import { ShieldOff } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { SectionBar } from "@/components/shell/SectionBar"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { useNavigate, useParams } from "react-router"
@@ -65,19 +65,12 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs
+          <SectionBar
+            sections={RESOURCES.map((r) => ({ id: r, label: resourceLabel(r) }))}
             value={active}
-            onValueChange={(r) => navigate(`/admin/${r}`)}
-            className="w-full overflow-x-auto"
-          >
-            <TabsList className="shrink-0">
-              {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="shrink-0">
-                  {resourceLabel(r)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+            onChange={(r) => navigate(`/admin/${r}`)}
+            label="Resources"
+          />
           {active === "users" && (
             <Card className="gap-0 py-0">
               <UsersTab />

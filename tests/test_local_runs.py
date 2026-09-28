@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
+from prefect.client.orchestration import get_client
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
@@ -123,10 +124,22 @@ def pixi_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _wait_for_terminal_row(run_id: uuid.UUID, timeout: float = 30.0) -> Run:
+    """The run's row once it is terminal and its flow run has finished.
+
+    A terminal row alone is no sync point: a job that exits before `create()`
+    returns is settled by `launch` itself, ahead of `monitor`'s first drain of
+    the console and events streams. The flow run (whose id is the run id) only
+    goes final after `monitor` and `finalize` return.
+    """
+
     def _check() -> Run | None:
         with new_session() as session:
             row = session.get(Run, run_id)
-        return row if row is not None and row.status in TERMINAL_STATUSES else None
+        if row is None or row.status not in TERMINAL_STATUSES:
+            return None
+        with get_client(sync_client=True) as client:
+            state = client.read_flow_run(run_id).state
+        return row if state is not None and state.is_final() else None
 
     return wait_for(
         _check, timeout=timeout, message=f"run {run_id} never reached a terminal status"

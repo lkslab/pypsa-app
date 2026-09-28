@@ -99,6 +99,20 @@ def _backend(
     return LocalComputeBackend(ShellBackend(transport, config))
 
 
+def _set_microvm_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`runner_config_from_settings` builds `VmSettings()` straight from the
+    process env, so the microvm fields it maps have to land there, not on a
+    `Settings(...)` kwarg."""
+    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
+    monkeypatch.setenv("VM_RUN_CPUS", "4")
+    monkeypatch.setenv("VM_RUN_MEMORY_MIB", "8192")
+    monkeypatch.setenv("VM_RUN_ROOTFS_MIB", "16384")
+    monkeypatch.setenv("VM_WORKDIR_QUOTA_MIB", "102400")
+    monkeypatch.setenv("VM_CACHE_QUOTA_MIB", "256000")
+    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
+    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "/data/download-cache")
+
+
 def _microvm_settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
         "mode": "server",
@@ -106,15 +120,7 @@ def _microvm_settings(**overrides: object) -> Settings:
         "redis_url": REDIS_URL,
         "pixi_path": "/usr/bin/pixi",
         "run_runtime": "microvm",
-        "run_vm_image": "ghcr.io/example/runner:latest",
-        "run_vm_cpus": 4,
-        "run_vm_memory_mib": 8192,
-        "run_vm_rootfs_mib": 16384,
-        "run_workdir_quota_mib": 102400,
-        "run_cache_quota_mib": 256000,
         "run_vm_slots": 3,
-        "run_pixi_cache_dir": "/data/pixi-cache",
-        "run_download_cache_dir": "/data/download-cache",
     }
     base.update(overrides)
     return Settings(**base)
@@ -134,24 +140,49 @@ def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     assert transport.start_calls == 1
 
 
-def test_runner_config_from_settings_maps_every_run_field() -> None:
+def test_runner_config_from_settings_maps_every_run_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_microvm_env(monkeypatch)
     settings = _microvm_settings()
 
     config = runner_config_from_settings(settings)
 
     assert config.local_runtime == "microvm"
     assert config.pixi_path == "/usr/bin/pixi"
-    assert config.image == "ghcr.io/example/runner:latest"
-    assert config.vm_cpus == 4
-    assert config.vm_memory_mib == 8192
-    assert config.vm_rootfs_mib == 16384
-    assert config.workdir_quota_mib == 102400
-    assert config.cache_quota_mib == 256000
+    assert config.vm is not None
+    assert config.vm.image == "ghcr.io/example/runner:latest"
+    assert config.vm.run_cpus == 4
+    assert config.vm.run_memory_mib == 8192
+    assert config.vm.run_rootfs_mib == 16384
+    assert config.vm.workdir_quota_mib == 102400
+    assert config.vm.cache_quota_mib == 256000
     assert config.max_vms == settings.run_vm_slots == 3
-    assert config.pixi_cache_dir == "/data/pixi-cache"
-    assert config.download_cache_dir == "/data/download-cache"
+    assert config.vm.pixi_cache_dir == "/data/pixi-cache"
+    assert config.vm.download_cache_dir == "/data/download-cache"
     assert config.cache_dir is not None
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
+
+
+def test_runner_config_from_settings_cache_dir_falls_back_when_vm_cache_dir_unset() -> (
+    None
+):
+    settings = Settings()
+
+    config = runner_config_from_settings(settings)
+
+    assert config.cache_dir is not None
+
+
+def test_runner_config_from_settings_cache_dir_prefers_vm_cache_dir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_CACHE_DIR", "/data/shared-cache")
+    settings = Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
+
+    config = runner_config_from_settings(settings)
+
+    assert config.cache_dir == "/data/shared-cache"
 
 
 def test_runner_config_from_settings_pins_local_mode_to_unsafe_process() -> None:

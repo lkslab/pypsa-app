@@ -11,7 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import tools
-from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
+from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
@@ -216,6 +216,28 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     assert list(path.glob("*.py")) == []
 
 
+async def test_run_python_stages_the_script_through_the_executor(
+    deps: TurnDeps,
+) -> None:
+    """The agent process never writes the temp script into the project tree.
+    The executor gets it via `stage`, keyed under `.pypsa-app`."""
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await tools.run_python_impl(deps, "print(1)")
+
+    [call] = rec.calls
+    [(rel, staged)] = call["stage"].items()
+    assert rel.startswith(".pypsa-app/")
+    assert rel.endswith(".py")
+    assert staged == "print(1)"
+    assert call["argv"] == [
+        deps.exec_config.python,
+        str(_project_path(deps) / rel),
+    ]
+    assert list(_project_path(deps).rglob("*")) == []
+
+
 async def test_run_python_runs_as_the_tool_job_class(deps: TurnDeps) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
@@ -366,6 +388,7 @@ class RecordingExecutor:
         *,
         job="tool",
         readonly_paths=(),
+        stage=None,
     ):
         self.calls.append(
             {
@@ -374,6 +397,7 @@ class RecordingExecutor:
                 "timeout": timeout,
                 "output_cap": output_cap,
                 "job": job,
+                "stage": dict(stage or {}),
             }
         )
         return ExecResult(
@@ -382,7 +406,7 @@ class RecordingExecutor:
 
 
 class BusyExecutor:
-    """Always raises SandboxBusyError, simulating admission exhaustion."""
+    """Always raises VmBusyError, simulating admission exhaustion."""
 
     async def run(
         self,
@@ -393,8 +417,9 @@ class BusyExecutor:
         *,
         job="tool",
         readonly_paths=(),
+        stage=None,
     ):
-        raise SandboxBusyError("no sandbox slot available, try again shortly")
+        raise VmBusyError("no VM slot available, try again shortly")
 
 
 async def test_run_python_reports_executor_error_as_error_dict(
@@ -404,7 +429,7 @@ async def test_run_python_reports_executor_error_as_error_dict(
 
     result = await tools.run_python_impl(deps, "print(1)")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) -> None:
@@ -412,7 +437,7 @@ async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) ->
 
     result = await tools.run_shell_impl(deps, "ls")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
@@ -422,7 +447,7 @@ async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
 
     result = await tools.snakemake_impl(deps, configfile="config.yaml")
 
-    assert result == {"error": "no sandbox slot available, try again shortly"}
+    assert result == {"error": "no VM slot available, try again shortly"}
 
 
 async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
@@ -1457,3 +1482,75 @@ async def test_tools_require_a_project(deps: TurnDeps) -> None:
     ):
         with pytest.raises(ModelRetry, match="no project"):
             await call
+
+
+class WriteRecordingExecutor:
+    """Records write_text calls and writes nothing anywhere."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, str, Path]] = []
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        self.writes.append((path, content, cwd))
+
+
+class RefusingWriteExecutor:
+    """Refuses every write, the shape a read-only VM mount produces."""
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        msg = f"The write to {path!r} was refused inside the VM"
+        raise WriteRefusedError(msg)
+
+
+async def test_write_file_hands_the_write_to_the_executor(deps: TurnDeps) -> None:
+    """The tool never opens the host path itself. What lands on disk is the
+    executor backing's business (under the microVM, the mount table's)."""
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.write_file_impl(deps, "sub/note.txt", "héllo")
+
+    root = _project_path(deps)
+    assert recorder.writes == [("sub/note.txt", "héllo", root)]
+    assert not (root / "sub").exists()
+    assert result == {"path": "sub/note.txt", "bytes_written": len("héllo".encode())}
+
+
+async def test_edit_file_reads_in_process_and_writes_through_the_executor(
+    deps: TurnDeps,
+) -> None:
+    root = _project_path(deps)
+    (root / "note.txt").write_text("alpha beta gamma")
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.edit_file_impl(deps, "note.txt", "beta", "delta")
+
+    assert result == {"path": "note.txt", "replacements": 1}
+    assert recorder.writes == [("note.txt", "alpha delta gamma", root)]
+    assert (root / "note.txt").read_text() == "alpha beta gamma"
+
+
+async def test_write_refused_by_the_vm_surfaces_as_model_retry(
+    deps: TurnDeps,
+) -> None:
+    deps.executor = RefusingWriteExecutor()
+
+    with pytest.raises(ModelRetry, match=r"'results/a\.txt'"):
+        await tools.write_file_impl(deps, "results/a.txt", "x")
+
+
+async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink swapped in after the path check must be refused by the
+    open itself, not read through."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    root = _project_path(deps)
+    (root / "data.txt").symlink_to(outside)
+    # simulate the race: the path check saw a regular file at this path
+    monkeypatch.setattr(tools, "_safe_path", lambda _root, p: root / p)
+
+    with pytest.raises(ModelRetry, match="Could not read"):
+        await tools.read_file_impl(deps, "data.txt")

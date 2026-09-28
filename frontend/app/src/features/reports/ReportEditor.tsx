@@ -1,6 +1,6 @@
 /**
  * The report page, a 900px reading column holding the title and the Tiptap
- * body, with the identity bar carrying the delete action and the autosave
+ * body, with a toolbar carrying the run/delete actions and the autosave
  * beat. One always-editable page, no read/live/source modes, no CodeMirror
  * source view. `ReportTab` supplies the id and what to render when the
  * report is gone, everything else is this component's own.
@@ -22,7 +22,7 @@ import {
 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
-import { IdentityBar } from "@/components/shell/IdentityBar"
+import { Toolbar } from "@/components/shell/Toolbar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -89,8 +89,8 @@ const RUN_PILL_CLASSES =
   "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
 /**
- * The report pane's own body: identity bar (title, run/save controls, the
- * more menu), the scrolling document and the floating run pill. Split out of
+ * The report pane's own body, a toolbar (run/save controls, the more menu),
+ * the scrolling document and the floating run pill. Split out of
  * `ReportEditor` so it renders *inside* `CellRunProvider`, since a context
  * provider's own element can't be read from the component that creates it,
  * only from a descendant, so `useCellRun()` has to live down here.
@@ -125,20 +125,33 @@ function ReportEditorBody({
 
   return (
     <div className="relative flex h-full flex-col print:h-auto">
-      <IdentityBar
-        className="print:hidden"
-        actions={
+      <Toolbar
+        end={
           <>
-            {editable && bindings.length > 0 && (
-              <ExecGate>
-                {(off) => (
-                  <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
-                    <Play className="size-4" />
-                    Run all
-                  </Button>
-                )}
-              </ExecGate>
+            {/* An autosaving editor needs a positive saved beat, or the user
+                hunts for a save button, and a failure has to look like one.
+                Saving comes first, so a retry in flight reads as progress rather
+                than as the failure it is trying to clear. */}
+            {saveState === "saving" ? (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" />
+                Saving…
+              </span>
+            ) : saveState === "error" ? (
+              <span className="flex items-center gap-1 text-xs text-destructive">
+                <CloudOff className="size-3" />
+                <span title={saveError ?? undefined}>Not saved</span>
+                <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
+                  Retry
+                </Button>
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Check className="size-3" />
+                Saved
+              </span>
             )}
+
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton label="More actions" />}>
                 <MoreHorizontal className="size-4" />
@@ -176,35 +189,20 @@ function ReportEditorBody({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-
-            {/* An autosaving editor needs a positive saved beat, or the user
-                hunts for a save button, and a failure has to look like one.
-                Saving comes first, so a retry in flight reads as progress rather
-                than as the failure it is trying to clear. */}
-            {saveState === "saving" ? (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" />
-                Saving…
-              </span>
-            ) : saveState === "error" ? (
-              <span className="flex items-center gap-1 text-xs text-destructive">
-                <CloudOff className="size-3" />
-                <span title={saveError ?? undefined}>Not saved</span>
-                <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
-                  Retry
-                </Button>
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Check className="size-3" />
-                Saved
-              </span>
-            )}
           </>
         }
       >
-        <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
-      </IdentityBar>
+        {editable && bindings.length > 0 && (
+          <ExecGate>
+            {(off) => (
+              <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
+                <Play className="size-4" />
+                Run all
+              </Button>
+            )}
+          </ExecGate>
+        )}
+      </Toolbar>
 
       <div className="@container min-h-0 flex-1 overflow-y-auto">
         <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">

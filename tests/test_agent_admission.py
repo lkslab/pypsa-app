@@ -1,28 +1,28 @@
-"""Behavioral tests for the in-process sandbox admission primitive."""
+"""Behavioral tests for the in-process VM admission primitive."""
 
 import asyncio
 import contextlib
 
 import pytest
 
-from agent.admission import SandboxAdmission
-from agent.executor import SandboxBusyError
+from agent.admission import VmAdmission
+from agent.executor import VmBusyError
 
 
 async def test_third_slot_waits_then_raises_when_total_cap_is_full() -> None:
-    admission = SandboxAdmission(max_total=2, max_per_user=2, wait_seconds=0.05)
+    admission = VmAdmission(max_total=2, max_per_user=2, wait_seconds=0.05)
 
     async with admission.slot("a"), admission.slot("b"):
-        with pytest.raises(SandboxBusyError):
+        with pytest.raises(VmBusyError):
             async with admission.slot("c"):
                 pass
 
 
 async def test_per_user_cap_blocks_same_user_but_not_another() -> None:
-    admission = SandboxAdmission(max_total=10, max_per_user=1, wait_seconds=0.05)
+    admission = VmAdmission(max_total=10, max_per_user=1, wait_seconds=0.05)
 
     async with admission.slot("a"):
-        with pytest.raises(SandboxBusyError):
+        with pytest.raises(VmBusyError):
             async with admission.slot("a"):
                 pass
 
@@ -31,11 +31,11 @@ async def test_per_user_cap_blocks_same_user_but_not_another() -> None:
 
 
 async def test_timed_out_waiter_leaves_active_total_unchanged() -> None:
-    admission = SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
+    admission = VmAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
 
     async with admission.slot("a"):
         assert admission.active_total == 1
-        with pytest.raises(SandboxBusyError):
+        with pytest.raises(VmBusyError):
             async with admission.slot("b"):
                 pass
         assert admission.active_total == 1
@@ -45,7 +45,7 @@ async def test_timed_out_waiter_leaves_active_total_unchanged() -> None:
 
 
 async def test_exception_inside_block_still_releases_both_layers() -> None:
-    admission = SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
+    admission = VmAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
 
     with contextlib.suppress(RuntimeError):
         async with admission.slot("a"):
@@ -63,7 +63,7 @@ async def test_external_cancellation_while_waiting_on_global_releases_user_slot(
 ):
     # wait_seconds is long enough that only our explicit cancel() below can
     # end the wait -- a real timeout expiry is the already-covered path.
-    admission = SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=5)
+    admission = VmAdmission(max_total=1, max_per_user=1, wait_seconds=5)
 
     async with admission.slot("a"):
 

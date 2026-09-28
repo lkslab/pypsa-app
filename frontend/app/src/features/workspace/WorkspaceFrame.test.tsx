@@ -4,7 +4,7 @@
  * and the editor alone when the chat is closed, off-screen, or the agent is
  * disabled.
  */
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -12,7 +12,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
-import { EMPTY_CONTENTS, LIST_META, ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import {
+  editorTabStrip,
+  EMPTY_CONTENTS,
+  LIST_META,
+  ME,
+  VERSION,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
@@ -132,7 +141,6 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 const chat = () => screen.queryByTestId("chat-pane")
 const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
-
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
   act(() => {
@@ -176,7 +184,7 @@ describe("WorkspaceFrame", () => {
 
     act(() => openTab())
 
-    expect(await screen.findByRole("tab")).toBeInTheDocument()
+    expect(await within(editorTabStrip()).findByRole("tab")).toBeInTheDocument()
     expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
   })
@@ -185,7 +193,7 @@ describe("WorkspaceFrame", () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     act(() => closeTab())
 
@@ -202,7 +210,7 @@ describe("WorkspaceFrame", () => {
     expect(useWorkspaceLayout.getState().chat).toBe(true)
 
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     press(true)
     expect(chat()).not.toBeInTheDocument()
@@ -218,7 +226,7 @@ describe("WorkspaceFrame", () => {
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
 
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     expect(chat()).not.toBeInTheDocument()
     expect(useWorkspaceLayout.getState().chat).toBe(false)
@@ -229,7 +237,7 @@ describe("WorkspaceFrame", () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
     expect(chat()).not.toBeInTheDocument()
 
     act(() => closeTab())
@@ -245,7 +253,7 @@ describe("WorkspaceFrame", () => {
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
 
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     expect(chat()).not.toBeInTheDocument()
   })
@@ -254,7 +262,7 @@ describe("WorkspaceFrame", () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     expect(screen.getByTestId("chat")).toHaveAttribute("data-default-size", "50%")
     expect(screen.getByTestId("chat")).not.toHaveAttribute("data-max-size")
@@ -265,7 +273,7 @@ describe("WorkspaceFrame", () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     expect(screen.getByTestId("resize-handle")).toHaveAttribute("data-with-handle", "false")
   })
@@ -277,7 +285,7 @@ describe("WorkspaceFrame", () => {
     expect(chat()).not.toBeInTheDocument()
 
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
     expect(chat()).not.toBeInTheDocument()
   })
 
@@ -376,7 +384,7 @@ describe("ChatToggle", () => {
     renderFrameWithToggle()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByRole("tab")
+    await within(editorTabStrip()).findByRole("tab")
 
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggle).not.toHaveAttribute("aria-disabled")

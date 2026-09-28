@@ -4,7 +4,7 @@ Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
 unless the turn carries both an exec config and a project. clone_workflow and
 list_workflow_configs are the exceptions, since they only call the app's own
-back channel, not unsandboxed exec, so they are hidden only for lack of a
+back channel, not unconfined exec, so they are hidden only for lack of a
 project.
 
 `TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
@@ -24,8 +24,7 @@ is empty and no `load_capability` tool appears here.
 
 import logging
 import re
-import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -48,7 +47,7 @@ from agent.context import (
 )
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.figure_tools import figure_toolset
 from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
@@ -57,6 +56,7 @@ from agent.policy_tools import policy_toolset
 from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
 from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.project_dir import require_project_dir as _require_project_dir
@@ -277,7 +277,8 @@ def _check_scope(
 ) -> None:
     """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
 
-    `target` is already resolved (by `_safe_path` or `_safe_write_path`); the one place
+    `target` is already resolved (by `_safe_path` or `_safe_write_path`);
+    this is the one place
     that relativizes it against `root` for the scope check, instead of each
     call site repeating the expression.
     """
@@ -304,6 +305,7 @@ async def _run_exec(
     *,
     timeout: int | None = None,  # noqa: ASYNC109 asyncio, not trio/anyio
     job: JobClass = "tool",
+    stage: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
@@ -321,6 +323,7 @@ async def _run_exec(
             exec_config.output_cap,
             job=job,
             readonly_paths=readonly_paths,
+            stage=stage,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -535,17 +538,21 @@ async def monitor_impl(
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script from a temp file inside the project dir."""
+    """Run a Python script, staged through the executor into the project dir.
+
+    Nothing is written by this process. Under the microVM runtime the script
+    lands in the guest's throwaway `.pypsa-app` shadow, under the local
+    backing the executor removes its temp file after the call.
+    """
     exec_config, root = await _require_project_dir(deps)
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
-        dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
+    script_rel = stage_path(".py")
+    return await _run_exec(
+        deps,
+        exec_config,
+        [exec_config.python, str(root / script_rel)],
+        root,
+        stage={script_rel: script},
     )
-    try:
-        with tmp:
-            tmp.write(script)
-        return await _run_exec(deps, exec_config, [exec_config.python, tmp.name], root)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
@@ -600,7 +607,7 @@ async def read_file_impl(
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
-        with target.open("rb") as handle:
+        with _open_verified(target) as handle:
             data = handle.read(cap + 1)
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
@@ -608,6 +615,23 @@ async def read_file_impl(
     if len(data) > cap:
         return data[:cap].decode(errors="replace") + "...[truncated]"
     return data.decode(errors="replace")
+
+
+async def _write_through_executor(
+    deps: TurnDeps, root: Path, target: Path, content: str
+) -> None:
+    """The one write path both write tools share, handing the resolved target
+    to the executor, which owns where (and whether) it lands.
+
+    Under the microVM runtime this means through the VM and its mount table.
+    A refusal comes back as a `ModelRetry` naming the path, so the model
+    picks a different path instead of retrying blindly.
+    """
+    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
+    try:
+        await deps.executor.write_text(rel, content, root)
+    except ExecutorError as e:
+        raise ModelRetry(e.detail) from e
 
 
 async def write_file_impl(
@@ -621,10 +645,8 @@ async def write_file_impl(
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    data = content.encode()
-    target.write_bytes(data)
-    return {"path": path, "bytes_written": len(data)}
+    await _write_through_executor(deps, root, target, content)
+    return {"path": path, "bytes_written": len(content.encode())}
 
 
 async def edit_file_impl(
@@ -644,7 +666,8 @@ async def edit_file_impl(
     target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     try:
-        content = target.read_text()
+        with _open_verified(target) as handle:
+            content = handle.read().decode()
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
@@ -655,7 +678,9 @@ async def edit_file_impl(
     if count > 1:
         msg = f"old_string is not unique in {path} ({count} matches), add more context"
         raise ModelRetry(msg)
-    target.write_bytes(content.replace(old_string, new_string).encode())
+    await _write_through_executor(
+        deps, root, target, content.replace(old_string, new_string)
+    )
     return {"path": path, "replacements": 1}
 
 

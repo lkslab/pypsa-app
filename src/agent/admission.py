@@ -1,20 +1,20 @@
-"""Sandbox admission: bounded, in-process global and per-user concurrency caps.
+"""VM admission: bounded, in-process global and per-user concurrency caps.
 
-Two layers of `asyncio.Semaphore` gate every sandbox call: a per-user one
-(lazily created, never evicted) and a global one. These caps are in-process
-only and do not coordinate across replicas.
+Two layers of `asyncio.Semaphore` gate every VM call: a per-user one (lazily
+created, never evicted) and a global one. These caps are in-process only and
+do not coordinate across replicas.
 """
 
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from agent.executor import SandboxBusyError
+from agent.executor import VmBusyError
 
-_BUSY_DETAIL = "All sandbox slots are busy, retry in a moment"
+_BUSY_DETAIL = "All VM slots are busy, retry in a moment"
 
 
-class SandboxAdmission:
+class VmAdmission:
     def __init__(self, max_total: int, max_per_user: int, wait_seconds: float) -> None:
         self._max_per_user = max_per_user
         self._wait_seconds = wait_seconds
@@ -39,9 +39,9 @@ class SandboxAdmission:
 
     @asynccontextmanager
     async def slot(self, user_id: str) -> AsyncIterator[None]:
-        """A held sandbox slot for `user_id`; blocks until both caps admit it.
+        """A held VM slot for `user_id`; blocks until both caps admit it.
 
-        Raises `SandboxBusyError` if neither cap admits within `wait_seconds`.
+        Raises `VmBusyError` if neither cap admits within `wait_seconds`.
         Whatever layer was already acquired -- by a timeout, an external
         cancellation while waiting on the second layer, or a normal exit --
         is released in the same `finally`, in reverse acquisition order.
@@ -60,7 +60,7 @@ class SandboxAdmission:
                     acquired_global = True
                     self._active_total += 1
             except TimeoutError as e:
-                raise SandboxBusyError(_BUSY_DETAIL) from e
+                raise VmBusyError(_BUSY_DETAIL) from e
 
             yield
         finally:

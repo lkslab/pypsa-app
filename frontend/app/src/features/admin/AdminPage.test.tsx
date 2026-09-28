@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { AuthContext, type AuthState } from "@/stores/auth"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
 
 const AUTH: AuthState = {
@@ -55,10 +55,26 @@ describe("AdminPage", () => {
   })
 
   it("renders the Feedback tab at /admin/feedback", async () => {
-    renderAt("/admin/feedback", (http) =>
-      http.route("/api/v1/admin/feedback", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } }),
-    )
+    renderAt("/admin/feedback", (http) => http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META }))
     expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("lists the resource bar from Users through Feedback and marks the routed one selected", async () => {
+    renderAt("/admin/models")
+    await screen.findByLabelText("Base URL")
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
+    expect(tabs).toEqual(["Users", "Projects", "Networks", "Runs", "Backends", "Sessions", "Models", "Feedback"])
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("navigates to /admin/runs and renders the Runs tab when Runs is clicked", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const http = renderAt("/admin/users")
+    http.route("/api/v1/admin/runs", { data: [], meta: LIST_META })
+    await screen.findByRole("tab", { name: "Users" })
+    await userEvent.click(screen.getByRole("tab", { name: "Runs" }))
+    expect(screen.getByRole("tab", { name: "Runs" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("table")).toBeInTheDocument()
   })
 })

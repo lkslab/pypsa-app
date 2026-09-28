@@ -1,7 +1,7 @@
 """Self-contained IPython cell driver for report cell execution.
 
 Stdlib + IPython + optional matplotlib only, no app imports: this script
-ships as sandbox-runnable code, driven by `agent.cell_run.run_cells` through
+ships as VM-runnable code, driven by `agent.cell_run.run_cells` through
 the generic `stream_script` seam, never imported by the app itself.
 
 Reads a JSON payload from argv[1]: `{"cells": [{"index", "hash", "code"}, ...],

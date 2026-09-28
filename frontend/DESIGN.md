@@ -14,10 +14,10 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   set directly in CSS rather than the Tailwind scale above (`.report-title`,
   `.report-doc .ProseMirror h2`/`h3`/`p` in `src/index.css`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
-  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunTab.tsx`).
+  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/detail/LogViewer.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
   Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
-  block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/IdentityBar.tsx`).
+  block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/Toolbar.tsx`).
 - Radius tokens: sm 6, md 8, lg 10, xl 14, 2xl 24 (`--radius`, `--radius-*` in `src/index.css`).
   Nesting rule: outer = inner + padding. Sanctioned pairs: `p-1` + `rounded-sm` in `rounded-lg`,
   `p-2` + `rounded-sm` in `rounded-xl`, `p-4` + `rounded-md` in `rounded-2xl` (cards). Stock `ui/` internals
@@ -46,16 +46,20 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - List page: `div.h-full.overflow-y-auto` > `div.mx-auto.flex.max-w-5xl.flex-col.gap-8.px-6.py-10`.
   Header row `flex flex-wrap items-end gap-4`: `h1.text-2xl.font-semibold.tracking-tight` + one-line
   `p.text-sm.text-muted-foreground` left, actions right (`ProjectsListPage.tsx`). Admin `max-w-6xl`.
-- Detail page: `flex h-full flex-col` > `IdentityBar` (`h-9 border-b bg-background px-3`, actions pinned
-  right) > `SectionTabs` (`TabsList variant="line" m-2`) > body (`shell/IdentityBar.tsx`,
-  `shell/SectionTabs.tsx`, `features/runs/RunTab.tsx`). Tabs switch sections, never hold actions.
+- Tab pane: `flex h-full flex-col` > `SectionBar` (`shell/SectionBar.tsx`, `h-8`, `text-panel`, hairline
+  below, scrolls sideways with a trailing fade, rendered only when a kind has more than one section) >
+  the active section's `Toolbar` (`shell/Toolbar.tsx`, left and right clusters, `px-3 py-1.5`) > body,
+  assembled by `shell/TabPage.tsx` from the kind's descriptor. A section has its own toolbar, body and
+  the `section` URL field; anything that switches rendering inside a section is a toolbar control
+  (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
+  the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
 - Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one `SettingsSection` per topic:
   `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
   `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
   `max-w-sm`. No `Card` (`features/settings/SettingsPage.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
-- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunTab.tsx` log toolbar,
+- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`features/runs/detail/RunMetaLine.tsx`,
   `features/runs/RunsListPage.tsx`).
 - Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
   `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
@@ -79,8 +83,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   sidebar, skeleton, sonner, spinner, switch, table, tabs, textarea, toggle, toggle-group, tooltip.
 - Shared widgets: `components/list-controls.tsx` (SearchInput, FacetFilter, ColumnsMenu, SortButton,
   ListTable, Pager), `list-rows.tsx` (Row, Empty, ErrorState, InfoRow, TitleAction), `skeletons.tsx`,
-  `date-time.tsx`, `ConfirmDialog.tsx`, `shell/IdentityBar.tsx`, `shell/SectionTabs.tsx`,
-  `shell/LensToggle.tsx`, `data-table/app-table.tsx`.
+  `date-time.tsx`, `ConfirmDialog.tsx`, `shell/SectionBar.tsx`, `shell/Toolbar.tsx`,
+  `shell/TabPage.tsx`, `data-table/app-table.tsx`.
 - No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files
   beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override
   structural primitives with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
@@ -128,7 +132,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Every input has a `FieldLabel`. Placeholder is an example value, never an instruction and never
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
 - Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
-  searchable lists `Combobox` (`RunTab.tsx`). Booleans `Switch`.
+  searchable lists `Combobox` (`features/runs/detail/ConfigTab.tsx`). Booleans `Switch`.
 - Over five fields: rest under a `Collapsible` "Advanced". Password inputs get a show/hide toggle
   in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
@@ -162,7 +166,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - No entrance or stagger animation on page content, tables, or panels.
 - Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
 - Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
-  `transition-opacity` in `RunTab.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
+  `transition-opacity` in `features/assistant/ChatMessage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
 
 ## 8. Accessibility and responsive
 
@@ -177,9 +181,10 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 
 ## 9. Forbidden
 
-- Gradients (except the `text-shimmer` keyframe in `src/index.css`), hero sections, heading-over-three-
-  cards, marketing layouts. Exempt: `features/auth/*Page.tsx` keep the shadcn login split (brand panel
-  `lg:block`, `text-2xl font-bold` title, centered intro).
+- Gradients, hero sections, heading-over-three-cards, marketing layouts. Exempt: the `text-shimmer`
+  keyframe in `src/index.css`; `features/auth/*Page.tsx` keep the shadcn login split (brand panel
+  `lg:block`, `text-2xl font-bold` title, centered intro); the section bar's trailing fade
+  (`[data-section-bar]::after` in `src/index.css`), masking its scrollable cut edge.
 - Decorative icons, decorative badges, sparkline squiggles, emoji.
 - Raw palette colors, hex or oklch in `className`, `dark:` raw colors, `text-white`.
 - Arbitrary pixel sizes, radii outside the token set, mixed radii on one surface, nesting that breaks
@@ -200,7 +205,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 New screens must match one of these (`src/App.tsx` route table):
 
 - `/projects` list page: `features/projects/ProjectsListPage.tsx`
-- `/projects/:projectId/runs/:runId` run tab: `features/runs/RunTab.tsx`
+- `/projects/:projectId/runs/:runId` run tab: `features/runs/RunPage.tsx`
 - `/settings` form page: `features/settings/SettingsPage.tsx`
 
 Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code

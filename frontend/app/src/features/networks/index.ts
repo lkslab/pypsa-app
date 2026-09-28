@@ -1,7 +1,7 @@
 /**
- * The networks domain's public surface is the lens embedded in the workspace.
- * The networks dialogs and confirms stay off this barrel, reached only through
- * the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps
- * splitting.
+ * The networks domain's public surface is the tab-kind descriptor `TabPage`
+ * renders the network tab through. The networks dialogs and confirms stay off
+ * this barrel, reached only through the shell's own dynamic import()
+ * (AppDialogs.tsx), so that lazy chunk keeps splitting.
  */
-export { NetworkLensBody, NetworkLensToggle } from "./NetworkLens"
+export { NETWORK_KIND } from "./sections"

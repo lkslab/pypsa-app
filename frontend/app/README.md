@@ -31,8 +31,8 @@ chat is closed and inside the chat panel's header once open. `stores/workspace-l
 remembers which columns are showing and how wide they sit, so a reload restores the frame the
 user left.
 
-**Tabs** are the artifacts worth editing side by side, and there are exactly two kinds:
-`network` and `report`. `src/stores/tabs.ts` is the source of truth; the URL is a projection of
+**Tabs** are the artifacts worth editing side by side, and there are three kinds: `network`,
+`report` and `run`. `src/stores/tabs.ts` is the source of truth; the URL is a projection of
 the focused group's active tab, maintained by `components/shell/UrlSync.tsx`, which is the only
 code that touches the router for tabs. Components never navigate to switch tabs, they call
 store actions and the URL follows. `components/shell/editor-content.ts` maps each tab kind to
@@ -65,8 +65,9 @@ Three stores persist, each under its own key: `tabs` as `pypsa-editor-tabs`,
 stores are versioned and validate what they load, since a stale blob is cheap to drop and
 expensive to crash on.
 
-`features/map` and `features/tables` are the two views of a network tab, switched by
-`components/shell/ViewSwitcher.tsx` and stored on the tab itself.
+`features/map` and `features/tables` are the two sections of a network tab, declared in
+`features/networks/sections.tsx` and rendered by `components/shell/TabPage.tsx`, the section
+stored on the tab as `section`.
 
 The report is a document, not a dashboard: `features/reports/blocks.ts` mirrors the backend's
 block union, `Block.tsx` renders one block on any surface (the document today, a map overlay

@@ -59,3 +59,11 @@ export function useTabField(field: AddressableField, fallback: string) {
   const set = useCallback((v: string) => setState({ [field]: v }), [setState, field])
   return [value, set] as const
 }
+
+/**
+ * A section's own non-addressable state, kept in the slot `section:${section}`
+ * so two sections never collide on the same keys.
+ */
+export function useSectionState<T extends Record<string, unknown>>(section: string, initial: T) {
+  return useTabState(`section:${section}`, initial)
+}

@@ -1,9 +1,10 @@
 /**
  * The map lens' toolbar: the carrier picker, the Size/Width encoding chips,
- * the Flow toggle, the More editor, and the selection badge. Sits in the row
- * MapView reserves above the canvas.
+ * the Flow toggle, the More editor, and the selection badge. Renders as the
+ * map section's `Toolbar` row above MapView's canvas.
  */
 import { X } from "lucide-react"
+import { Toolbar } from "@/components/shell/Toolbar"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { MapGeoResponse } from "@/lib/api/client"
@@ -33,7 +34,23 @@ export function MapToolbar(
   const carrierItems = carriers.map((c) => ({ value: c, label: c }))
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
+    <Toolbar
+      end={
+        selectionCount > 0 && (
+          <Badge variant="secondary" size="lg">
+            {selectionCount} selected
+            <button
+              type="button"
+              aria-label="Clear selection"
+              onClick={onClearSelection}
+              className="rounded-full p-0.5 hover:bg-foreground/10"
+            >
+              <X className="size-3" />
+            </button>
+          </Badge>
+        )
+      }
+    >
       {carriers.length > 0 && (
         <ToolbarField label="Carrier">
           {carriers.length === 1 ? (
@@ -66,22 +83,6 @@ export function MapToolbar(
         />
         <MoreEditor {...encoding} />
       </div>
-
-      <div className="ml-auto flex items-center gap-2">
-        {selectionCount > 0 && (
-          <Badge variant="secondary" size="lg">
-            {selectionCount} selected
-            <button
-              type="button"
-              aria-label="Clear selection"
-              onClick={onClearSelection}
-              className="rounded-full p-0.5 hover:bg-foreground/10"
-            >
-              <X className="size-3" />
-            </button>
-          </Badge>
-        )}
-      </div>
-    </div>
+    </Toolbar>
   )
 }

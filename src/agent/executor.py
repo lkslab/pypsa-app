@@ -1,6 +1,6 @@
 """Command execution seam for the agent service.
 
-LocalExecutor runs commands as unsandboxed subprocesses on the host. A future
+LocalExecutor runs commands as unconfined subprocesses on the host. A future
 gVisor-backed executor implements the same Executor protocol behind this seam.
 """
 
@@ -8,12 +8,15 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
+from uuid import uuid4
 
 from pydantic import BaseModel
+
+from runner.control import APP_DIR
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
 # cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
@@ -53,6 +56,7 @@ class Executor(Protocol):
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> ExecResult: ...
 
     def stream(
@@ -64,7 +68,10 @@ class Executor(Protocol):
         *,
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
+        stage: Mapping[str, str] | None = None,
     ) -> AsyncGenerator[str | ExecResult]: ...
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None: ...
 
 
 class ExecutorError(Exception):
@@ -75,12 +82,27 @@ class ExecutorError(Exception):
         self.detail = detail
 
 
-class SandboxBusyError(ExecutorError):
-    """Admission could not get a sandbox slot within the configured wait."""
+class VmBusyError(ExecutorError):
+    """Admission could not get a VM slot within the configured wait."""
 
 
-class SandboxStartError(ExecutorError):
-    """A sandbox failed to start."""
+class VmStartError(ExecutorError):
+    """A VM failed to start."""
+
+
+class WriteRefusedError(ExecutorError):
+    """The execution environment refused a `write_text`. `detail` names the path."""
+
+
+def stage_path(suffix: str) -> str:
+    """A fresh workdir-relative staging path for one `stage` entry.
+
+    Staged inputs live under the app-dir (`.pypsa-app`), which the microVM
+    mount table shadows with a throwaway scratch, so a staged file is
+    visible to the guest command but never touches the host. The local
+    backing emulates that with a real file it unlinks after the call.
+    """
+    return f"{APP_DIR}/.stage-{uuid4().hex}{suffix}"
 
 
 def workdir_lock(cwd: Path) -> asyncio.Lock:
@@ -136,7 +158,7 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
 @dataclass
 class _LineStreamOutcome:
     """Out-parameter `_stream_lines_bounded` fills in, mirroring
-    `agent.sandbox._StreamOutcome`'s shape for the same reason: an async
+    `agent.vm._StreamOutcome`'s shape for the same reason: an async
     generator can't also return a value."""
 
     timed_out: bool = False
@@ -233,6 +255,40 @@ async def _stream_lines_bounded(
     outcome.timed_out = proc.returncode is None
 
 
+@contextlib.contextmanager
+def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
+    """Write staged inputs as real files for the call's duration, the local
+    emulation of the guest's app-dir shadow.
+
+    Files are unlinked afterwards, along with any directory this staging
+    itself had to create, so a workdir carries no trace of the call. A
+    pre-existing directory (a real project's `.pypsa-app`) is never removed.
+    """
+    if not stage:
+        yield
+        return
+    created_files: list[Path] = []
+    created_dirs: list[Path] = []
+    try:
+        for rel, content in stage.items():
+            target = cwd / rel
+            for parent in reversed(target.parents):
+                if parent == cwd or not parent.is_relative_to(cwd):
+                    continue
+                if not parent.exists():
+                    parent.mkdir()
+                    created_dirs.append(parent)
+            target.write_text(content, encoding="utf-8")
+            created_files.append(target)
+        yield
+    finally:
+        for staged in created_files:
+            staged.unlink(missing_ok=True)
+        for created in reversed(created_dirs):
+            with contextlib.suppress(OSError):
+                created.rmdir()
+
+
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
 
@@ -245,11 +301,23 @@ class LocalExecutor:
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
+        stage: Mapping[str, str] | None = None,
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)
         async with lock:
-            return await self._run_locked(argv, cwd, timeout, output_cap)
+            with _staged_files(cwd, stage):
+                return await self._run_locked(argv, cwd, timeout, output_cap)
+
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        """Write one workdir-relative file to disk.
+
+        No policy here. Path checks are the calling tool's guard, and under
+        this backing the host filesystem is the execution environment.
+        """
+        target = cwd / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
 
     async def _run_locked(
         self,
@@ -324,80 +392,91 @@ class LocalExecutor:
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
+        stage: Mapping[str, str] | None = None,
     ) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line as it arrives, then exactly one terminal
         `ExecResult`.
 
-        Holds the workdir lock for the generator's whole life; closing the
-        generator early (`aclose`) unwinds through the `finally` below the
-        same way a timeout does, killing the process group.
+        Holds the workdir lock (and any staged files) for the generator's
+        whole life; closing the generator early (`aclose`) unwinds through
+        `_stream_locked`'s `finally` the same way a timeout does, killing the
+        process group.
         """
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         async with workdir_lock(resolved_cwd):
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *argv,
-                    cwd=cwd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    start_new_session=True,
-                    limit=STREAM_LINE_CAP,
-                )
-            except OSError as e:
-                yield ExecResult(
-                    stdout="",
-                    stderr=str(e),
-                    exit_code=-1,
-                    truncated=False,
-                    timed_out=False,
-                )
-                return
+            with _staged_files(cwd, stage):
+                gen = self._stream_locked(argv, cwd, timeout, output_cap)
+                async with contextlib.aclosing(gen):
+                    async for item in gen:
+                        yield item
 
-            stderr_buf = bytearray()
-            stderr_task = asyncio.create_task(
-                _drain(proc.stderr, stderr_buf, output_cap)
+    async def _stream_locked(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+    ) -> AsyncGenerator[str | ExecResult]:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=cwd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+                limit=STREAM_LINE_CAP,
             )
-            line_outcome = _LineStreamOutcome()
-
-            stdout = proc.stdout
-            if stdout is None:  # pragma: no cover, PIPE requested above
-                msg = "subprocess stdout pipe missing"
-                raise RuntimeError(msg)
-
-            try:
-                async for line in _stream_lines_bounded(
-                    stdout, proc, timeout, line_outcome
-                ):
-                    yield line
-                timed_out = line_outcome.timed_out
-                truncated = line_outcome.truncated
-
-                if timed_out or truncated:
-                    _kill_process_group(proc)
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
-
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stderr_task, timeout=_DRAIN_TIMEOUT)
-            finally:
-                stderr_task.cancel()
-                if proc.returncode is None:
-                    _kill_process_group(proc)
-                    # reap it here: on an early aclose or a cancel nobody else
-                    # awaits the process, leaving a zombie until the loop runs
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
-
-            returncode = proc.returncode
-            exit_code = (
-                -1 if (timed_out or truncated or returncode is None) else returncode
-            )
-            stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
+        except OSError as e:
             yield ExecResult(
                 stdout="",
-                stderr=stderr,
-                exit_code=exit_code,
-                truncated=truncated or stderr_truncated,
-                timed_out=timed_out,
-                line_truncated=truncated,
+                stderr=str(e),
+                exit_code=-1,
+                truncated=False,
+                timed_out=False,
             )
+            return
+
+        stderr_buf = bytearray()
+        stderr_task = asyncio.create_task(_drain(proc.stderr, stderr_buf, output_cap))
+        line_outcome = _LineStreamOutcome()
+
+        stdout = proc.stdout
+        if stdout is None:  # pragma: no cover, PIPE requested above
+            msg = "subprocess stdout pipe missing"
+            raise RuntimeError(msg)
+
+        try:
+            async for line in _stream_lines_bounded(
+                stdout, proc, timeout, line_outcome
+            ):
+                yield line
+            timed_out = line_outcome.timed_out
+            truncated = line_outcome.truncated
+
+            if timed_out or truncated:
+                _kill_process_group(proc)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stderr_task, timeout=_DRAIN_TIMEOUT)
+        finally:
+            stderr_task.cancel()
+            if proc.returncode is None:
+                _kill_process_group(proc)
+                # reap it here: on an early aclose or a cancel nobody else
+                # awaits the process, leaving a zombie until the loop runs
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+
+        returncode = proc.returncode
+        exit_code = -1 if (timed_out or truncated or returncode is None) else returncode
+        stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
+        yield ExecResult(
+            stdout="",
+            stderr=stderr,
+            exit_code=exit_code,
+            truncated=truncated or stderr_truncated,
+            timed_out=timed_out,
+            line_truncated=truncated,
+        )
