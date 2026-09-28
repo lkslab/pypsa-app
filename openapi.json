@@ -91,6 +91,35 @@
     "title": "AdminProjectResponse",
     "type": "object"
    },
+   "AgentActivate": {
+    "description": "Activate a primary agent, validated against the registry\n(`is_known_agent`), never a hardcoded set, so a future agent slots in\nwithout a schema change.",
+    "properties": {
+     "agent": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Agent",
+      "type": "string"
+     }
+    },
+    "required": [
+     "agent"
+    ],
+    "title": "AgentActivate",
+    "type": "object"
+   },
+   "AgentActivatedResponse": {
+    "properties": {
+     "active_agent": {
+      "title": "Active Agent",
+      "type": "string"
+     }
+    },
+    "required": [
+     "active_agent"
+    ],
+    "title": "AgentActivatedResponse",
+    "type": "object"
+   },
    "AgentArtifactCheckResponse": {
     "description": "The report and tracker checks' verdicts at one stage of the harness.",
     "properties": {
@@ -885,6 +914,30 @@
     "title": "AgentNetworkQueryResponse",
     "type": "object"
    },
+   "AgentOptionResponse": {
+    "description": "One primary agent the user can switch a session to, from\n``agent.contract.AgentOption``.",
+    "properties": {
+     "default": {
+      "title": "Default",
+      "type": "boolean"
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "default"
+    ],
+    "title": "AgentOptionResponse",
+    "type": "object"
+   },
    "AgentPlotRenderResponse": {
     "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
     "properties": {
@@ -1383,7 +1436,7 @@
    },
    "AgentSessionResponse": {
     "properties": {
-     "active_skill": {
+     "active_agent": {
       "anyOf": [
        {
         "type": "string"
@@ -1392,7 +1445,14 @@
         "type": "null"
        }
       ],
-      "title": "Active Skill"
+      "title": "Active Agent"
+     },
+     "agent_options": {
+      "items": {
+       "$ref": "#/components/schemas/AgentOptionResponse"
+      },
+      "title": "Agent Options",
+      "type": "array"
      },
      "created_at": {
       "format": "date-time",
@@ -1559,19 +1619,6 @@
      }
     },
     "title": "AgentSessionUpdate",
-    "type": "object"
-   },
-   "AgentSkillActivatedResponse": {
-    "properties": {
-     "active_skill": {
-      "title": "Active Skill",
-      "type": "string"
-     }
-    },
-    "required": [
-     "active_skill"
-    ],
-    "title": "AgentSkillActivatedResponse",
     "type": "object"
    },
    "AgentWorkflowClone": {
@@ -5214,6 +5261,17 @@
    "ReportRun": {
     "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
     "properties": {
+     "current": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current"
+     },
      "finished": {
       "anyOf": [
        {
@@ -5461,21 +5519,6 @@
       ],
       "description": "Path to a Snakemake config file in the workflow repo.",
       "title": "Configfile"
-     },
-     "extra_files": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Files written into the working directory before execution. Keys are repo-relative paths, values are file contents.",
-      "title": "Extra Files"
      },
      "project_id": {
       "description": "Project the run belongs to and executes inside.",
@@ -6105,20 +6148,6 @@
       ],
       "title": "Exit Code"
      },
-     "extra_files": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Extra Files"
-     },
      "failed_job": {
       "anyOf": [
        {
@@ -6532,22 +6561,6 @@
      "member_lookup"
     ],
     "title": "SharingCapabilities",
-    "type": "object"
-   },
-   "SkillActivate": {
-    "description": "Activate a skill, validated against the registry (`is_known_skill`),\nnever a hardcoded set, so a future skill slots in without a schema change.",
-    "properties": {
-     "skill": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Skill",
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill"
-    ],
-    "title": "SkillActivate",
     "type": "object"
    },
    "SourceEntry": {
@@ -9044,10 +9057,10 @@
     ]
    }
   },
-  "/api/v1/agent/activate-skill": {
+  "/api/v1/agent/activate-agent": {
    "post": {
-    "description": "Turn on a skill for the rest of the session, one-way and sticky.\n\nThe model calls this only after the user has confirmed they want the\nguided flow, so a VIEWER's turn token is enough here, same as every\nother read the assistant does on the caller's behalf.",
-    "operationId": "activate_skill_api_v1_agent_activate_skill_post",
+    "description": "Switch the session's primary agent, in either direction, and it stays\nactive until switched again.\n\nThe model calls this only after the user has confirmed the switch, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf.",
+    "operationId": "activate_agent_api_v1_agent_activate_agent_post",
     "parameters": [
      {
       "in": "header",
@@ -9063,7 +9076,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SkillActivate"
+        "$ref": "#/components/schemas/AgentActivate"
        }
       }
      },
@@ -9074,7 +9087,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentSkillActivatedResponse"
+         "$ref": "#/components/schemas/AgentActivatedResponse"
         }
        }
       },
@@ -9091,7 +9104,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Activate Skill",
+    "summary": "Activate Agent",
     "tags": [
      "agent"
     ]
@@ -10499,10 +10512,10 @@
     ]
    }
   },
-  "/api/v1/agent/sessions/{session_id}/activate-skill": {
+  "/api/v1/agent/sessions/{session_id}/activate-agent": {
    "post": {
-    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. One-way, this only sets a\nknown skill and never clears one, so re-activating the same skill is an\nidempotent no-op.",
-    "operationId": "activate_skill_api_v1_agent_sessions__session_id__activate_skill_post",
+    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. Switches to any known primary\nagent and stays active until switched again, so re-activating the same\nagent is an idempotent no-op.",
+    "operationId": "activate_agent_api_v1_agent_sessions__session_id__activate_agent_post",
     "parameters": [
      {
       "in": "path",
@@ -10519,7 +10532,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SkillActivate"
+        "$ref": "#/components/schemas/AgentActivate"
        }
       }
      },
@@ -10547,7 +10560,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Activate Skill",
+    "summary": "Activate Agent",
     "tags": [
      "agent"
     ]

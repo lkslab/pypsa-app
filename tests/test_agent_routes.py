@@ -78,7 +78,10 @@ from runner.models import JobStatusResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
+from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, authenticate_as
+
+__all__ = ["registered_fixture"]
 
 pytestmark = pytest.mark.prefect
 
@@ -377,27 +380,36 @@ def test_backchannel_first_save_with_no_name_names_it_after_the_session(
     assert r.json()["name"] == DEFAULT_SESSION_NAME
 
 
-def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
+def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> None:
     """The model-called route flips the same column the session endpoint does."""
     owner = add_user(db)
     project = _add_project(db, owner)
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "study"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_skill": "study"}
+    assert r.json() == {"active_agent": "study"}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
-    assert session.active_skill == "study"
+    assert session.active_agent == "study"
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "consultant"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"active_agent": "consultant"}
 
 
-def test_backchannel_activate_unknown_skill_is_422(
+def test_backchannel_activate_unknown_agent_is_422(
     agent_client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
@@ -405,12 +417,13 @@ def test_backchannel_activate_unknown_skill_is_422(
     token = _mint_turn(db, owner, project)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-skill",
-        json={"skill": "nope"},
+        f"{AGENT_PREFIX}/activate-agent",
+        json={"agent": "nope"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown agent: 'nope'"
 
 
 def test_backchannel_member_removed_from_project_is_404_on_networks(
@@ -618,60 +631,98 @@ def test_update_other_users_session_is_404(
     assert r.status_code == 404
 
 
-def test_activate_skill(agent_client, db: Session) -> None:
+def test_activate_agent(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "consultant"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_agent"] == "consultant"
 
 
-def test_activate_skill_on_other_users_session_is_404(
+def test_activate_agent_on_other_users_session_is_404(
     agent_client, other_user_client, db: Session
 ) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 404
 
 
-def test_activate_unknown_skill_is_422(agent_client, db: Session) -> None:
+def test_activate_unknown_agent_is_422(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
-        json={"skill": "nope"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "nope"},
     )
 
     assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown agent: 'nope'"
 
 
-def test_reactivating_skill_is_idempotent(agent_client, db: Session) -> None:
+def test_activate_subagent_name_is_422(
+    registered_fixture, agent_client, db: Session
+) -> None:
+    """`is_known_agent` only accepts a primary agent's own name, so a
+    registered subagent is refused the same as any other unknown one."""
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": registered_fixture.name},
+    )
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"Unknown agent: {registered_fixture.name!r}"
+
+
+def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
     r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
-        json={"skill": "study"},
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "study"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_skill"] == "study"
+    assert r.json()["active_agent"] == "study"
+
+
+def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+
+    assert r.status_code == 200, r.text
+    options = {o["name"]: o for o in r.json()["agent_options"]}
+    assert options["consultant"]["default"] is True
+    assert options["study"]["default"] is False
 
 
 def test_create_session_creates_its_dir_eagerly(

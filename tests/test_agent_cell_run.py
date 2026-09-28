@@ -57,6 +57,10 @@ def _project(workdir: Path, **overrides: Any) -> ProjectDirInfo:
     return ProjectDirInfo(**values)
 
 
+def _cell_events(events: list[dict]) -> list[dict]:
+    return [e for e in events if e["event"] == "cell"]
+
+
 async def _collect(
     executor: Any, *, cells: list[CellSpec], project: ProjectDirInfo, **overrides: Any
 ) -> list[dict]:
@@ -93,8 +97,17 @@ async def test_three_cell_fixture_prints_figures_then_stops_on_error(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == ["cell", "cell", "cell", "end"]
-    cell0, cell1, cell2, end = events
+    assert [e["event"] for e in events] == [
+        "started",
+        "cell",
+        "started",
+        "cell",
+        "started",
+        "cell",
+        "end",
+    ]
+    cell0, cell1, cell2 = _cell_events(events)
+    end = events[-1]
 
     assert cell0["ok"] is True
     assert cell0["index"] == 0
@@ -126,12 +139,40 @@ async def test_two_good_cells_end_done(tmp_path: Path) -> None:
     assert all(e["ok"] for e in events if e["event"] == "cell")
 
 
+async def test_each_cell_is_announced_before_it_runs(tmp_path: Path) -> None:
+    cells = [_cell(0, PRINT_CODE), _cell(1, "1 + 1")]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    assert [(e["event"], e.get("index")) for e in events] == [
+        ("started", 0),
+        ("cell", 0),
+        ("started", 1),
+        ("cell", 1),
+        ("end", None),
+    ]
+    assert events[0] == {"event": "started", "index": 0, "hash": _hash(PRINT_CODE)}
+    assert events[2] == {"event": "started", "index": 1, "hash": _hash("1 + 1")}
+    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+
+
+async def test_non_plotting_run_never_imports_pyplot(tmp_path: Path) -> None:
+    probe = "import sys\nprint('matplotlib.pyplot' in sys.modules)"
+    cells = [_cell(0, PRINT_CODE), _cell(1, probe)]
+
+    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+
+    cell1 = _cell_events(events)[1]
+    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
+    assert stream["text"].strip() == "False"
+
+
 async def test_expression_cell_yields_execute_result(tmp_path: Path) -> None:
     cells = [_cell(0, "1 + 1")]
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    cell0 = events[0]
+    cell0 = _cell_events(events)[0]
     execute_results = [
         o for o in cell0["outputs"] if o["output_type"] == "execute_result"
     ]
@@ -150,7 +191,7 @@ async def test_networks_are_available_in_user_namespace(tmp_path: Path) -> None:
 
     events = await _collect(LocalExecutor(), cells=cells, project=project)
 
-    cell0 = events[0]
+    cell0 = _cell_events(events)[0]
     stream = next(o for o in cell0["outputs"] if o["output_type"] == "stream")
     assert "/data/base.nc" in stream["text"]
 
@@ -177,10 +218,17 @@ async def test_raw_fd1_write_does_not_corrupt_the_ndjson_stream(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == ["cell", "cell", "end"]
-    assert events[0]["ok"] is True
-    assert events[1]["ok"] is True
-    assert events[1]["index"] == 1
+    assert [e["event"] for e in events] == [
+        "started",
+        "cell",
+        "started",
+        "cell",
+        "end",
+    ]
+    cell0, cell1 = _cell_events(events)
+    assert cell0["ok"] is True
+    assert cell1["ok"] is True
+    assert cell1["index"] == 1
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
@@ -199,7 +247,13 @@ async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == ["cell", "cell", "end"]
+    assert [e["event"] for e in events] == [
+        "started",
+        "cell",
+        "started",
+        "cell",
+        "end",
+    ]
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
@@ -242,7 +296,7 @@ async def test_syntax_error_cell_yields_clean_error_no_ansi(tmp_path: Path) -> N
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    cell0 = events[0]
+    cell0 = _cell_events(events)[0]
     assert cell0["ok"] is False
     error_outputs = [o for o in cell0["outputs"] if o["output_type"] == "error"]
     assert len(error_outputs) == 1
@@ -301,7 +355,8 @@ async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> Non
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    stream = next(o for o in events[1]["outputs"] if o["output_type"] == "stream")
+    cell1 = _cell_events(events)[1]
+    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
     assert stream["text"].strip() == "1"
 
 
@@ -319,7 +374,7 @@ async def test_truncated_stderr_with_all_cells_ok_still_reports_done(
         LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
     )
 
-    assert events[0]["ok"] is True
+    assert _cell_events(events)[0]["ok"] is True
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
@@ -402,6 +457,7 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     # Cell 0 has fully run (and so already written the pid file) by the time
     # its `cell` event reaches us - consuming it is what puts us "mid-stream",
     # with cell 1's 30 s sleep next, no sleep needed to get there.
+    assert (await anext(gen))["event"] == "started"
     first_event = await anext(gen)
     assert first_event["event"] == "cell"
     assert first_event["ok"] is True
@@ -469,8 +525,9 @@ def test_cells_run_streams_ndjson(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/x-ndjson")
     events = [json.loads(line) for line in response.text.splitlines() if line]
-    assert events[0]["event"] == "cell"
-    assert events[0]["ok"] is True
+    assert [e["event"] for e in events] == ["started", "cell", "end"]
+    assert events[0] == {"event": "started", "index": 0, "hash": _hash(PRINT_CODE)}
+    assert events[1]["ok"] is True
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 

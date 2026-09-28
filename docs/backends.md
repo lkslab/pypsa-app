@@ -95,6 +95,10 @@ root-anchored set of paths, regardless of `pull`/`pull_exclude`:
 Only workflow content and results ever mirror; a run's own control state, caches and locks
 stay local to whichever side produced them.
 
+The pull also excludes `/.git`. The push carries the workflow's `.git` so rules that call
+git on the cluster keep working, but nothing a cluster job writes there comes back to the
+hub.
+
 ### `pull` and `pull_exclude`
 
 Pulling a run's outputs back to the hub always excludes the fixed list above plus the

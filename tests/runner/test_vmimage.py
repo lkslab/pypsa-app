@@ -19,7 +19,7 @@ from microsandbox import ImageNotFoundError, MicrosandboxError, PullPolicy
 
 from runner.vmimage import PreparedImage, VmImageError, prepare_image
 
-_LOADED_TAG = "pypsa-app-guest:loaded"
+_LOADED_TAG = "pypsa-app-vm:loaded"
 
 
 class _FakeImageHandle:

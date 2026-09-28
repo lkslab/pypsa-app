@@ -84,7 +84,7 @@ def _started_transport(
     """A transport with `image` already set, skipping the real `start()`."""
     transport = microvm.MicroVMTransport(config or _config())
     transport.image = PreparedImage(
-        ref="pypsa-app-guest:loaded",
+        ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafe",
     )
@@ -969,7 +969,7 @@ class TestStartRefusals:
 
         with pytest.raises(
             VmImageError,
-            match=r"^guest image pypsa-app-guest:loaded could not be booted: MicrosandboxError$",
+            match=r"^guest image pypsa-app-vm:loaded could not be booted: MicrosandboxError$",
         ):
             await transport.start()
 

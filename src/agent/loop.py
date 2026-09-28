@@ -32,6 +32,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from agent import telemetry
+from agent.context import TREE, ContextError
 from agent.deps import TurnDeps
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
@@ -101,6 +102,33 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
+def _resolve_active_agent(request: TurnRequest) -> str | None:
+    """`request.active_agent`, degraded to the default (`None`) when stale.
+
+    `tools.py` resolves the active agent through `TREE.primary` on every tool
+    visibility check and instructions build, which raises `ContextError` for a
+    name the tree no longer carries. Left unchecked, a session pinned to an
+    agent removed from a later context tree would only surface that as a
+    misleading provider error mid-composition. Checked once here instead, so
+    the turn falls back to the default agent and `TREE.primary` keeps raising
+    for every other caller.
+    """
+    if request.active_agent is None:
+        return None
+    try:
+        TREE.primary(request.active_agent)
+    except ContextError:
+        logger.warning(
+            "Unknown active agent, falling back to the default",
+            extra={
+                "session_id": request.session_id,
+                "active_agent": request.active_agent,
+            },
+        )
+        return None
+    return request.active_agent
+
+
 def _turn_deps(
     request: TurnRequest, http: httpx.AsyncClient, executor: Executor | None
 ) -> TurnDeps:
@@ -116,7 +144,7 @@ def _turn_deps(
         exec_config=request.exec,
         project=request.project,
         instructions=request.instructions,
-        active_skill=request.active_skill,
+        active_agent=_resolve_active_agent(request),
         knowledge=request.knowledge,
         monitors=request.monitors,
         executor=executor or LocalExecutor(),

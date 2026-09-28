@@ -14,7 +14,7 @@ per-dispatch override.
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, assert_never
 
 import httpx
 from pydantic import BaseModel
@@ -104,6 +104,33 @@ type Grant = (
 )
 
 
+def grant_satisfied(grant: Grant, deps: TurnDeps) -> bool:
+    """Whether `grant`'s capability is actually available this turn.
+
+    A markdown subagent's visibility gate is the conjunction of this check
+    over its own grants. A knowledge grant needs `deps.knowledge`, the
+    workdir/artifacts/figures grants need `deps.project`, a shell grant needs
+    both `deps.project` and `deps.exec_config`, and a dispatch grant is always
+    satisfied since the dispatch toolset itself degrades to no peers rather
+    than refusing. The `match` is exhaustive over `Grant`, so a new grant kind
+    fails mypy here instead of silently falling through to some other kind's
+    rule.
+    """
+    match grant:
+        case KnowledgeGrant():
+            return deps.knowledge is not None
+        case ShellGrant():
+            return deps.project is not None and deps.exec_config is not None
+        case DispatchGrant():
+            return True
+        case (
+            WorkdirReadGrant() | WorkdirWriteGrant() | ArtifactsGrant() | FiguresGrant()
+        ):
+            return deps.project is not None
+        case _:
+            assert_never(grant)
+
+
 # --- deps and config -----------------------------------------------------
 
 
@@ -146,6 +173,12 @@ class SubagentConfig[InputT: BaseModel]:
     output_model: type[BaseModel] | None = None
     request_limit: int = DEFAULT_REQUEST_LIMIT
     gate: Callable[[TurnDeps], bool] = _always_visible
+
+
+class TaskInput(BaseModel):
+    """The input model for a markdown subagent, one free-text task."""
+
+    task: str
 
 
 # --- envelope -------------------------------------------------------------

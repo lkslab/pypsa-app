@@ -281,6 +281,67 @@ def test_start_run_completes_and_matches_the_sidecar_on_disk(
     assert [c["hash"] for c in outputs["cells"]] == [c["hash"] for c in expected]
 
 
+def test_started_events_record_the_running_cell(
+    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = create(client, project, markdown=_doc(PRINT_CELL, EXPR_CELL))
+    hashes = [_hash(PRINT_CELL), _hash(EXPR_CELL)]
+
+    async def _fake_stream(payload):
+        for index, cell_hash in enumerate(hashes):
+            yield {"event": "started", "index": index, "hash": cell_hash}
+            yield {"event": "cell", "index": index, "hash": cell_hash, "ok": True}
+        yield {"event": "end", "outcome": "done", "detail": None}
+
+    runs: list[tuple[int | None, int]] = []
+    original = report_runs.write_report_outputs
+
+    def _recording_write(project_, report_id_, data):
+        runs.append((data["run"].get("current"), data["run"]["index"]))
+        return original(project_, report_id_, data)
+
+    monkeypatch.setattr(report_runs, "stream_cell_run", _fake_stream)
+    monkeypatch.setattr(report_runs, "write_report_outputs", _recording_write)
+
+    start = client.post(f"/reports/{report['id']}/run", json={})
+    assert start.json()["current"] is None
+    outputs = _wait_terminal(client, report["id"])
+
+    assert outputs["run"]["state"] == "done"
+    # start_run's initial write, each started/cell pair, then the settle write.
+    assert runs == [(None, 0), (0, 0), (0, 1), (1, 1), (1, 2), (1, 2)]
+
+
+def test_out_of_range_started_index_is_ignored() -> None:
+    sidecar = {"run": {"total": 1, "index": 0, "current": None}, "cells": []}
+
+    changed = report_runs._apply_event(
+        sidecar, {"event": "started", "index": 1, "hash": "h"}
+    )
+
+    assert changed is False
+    assert sidecar["run"]["current"] is None
+
+
+def test_a_sidecar_without_current_still_validates() -> None:
+    outputs = report_runs.ReportOutputs.model_validate(
+        {
+            "run": {
+                "state": "done",
+                "started": "2026-09-01T00:00:00Z",
+                "finished": "2026-09-01T00:00:05Z",
+                "total": 1,
+                "index": 1,
+                "reason": None,
+            },
+            "cells": [],
+        }
+    )
+
+    assert outputs.run is not None
+    assert outputs.run.current is None
+
+
 def test_upto_runs_a_prefix_and_keeps_the_rest_stale(
     client: TestClient, db: Session, project: Project
 ) -> None:

@@ -253,7 +253,7 @@ imports `agent.knowledge` and `agent.registry` at module scope so citations reso
 loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`agent.skills.is_known_skill` so the session route and the back channel share one validation
+`agent.contract.is_known_agent` so the session route and the back channel share one validation
 identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
 and the dispatcher tool agree on one nesting bound. The
 agent package imports runner only through its control, host, image and guest modules
@@ -269,9 +269,17 @@ when the turn carries no knowledge config. The Docker image and the wheel refuse
 the tree (`make knowledge` initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so
 unit tests never need it and point at `tests/fixtures/knowledge` instead.
 
-`src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
-`CONSULTANT` always on and `STUDY` the interview method for a project session, so the wording that
-drives every turn lives in one place instead of scattered per-toolset fragments. `src/agent/policy_tools.py`
+`src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
+constants: a root `SYSTEM.md`, primary agent configs under `agents/<name>.md` (frontmatter plus
+body, `consultant` the always-on default and `study` the interview method for a project session),
+skill capabilities under `skills/<name>/SKILL.md`, and composable text fragments under
+`fragments/<name>.md` that code renders with the values only it has (paths, workflow urls, monitor
+state). `src/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the
+tree at import, so a malformed file refuses to boot instead of failing at first use; tests point
+`load_tree` at fixture trees under `tests/fixtures/context/` instead. `src/agent/tools.py` composes
+each turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only
+while the turn has not halted and the active agent's own config names its toolset.
+`src/agent/policy_tools.py`
 exposes the country policy registry (`get_policy_coverage`, `query_policy`) as two model-facing tools,
 coverage checked before any table query, so a study's Policy Context section cites real targets and
 rules instead of the model's memory.

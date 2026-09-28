@@ -156,29 +156,23 @@ class TestCreate:
 
         assert transport.run_cwds == [WORKDIR, WORKDIR, WORKDIR]
 
-    async def test_writes_the_five_files(self) -> None:
+    async def test_writes_the_three_control_files(self) -> None:
         transport = _RecordingTransport()
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
-        spec = JobCreate(
-            workdir_path=WORKDIR,
-            extra_files={"license.txt": "MIT", "config/local.yaml": "a: 1\n"},
-        )
 
-        await backend.create(JOB_ID, spec)
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
         cdir = str(control.control_dir(WORKDIR, JOB_ID))
         expected = {
             f"{cdir}/{control.GIT_FILE}",
             f"{cdir}/{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}",
             f"{cdir}/{control.RUN_SCRIPT}",
-            f"{WORKDIR}/license.txt",
-            f"{WORKDIR}/config/local.yaml",
         }
         # `_RecordingTransport.spawn_detached` also drops a pid file, standing
         # in for the wrapper process actually starting. `create` itself only
-        # ever writes the five files above.
+        # ever writes the three files above.
         assert set(transport.files) == {*expected, f"{cdir}/{control.PID_FILE}"}
 
     async def test_git_json_records_sha_and_dirty(self) -> None:

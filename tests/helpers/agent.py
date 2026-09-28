@@ -65,7 +65,7 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "workdir": Path("/data/x"),
         "model": None,
         "instructions": None,
-        "active_skill": None,
+        "active_agent": None,
         "monitors": {"armed": [], "notes": []},
         "subagent": None,
     }

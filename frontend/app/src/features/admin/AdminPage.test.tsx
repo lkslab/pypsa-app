@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { AuthContext, type AuthState } from "@/stores/auth"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
 
 const AUTH: AuthState = {
@@ -29,8 +29,8 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-function renderAt(path: string) {
-  stubFetch()
+function renderAt(path: string): FetchStub {
+  const http = stubFetch()
   const client = testQueryClient()
   render(
     <AuthContext.Provider value={AUTH}>
@@ -43,6 +43,7 @@ function renderAt(path: string) {
       </QueryClientProvider>
     </AuthContext.Provider>,
   )
+  return http
 }
 
 describe("AdminPage", () => {
@@ -50,5 +51,23 @@ describe("AdminPage", () => {
     renderAt("/admin/models")
     expect(await screen.findByLabelText("Base URL")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("lists the resource bar from Users through Models and marks the routed one selected", async () => {
+    renderAt("/admin/models")
+    await screen.findByLabelText("Base URL")
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
+    expect(tabs).toEqual(["Users", "Projects", "Networks", "Runs", "Backends", "Sessions", "Models"])
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("navigates to /admin/runs and renders the Runs tab when Runs is clicked", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const http = renderAt("/admin/users")
+    http.route("/api/v1/admin/runs", { data: [], meta: LIST_META })
+    await screen.findByRole("tab", { name: "Users" })
+    await userEvent.click(screen.getByRole("tab", { name: "Runs" }))
+    expect(screen.getByRole("tab", { name: "Runs" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("table")).toBeInTheDocument()
   })
 })

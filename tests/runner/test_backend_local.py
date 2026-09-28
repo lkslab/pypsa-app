@@ -114,19 +114,20 @@ class TestCreate:
 
         assert status.git_dirty is True
 
-    async def test_extra_files_land_in_the_workdir(
-        self, workdir: Path, pixi_dir: Path
+    async def test_launch_probes_ignore_a_planted_fsmonitor(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
     ) -> None:
         pixi = write_fake_pixi(pixi_dir)
         backend = _backend(pixi)
-        spec = JobCreate(
-            workdir_path=str(workdir),
-            extra_files={"config/local.yaml": "a: 1\n"},
-        )
+        marker = tmp_path / "fsmonitor-fired"
+        git("config", "core.fsmonitor", f"touch {marker}; false", cwd=workdir)
+        (workdir / "untracked.txt").write_text("x")
 
-        await backend.create(JOB_ID, spec)
+        status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-        assert (workdir / "config" / "local.yaml").read_text() == "a: 1\n"
+        assert not marker.exists()
+        assert status.git_sha == git("rev-parse", "HEAD", cwd=workdir).strip()
+        assert status.git_dirty is True
 
     async def test_never_writes_to_git_exclude(
         self, workdir: Path, pixi_dir: Path

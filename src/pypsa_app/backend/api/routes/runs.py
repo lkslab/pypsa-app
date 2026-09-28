@@ -102,7 +102,6 @@ async def create_run(
         user=user,
         project=project,
         backend_id=body.backend_id,
-        extra_files=body.extra_files,
         registry=registry,
     )
 
@@ -110,7 +109,6 @@ async def create_run(
         workflow=workflow,
         configfile=body.configfile,
         snakemake_args=body.snakemake_args,
-        extra_files=body.extra_files,
         pull=body.pull,
         callback_url=str(body.callback_url) if body.callback_url else None,
     )

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo } from "react"
 import { ListChecks, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { DetailSkeleton } from "@/components/skeletons"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { Toolbar } from "@/components/shell/Toolbar"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
+import { useSectionState } from "@/stores/tab-context"
 import { cn } from "@/lib/utils"
 import { buildJobsView, filterLanes } from "./jobs-model"
 import { JobDrawer } from "./JobDrawer"
@@ -39,8 +41,9 @@ export function JobsTab({
 }) {
   const terminal = isTerminalRun(run.status)
   const { data, isPending, dataUpdatedAt } = useRunJobs(run.id, !terminal)
-  const [query, setQuery] = useState("")
-  const [dimCached, setDimCached] = useState(false)
+  const [{ query, dimCached }, setJobsState] = useSectionState("jobs", { query: "", dimCached: false })
+  const setQuery = (v: string) => setJobsState({ query: v })
+  const setDimCached = (v: boolean) => setJobsState({ dimCached: v })
   // The timestamp of the last successful fetch, not the wall clock: it only
   // moves when a poll lands, so the memos below hold between polls instead of
   // recomputing on every render (a keystroke in the filter box included).
@@ -83,7 +86,16 @@ export function JobsTab({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-3 py-2">
+      <Toolbar
+        end={
+          <>
+            <LegendSwatch swatchClassName="bg-primary" label="Completed" />
+            <LegendSwatch swatchClassName="bg-destructive" label="Failed" />
+            {!terminal && <LegendSwatch swatchClassName="bg-info" label="Running" />}
+            <LegendSwatch swatchClassName="border border-primary bg-transparent" label="Cached" />
+          </>
+        }
+      >
         <div className="relative w-56">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -100,18 +112,12 @@ export function JobsTab({
           {totalCached > 0 && <Badge variant="outline">{totalCached} cached</Badge>}
         </div>
         {totalCached > 0 && (
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <label className="flex items-center gap-1.5">
             Dim cached
             <Switch checked={dimCached} onCheckedChange={setDimCached} />
           </label>
         )}
-        <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
-          <LegendSwatch swatchClassName="bg-primary" label="Completed" />
-          <LegendSwatch swatchClassName="bg-destructive" label="Failed" />
-          {!terminal && <LegendSwatch swatchClassName="bg-info" label="Running" />}
-          <LegendSwatch swatchClassName="border border-primary bg-transparent" label="Cached" />
-        </div>
-      </div>
+      </Toolbar>
       <div className="min-h-0 flex-1 overflow-auto">
         <JobTimeline
           view={view}

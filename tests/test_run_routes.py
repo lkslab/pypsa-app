@@ -1424,26 +1424,6 @@ def test_registered_project_ignores_a_workflow_and_git_ref_in_the_body(
     assert project.workflow_url is None
 
 
-def test_registered_project_rejects_extra_files(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    """Injected files would land as writes inside the user's own checkout."""
-    add_local_backend(app, db)
-    project = registered_project(db, admin_user(db), tmp_path / "study")
-
-    res = TestClient(app).post(
-        "/runs/",
-        headers=JSON,
-        json={
-            "project_id": str(project.id),
-            "extra_files": {"config/extra.yaml": "solver: glpk\n"},
-        },
-    )
-
-    assert res.status_code == 422
-    assert "working tree as-is" in res.json()["detail"]
-
-
 def test_registered_project_rejects_a_non_local_backend(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

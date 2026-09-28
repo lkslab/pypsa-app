@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import { FileText } from "lucide-react"
 import { File, FileDiff } from "@pierre/diffs/react"
 import { parseDiffFromFile } from "@pierre/diffs"
@@ -13,22 +13,20 @@ import {
 import { ErrorState } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Toolbar } from "@/components/shell/Toolbar"
 import { diffOptions } from "@/lib/diff-theme"
 import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/stores/theme"
+import { useSectionState } from "@/stores/tab-context"
 import { ApiError } from "@/lib/api/client"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
-import { ConfigDeviations, LensToggle, type LensOption } from "@/features/changes"
+import { ConfigDeviations } from "@/features/changes"
 
 const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.id.slice(0, 8)}`
 
 type ConfigLens = "deviations" | "raw"
-
-const CONFIG_LENSES: LensOption<ConfigLens>[] = [
-  { id: "deviations", label: "Deviations" },
-  { id: "raw", label: "Raw" },
-]
 
 /**
  * The config file captured when the run was created. Two lenses. The knobs that
@@ -40,12 +38,14 @@ const CONFIG_LENSES: LensOption<ConfigLens>[] = [
 export function ConfigTab({ runId, projectId }: { runId: string; projectId: string }) {
   const { runsEnabled } = useAuth()
   const isDark = useIsDark()
-  const [compareId, setCompareId] = useState<string | null>(null)
-  const [lens, setLens] = useState<ConfigLens>("deviations")
+  const [{ lens, compareId }, setConfigState] = useSectionState("config", {
+    lens: "deviations" as ConfigLens,
+    compareId: "",
+  })
 
   const current = useRunConfig(runId)
   const deviations = useRunConfigDeviations(runId)
-  const compared = useRunConfig(compareId ?? undefined)
+  const compared = useRunConfig(compareId || undefined)
   const { data: runs } = useProjectRuns(projectId, runsEnabled)
 
   const candidates = (runs?.data ?? []).filter(
@@ -54,7 +54,7 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
   const currentSummary = runs?.data.find((r) => r.id === runId)
   const currentLabel = currentSummary ? runLabel(currentSummary) : `config · ${runId.slice(0, 8)}`
   const comparedSummary = candidates.find((r) => r.id === compareId)
-  const comparedLabel = comparedSummary ? runLabel(comparedSummary) : (compareId?.slice(0, 8) ?? "")
+  const comparedLabel = comparedSummary ? runLabel(comparedSummary) : compareId.slice(0, 8)
 
   // Filter the picker on the workflow title and the run's sha, not just the label.
   const compareOptions: ComboboxOption[] = candidates.map((r) => ({
@@ -111,10 +111,21 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
   return (
     <div className="flex h-full flex-col">
       {(showLens || candidates.length > 0) && (
-        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
+        <Toolbar>
           {/* A compare run drives the view on its own, so the lens waits its turn. */}
           {showLens && !compareId && (
-            <LensToggle options={CONFIG_LENSES} value={lens} onChange={setLens} className="h-7" />
+            <ToggleGroup
+              variant="outline"
+              size="sm"
+              spacing={0}
+              value={[lens]}
+              // A segmented control always keeps one selection, so ignore a deselect.
+              onValueChange={(v) => v[0] && setConfigState({ lens: v[0] as ConfigLens })}
+              aria-label="Config view"
+            >
+              <ToggleGroupItem value="deviations">Deviations</ToggleGroupItem>
+              <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
+            </ToggleGroup>
           )}
           {candidates.length > 0 && (
             <>
@@ -122,7 +133,7 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
               <Combobox
                 options={compareOptions}
                 value={compareId}
-                onSelect={setCompareId}
+                onSelect={(v) => setConfigState({ compareId: v })}
                 placeholder="Run to compare"
                 emptyText="No matching runs."
                 className="h-7 w-64 text-xs"
@@ -132,14 +143,14 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
                 <Button
                   variant="ghost"
                   size="xs"
-                  onClick={() => setCompareId(null)}
+                  onClick={() => setConfigState({ compareId: "" })}
                 >
                   Single file
                 </Button>
               )}
             </>
           )}
-        </div>
+        </Toolbar>
       )}
       <div className="min-h-0 flex-1 overflow-auto text-xs">
         {fileDiff ? (

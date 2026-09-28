@@ -130,6 +130,14 @@ describe("ReportTab", () => {
     expect(screen.getByText("Some text.")).toBeInTheDocument()
   })
 
+  it("renders no section bar, the report's one section fills the pane", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+  })
+
   it("types an edit, then saves the serialized markdown with the token", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route("/api/v1/reports/r1", report())
@@ -375,20 +383,48 @@ describe("ReportTab", () => {
     expect(await screen.findByRole("button", { name: "Run all" })).toBeDisabled()
   })
 
-  it("shows the run pill from routed running outputs, and Stop fires the stop route", async () => {
+  it("shows Starting… until the first cell starts, and Stop fires the stop route", async () => {
     http.route("/api/v1/reports/r1", report())
     http.route(OUTPUTS_ROUTE, {
       cells: [],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null },
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 2,
+        index: 0,
+        current: null,
+        reason: null,
+      },
     })
     setup()
 
-    expect(await screen.findByText("Running cell 1 of 2")).toBeInTheDocument()
+    expect(await screen.findByText("Starting…")).toBeInTheDocument()
+    expect(screen.queryByText(/Running cell/)).not.toBeInTheDocument()
 
     http.reply({ cells: [], run: null })
     await userEvent.click(screen.getByRole("button", { name: "Stop" }))
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(true))
+  })
+
+  it("shows the running cell once the driver reports it started", async () => {
+    http.route("/api/v1/reports/r1", report())
+    http.route(OUTPUTS_ROUTE, {
+      cells: [],
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 2,
+        index: 0,
+        current: 0,
+        reason: null,
+      },
+    })
+    setup()
+
+    expect(await screen.findByText("Running cell 1 of 2")).toBeInTheDocument()
   })
 
   it("Clear outputs fires the delete outputs route", async () => {

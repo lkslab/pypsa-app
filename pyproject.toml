@@ -130,6 +130,7 @@ where = ["src"]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services" = ["echarts_function_keys.json"]
+"agent" = ["context/**/*"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
