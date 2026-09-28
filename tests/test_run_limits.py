@@ -152,7 +152,7 @@ def test_acquire_run_slots_vm_waiter_does_not_occupy_the_vm_slot_while_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A run wanting a VM slot but still blocked on its own project's lock
-    must not be holding the VM slot meanwhile - proven here by a second,
+    must not be holding the VM slot meanwhile. Proven here by a second,
     unrelated project successfully taking the host's only VM slot while the
     first project's second acquirer is stuck waiting on the project lock."""
     monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
@@ -196,8 +196,8 @@ def test_acquire_run_slots_vm_slot_blocks_a_second_project_until_the_first_relea
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`RUN_VM_SLOTS_LIMIT` is a host-wide cap, not a per-project one: with it
-    sized 1, a second project's own `vm=True` acquire stays blocked - even
-    though its own project lock is free - until the first project's holder
+    sized 1, a second project's own `vm=True` acquire stays blocked, even
+    though its own project lock is free, until the first project's holder
     releases the shared VM slot."""
     monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project_a, project_b = uuid.uuid4(), uuid.uuid4()
@@ -238,7 +238,7 @@ def test_acquire_run_slots_vm_slot_two_holders_overlap_when_capacity_allows_it()
 ):
     """The counterpart to the blocking test above. Two projects, each with
     their own per-project headroom, both hold the shared VM limit at once
-    once its capacity allows it (2), rather than queuing behind one another -
+    once its capacity allows it (2), rather than queuing behind one another,
     proven by holding both leases open until each thread has confirmed the
     other also acquired, before either releases."""
     project_a, project_b = uuid.uuid4(), uuid.uuid4()

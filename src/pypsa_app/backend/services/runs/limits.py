@@ -85,7 +85,7 @@ LEASE_SECONDS = 180
 ACQUIRE_ATTEMPT_SECONDS = 30
 
 # The status Prefect's concurrency-lease renew endpoint answers with once a
-# lease has expired or was already released - the only "this lease is gone"
+# lease has expired or was already released, the only "this lease is gone"
 # case it defines. A 404 would mean something else entirely (a routing or
 # config problem) and should propagate rather than read as "safe to adopt".
 _LEASE_RENEW_GONE_STATUS = 410
@@ -155,7 +155,7 @@ def _still_locked(exc: ConcurrencySlotAcquisitionError) -> bool:
     """Whether `exc` wraps the 423 Prefect answers while every slot is held.
 
     `ConcurrencySlotAcquisitionError` also covers a `strict` limit that does
-    not exist (raised bare, no `__cause__`) - this is the only way to tell
+    not exist (raised bare, no `__cause__`). This is the only way to tell
     "still full, keep waiting" apart from "will never succeed, stop
     retrying".
     """
@@ -178,12 +178,11 @@ def acquire_run_slots(
     blocking retry: a per-attempt `timeout_seconds` wraps Prefect's *whole*
     retry loop in a cancellation scope, and that scope can fire after the
     server has already granted the lease but before the response reaches
-    this call - nobody ever learns its id, and it sits held for
+    this call, so nobody ever learns its id and it sits held for
     `LEASE_SECONDS` on nothing. A 423 (still full) response never grants a
-    lease, so there is nothing to leak; on 423 this sleeps
-    `ACQUIRE_ATTEMPT_SECONDS`, calls `on_wait` (the caller's own liveness
-    signal, e.g. a QUEUED heartbeat), and retries, forever, until the slots
-    are granted. A missing limit under `strict` propagates as
+    lease, so there is nothing to leak; `on_wait` is the caller's own
+    liveness signal (e.g. a QUEUED heartbeat), fired on every retry. A
+    missing limit under `strict` propagates as
     `ConcurrencySlotAcquisitionError` rather than retrying, since no amount
     of waiting fixes that.
     """
@@ -233,7 +232,7 @@ def renew_lease(lease_id: uuid.UUID) -> bool:
     Returns `False` when Prefect no longer knows the lease (expired or
     already released) instead of raising, so a caller like the reconciler can
     treat that as "safe to adopt" without a broad except of its own. Any
-    other error propagates - the caller decides whether that is fatal.
+    other error propagates, the caller decides whether that is fatal.
     """
     with get_client(sync_client=True) as client:
         try:

@@ -1410,9 +1410,6 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
     once for this run's own project, not in adoption mode. The backend's
     `health()` is probed exactly once — `_supervise` resolves `vm` a single
     time and hands it to `_held_slots` rather than each computing its own.
-
-    (Moved from `test_run_limits.py`'s `hold_run_slots` wiring spy, now that
-    `_held_slots` is what the flow actually calls.)
     """
     monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
     ensure_calls: list[dict[str, object]] = []

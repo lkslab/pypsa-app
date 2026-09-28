@@ -103,7 +103,7 @@ def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
     state at all yet.
 
     A missing flow run past the lag with a fresh heartbeat reads as whatever
-    the row's own status already is, not CRASHED - regardless of whether
+    the row's own status already is, not CRASHED, regardless of whether
     that is RUNNING or QUEUED: that state is exactly "an adoption flow is
     monitoring it under its own flow-run id" (a QUEUED row heartbeats too,
     while it waits on its project's lock or a VM slot), and reading it as

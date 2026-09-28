@@ -491,25 +491,21 @@ def _held_slots(spec: RunSpec, *, adoption: bool, vm: bool) -> Iterator[None]:
     than a second health probe here: two probes can disagree on a transport
     blip, which would launch a VM without ever holding a `run-vm-slots` slot.
 
-    The lease id lands on the row in its own commit right after it is
-    acquired or taken over, before the caller does anything with the slots
-    it grants — so a flow that crashes anywhere after this point, and before
-    ever reaching this context manager's own exit, still leaves that id on
-    the row for the reconciler to renew or release by id alone. A failure to
-    persist it releases the just-acquired lease rather than leaving it held
-    until `LEASE_SECONDS` lapses — `except BaseException`, since Prefect's own
-    cancellation would otherwise skip straight past this and leave the lease
-    held for the full `LEASE_SECONDS` with nothing to show for it;
-    `release_lease` itself never raises. On exit the row is cleared first,
-    *then* the lease released: clearing happens inside `hold_lease`'s own
-    `with` block (nested around the yield), so it runs before `hold_lease`'s
-    `finally` releases — never after, which would free the slots while the
-    row still claims a lease that is already gone. `entered` covers the one
-    case that inner clear never runs for: `hold_lease`'s own `__enter__`
-    (`maintain_concurrency_lease`'s) failing before the block is ever
-    entered — `hold_lease`'s `finally` still releases the lease in that case,
-    so the row is left clearing a lease already gone rather than one still
-    held.
+    The lease id is committed to the row right after it is acquired or taken
+    over, before the caller does anything with the slots, so a flow that
+    crashes anywhere after this point still leaves that id for the
+    reconciler to renew or release by id alone. A failure to persist it
+    releases the just-acquired lease instead of leaving it held for the full
+    `LEASE_SECONDS`; caught as `BaseException` since Prefect's own
+    cancellation would otherwise skip past it.
+
+    On exit the row is cleared before the lease is released: the clear runs
+    inside `hold_lease`'s own `with` block, ahead of its `finally`, so the
+    slots are never freed while the row still claims a lease that is already
+    gone. `entered` covers the one path that inner clear never runs for,
+    `hold_lease`'s own `__enter__` failing before the block starts; its
+    `finally` still releases the lease then, so the row is left clearing a
+    lease that is already gone rather than one still held.
     """
     lease_id = _acquire_or_take_over(spec, vm=vm, adoption=adoption)
     try:
@@ -653,14 +649,7 @@ class _CancelState:
     already_cancelled_by_launch: bool = False
     # True once a cancel has already been attempted (not necessarily
     # finished) inside `_held_slots`'s span, so `_supervise`'s own fallback
-    # never doubles it. Stays False on every path that never needed one
-    # there: `_held_slots` itself failed to acquire (or, for adoption, take
-    # over) the lease, so that span was never entered at all; a normal exit,
-    # a `JobNotFoundError`, or a `_BackendUnreachableError`, each of which
-    # already rules `may_still_be_running` out from inside the span; or a
-    # cancellation that lands after `_monitor_within_lease` has already
-    # returned but before `_held_slots`'s own span has fully unwound. The
-    # fallback below covers all of those.
+    # never doubles it.
     cancelled_within_lease: bool = False
 
 
@@ -710,16 +699,13 @@ def _monitor_within_lease(
         state.may_still_be_running = False
         return job_status
     finally:
-        # Whatever the outcome above, a cancel is due exactly when the job
-        # might still be running — the exceptions caught above each already
-        # said no, and Prefect's own cancellation, a BaseException none of
-        # them catch, leaves this at whatever it was, which is True unless
-        # something already ruled it out. The flag marks the attempt, not
-        # its completion: set before the call so a second signal arriving
-        # while `_best_effort_cancel` still blocks (another TerminationSignal,
-        # or `backend.cancel` raising something other than `ComputeError`)
-        # finds it already True instead of racing `_supervise`'s own fallback
-        # into a second, redundant cancel after the lease is already released.
+        # Prefect's own cancellation, a BaseException none of the excepts
+        # above catch, leaves `may_still_be_running` at whatever it already
+        # was. The flag marks the attempt, not its completion: set before the
+        # call so a second signal arriving while `_best_effort_cancel` still
+        # blocks (another TerminationSignal, or `backend.cancel` raising
+        # something other than `ComputeError`) finds it already True instead
+        # of racing `_supervise`'s own fallback into a second cancel.
         if not state.already_cancelled_by_launch and state.may_still_be_running:
             state.cancelled_within_lease = True
             _best_effort_cancel(spec, backend)
@@ -751,13 +737,10 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     state = _CancelState(may_still_be_running=adoption)
 
     try:
-        # Resolved once up front and shared by `ensure_run_limits_sync`
-        # (fresh runs only) and `_held_slots` (both paths): two separate
-        # health probes can disagree on a transport blip, which would launch
-        # a VM without ever holding a `run-vm-slots` slot. Inside the `try`
-        # so a raising `health()` still reaches the `finally` below and gets
-        # settled as FAILED, rather than skipping it and leaving the row for
-        # the reconciler to notice instead.
+        # Resolved once, up front, so `_held_slots` reuses this exact reading
+        # instead of probing again. Inside the `try` so a raising `health()`
+        # still reaches the `finally` below and settles the row as FAILED,
+        # rather than leaving it for the reconciler to notice instead.
         vm = _backend_runtime(backend) == "microvm"
         if not adoption:
             prepare(spec)

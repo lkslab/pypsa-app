@@ -833,9 +833,9 @@ async def test_reconcile_adoption_dispatches_even_when_renew_lease_raises(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A `renew_lease` failure (any error besides the lease being gone) is
-    only logged at WARNING; adoption is still dispatched, the same as a
-    clean `False` renewal - dispatch_adoption's own fallback acquires a
-    fresh lease when the stored one could not be renewed either way."""
+    only logged at WARNING. Adoption is still dispatched, the same as a
+    clean `False` renewal: `dispatch_adoption`'s own fallback acquires a
+    fresh lease either way when the stored one could not be renewed."""
     project, backend = add_project_and_backend(db)
     flow_run_id = _new_flow_run()
     await _set_state(flow_run_id, StateType.RUNNING)
@@ -1013,7 +1013,7 @@ async def test_reconcile_missing_flow_run_queued_row_with_fresh_heartbeat_is_lef
     """The QUEUED counterpart to the RUNNING case above: a missing flow run
     past the lag on a QUEUED row whose heartbeat is fresh is exactly "an
     adoption flow is monitoring a live job under its own flow-run id, and
-    this row is still waiting on its project's lock or a VM slot" - left
+    this row is still waiting on its project's lock or a VM slot", left
     untouched, not forced CRASHED with no probe."""
     project, backend = add_project_and_backend(db)
     run = add_run(
