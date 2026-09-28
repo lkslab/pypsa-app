@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at runtime
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -50,8 +51,11 @@ from pypsa_app.backend.services.runs.compute import (
     compute_backend_for,
 )
 from pypsa_app.backend.services.runs.limits import (
+    acquire_run_slots,
     ensure_run_limits_sync,
-    hold_run_slots,
+    hold_lease,
+    release_lease,
+    renew_lease,
 )
 from pypsa_app.backend.services.runs.record import apply_events
 from pypsa_app.backend.services.runs.status import (
@@ -71,6 +75,7 @@ from runner.events import parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from prefect.client.schemas import TaskRun
@@ -409,21 +414,98 @@ def monitor(
         time.sleep(MONITOR_INTERVAL)
 
 
-def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
-    """Run `launch`+`monitor` holding the project's run lock, plus a run VM
-    slot when the backend reports `microvm`.
+def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UUID:
+    """The lease id `_held_slots` should hold.
 
-    No timeout on the wait. A run behind its project's active run, or with no
-    free VM slot, stays QUEUED, which `RUN_MAX_QUEUE_AGE` only punishes once
-    no worker is alive to eventually pick it up (`services/runs/reconcile.py`).
+    A fresh run always acquires new slots, heartbeating on every wait so a
+    run stuck behind its project's active run, or with no free VM slot,
+    stays QUEUED and alive — `RUN_MAX_QUEUE_AGE` only punishes that once no
+    worker is left to eventually pick it up (`services/runs/reconcile.py`).
+    Adoption instead tries the id already stored on the row, renewing it so
+    the resumed monitor gets a full `LEASE_SECONDS` to work with; only when
+    that id is missing or the stored lease is gone does it fall back to
+    acquiring fresh, logged at WARNING since another run may have taken the
+    project lock meanwhile — runner's own busy check then fails this run as
+    it does today. That fallback also re-upserts the project's own limit
+    first: a fresh run always creates it before ever reaching `_held_slots`,
+    but the dead flow being adopted may have crashed before it got that far.
+    """
+
+    def _on_wait() -> None:
+        bump_heartbeat(spec.run_id)
+
+    if adoption:
+        with new_session() as db:
+            run = db.get(Run, spec.run_id)
+            stored = run.concurrency_lease_id if run is not None else None
+        if stored is not None and renew_lease(stored):
+            return stored
+        logger.warning(
+            "Run %s has no live stored lease to adopt, acquiring fresh slots",
+            spec.run_id,
+        )
+        ensure_run_limits_sync(
+            slots=settings.run_vm_slots if vm else None, project_id=spec.project_id
+        )
+    return acquire_run_slots(spec.project_id, vm=vm, on_wait=_on_wait)
+
+
+def _write_lease_id(run_id: uuid.UUID, lease_id: uuid.UUID) -> None:
+    """Persist the lease id on the row before it is used, in its own commit."""
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        if run is None:
+            msg = f"run {run_id} vanished before its lease could be recorded"
+            raise RunNotFoundError(msg)
+        run.concurrency_lease_id = lease_id
+        db.commit()
+
+
+def _clear_lease_id(run_id: uuid.UUID) -> None:
+    """Best-effort clear of the row's stored lease id on release.
+
+    A failure here must not fail the run: `release_lease` below is what
+    actually frees the slots, and a lingering id on an otherwise-settled row
+    is harmless — the reconciler only ever reads it for a row it already
+    considers adoptable.
+    """
+    try:
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            if run is not None:
+                run.concurrency_lease_id = None
+                db.commit()
+    except Exception:
+        logger.warning(
+            "Failed to clear concurrency_lease_id for run %s", run_id, exc_info=True
+        )
+
+
+@contextmanager
+def _held_slots(
+    spec: RunSpec, backend: ComputeBackend, *, adoption: bool
+) -> Iterator[None]:
+    """Acquire (or take over) the run's slots, persisting the lease id on the
+    row for as long as they are held, then release them.
+
+    The lease id lands on the row in its own commit right after it is
+    acquired or taken over, before the caller does anything with the slots
+    it grants — so a flow that crashes anywhere after this point, and before
+    ever reaching this context manager's own exit, still leaves that id on
+    the row for the reconciler to renew or release by id alone. On exit the
+    row is cleared first, then the lease released — `release_lease` is
+    idempotent and safe to call again, so a crash between the two still
+    leaves nothing worse than a lease it is safe to release a second time.
     """
     vm = _backend_runtime(backend) == "microvm"
-    ensure_run_limits_sync(
-        slots=settings.run_vm_slots if vm else None, project_id=spec.project_id
-    )
-    with hold_run_slots(spec.project_id, vm=vm):
-        launch(spec, backend)
-        return monitor(spec, backend)
+    lease_id = _acquire_or_take_over(spec, vm=vm, adoption=adoption)
+    _write_lease_id(spec.run_id, lease_id)
+    try:
+        with hold_lease(lease_id):
+            yield
+    finally:
+        _clear_lease_id(spec.run_id)
+        release_lease(lease_id)
 
 
 def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
@@ -526,6 +608,113 @@ def finalize(
         send_pending(pending)
 
 
+def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> None:
+    """The whole flow body once the spec is loaded and the backend resolved:
+    the union of what `run_workflow_flow` and `adopt_run_flow` each drove
+    separately before, keyed on whether this is a fresh launch or a resumed
+    monitor over a job the run's own dead flow already created.
+
+    Cancellation arrives as a BaseException Prefect raises inside the flow;
+    it never reaches an `except Exception`, so CANCELLED is the default and
+    the paths below that know better overwrite it. It is also what "the row
+    was already terminal before launch" leaves behind for a fresh run, since
+    `finalize`'s own guard is what actually protects that row.
+
+    Raises `WorkflowFailedError` when the run ends FAILED or CRASHED, so the
+    flow run's state and the row's status tell the same story.
+    """
+    status = RunStatus.CANCELLED
+    exit_code: int | None = None
+    reason: str | None = None
+    # Whether a fresh run's exception happened at or after the launch call,
+    # versus still within preparation, is what tells REASON_SUBMIT_FAILED
+    # from REASON_PREPARATION_FAILED apart in the catch-all below. Adoption's
+    # own catch-all never consults this.
+    reached_launch = False
+    # True from the moment the job might be running until monitor confirms
+    # it exited (or a 404 confirms it is already gone): the window in which
+    # the finally below must still try to stop it. Starts True for adoption
+    # (the job was already live when this flow picked it up) and flips True
+    # right before `launch` for a fresh run, not any earlier — nothing is
+    # running yet while still preparing or waiting on the project lock. A
+    # stray cancel against a job that in fact never got created is harmless:
+    # `_best_effort_cancel` swallows a 404 as a warning.
+    may_still_be_running = adoption
+    # True once launch's own already-terminal branch has cancelled the job
+    # it just created, so the finally below never asks for a second,
+    # redundant cancel on top of it. Fresh runs only.
+    already_cancelled_by_launch = False
+
+    try:
+        if not adoption:
+            prepare(spec)
+            reached_launch = True
+            ensure_run_limits_sync(
+                slots=settings.run_vm_slots
+                if _backend_runtime(backend) == "microvm"
+                else None,
+                project_id=spec.project_id,
+            )
+        with _held_slots(spec, backend, adoption=adoption):
+            if adoption:
+                job_status = monitor(
+                    spec,
+                    backend,
+                    console_offset=storage.console_size(spec.run_id),
+                    events_offset=0,
+                )
+            else:
+                may_still_be_running = True
+                launch(spec, backend)
+                job_status = monitor(spec, backend)
+        may_still_be_running = False
+        status, exit_code, reason = _coarse_outcome(job_status)
+        if status is RunStatus.COMPLETED:
+            logger.info(
+                "Run adoption flow completed" if adoption else "Run flow completed",
+                extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
+            )
+    except _AlreadyTerminalError:
+        # launch already cancelled the job it just created; the row is left
+        # exactly as it already settled, with no callback from here.
+        already_cancelled_by_launch = True
+        return
+    except PreparationError:
+        status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
+        raise
+    except JobNotFoundError:
+        # Confirmed gone (a 404), never cancelled by this flow: nothing left
+        # to try stopping.
+        may_still_be_running = False
+        status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
+    except _BackendUnreachableError:
+        # Given up on as unreachable, not confirmed gone: a job merely
+        # unreachable behind a flaky backend should not also be asked to
+        # cancel itself on top of being given up on locally.
+        may_still_be_running = False
+        status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
+    except Exception:
+        status = RunStatus.FAILED
+        reason = (
+            REASON_ADOPTION_FAILED
+            if adoption
+            else REASON_SUBMIT_FAILED
+            if reached_launch
+            else REASON_PREPARATION_FAILED
+        )
+        raise
+    finally:
+        if not already_cancelled_by_launch and (
+            may_still_be_running or status is RunStatus.CANCELLED
+        ):
+            _best_effort_cancel(spec, backend)
+        finalize(spec, backend, status, exit_code, reason)
+
+    if status in (RunStatus.FAILED, RunStatus.CRASHED):
+        msg = f"run {spec.run_id} ended {status.value}"
+        raise WorkflowFailedError(msg)
+
+
 @flow(name=RUN_FLOW_NAME)
 def run_workflow_flow() -> None:
     """Execute the run whose id is this flow run's id.
@@ -548,85 +737,7 @@ def run_workflow_flow() -> None:
         # heartbeat-less to the reconcile poller before prepare/launch do.
         bump_heartbeat(spec.run_id)
         backend = _resolve_backend(spec.backend_id)
-
-        # Cancellation arrives as a BaseException Prefect raises inside the
-        # flow; it never reaches an `except Exception`, so CANCELLED is the
-        # default and the paths that know better overwrite it. It is also
-        # what "the row was already terminal before launch" leaves behind,
-        # since finalize's own guard is what actually protects that row.
-        status = RunStatus.CANCELLED
-        exit_code: int | None = None
-        reason: str | None = None
-        # Whether an exception happened at or after the launch call, versus
-        # still within preparation, is what tells REASON_SUBMIT_FAILED from
-        # REASON_PREPARATION_FAILED apart in the catch-all below.
-        reached_launch = False
-        # True from the moment launch is about to be called until monitor
-        # confirms the job exited (or a 404 confirms it is already gone): the
-        # window in which the finally below must still try to stop it for an
-        # unexpected error or a threshold give-up. Set before the call, not
-        # after it returns — launch's own backend.create() can succeed and
-        # then a later step inside launch (a DB write) still raise, and that
-        # already-live job must not be left orphaned just because launch
-        # itself never returned. A stray cancel against a job that in fact
-        # never got created is harmless: _best_effort_cancel swallows a 404
-        # as a warning.
-        may_still_be_running = False
-        # True once launch's own already-terminal branch has cancelled the
-        # job it just created, so the finally below never asks for a second,
-        # redundant cancel on top of it.
-        already_cancelled_by_launch = False
-
-        try:
-            prepare(spec)
-            reached_launch = True
-            may_still_be_running = True
-            job_status = _launch_and_monitor(spec, backend)
-            may_still_be_running = False
-            status, exit_code, reason = _coarse_outcome(job_status)
-            if status is RunStatus.COMPLETED:
-                logger.info(
-                    "Run flow completed",
-                    extra={
-                        "workflow": spec.workflow_url,
-                        "configfile": spec.configfile,
-                    },
-                )
-        except _AlreadyTerminalError:
-            # launch already cancelled the job it just created; the row is
-            # left exactly as it already settled, with no callback from here.
-            already_cancelled_by_launch = True
-            return
-        except PreparationError:
-            status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
-            raise
-        except JobNotFoundError:
-            # Confirmed gone (a 404), never cancelled by this flow: nothing
-            # left to try stopping.
-            may_still_be_running = False
-            status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
-        except _BackendUnreachableError:
-            # Given up on as unreachable, not confirmed gone: a job merely
-            # unreachable behind a flaky backend should not also be asked to
-            # cancel itself on top of being given up on locally.
-            may_still_be_running = False
-            status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
-        except Exception:
-            status = RunStatus.FAILED
-            reason = (
-                REASON_SUBMIT_FAILED if reached_launch else REASON_PREPARATION_FAILED
-            )
-            raise
-        finally:
-            if not already_cancelled_by_launch and (
-                may_still_be_running or status is RunStatus.CANCELLED
-            ):
-                _best_effort_cancel(spec, backend)
-            finalize(spec, backend, status, exit_code, reason)
-
-        if status in (RunStatus.FAILED, RunStatus.CRASHED):
-            msg = f"run {spec.run_id} ended {status.value}"
-            raise WorkflowFailedError(msg)
+        _supervise(spec, backend, adoption=False)
 
 
 @flow(name=ADOPT_FLOW_NAME)
@@ -641,7 +752,10 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
     run's own flow-run id is taken — Prefect will not mint it twice.
 
     Never calls ``prepare``: it truncates the console log this flow is
-    resuming.
+    resuming. Takes over the dead flow's own concurrency lease when the row
+    still carries a live one (`_held_slots`), so an adopted run keeps the
+    project lock and any VM slot its dead flow held instead of a second run
+    slipping past runner's busy check while this one still runs.
 
     Raises when the run ends FAILED or CRASHED, so the flow run's state and
     the row's status tell the same story.
@@ -657,51 +771,7 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
         # rule stays quiet while the backend resolves.
         bump_heartbeat(spec.run_id)
         backend = _resolve_backend(spec.backend_id)
-
-        # CANCELLED is what Prefect's own cancellation (a BaseException)
-        # leaves behind, and the paths that know better overwrite it.
-        status = RunStatus.CANCELLED
-        exit_code: int | None = None
-        reason: str | None = None
-        may_still_be_running = True
-
-        try:
-            job_status = monitor(
-                spec,
-                backend,
-                console_offset=storage.console_size(spec.run_id),
-                events_offset=0,
-            )
-            may_still_be_running = False
-            status, exit_code, reason = _coarse_outcome(job_status)
-            if status is RunStatus.COMPLETED:
-                logger.info(
-                    "Run adoption flow completed",
-                    extra={
-                        "workflow": spec.workflow_url,
-                        "configfile": spec.configfile,
-                    },
-                )
-        except JobNotFoundError:
-            # Confirmed gone (a 404): nothing left to try stopping.
-            may_still_be_running = False
-            status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
-        except _BackendUnreachableError:
-            # Given up on as unreachable, not confirmed gone: no cancel on
-            # top of giving up.
-            may_still_be_running = False
-            status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
-        except Exception:
-            status, reason = RunStatus.FAILED, REASON_ADOPTION_FAILED
-            raise
-        finally:
-            if may_still_be_running or status is RunStatus.CANCELLED:
-                _best_effort_cancel(spec, backend)
-            finalize(spec, backend, status, exit_code, reason)
-
-        if status in (RunStatus.FAILED, RunStatus.CRASHED):
-            msg = f"run {spec.run_id} ended {status.value}"
-            raise WorkflowFailedError(msg)
+        _supervise(spec, backend, adoption=True)
 
 
 __all__ = [

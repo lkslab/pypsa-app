@@ -12,9 +12,11 @@ faked) live in `test_local_runs.py` instead.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,6 +34,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import limits as limits_module
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
@@ -48,7 +51,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
 )
 from pypsa_app.backend.tasks import run_flow
-from runner.models import JobStatusResponse, TailResponse
+from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -1005,3 +1008,319 @@ def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
     assert fake.cancelled == []
     log_text = storage.read_console_tail(run.id, 1 << 20)
     assert log_text == "the-full-line\n"
+
+
+# --- concurrency lease: persistence, blocking, and adoption takeover ---------
+
+
+class _LeaseObservingFake(FakeComputeBackend):
+    """Records the row's `concurrency_lease_id` as seen the moment `create`
+    is called, so a test can prove the lease already landed on the row
+    before the job itself is ever launched."""
+
+    def __init__(
+        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+        self.seen_lease_ids: list[uuid.UUID | None] = []
+
+    def create(self, job_id: str, spec: object) -> JobStatusResponse:
+        with new_session() as db:
+            row = db.get(Run, self._run_id)
+            self.seen_lease_ids.append(row.concurrency_lease_id)
+        return super().create(job_id, spec)  # type: ignore[arg-type]
+
+
+def test_fresh_run_persists_lease_before_launch_and_clears_it_on_success(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = _LeaseObservingFake(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)], run.id
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert len(fake.seen_lease_ids) == 1
+    assert fake.seen_lease_ids[0] is not None
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.concurrency_lease_id is None
+
+
+def test_fresh_run_lease_is_cleared_after_a_failure(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.concurrency_lease_id is None
+
+
+def test_fresh_run_lease_is_cleared_after_prefect_cancellation(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = _CancellingFake(cancel_after=1)
+    install_fake_backend(monkeypatch, fake)
+
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(TerminationSignal):
+            _execute(run)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.concurrency_lease_id is None
+
+
+def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    real_acquire = run_flow.acquire_run_slots
+    statuses_during_wait: list[RunStatus] = []
+
+    def _fake_acquire(project_id: uuid.UUID, *, vm: bool, on_wait: object) -> uuid.UUID:
+        for _ in range(2):
+            with new_session() as peek:
+                statuses_during_wait.append(peek.get(Run, run.id).status)
+            on_wait()  # type: ignore[operator]
+        return real_acquire(project_id, vm=vm, on_wait=on_wait)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_flow, "acquire_run_slots", _fake_acquire)
+
+    bump_calls: list[uuid.UUID] = []
+    real_bump = run_flow.bump_heartbeat
+
+    def _spy_bump(run_id: uuid.UUID) -> None:
+        bump_calls.append(run_id)
+        real_bump(run_id)
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _spy_bump)
+
+    _execute(run)
+
+    assert statuses_during_wait == [RunStatus.QUEUED, RunStatus.QUEUED]
+    # One bump at flow start, plus one for each on_wait call above.
+    assert bump_calls.count(run.id) == 3
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+
+
+def test_adoption_with_a_live_stored_lease_renews_and_holds_it(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+
+    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    lease_id = limits_module.acquire_run_slots(
+        project.id, vm=False, on_wait=lambda: None
+    )
+    run.concurrency_lease_id = lease_id
+    db.commit()
+
+    acquire_calls: list[uuid.UUID] = []
+    real_acquire = run_flow.acquire_run_slots
+
+    def _spy_acquire(project_id: uuid.UUID, **kwargs: object) -> uuid.UUID:
+        acquire_calls.append(project_id)
+        return real_acquire(project_id, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_flow, "acquire_run_slots", _spy_acquire)
+
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    assert acquire_calls == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.concurrency_lease_id is None
+    # Released at the end: Prefect no longer has any record of it.
+    assert limits_module.renew_lease(lease_id) is False
+
+
+def test_adoption_with_an_expired_lease_falls_back_and_logs(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    # Never actually acquired, so Prefect has no record of it: renew_lease
+    # reports it gone, forcing the fallback.
+    run.concurrency_lease_id = uuid.uuid4()
+    db.commit()
+
+    acquire_calls: list[uuid.UUID] = []
+    real_acquire = run_flow.acquire_run_slots
+
+    def _spy_acquire(project_id: uuid.UUID, **kwargs: object) -> uuid.UUID:
+        acquire_calls.append(project_id)
+        return real_acquire(project_id, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_flow, "acquire_run_slots", _spy_acquire)
+
+    # The flow's own `configure_logging` call replaces the root handler
+    # (`force=True`), which would otherwise drop caplog's own handler too;
+    # spying on the logger call directly sidesteps that.
+    warning_calls: list[tuple[object, ...]] = []
+    real_warning = run_flow.logger.warning
+
+    def _spy_warning(*args: object, **kwargs: object) -> None:
+        warning_calls.append(args)
+        real_warning(*args, **kwargs)
+
+    monkeypatch.setattr(run_flow.logger, "warning", _spy_warning)
+
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    assert acquire_calls == [project.id]
+    assert any(run.id in args for args in warning_calls)
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.concurrency_lease_id is None
+
+
+def test_adoption_with_a_microvm_backend_falls_back_holding_a_vm_slot(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    asyncio.run(limits_module.ensure_run_limits(slots=1, project_id=project.id))
+    # No stored lease at all: forces the fallback path, this time vm=True.
+
+    acquire_kwargs: list[dict[str, object]] = []
+    real_acquire = run_flow.acquire_run_slots
+
+    def _spy_acquire(project_id: uuid.UUID, *, vm: bool, on_wait: object) -> uuid.UUID:
+        acquire_kwargs.append({"project_id": project_id, "vm": vm})
+        return real_acquire(project_id, vm=vm, on_wait=on_wait)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_flow, "acquire_run_slots", _spy_acquire)
+
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        health_response=HealthResponse(status="ok", transport=True, runtime="microvm"),
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    assert acquire_kwargs == [{"project_id": project.id, "vm": True}]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize(
+    ("health", "slots"),
+    [
+        (HealthResponse(status="ok", transport=True, runtime="microvm"), 3),
+        (
+            HealthResponse(status="ok", transport=True, runtime="unsafe-process"),
+            None,
+        ),
+    ],
+    ids=["microvm", "unsafe-process"],
+)
+def test_flow_wires_ensure_run_limits_and_held_slots(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    health: HealthResponse,
+    slots: int | None,
+) -> None:
+    """`_supervise` wires a fresh run to the real `limits` seam through
+    `_held_slots`: `ensure_run_limits_sync` upserts with a VM slot count only
+    when the backend reports `microvm`, and `_held_slots` is entered exactly
+    once for this run's own project, not in adoption mode.
+
+    (Moved from `test_run_limits.py`'s `hold_run_slots` wiring spy, now that
+    `_held_slots` is what the flow actually calls.)
+    """
+    monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
+    ensure_calls: list[dict[str, object]] = []
+    real_ensure = run_flow.ensure_run_limits_sync
+
+    def _spy_ensure(**kwargs: object) -> None:
+        ensure_calls.append(kwargs)
+        real_ensure(**kwargs)
+
+    held_calls: list[tuple[uuid.UUID, bool]] = []
+    real_held = run_flow._held_slots
+
+    @contextmanager
+    def _spy_held(spec: object, backend: object, *, adoption: bool):
+        held_calls.append((spec.project_id, adoption))  # type: ignore[attr-defined]
+        with real_held(spec, backend, adoption=adoption):  # type: ignore[arg-type]
+            yield
+
+    monkeypatch.setattr(run_flow, "ensure_run_limits_sync", _spy_ensure)
+    monkeypatch.setattr(run_flow, "_held_slots", _spy_held)
+
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        health_response=health,
+    )
+    install_fake_backend(monkeypatch, fake)
+    run = _queued_run(db, project, backend_row)
+
+    _execute(run)
+
+    assert ensure_calls == [{"slots": slots, "project_id": project.id}]
+    assert held_calls == [(project.id, False)]

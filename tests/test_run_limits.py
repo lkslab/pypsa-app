@@ -5,9 +5,9 @@
 the session's real Prefect API harness first, then through the run flow
 itself (`FakeComputeBackend` reporting the `microvm` runtime) to prove the
 flow actually holds its slots around launch+monitor rather than just calling
-into a mocked seam. `hold_run_slots` is now a thin wrapper over the
-primitives, kept only until the run-flow supervisor replaces it; its own
-wiring-spy test below is the one thing that still exercises it directly.
+into a mocked seam. The run flow's own use of `_held_slots` — including its
+lease persistence and the adoption takeover path — is exercised in
+`test_run_flow.py` instead, next to the rest of the flow's own tests.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import pytest
@@ -43,7 +42,7 @@ from pypsa_app.backend.services.runs.limits import (
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
-from runner.models import HealthResponse, JobStatusResponse
+from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 from tests.helpers.waiting import wait_for
@@ -54,11 +53,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.prefect
 
 WORKFLOW_URL = "https://example.invalid/workflow.git"
-
-MICROVM_HEALTH = HealthResponse(status="ok", transport=True, runtime="microvm")
-UNSAFE_PROCESS_HEALTH = HealthResponse(
-    status="ok", transport=True, runtime="unsafe-process"
-)
 
 # A single terminal entry. FakeComputeBackend holds on the last entry once
 # exhausted, so every call (create, and every monitor status tick) returns
@@ -292,63 +286,6 @@ def _execute(run: Run) -> None:
     from prefect.flow_engine import run_flow as _run_flow
 
     _run_flow(run_flow.run_workflow_flow, flow_run=run.flow_run)
-
-
-@pytest.mark.parametrize(
-    ("health", "slots"),
-    [(MICROVM_HEALTH, 3), (UNSAFE_PROCESS_HEALTH, None)],
-    ids=["microvm", "unsafe-process"],
-)
-def test_flow_holds_the_project_lock_and_a_vm_slot_only_on_microvm(
-    app,
-    db: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    health: HealthResponse,
-    slots: int | None,
-) -> None:
-    """`_launch_and_monitor` wires the flow to the real `limits` seam.
-    `ensure_run_limits_sync` upserts with the run's own settings, and
-    `hold_run_slots` wraps launch+monitor for the run's project.
-
-    Actual cross-run serialization/overlap is proven directly against
-    `hold_run_slots` above: two *real* Prefect flow runs executed
-    concurrently in one process serialize on Prefect's own shared
-    sync-to-async bridge the moment either flow body blocks inside a
-    `with hold_run_slots(...)` span, regardless of the limit's capacity. That
-    is a property of running two flows in one test process, never of
-    production, so a wall-clock proof at this level could not show overlap.
-    """
-    monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
-    ensure_calls: list[dict[str, object]] = []
-    real_ensure = run_flow.ensure_run_limits_sync
-
-    def _spy_ensure(**kwargs: object) -> None:
-        ensure_calls.append(kwargs)
-        real_ensure(**kwargs)
-
-    hold_calls: list[tuple[uuid.UUID, bool]] = []
-    real_hold = run_flow.hold_run_slots
-
-    @contextmanager
-    def _spy_hold(project_id: uuid.UUID, *, vm: bool):
-        hold_calls.append((project_id, vm))
-        with real_hold(project_id, vm=vm):
-            yield
-
-    monkeypatch.setattr(run_flow, "ensure_run_limits_sync", _spy_ensure)
-    monkeypatch.setattr(run_flow, "hold_run_slots", _spy_hold)
-
-    project = _project(db)
-    _make_clone_dir(project)
-    backend_row = _backend(db)
-    fake = FakeComputeBackend(statuses=IMMEDIATE_EXIT, health_response=health)
-    install_fake_backend(monkeypatch, fake)
-    run = _queued_run(db, project, backend_row)
-
-    _execute(run)
-
-    assert ensure_calls == [{"slots": slots, "project_id": project.id}]
-    assert hold_calls == [(project.id, health.runtime == "microvm")]
 
 
 def test_job_create_carries_run_max_duration_and_run_spec_project_id(

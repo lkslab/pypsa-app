@@ -17,10 +17,11 @@ acquires: `acquire_run_slots` blocks (retrying past its own per-attempt
 timeout) until a lease is granted and hands back its id, `hold_lease` renews
 that lease in the background for the span of a `with` block and releases it
 on exit, and `renew_lease`/`release_lease` let a caller drive a lease it
-acquired earlier by id alone. That split is what lets a run's supervisor
-persist the lease id on the run row: a reconciler that later adopts a dead
-flow's run can renew the same lease instead of re-acquiring it, so an
-adopted run keeps the slots its dead flow held.
+acquired earlier by id alone. That split is what lets the run flow's own
+supervisor (`tasks/run_flow.py`'s `_held_slots`) persist the lease id on the
+run row: the reconciler that later adopts a dead flow's run can renew the
+same lease instead of re-acquiring it, so an adopted run keeps the slots its
+dead flow held.
 """
 
 from __future__ import annotations
@@ -58,7 +59,6 @@ __all__ = [
     "ensure_run_limits",
     "ensure_run_limits_sync",
     "hold_lease",
-    "hold_run_slots",
     "project_run_limit",
     "release_lease",
     "renew_lease",
@@ -251,18 +251,3 @@ def release_lease(lease_id: uuid.UUID) -> None:
             exc_info=True,
             extra={"lease_id": str(lease_id)},
         )
-
-
-@contextmanager
-def hold_run_slots(project_id: uuid.UUID, *, vm: bool) -> Iterator[None]:
-    """Hold the project's run lock, plus a run VM slot when `vm`.
-
-    A thin wrapper over `acquire_run_slots` + `hold_lease`, kept only for
-    `run_flow.py`'s and `workflow.py`'s existing callers; the run-flow
-    supervisor that replaces both calls the two primitives directly so it can
-    persist the lease id on the run row instead of losing it to this
-    context manager's own scope.
-    """
-    lease_id = acquire_run_slots(project_id, vm=vm, on_wait=lambda: None)
-    with hold_lease(lease_id):
-        yield
