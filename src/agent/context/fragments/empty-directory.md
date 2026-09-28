@@ -1,1 +1,1 @@
-If the directory is empty, call clone_workflow. It halts the turn until the clone lands, or tells you a clone is already in progress.
+If the directory is empty, call clone_workflow. It queues the clone in the background (or tells you one is already in progress), so carry on with the conversation — only tools that need the checkout wait for it.

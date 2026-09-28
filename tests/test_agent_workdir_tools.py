@@ -823,8 +823,9 @@ async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> 
 
 
 async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
-    """A pending clone halts the turn, so the next model request carries no
-    tools at all, not just clone_workflow itself."""
+    """Once a tool that needs the checkout halts on the pending clone, the
+    next model request carries no tools at all, not just clone_workflow
+    itself."""
     deps.halt = "monitor mon-1 armed on task workflow clone"
 
     names = await tool_names(deps)
