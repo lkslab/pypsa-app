@@ -804,6 +804,8 @@ async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> None:
+    """A successful dispatch keeps the turn alive, so the model carries on
+    while the armed monitor waits on the background clone."""
     route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
@@ -816,12 +818,40 @@ async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> 
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "http://repo", "ref": "main"}
     assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert deps.halt is None
+    assert "clone_workflow" in await tool_names(deps)
+    assert deps.monitors is not None
+    armed = deps.monitors.armed
+    assert [(m.id, m.kind, m.name) for m in armed] == [
+        ("mon-1", "task", "workflow clone")
+    ]
+
+
+@respx.mock
+async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -> None:
+    """The monitor a dispatch arms is recorded on the turn, so a tool that
+    needs the checkout halts on it in the same turn instead of telling the
+    model to wait."""
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "cloning"})
+    )
+
+    await tools.clone_workflow_impl(deps, url="http://repo")
+    result = await tools.workflow_not_ready(deps)
+
+    assert "error" in result
     assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
 async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
-    """A pending clone halts the turn, so the next model request carries no
-    tools at all, not just clone_workflow itself."""
+    """Once a tool that needs the checkout halts on the pending clone, the
+    next model request carries no tools at all, not just clone_workflow
+    itself."""
     deps.halt = "monitor mon-1 armed on task workflow clone"
 
     names = await tool_names(deps)

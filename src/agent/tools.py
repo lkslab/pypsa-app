@@ -25,6 +25,7 @@ is empty and no `load_capability` tool appears here.
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -63,7 +64,7 @@ from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
-from agent.schemas import ExecConfig
+from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext
 from agent.subagents import dispatch_toolset
 
 logger = logging.getLogger(__name__)
@@ -354,9 +355,19 @@ async def clone_workflow_impl(
         return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
         body = json_dict(response)
-        halt_turn(
-            deps,
-            f"monitor {body['monitor_id']} armed on task {_WORKFLOW_CLONE_TASK_NAME}",
+        # The turn's monitor snapshot predates this dispatch, so record the
+        # armed monitor here for the checkout gate (workflow_not_ready) to
+        # halt on within the same turn.
+        if deps.monitors is None:
+            deps.monitors = MonitorContext()
+        deps.monitors.armed.append(
+            ArmedMonitor(
+                id=str(body["monitor_id"]),
+                kind="task",
+                subject_id=str(body["task_id"]),
+                name=_WORKFLOW_CLONE_TASK_NAME,
+                started_at=datetime.now(tz=UTC).isoformat(),
+            )
         )
         return body
     detail = _back_channel_error(response)
