@@ -142,7 +142,7 @@ describe("TurnFeedback", () => {
 
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
 
-    expect(screen.getByPlaceholderText("What went wrong? (optional)")).toBeInTheDocument()
+    expect(screen.getByLabelText("What went wrong?")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Not factual" })).toBeInTheDocument()
     expect(screen.getByText(/shares this conversation with the operator/i)).toBeInTheDocument()
   })
@@ -155,7 +155,7 @@ describe("TurnFeedback", () => {
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
     await user.click(screen.getByRole("button", { name: "Not factual" }))
     await user.click(screen.getByRole("button", { name: "Too long" }))
-    await user.type(screen.getByPlaceholderText("What went wrong? (optional)"), "wrong year")
+    await user.type(screen.getByLabelText("What went wrong?"), "wrong year")
     await user.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(fetch.requests.some((r) => r.method === "PUT")).toBe(true))
@@ -188,7 +188,7 @@ describe("TurnFeedback", () => {
 
     await user.click(down)
 
-    expect(screen.queryByPlaceholderText("What went wrong? (optional)")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("What went wrong?")).not.toBeInTheDocument()
     await waitFor(() => expect(fetch.requests.some((r) => r.method === "DELETE")).toBe(true))
   })
 })

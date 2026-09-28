@@ -57,9 +57,9 @@ const FEEDBACK_COLUMNS: ListColumn<FeedbackAdminResponse>[] = [
     sortField: "rating",
     cell: (f) =>
       f.rating === 1 ? (
-        <ThumbsUp className="size-3.5 fill-current text-muted-foreground" />
+        <ThumbsUp role="img" aria-label="Thumbs up" className="size-3.5 fill-current text-muted-foreground" />
       ) : f.rating === -1 ? (
-        <ThumbsDown className="size-3.5 fill-current text-muted-foreground" />
+        <ThumbsDown role="img" aria-label="Thumbs down" className="size-3.5 fill-current text-muted-foreground" />
       ) : null,
   },
   {
@@ -205,7 +205,7 @@ export function FeedbackTab() {
         filtered={filtered}
         clearFilters={clearFilters}
         total={total}
-        noun="entry"
+        noun="item"
         facets={
           <FacetFilter
             title="Kind"

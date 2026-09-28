@@ -8,6 +8,7 @@ import { useState } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
+import { FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
@@ -81,10 +82,12 @@ export function TurnFeedback({
           <ThumbsDown className={cn("size-3.5", down && "fill-current")} />
         </PopoverTrigger>
         <PopoverContent align="end">
+          <FieldLabel htmlFor={`turn-feedback-${messageId}`}>What went wrong?</FieldLabel>
           <div className="flex flex-wrap gap-1.5">
             {FEEDBACK_CHIPS.map((chip) => (
               <Toggle
                 key={chip.id}
+                variant="outline"
                 size="sm"
                 pressed={tags.includes(chip.id)}
                 onPressedChange={() => toggleTag(chip.id)}
@@ -94,7 +97,7 @@ export function TurnFeedback({
             ))}
           </div>
           <Textarea
-            placeholder="What went wrong? (optional)"
+            id={`turn-feedback-${messageId}`}
             maxLength={4000}
             value={comment}
             onChange={(e) => setComment(e.target.value)}

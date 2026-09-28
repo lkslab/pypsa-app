@@ -10,6 +10,7 @@ import { useLocation } from "react-router"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { copyToClipboard } from "@/lib/clipboard"
@@ -86,6 +87,11 @@ export function FeedbackDialog({
     setComment("")
   }
 
+  const close = () => {
+    onOpenChange(false)
+    reset()
+  }
+
   const openIssue = () => {
     const { url, tooLong, body } = buildIssueLink(kind, comment, ctx)
     if (tooLong) void copyToClipboard(body, "Issue text copied, paste it into the form")
@@ -123,34 +129,43 @@ export function FeedbackDialog({
           <DialogTitle>Send feedback</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <ToggleGroup
-            aria-label="Kind"
-            variant="outline"
-            value={[kind]}
-            onValueChange={(v) => {
-              const next = v[0]
-              if (next && isReportKind(next)) setKind(next)
-            }}
-            className="w-full"
-          >
-            {KINDS.map((k) => (
-              <ToggleGroupItem key={k} value={k} className="flex-1">
-                {KIND_LABEL[k]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <Textarea
-            autoFocus
-            required
-            maxLength={COMMENT_MAX}
-            placeholder="What happened, or what would help?"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-          <p className="text-2xs text-muted-foreground">{contextLine}</p>
+          <Field>
+            <FieldLabel>Type</FieldLabel>
+            <ToggleGroup
+              aria-label="Type"
+              variant="outline"
+              value={[kind]}
+              onValueChange={(v) => {
+                const next = v[0]
+                if (next && isReportKind(next)) setKind(next)
+              }}
+              className="w-full"
+            >
+              {KINDS.map((k) => (
+                <ToggleGroupItem key={k} value={k} className="flex-1">
+                  {KIND_LABEL[k]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="feedback-comment">What happened, or what would help?</FieldLabel>
+            <Textarea
+              id="feedback-comment"
+              autoFocus
+              required
+              maxLength={COMMENT_MAX}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          </Field>
+          <p className="font-mono text-2xs text-muted-foreground">{contextLine}</p>
           <DialogFooter>
             <Button type="button" variant="link" onClick={openIssue} disabled={!valid}>
               Open a GitHub issue instead
+            </Button>
+            <Button type="button" variant="outline" onClick={() => close()}>
+              Cancel
             </Button>
             {mode === "server" && (
               <Button type="submit" className="min-w-24" disabled={!valid || send.isPending}>
