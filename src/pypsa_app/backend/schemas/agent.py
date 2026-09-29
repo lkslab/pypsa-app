@@ -26,6 +26,9 @@ class ToolCallPart(BaseModel):
     name: str
     args: dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
+    # Set on a subagent's own tool call: its agent name and the parent call id.
+    agent: str | None = None
+    parent_id: str | None = None
 
 
 class RunRefPart(BaseModel):

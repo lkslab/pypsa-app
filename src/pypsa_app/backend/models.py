@@ -481,6 +481,41 @@ class AgentMessage(Base):
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
 
 
+class AgentRun(Base):
+    """One completed in-process subagent delegation within a turn's message.
+
+    Written with the message in one commit. A delegation a cancelled turn left
+    unfinished never gets a row.
+    """
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        index=True,
+    )
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_messages.id", ondelete="CASCADE"),
+        index=True,
+    )
+    agent: Mapped[str] = mapped_column(String(255))
+    # The parent's tool-call id that opened this delegation.
+    parent_call_id: Mapped[str | None] = mapped_column(String(255))
+    input: Mapped[Any] = mapped_column(JSON)
+    output: Mapped[Any | None] = mapped_column(JSON, default=None)
+    # "succeeded" or "failed"; plain string like the other agent statuses.
+    status: Mapped[str] = mapped_column(String(9))
+    error: Mapped[str | None] = mapped_column(Text)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(TIMESTAMP)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+
+
 class MonitorKind(enum.StrEnum):
     """What an ``AgentMonitor`` watches, a run's own flow-run id or a
     background task's."""

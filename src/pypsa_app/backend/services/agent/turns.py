@@ -17,7 +17,13 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, Project, utcnow
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentRun,
+    AgentSession,
+    Project,
+    utcnow,
+)
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
@@ -140,6 +146,8 @@ class _PartsAccumulator:
         self.cache_write_tokens: int | None = None
         self.model_messages: list[dict[str, Any]] | None = None
         self.status = "complete"
+        # Delegations by event id, in start order. Only ended ones persist.
+        self.delegations: dict[str, dict[str, Any]] = {}
 
     def take(self, event: TurnEvent) -> None:
         if event.event == "text-delta":
@@ -148,19 +156,13 @@ class _PartsAccumulator:
             else:
                 self.parts.append({"type": "text", "text": event.data.get("delta", "")})
         elif event.event == "tool-call":
-            self.parts.append(
-                {
-                    "type": "tool-call",
-                    "id": event.data.get("id", ""),
-                    "name": event.data.get("name", ""),
-                    "args": event.data.get("args", {}),
-                    "summary": "",
-                }
-            )
+            self._take_tool_call(event)
         elif event.event == "tool-result":
             for part in self.parts:
                 if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
                     part["summary"] = event.data.get("summary", "")
+        elif event.event in ("delegation-start", "delegation-end"):
+            self._take_delegation(event)
         elif event.event in _REF_PARTS:
             self._take_ref_part(event)
         elif event.event == "usage":
@@ -172,6 +174,37 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
+
+    def _take_tool_call(self, event: TurnEvent) -> None:
+        part: dict[str, Any] = {
+            "type": "tool-call",
+            "id": event.data.get("id", ""),
+            "name": event.data.get("name", ""),
+            "args": event.data.get("args", {}),
+            "summary": "",
+        }
+        for key in ("agent", "parent_id"):
+            if key in event.data:
+                part[key] = event.data[key]
+        self.parts.append(part)
+
+    def _take_delegation(self, event: TurnEvent) -> None:
+        call_id = event.data.get("id", "")
+        if event.event == "delegation-start":
+            self.delegations[call_id] = {
+                "agent": event.data.get("agent", ""),
+                "parent_call_id": event.data.get("parent_id"),
+                "input": event.data.get("input"),
+                "started_at": utcnow(),
+            }
+        elif call_id in self.delegations:
+            self.delegations[call_id] |= {
+                "status": event.data.get("status", "failed"),
+                "output": event.data.get("output"),
+                "error": event.data.get("error"),
+                "usage": event.data.get("usage") or {},
+                "finished_at": utcnow(),
+            }
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
@@ -535,4 +568,27 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         message.model_messages = acc.model_messages
         message.cache_read_tokens = acc.cache_read_tokens
         message.cache_write_tokens = acc.cache_write_tokens
+        for entry in acc.delegations.values():
+            if "finished_at" not in entry:
+                continue
+            usage = entry["usage"]
+            db.add(
+                AgentRun(
+                    session_id=message.session_id,
+                    message_id=message_id,
+                    agent=entry["agent"],
+                    parent_call_id=entry["parent_call_id"],
+                    input=entry["input"],
+                    output=entry["output"],
+                    status=entry["status"],
+                    error=entry["error"],
+                    requests=usage.get("requests", 0),
+                    input_tokens=usage.get("input_tokens", 0),
+                    output_tokens=usage.get("output_tokens", 0),
+                    cache_read_tokens=usage.get("cache_read_tokens", 0),
+                    cache_write_tokens=usage.get("cache_write_tokens", 0),
+                    started_at=entry["started_at"],
+                    finished_at=entry["finished_at"],
+                )
+            )
         db.commit()

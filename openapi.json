@@ -7345,6 +7345,17 @@
    },
    "ToolCallPart": {
     "properties": {
+     "agent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent"
+     },
      "args": {
       "additionalProperties": true,
       "title": "Args",
@@ -7357,6 +7368,17 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
      },
      "summary": {
       "default": "",

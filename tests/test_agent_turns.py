@@ -18,6 +18,7 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentModel,
+    AgentRun,
     AgentSession,
     Network,
     Project,
@@ -1029,6 +1030,139 @@ async def test_run_turn_persists_message(
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"
     assert saved.parts["parts"][1]["summary"] == "2 networks"
+
+
+async def _run_fake_turn(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    registry: TurnRegistry,
+    events: list[TurnEvent],
+) -> tuple[AgentSession, AgentMessage]:
+    _, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        for event in events:
+            yield event
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+    db.expire_all()
+    return session, msg
+
+
+def _start(call_id: str = "d1") -> TurnEvent:
+    return TurnEvent(
+        "delegation-start",
+        {"id": call_id, "agent": "diagnostician", "parent_id": "p1", "input": "why?"},
+    )
+
+
+def _end(call_id: str = "d1", **extra: object) -> TurnEvent:
+    data = {
+        "id": call_id,
+        "agent": "diagnostician",
+        "parent_id": "p1",
+        "status": "succeeded",
+        "output": {"answer": 42},
+        "error": None,
+        "usage": {
+            "requests": 3,
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_read_tokens": 7,
+            "cache_write_tokens": 2,
+        },
+    }
+    return TurnEvent("delegation-end", data | extra)
+
+
+async def test_run_turn_persists_tagged_tool_call_parts(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, msg = await _run_fake_turn(
+        db,
+        monkeypatch,
+        registry,
+        [
+            TurnEvent("tool-call", {"id": "p1", "name": "delegate", "args": {}}),
+            TurnEvent(
+                "tool-call",
+                {
+                    "id": "c1",
+                    "name": "read_file",
+                    "args": {},
+                    "agent": "diagnostician",
+                    "parent_id": "p1",
+                },
+            ),
+        ],
+    )
+
+    plain, tagged = db.get(AgentMessage, msg.id).parts["parts"]
+    assert "agent" not in plain
+    assert "parent_id" not in plain
+    assert tagged["agent"] == "diagnostician"
+    assert tagged["parent_id"] == "p1"
+
+
+async def test_run_turn_persists_agent_run_row(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    session, msg = await _run_fake_turn(db, monkeypatch, registry, [_start(), _end()])
+
+    (row,) = db.query(AgentRun).all()
+    assert row.session_id == session.id
+    assert row.message_id == msg.id
+    assert row.agent == "diagnostician"
+    assert row.parent_call_id == "p1"
+    assert row.input == "why?"
+    assert row.status == "succeeded"
+    assert row.output == {"answer": 42}
+    assert row.error is None
+    assert (row.requests, row.input_tokens, row.output_tokens) == (3, 100, 20)
+    assert (row.cache_read_tokens, row.cache_write_tokens) == (7, 2)
+    assert row.started_at is not None
+    assert row.finished_at is not None
+
+
+async def test_run_turn_persists_failed_delegation(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    await _run_fake_turn(
+        db,
+        monkeypatch,
+        registry,
+        [_start(), _end(status="failed", output=None, error="boom")],
+    )
+
+    (row,) = db.query(AgentRun).all()
+    assert row.status == "failed"
+    assert row.error == "boom"
+    assert row.output is None
+
+
+async def test_run_turn_drops_delegation_without_end(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    await _run_fake_turn(db, monkeypatch, registry, [_start()])
+
+    assert db.query(AgentRun).count() == 0
 
 
 async def test_run_turn_persists_figure_part(

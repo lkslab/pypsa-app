@@ -17,6 +17,29 @@ from pypsa_app.backend.schemas.agent import (
 )
 
 
+def test_tool_call_part_roundtrips_delegation_tags() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "tool-call",
+                "id": "c1",
+                "name": "read_file",
+                "args": {},
+                "summary": "",
+                "agent": "diagnostician",
+                "parent_id": "p1",
+            },
+            {"type": "tool-call", "id": "c2", "name": "x", "args": {}, "summary": ""},
+        ],
+    }
+    dumped = AgentMessageParts.model_validate(raw).model_dump(mode="json")
+    tagged, bare = dumped["parts"]
+    assert (tagged["agent"], tagged["parent_id"]) == ("diagnostician", "p1")
+    assert bare["agent"] is None
+    assert bare["parent_id"] is None
+
+
 def test_parts_roundtrip() -> None:
     raw = {
         "version": 1,
