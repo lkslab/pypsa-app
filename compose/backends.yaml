@@ -3,13 +3,16 @@ backends: []
 # The app registers its own `local` backend sentinel ahead of whatever this
 # file declares (see settings.py's `resolved_run_runtime`/`RUN_*` fields), so
 # an empty list here still leaves the test stack with one runnable backend.
+# The persistent dev.pypsa.org stack reads an infra-owned file instead, through
+# compose.dev.yaml's /etc/pypsa-app/cluster mount, whose entries name the key
+# and known_hosts inside that directory as below.
 # See docs/backends.md for field semantics of a real entry, e.g.:
 # - name: hpc
 #   type: slurm-ssh
 #   host: login.hpc.example.org
 #   user: ${HPC_USER}
-#   key_path: /run/secrets/hpc_ssh_key
-#   known_hosts: /run/secrets/hpc_known_hosts
+#   key_path: /etc/pypsa-app/cluster/id_ed25519
+#   known_hosts: /etc/pypsa-app/cluster/known_hosts
 #   remote_root: /scratch/pypsa-app
 #   pixi_path: pixi
 #   snakemake_args: ["--rerun-incomplete"]
