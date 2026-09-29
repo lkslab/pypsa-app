@@ -1,11 +1,13 @@
 """Tests for the context tree loader, over fixture trees and the packaged tree."""
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from agent.context import (
     CONTEXT_ROOT,
+    DEFAULT_REQUEST_LIMIT,
     TREE,
     AgentSpec,
     ContextError,
@@ -104,6 +106,23 @@ def test_render_figure_guide_braces_survive() -> None:
     assert '{"version": 1, "option": {}}' in rendered
 
 
+def test_subagent_lookup_and_default_request_limit(tmp_path: Path) -> None:
+    tree = load_tree(FIXTURES / "valid")
+    assert tree.subagent("helper").request_limit == 10
+    with pytest.raises(ContextError):
+        tree.subagent("main")
+    with pytest.raises(ContextError):
+        tree.subagent("nope")
+    root = tmp_path / "tree"
+    shutil.copytree(FIXTURES / "valid", root)
+    (root / "agents" / "plain.md").write_text(
+        '---\nname: plain\ndescription: "No limit."\nmode: subagent\n---\nBody.\n'
+    )
+    assert (
+        load_tree(root).subagent("plain").request_limit == DEFAULT_REQUEST_LIMIT == 12
+    )
+
+
 # --- broken fixtures ---------------------------------------------------------
 
 _BROKEN: list[tuple[str, str]] = [
@@ -113,6 +132,8 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-unknown-key", "main.md"),
     ("broken-missing-key", "main.md"),
     ("broken-subagent-with-tools", "helper.md"),
+    ("broken-subagent-with-grants", "helper.md"),
+    ("broken-subagent-with-default", "helper.md"),
     ("broken-agent-name-mismatch", "wrong.md"),
     ("broken-unknown-toolset", "main.md"),
     ("broken-no-default", "agents"),

@@ -132,6 +132,17 @@ class ContextTree:
         """Every subagent config, in file-name order."""
         return [spec for spec in self.agents.values() if spec.mode == "subagent"]
 
+    def subagent(self, name: str) -> AgentSpec:
+        """The named subagent config.
+
+        Raises `ContextError` for an unknown name or one naming a primary.
+        """
+        spec = self.agents.get(name)
+        if spec is None or spec.mode != "subagent":
+            msg = f"no subagent named {name!r}"
+            raise ContextError(msg)
+        return spec
+
     def prompt(self, agent: AgentSpec) -> str:
         """The full instruction text for `agent`.
 

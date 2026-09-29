@@ -33,7 +33,7 @@ from typing import Any
 import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
+from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
@@ -65,6 +65,12 @@ from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext
+from agent.subagents import (
+    DELEGATING_TOOL_NAMES,
+    REGISTRY,
+    toolset_tool_names,
+    verify_registry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -96,23 +102,13 @@ if TOOLSETS.keys() != TOOLSET_NAMES:
     )
     raise RuntimeError(msg)
 
-
-def _function_toolset_tool_names(toolset: AbstractToolset[TurnDeps]) -> set[str]:
-    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds.
-
-    Unwraps a `WrapperToolset` chain down to the underlying `FunctionToolset`.
-    """
-    if isinstance(toolset, FunctionToolset):
-        return set(toolset.tools)
-    if isinstance(toolset, WrapperToolset):
-        return _function_toolset_tool_names(toolset.wrapped)
-    return set()
+verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
 
 
 def _every_tool_name() -> set[str]:
     names: set[str] = set()
     for toolset in TOOLSETS.values():
-        names |= _function_toolset_tool_names(toolset)
+        names |= toolset_tool_names(toolset)
     return names
 
 
