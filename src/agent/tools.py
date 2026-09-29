@@ -174,12 +174,14 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 
 @core_toolset.tool
-async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
+async def list_networks(
+    ctx: RunContext[TurnDeps],
+) -> list[dict[str, Any]] | dict[str, Any]:
     """List the user's energy system networks with their ids and names."""
     try:
         return json_list(await send(ctx.deps, "GET", "/networks"))
     except BackChannelError as e:
-        return [await error_result(ctx.deps, e)]
+        return await error_result(ctx.deps, e)
 
 
 @core_toolset.tool(prepare=_project_present)

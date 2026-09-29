@@ -310,5 +310,6 @@ async def prepare_workflow_clone(
     if info.status == "ready":
         raise WorkflowReadyError
     if info.status == "cloning":
-        raise project_workdir.WorkflowNotReadyError
+        msg = "workflow clone already running"
+        raise project_workdir.WorkflowNotReadyError(msg)
     return resolve_workflow_selection(workflow, ref)

@@ -238,31 +238,14 @@ def test_apply_backend_status_copies_git_sha_and_dirty() -> None:
     assert run.git_dirty is True
 
 
-def test_apply_backend_status_pins_project_workflow_sha_once_for_provisioned() -> None:
-    project = Project(id=uuid.uuid4(), name="p", path=None)
+def test_apply_backend_status_never_moves_the_project_pin() -> None:
+    project = Project(id=uuid.uuid4(), name="p", path=None, workflow_sha="sha1")
     run = _run(RunStatus.RUNNING)
     run.project = project
-
-    apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
-    )
-
-    assert project.workflow_sha == "sha1"
 
     apply_backend_status(
         run, JobStatusResponse(job_id="x", state="running", git_sha="sha2")
     )
 
+    assert run.git_sha == "sha2"
     assert project.workflow_sha == "sha1"
-
-
-def test_apply_backend_status_never_pins_registered_project() -> None:
-    project = Project(id=uuid.uuid4(), name="p", path="/some/dir")
-    run = _run(RunStatus.RUNNING)
-    run.project = project
-
-    apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="running", git_sha="sha1")
-    )
-
-    assert project.workflow_sha is None

@@ -64,8 +64,10 @@ class WorkflowNotReadyError(DomainError):
     status_code = 409
     code = ErrorCode.WORKFLOW_NOT_READY
 
-    def __init__(self) -> None:
-        super().__init__("project has no workflow yet; clone one first")
+    def __init__(
+        self, detail: str = "project has no workflow yet; clone one first"
+    ) -> None:
+        super().__init__(detail)
 
 
 def project_dir(project: Project) -> Path:
