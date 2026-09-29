@@ -48,6 +48,7 @@ class _Probe:
     entered = 0
     cancelled = False
     fan = 6
+    ping = False  # the parent makes one more tool call after its first
 
     def __init__(self) -> None:
         self.gate = asyncio.Event()
@@ -99,7 +100,11 @@ async def call_helper_forever(ctx: RunContext[TurnDeps]) -> str:
     return str(result)
 
 
-PARENT_TOOLS = FunctionToolset([call_helper, call_helpers, call_helper_forever])
+async def ping(ctx: RunContext[TurnDeps]) -> str:
+    return "pong"
+
+
+PARENT_TOOLS = FunctionToolset([call_helper, call_helpers, call_helper_forever, ping])
 
 
 def _returns(messages: list[ModelMessage]) -> int:
@@ -130,6 +135,8 @@ async def _script(
             "call_helper_forever": "{}",
         }[PROBE.parent]
         yield {0: DeltaToolCall(name=PROBE.parent, json_args=args)}
+    elif returns == 1 and PROBE.ping:
+        yield {0: DeltaToolCall(name="ping", json_args="{}")}
     else:
         yield "all done"
 
@@ -356,10 +363,12 @@ async def test_children_past_the_default_request_limit_do_not_trip_the_parent() 
 @respx.mock
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
     PROBE.fan = 30  # 30 child tool calls, past TOOL_CALL_BUDGET (25)
+    PROBE.ping = True  # the parent's next call is checked against the limit
 
     events = await _run(parent="call_helpers")
 
     assert PROBE.entered == 30
     assert {e["status"] for e in _named(events, "delegation-end")} == {"succeeded"}
+    assert [d["name"] for n, d in events if n == "tool-result"].count("ping") == 1
     assert len(_named(events, "done")) == 1
     assert not _named(events, "error")

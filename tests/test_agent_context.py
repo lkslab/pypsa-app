@@ -118,9 +118,7 @@ def test_subagent_lookup_and_default_request_limit(tmp_path: Path) -> None:
     (root / "agents" / "plain.md").write_text(
         '---\nname: plain\ndescription: "No limit."\nmode: subagent\n---\nBody.\n'
     )
-    assert (
-        load_tree(root).subagent("plain").request_limit == DEFAULT_REQUEST_LIMIT == 12
-    )
+    assert load_tree(root).subagent("plain").request_limit == DEFAULT_REQUEST_LIMIT
 
 
 # --- broken fixtures ---------------------------------------------------------

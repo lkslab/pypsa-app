@@ -1,5 +1,6 @@
 """Tests for subagent definition, registration and the boot-time registry check."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -45,15 +46,7 @@ def _helper(
     spec = define(tree, "helper", input_type=_In, output_type=_Out, toolsets=[toolset])
     if name == "helper":
         return spec
-    return SubagentSpec(
-        name=name,
-        description=spec.description,
-        instructions=spec.instructions,
-        request_limit=spec.request_limit,
-        input_type=_In,
-        output_type=_Out,
-        agent=spec.agent,
-    )
+    return replace(spec, name=name)
 
 
 def test_define_reads_the_tree_config(tree: ContextTree) -> None:

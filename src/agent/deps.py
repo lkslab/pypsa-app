@@ -10,6 +10,7 @@ from pydantic_ai.models import Model
 from agent.events import (
     MAX_CONCURRENT_DELEGATIONS,
     TREE_REQUEST_BUDGET,
+    StreamEnd,
     TreeBudget,
     TurnEvent,
 )
@@ -31,7 +32,7 @@ class TurnDeps:
     model: Model | None = None
     monitors: MonitorContext | None = None
     halt: str | None = None
-    events: asyncio.Queue[TurnEvent] = field(default_factory=asyncio.Queue)
+    events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))
     slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_DELEGATIONS)

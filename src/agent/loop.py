@@ -29,7 +29,13 @@ from pydantic_ai.usage import UsageLimits
 from agent import telemetry
 from agent.context import TREE, ContextError
 from agent.deps import TurnDeps
-from agent.events import TreeBudgetExceeded, TurnEvent, stream_nodes, usage_event
+from agent.events import (
+    StreamEnd,
+    TreeBudgetExceeded,
+    TurnEvent,
+    stream_nodes,
+    usage_event,
+)
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import (
@@ -115,9 +121,6 @@ def _turn_deps(
     )
 
 
-_END: Any = object()
-
-
 class _StreamClosed(Exception):  # noqa: N818 internal control flow, not an error
     """The consumer closed the turn stream."""
 
@@ -128,7 +131,7 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
         async for event in stream_nodes(run, budget=deps.budget):
             await deps.events.put(event)
     finally:
-        await deps.events.put(_END)
+        await deps.events.put(StreamEnd.END)
 
 
 async def turn_events(
@@ -164,7 +167,7 @@ async def turn_events(
                 ) as run:
                     pump = asyncio.create_task(_pump(run, deps))
                     try:
-                        while (item := await deps.events.get()) is not _END:
+                        while (item := await deps.events.get()) is not StreamEnd.END:
                             yield item
                         await pump
                     except GeneratorExit:
@@ -183,7 +186,10 @@ async def turn_events(
                         )
                         logger.warning(
                             "Turn hit a request budget",
-                            extra={"message_id": request.message_id},
+                            extra={
+                                "message_id": request.message_id,
+                                "budget": budget_message,
+                            },
                         )
                     finally:
                         # Closing the stream cancels the run and its tool tasks.

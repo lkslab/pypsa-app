@@ -1,5 +1,6 @@
 """The turn event vocabulary and the node streamer that produces it."""
 
+import enum
 import json
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
@@ -33,6 +34,12 @@ _REF_EVENTS: dict[str, tuple[str, str]] = {
     "create_figure": ("custom-figure", "figure_id"),
     "regenerate_figure": ("custom-figure", "figure_id"),
 }
+
+
+class StreamEnd(enum.Enum):
+    """The sentinel closing a turn's event queue."""
+
+    END = enum.auto()
 
 
 class TreeBudgetExceeded(UsageLimitExceeded):

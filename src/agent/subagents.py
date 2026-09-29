@@ -12,7 +12,12 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
+from pydantic_ai.toolsets import (
+    AbstractToolset,
+    CombinedToolset,
+    FunctionToolset,
+    WrapperToolset,
+)
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from agent.context import ContextError, ContextTree
@@ -185,12 +190,19 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
 
 
 def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
-    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds."""
+    """Every tool name a `FunctionToolset`, possibly wrapped or combined, holds.
+
+    Raises `ContextError` for any other toolset type, so the depth check is
+    never silently blind.
+    """
     if isinstance(toolset, FunctionToolset):
         return set(toolset.tools)
     if isinstance(toolset, WrapperToolset):
         return toolset_tool_names(toolset.wrapped)
-    return set()
+    if isinstance(toolset, CombinedToolset):
+        return set().union(*(toolset_tool_names(t) for t in toolset.toolsets))
+    msg = f"cannot enumerate the tools of a {type(toolset).__name__}"
+    raise ContextError(msg)
 
 
 def verify_registry(

@@ -161,24 +161,18 @@ def agent_option_rows() -> list[AgentOptionResponse]:
     return [AgentOptionResponse.model_validate(option) for option in agent_options()]
 
 
-def _cancel_streaming_turns(turns: TurnRegistry, sessions: list[AgentSession]) -> bool:
-    """Cancel every still-streaming message's turn across ``sessions``.
+def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
+    """Cancel ``session``'s own still-streaming turn.
 
-    Collects every result before reducing with ``any`` so a later session's
-    turn is never skipped just because an earlier one already cancelled.
+    Collects every result before reducing with ``any``, so no message's turn
+    is skipped because an earlier one already cancelled.
     """
     results = [
         turns.cancel(message.id)
-        for s in sessions
-        for message in s.messages
+        for message in session.messages
         if message.status == "streaming"
     ]
     return any(results)
-
-
-def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
-    """Cancel ``session``'s own still-streaming turn."""
-    return _cancel_streaming_turns(turns, [session])
 
 
 def delete_agent_session(
@@ -191,7 +185,7 @@ def delete_agent_session(
     cascades take care of its messages and monitors.
     """
     if turns is not None:
-        _cancel_streaming_turns(turns, [session])
+        cancel_session_turns(session, turns)
     db.delete(session)
     db.commit()
 

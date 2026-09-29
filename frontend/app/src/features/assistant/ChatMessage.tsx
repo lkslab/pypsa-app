@@ -162,7 +162,8 @@ function EventMessage({ view }: { view: TurnView }) {
 
 /** Every tool call of the turn, in the order the agent made them. A call a
  * subagent made nests under the earlier call whose id is its `parent_id`, one
- * level deep; one whose parent is missing stays at the top level. */
+ * level deep; one whose parent is missing, or is itself a nested child, stays
+ * at the top level (deliberately one level deep). */
 function toolCalls(view: TurnView): ToolCallView[] {
   const top: ToolCallView[] = []
   const byId = new Map<string, ToolCallView>()

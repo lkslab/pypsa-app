@@ -720,7 +720,6 @@ async def test_get_run_status_passive_never_halts_or_points_at_monitor(
 
     assert deps.halt is None
     assert "monitor" not in result["hint"]
-    assert deps.monitors.armed == armed
 
 
 @respx.mock

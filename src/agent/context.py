@@ -145,20 +145,21 @@ class ContextTree:
         return spec
 
     def prompt(self, agent: AgentSpec) -> str:
-        """The full instruction text for `agent`.
+        """The full instruction text for the primary `agent`.
 
-        A primary agent's prompt is the root system prose plus its own body,
-        joined by a single blank line. An empty body (a legitimate primary
-        shape, e.g. the default consultant, whose whole prose lives in
-        SYSTEM.md) collapses to the system prose alone rather than leaving a
-        dangling join. A subagent's prompt is its body alone, since it never
-        carries the root.
+        The root system prose plus its own body, joined by a single blank
+        line. An empty body (a legitimate primary shape, e.g. the default
+        consultant, whose whole prose lives in SYSTEM.md) collapses to the
+        system prose alone rather than leaving a dangling join.
+
+        Raises `ContextError` for a subagent, which never carries the root.
         """
-        if agent.mode == "primary":
-            if not agent.body:
-                return self.system
-            return f"{self.system}\n{agent.body}"
-        return agent.body
+        if agent.mode != "primary":
+            msg = f"{agent.name!r} is not a primary agent"
+            raise ContextError(msg)
+        if not agent.body:
+            return self.system
+        return f"{self.system}\n{agent.body}"
 
     def render(self, fragment: str, **values: str) -> str:
         """`fragment`'s text with `$placeholder` values substituted.
