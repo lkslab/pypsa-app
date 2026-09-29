@@ -1,4 +1,4 @@
-"""The diagnostician subagent and its `diagnose_run` wrapper, seen through `turn_events`."""
+"""The diagnostician subagent and its `diagnose_run` wrapper, via `turn_events`."""
 
 import json
 from collections.abc import AsyncIterator
@@ -31,6 +31,7 @@ CAUSE = "the solver time limit is too low"
 FAILED_RUN = {
     "run_id": RUN_ID,
     "status": "FAILED",
+    "configfile": "config/run.yaml",
     "error": "rule solve failed",
     "failed_jobs": [{"rule": "solve", "exception": "TimeLimit", "traceback": "tb"}],
 }
@@ -44,7 +45,12 @@ class RecordingExecutor:
         self.writes: list[tuple[str, str]] = []
 
     async def run(
-        self, argv: list[str], cwd: Path, timeout: int, output_cap: int, **kw: Any
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+        **kw: Any,
     ) -> ExecResult:
         del cwd, timeout, output_cap
         self.runs.append((argv, kw.get("job", "tool")))
@@ -59,6 +65,16 @@ class RecordingExecutor:
     async def write_text(self, path: str, content: str, cwd: Path) -> None:
         self.writes.append((path, content))
         (cwd / path).write_text(content, encoding="utf-8")
+
+
+def seen_configfile(messages: list[ModelMessage]) -> str:
+    """The `configfile` the child read from its get_run_status result."""
+    for m in messages:
+        for p in m.parts:
+            if isinstance(p, ToolReturnPart) and p.tool_name == "get_run_status":
+                return str(p.content["configfile"])
+    msg = "the child never read get_run_status"
+    raise AssertionError(msg)
 
 
 class Script:
@@ -88,7 +104,7 @@ async def _model(
             }
             yield {0: DeltaToolCall(name="edit_file", json_args=json.dumps(args))}
         elif returns == 2:
-            args = {"configfile": "config/config.yaml"}
+            args = {"configfile": seen_configfile(messages)}
             yield {0: DeltaToolCall(name="dry_run", json_args=json.dumps(args))}
         else:
             diagnosis = {
@@ -202,7 +218,7 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
 
     ((argv, job),) = executor.runs
     assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
-    assert argv[4:] == ["--configfile", "config/config.yaml"]
+    assert argv[4:] == ["--configfile", "config/run.yaml"]
     assert job == "dryrun"
 
 
@@ -240,25 +256,35 @@ async def test_a_child_that_never_answers_yields_a_failed_delegation(
 
 @pytest.mark.parametrize("active", ["consultant", "study"])
 @pytest.mark.parametrize(
-    ("exec_on", "workflow", "visible"),
+    ("exec_on", "project_on", "workflow", "visible"),
     [
-        (True, "http://repo", True),
-        (False, "http://repo", False),
-        (True, None, False),
+        (True, True, "http://repo", True),
+        (False, True, "http://repo", False),
+        (True, True, None, False),
+        (True, False, None, False),
     ],
 )
 async def test_diagnose_run_gate(
-    active: str, exec_on: bool, workflow: str | None, visible: bool, tmp_path: Path
+    active: str,
+    *,
+    exec_on: bool,
+    project_on: bool,
+    workflow: str | None,
+    visible: bool,
+    tmp_path: Path,
 ) -> None:
+    project = (
+        ProjectDirInfo(project_id="p1", workflow_url=workflow, workdir=str(tmp_path))
+        if project_on
+        else None
+    )
     async with httpx.AsyncClient() as http:
         deps = TurnDeps(
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
             exec_config=_exec_config() if exec_on else None,
-            project=ProjectDirInfo(
-                project_id="p1", workflow_url=workflow, workdir=str(tmp_path)
-            ),
+            project=project,
             active_agent=active,
         )
         assert ("diagnose_run" in await tool_names(deps)) is visible

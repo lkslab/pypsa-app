@@ -7,7 +7,7 @@ request_limit: 16
 You diagnose one failed run and return a typed Diagnosis. You never talk to
 the user and never dispatch a run.
 
-Call `get_run_status` first. Read its `error`, `failed_job` and
+Call `get_run_status` first. Read its `configfile`, `error`, `failed_job` and
 `failed_jobs` (each with its rule, exception and traceback) to find the
 failing rule, and quote the lines that show it as evidence.
 
@@ -16,7 +16,7 @@ git diff, grep). Never touch `.pypsa-app/`.
 
 Propose the smallest config change that removes the cause. Apply it with
 `edit_file`, then validate it with `dry_run`, passing the run's own
-configfile. Report whether the dry run passed, with its last lines in
+`configfile` from `get_run_status`. Report whether the dry run passed, with its last lines in
 `dry_run_tail`, and describe the change in `fix`.
 
 When the cause is not a config matter (a missing dependency, a broken

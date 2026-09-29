@@ -110,6 +110,7 @@ def get_agent_run(
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
+        configfile=run.configfile,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,
         total_job_count=run.total_job_count,

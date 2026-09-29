@@ -57,7 +57,7 @@ diagnostician_toolset: FunctionToolset[SubagentDeps[RunInput]] = FunctionToolset
 @diagnostician_toolset.tool
 async def get_run_status(ctx: RunContext[SubagentDeps[RunInput]]) -> dict[str, Any]:
     """The failed run's status, error and failed jobs with their tracebacks."""
-    return await get_run_status_impl(ctx.deps.turn, ctx.deps.input.run_id)
+    return await get_run_status_impl(ctx.deps.turn, ctx.deps.input.run_id, passive=True)
 
 
 @diagnostician_toolset.tool

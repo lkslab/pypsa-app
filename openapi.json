@@ -1220,6 +1220,17 @@
       ],
       "title": "Completed At"
      },
+     "configfile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Configfile"
+     },
      "error": {
       "anyOf": [
        {

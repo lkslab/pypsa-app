@@ -25,6 +25,7 @@ from agent.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
+from agent.subagents import REGISTRY, toolset_tool_names
 from agent.tools import agent, agent_instructions, project_instructions
 from tests.helpers.agent import run_context, tool_names
 
@@ -403,3 +404,14 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     assert mentioned, "expected at least one backticked tool mention"
     registered = await _registered_tool_names()
     assert mentioned <= registered, mentioned - registered
+
+
+async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
+    """A subagent body naming a primary tool it does not hold is a prompt bug."""
+    primary = await _registered_tool_names()
+    for config in TREE.subagents():
+        toolsets = REGISTRY[config.name].agent.toolsets
+        held = set().union(*(toolset_tool_names(t) for t in toolsets))
+        named = _backticked_tool_mentions(config.body) & (primary | held)
+        assert named & held, config.name
+        assert named <= held, (config.name, named - held)

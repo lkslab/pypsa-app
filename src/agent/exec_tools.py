@@ -142,13 +142,17 @@ async def snakemake_impl(
 _TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
 
 
-async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
+async def get_run_status_impl(
+    deps: TurnDeps, run_id: str, *, passive: bool = False
+) -> dict[str, Any]:
     """Fetch a dispatched run's status through the app.
 
     A non-terminal status on a run `deps.monitors` already watches halts the
     turn instead of returning, so the model never polls a monitored run
     itself. A non-terminal status on an unmonitored run adds a hint to call
-    `monitor` instead of halting, since nothing is watching it yet.
+    `monitor` instead of halting, since nothing is watching it yet. `passive`
+    (a subagent's read) never halts the turn and only notes the run is not
+    terminal yet.
     """
     try:
         response = await deps.http.get(
@@ -161,6 +165,9 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
         return {"error": _back_channel_error(response)}
     body = json_dict(response)
     if body.get("status") not in _TERMINAL_RUN_STATUSES:
+        if passive:
+            body["hint"] = "the run has not finished, nothing to diagnose yet"
+            return body
         server_run_id = body.get("run_id", run_id)
         armed = deps.monitors.armed if deps.monitors is not None else []
         monitor = next(
