@@ -317,8 +317,9 @@ own directory in place. The app is a guest in registered directories: runs execu
 as-is on any backend the user may use with HEAD recorded per run, git state is never mutated, and
 the app's only writes are `.pypsa-app/` content, the idempotent `.pypsa-app/` line in
 `.git/info/exclude`, and, after a run on a remote backend, the files that run produced, pulled
-newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
-the same project row on re-registration. App-owned
+newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in
+`.pypsa-app/project.json`, so a moved directory reattaches to the same project row on
+re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files runner writes, and project-owned figure bundles under `figures/<id>/`, each
 holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a

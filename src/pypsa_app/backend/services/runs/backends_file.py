@@ -59,8 +59,8 @@ class SlurmSshBackendSpec(BaseModel):
     `partition`, `account` and every element of `snakemake_args` and
     `pull_exclude` may reference `${NAME}` environment variables, expanded
     from `os.environ` once the file is parsed. `key_path` and `known_hosts`
-    also expand a leading `~` on the app host, `remote_root` never does since
-    its `~` belongs to the login node's shell.
+    also expand a leading `~` on the app host. `remote_root` never does and
+    must be absolute, since it is shell-quoted on the login node.
     """
 
     model_config = ConfigDict(extra="forbid")
