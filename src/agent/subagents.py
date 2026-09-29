@@ -16,13 +16,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, assert_never
 
-import httpx
 from pydantic import BaseModel
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, halt_turn, headers, json_dict
+from agent.back_channel import BackChannelError, error_result, send
+from agent.deps import TurnDeps, halt_turn, json_dict
 
 DEFAULT_REQUEST_LIMIT = 25
 DEPTH_CAP = 2
@@ -257,7 +257,7 @@ def render_prompt(state: BaseModel) -> str:
 
 # --- dispatcher tool ---------------------------------------------------------
 
-_DISPATCH_ROUTE = "/api/v1/agent/subagents"
+_DISPATCH_ROUTE = "/subagents"
 
 
 def dispatcher_tool(
@@ -273,27 +273,25 @@ def dispatcher_tool(
     On a 2xx response returns the body verbatim and calls `halt_turn`, so the
     model gets exactly one more request (tools stripped) to report and end
     the turn, the same poll-prevention rule every other dispatching tool
-    uses. An `httpx.HTTPError` or a non-2xx response returns `{"error": ...}`
-    without halting.
+    uses. A failure or refusal returns `{"error": ...}` without halting.
     """
 
     async def dispatch(ctx: RunContext[Any], **kwargs: Any) -> dict[str, Any]:
         deps = to_turn_deps(ctx.deps)
         state = config.input_model.model_validate(kwargs)
         try:
-            response = await deps.http.post(
-                f"{deps.app_base_url}{_DISPATCH_ROUTE}",
-                headers=headers(deps),
+            response = await send(
+                deps,
+                "POST",
+                _DISPATCH_ROUTE,
                 json={
                     "name": config.name,
                     "input": state.model_dump(mode="json"),
                     "call_id": ctx.tool_call_id,
                 },
             )
-        except httpx.HTTPError as e:
-            return {"error": f"Could not dispatch {config.name}: {e}"}
-        if not response.is_success:
-            return {"error": back_channel_error(response)}
+        except BackChannelError as e:
+            return await error_result(deps, e)
         body = json_dict(response)
         halt_turn(deps, f"monitor {body['monitor_id']} armed on subagent {config.name}")
         return body

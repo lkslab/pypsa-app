@@ -223,7 +223,7 @@ def _artifacts_toolset() -> FunctionToolset[Deps]:
     toolset: FunctionToolset[Deps] = FunctionToolset()
 
     @toolset.tool
-    async def read_artifact(ctx: RunContext[Deps], name: str) -> str:
+    async def read_artifact(ctx: RunContext[Deps], name: str) -> dict[str, Any]:
         """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
 
         report.md and tracker.yaml scaffold themselves on first read. bundle.yaml

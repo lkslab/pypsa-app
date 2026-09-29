@@ -5,12 +5,11 @@ the app's back channel, so they need a project but no exec config.
 
 from typing import Any
 
-import httpx
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import back_channel
+from agent.deps import TurnDeps
 from agent.project_dir import project_present as _project_present
 
 plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -18,16 +17,7 @@ plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 async def list_plots_impl(deps: TurnDeps) -> dict[str, Any]:
     """List every registered plot kind through the app's back channel."""
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/plots/kinds", headers=_headers(deps)
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not list plot kinds: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
+    return await back_channel(deps, "GET", "/plots/kinds")
 
 
 async def render_plot_impl(
@@ -37,18 +27,12 @@ async def render_plot_impl(
     params: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Render one chart for a network through the app's back channel."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/plots/render",
-            headers=_headers(deps),
-            json={"kind": kind, "network_id": network, "params": params or {}},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not render the plot: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
+    return await back_channel(
+        deps,
+        "POST",
+        "/plots/render",
+        json={"kind": kind, "network_id": network, "params": params or {}},
+    )
 
 
 @plot_toolset.tool(prepare=_project_present)

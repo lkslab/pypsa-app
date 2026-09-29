@@ -39,17 +39,6 @@ def headers(deps: TurnDeps) -> dict[str, str]:
     }
 
 
-def back_channel_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
-
-
 def json_dict(response: httpx.Response) -> dict[str, Any]:
     """A back-channel response's JSON body, typed as an object."""
     body: dict[str, Any] = response.json()

@@ -18,6 +18,7 @@ from agent import baseline_tools, tools
 from agent.deps import TurnDeps
 from agent.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 BASELINE_BACKCHANNEL = "http://app:8000/api/v1/agent/baseline"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -84,7 +85,7 @@ async def test_list_baseline_variants_returns_route_json(deps: TurnDeps) -> None
 @respx.mock
 async def test_list_baseline_variants_422_raises_model_retry(deps: TurnDeps) -> None:
     respx.get(f"{BASELINE_BACKCHANNEL}/variants").mock(
-        return_value=httpx.Response(422, json={"detail": "unknown model"})
+        return_value=refusal(422, "unknown model")
     )
 
     with pytest.raises(ModelRetry, match="unknown model"):
@@ -183,7 +184,7 @@ async def test_ensure_baseline_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.post(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "no such variant: nope"})
+        return_value=refusal(422, "no such variant: nope")
     )
 
     with pytest.raises(ModelRetry, match="no such variant: nope"):
@@ -192,13 +193,11 @@ async def test_ensure_baseline_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_ensure_baseline_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.post(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
-    )
+    respx.post(BASELINE_BACKCHANNEL).mock(return_value=refusal(500, "internal error"))
 
     result = await baseline_tools.ensure_baseline_impl(deps, "pypsa-eur", "config.yaml")
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "POST /baseline failed: internal error"}
 
 
 @respx.mock
@@ -237,9 +236,7 @@ async def test_get_baseline_returns_route_json(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_get_baseline_404_maps_to_absent_dict(deps: TurnDeps) -> None:
-    respx.get(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(404, json={"detail": "No baseline run"})
-    )
+    respx.get(BASELINE_BACKCHANNEL).mock(return_value=refusal(404, "No baseline run"))
 
     result = await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")
 
@@ -248,9 +245,7 @@ async def test_get_baseline_404_maps_to_absent_dict(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_get_baseline_422_raises_model_retry(deps: TurnDeps) -> None:
-    respx.get(BASELINE_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "overlay missing"})
-    )
+    respx.get(BASELINE_BACKCHANNEL).mock(return_value=refusal(422, "overlay missing"))
 
     with pytest.raises(ModelRetry, match="overlay missing"):
         await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")

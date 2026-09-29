@@ -278,7 +278,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert coal_row["source_url"]
 
         # 2. report.md and tracker.yaml, filled to pre-bundle content.
-        report_text = await read_artifact_impl(deps, "report.md")
+        report_text = (await read_artifact_impl(deps, "report.md"))["content"]
         report_text = _fill_todo(
             report_text, "problem-statement", _filled_bullets(3, "problem")
         )

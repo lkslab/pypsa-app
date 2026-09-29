@@ -11,6 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import tools
+from agent.back_channel import workflow_not_ready
 from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
@@ -193,14 +194,16 @@ async def test_workflow_not_ready_surfaces_non_2xx_as_error_dict(
     """A GET /agent/workflow failure must come back refusal-shaped, not
     raise, since callers (including _require_project_dir) treat this as a
     regular tool result."""
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
-    )
+    respx.get(WORKFLOW_BACKCHANNEL).mock(return_value=refusal(500, "internal error"))
     deps = _missing_project_deps(exec_config, tmp_path)
     async with deps.http:
-        result = await tools.workflow_not_ready(deps)
+        result = await workflow_not_ready(deps)
 
-    assert result == {"error": "Could not read the workflow status: internal error"}
+    assert result == {
+        "error": (
+            "Could not read the workflow status: GET /workflow failed: internal error"
+        )
+    }
     assert deps.halt is None
 
 
@@ -545,23 +548,6 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
 
 
 @respx.mock
-async def test_snakemake_execute_surfaces_409_as_readable_error(
-    deps: TurnDeps,
-) -> None:
-    respx.post(RUNS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "Session has no project to run against"}
-        )
-    )
-
-    result = await tools.snakemake_impl(deps, configfile="config.yaml", execute=True)
-
-    assert "error" in result
-    assert "no project" in result["error"]
-    assert "run_id" not in result
-
-
-@respx.mock
 async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.post(RUNS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
@@ -588,17 +574,13 @@ async def test_promote_network_dispatches_and_returns_reference(
 
 
 @respx.mock
-async def test_promote_network_surfaces_error(deps: TurnDeps) -> None:
+async def test_promote_network_422_is_model_retry(deps: TurnDeps) -> None:
     respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "Only .h5, .nc, .xlsx files are accepted"}
-        )
+        return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
     )
 
-    result = await tools.promote_network_impl(deps, "data/foo.txt")
-
-    assert "error" in result
-    assert ".nc" in result["error"]
+    with pytest.raises(ModelRetry, match=r"\.nc"):
+        await tools.promote_network_impl(deps, "data/foo.txt")
 
 
 @respx.mock
@@ -685,10 +667,13 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
     deps: TurnDeps,
 ) -> None:
     """An unmonitored running run stays reportable, but points at monitor()
-    instead of a bare status the model might be tempted to poll."""
+    instead of a bare status the model might be tempted to poll. The body
+    carries `error: null`, as the app's own run status does."""
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+        return_value=httpx.Response(
+            200, json={"run_id": run_id, "status": "RUNNING", "error": None}
+        )
     )
 
     result = await tools.get_run_status_impl(deps, run_id)
@@ -727,7 +712,7 @@ async def test_get_run_status_terminal_neither_halts_nor_hints(
 async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found."})
+        return_value=refusal(404, "Run not found.")
     )
 
     result = await tools.get_run_status_impl(deps, run_id)
@@ -794,9 +779,7 @@ async def test_monitor_omits_timeout_by_default(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
-    respx.post(MONITORS_BACKCHANNEL).mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found."})
-    )
+    respx.post(MONITORS_BACKCHANNEL).mock(return_value=refusal(404, "Run not found."))
 
     result = await tools.monitor_impl(deps, "unknown-1")
 
@@ -844,7 +827,7 @@ async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -
     )
 
     await tools.clone_workflow_impl(deps, url="http://repo")
-    result = await tools.workflow_not_ready(deps)
+    result = await workflow_not_ready(deps)
 
     assert "error" in result
     assert deps.halt == "monitor mon-1 armed on task workflow clone"
@@ -928,17 +911,24 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
 
 
 @respx.mock
-async def test_clone_workflow_surfaces_error(deps: TurnDeps) -> None:
+async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "workflow must be an http(s) git URL"}
-        )
+        return_value=refusal(409, "a clone is already running")
     )
 
-    result = await tools.clone_workflow_impl(deps, url="bad")
+    result = await tools.clone_workflow_impl(deps, url="http://repo")
 
-    assert "error" in result
-    assert "status" not in result
+    assert result == {"error": "a clone is already running"}
+
+
+@respx.mock
+async def test_clone_workflow_422_is_model_retry(deps: TurnDeps) -> None:
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=refusal(422, "workflow must be an http(s) git URL")
+    )
+
+    with pytest.raises(ModelRetry, match="http"):
+        await tools.clone_workflow_impl(deps, url="bad")
 
 
 @respx.mock
@@ -1138,9 +1128,7 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
 async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "only SELECT/WITH/DESCRIBE/SHOW statements allowed"}
-        )
+        return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
     )
 
     with pytest.raises(ModelRetry, match="only SELECT"):
@@ -1150,32 +1138,33 @@ async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> N
 
 
 @respx.mock
-async def test_query_network_404_is_model_retry_with_detail(deps: TurnDeps) -> None:
-    """A network outside the project or whose record has gone from disk is an
-    ordinary model mistake, not a turn-ending error: it must retry the model
-    the same way the 422 case does, not raise_for_status past a ModelRetry."""
+async def test_query_network_404_is_error_result(deps: TurnDeps) -> None:
+    """A network outside the project or whose record has gone from disk comes
+    back as an error result, not a turn-ending exception."""
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
-        return_value=httpx.Response(404, json={"detail": "Network not found"})
+        return_value=refusal(404, "Network not found")
     )
 
-    with pytest.raises(ModelRetry, match="Network not found"):
-        await tools.query_network(
-            run_context(deps), network_id, "SELECT 1 FROM static_generators"
-        )
+    result = await tools.query_network(
+        run_context(deps), network_id, "SELECT 1 FROM static_generators"
+    )
+
+    assert result == {"error": "Network not found"}
 
 
 @respx.mock
-async def test_query_network_transport_error_is_model_retry(deps: TurnDeps) -> None:
+async def test_query_network_transport_error_is_error_result(deps: TurnDeps) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
-    with pytest.raises(ModelRetry, match="Could not query the network"):
-        await tools.query_network(
-            run_context(deps), network_id, "SELECT 1 FROM static_generators"
-        )
+    result = await tools.query_network(
+        run_context(deps), network_id, "SELECT 1 FROM static_generators"
+    )
+
+    assert result["error"].startswith(f"POST /networks/{network_id}/query failed")
 
 
 async def test_query_network_visible_with_project_regardless_of_exec(

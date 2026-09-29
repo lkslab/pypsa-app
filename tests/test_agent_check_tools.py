@@ -145,17 +145,6 @@ async def test_check_artifacts_fix_is_empty_when_nothing_fails(deps: TurnDeps) -
 
 
 @respx.mock
-async def test_check_artifacts_surfaces_409_as_error(deps: TurnDeps) -> None:
-    respx.get(CHECK_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "Session has no project"})
-    )
-
-    result = await check_tools.check_artifacts_impl(deps, "scoping")
-
-    assert result == {"error": "Session has no project"}
-
-
-@respx.mock
 async def test_check_artifacts_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.get(CHECK_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
