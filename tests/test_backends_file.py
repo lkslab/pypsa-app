@@ -227,7 +227,7 @@ def test_slurm_ssh_unset_env_reference_raises_naming_it(tmp_path: Path) -> None:
         load_backends_file(path)
 
 
-def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths_only(
+def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -241,7 +241,7 @@ def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths_only(
             user: runner
             key_path: ~/.ssh/id_ed25519
             known_hosts: ~/.ssh/known_hosts_hpc
-            remote_root: ~/pypsa-app
+            remote_root: /scratch/runner
         """,
     )
 
@@ -249,7 +249,28 @@ def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths_only(
 
     assert spec.key_path == f"{tmp_path}/home/.ssh/id_ed25519"
     assert spec.known_hosts == f"{tmp_path}/home/.ssh/known_hosts_hpc"
-    assert spec.remote_root == "~/pypsa-app"
+
+
+@pytest.mark.parametrize("remote_root", ["~/pypsa-app", "pypsa-app"])
+def test_slurm_ssh_refuses_a_non_absolute_remote_root(
+    tmp_path: Path, remote_root: str
+) -> None:
+    path = write(
+        tmp_path,
+        f"""
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            user: runner
+            key_path: /keys/hpc
+            known_hosts: /keys/known_hosts
+            remote_root: {remote_root}
+        """,
+    )
+
+    with pytest.raises(BackendsFileError, match="remote_root must be an absolute"):
+        load_backends_file(path)
 
 
 # --- settings --------------------------------------------------------------
