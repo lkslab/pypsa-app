@@ -1,9 +1,6 @@
 """The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
 
-Visible only while the turn could actually diagnose: an exec config, a project
-and a cloned-workflow url. Importing this module registers the diagnostician
-and names `diagnose_run` a delegating tool, so `agent.tools`' boot-time
-`verify_registry` sees both.
+Importing it registers the diagnostician and names `diagnose_run` a delegating tool.
 """
 
 from typing import Any
@@ -39,8 +36,7 @@ runs_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """Diagnose a failed run: its cause, evidence and a dry-run-checked config fix.
 
-    Runs a specialist inside this turn and returns its diagnosis, or a
-    `{"status": "failed", "reason": ...}` when it could not finish.
+    Returns the diagnosis, or `{"status": "failed", "reason": ...}` on failure.
     """
     result = await delegate(DIAGNOSTICIAN, RunInput(run_id=run_id), ctx)
     return result.model_dump(mode="json")

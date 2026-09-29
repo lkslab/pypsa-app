@@ -1,9 +1,6 @@
 """The exec tools' implementations, shared by the assistant and its subagents.
 
-These run commands, read and write files, dispatch runs and read a run's
-status through the turn's executor and back channel. They live apart from
-`agent.tools` so a subagent (which `agent.tools` verifies at import) can call
-them without importing `agent.tools` back.
+They live apart from `agent.tools` so a subagent can call them without a cycle.
 """
 
 import re
@@ -45,10 +42,7 @@ async def _run_exec(
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
-    `timeout` defaults to the tool-call timeout. The dry-run job class passes
-    its own (`exec_config.dryrun_timeout`) instead. The project's network
-    records (if any) are mounted read-only for every call, so a script can
-    read them without the model ever building a `pypsa.Network` itself.
+    `timeout` defaults to the tool-call timeout.
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
     try:
@@ -72,12 +66,7 @@ async def _dispatch_run(
     targets: list[str] | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
-    """POST a run dispatch through the app's back channel.
-
-    Shared by `snakemake_impl`'s execute branch and `run_config_impl`, the
-    two tools that actually dispatch a run rather than just dry-run or
-    inspect one.
-    """
+    """POST a run dispatch through the app's back channel."""
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/runs",
@@ -115,9 +104,7 @@ async def snakemake_impl(
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
         exec_config, root = await _require_project_dir(deps)
-        # -n is owned by the tool and prepended, so a bare no-dry-run call is
-        # impossible. Run through pixi so the dry-run resolves the project's
-        # own pixi.lock environment.
+        # -n is prepended so a dry-run call can never become a real run.
         argv = (
             ["pixi", "run", "snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])
@@ -137,8 +124,7 @@ async def snakemake_impl(
     )
 
 
-# A run past one of these never moves again, so a monitor watching it has
-# either already fired or never will.
+# A run past one of these never moves again.
 _TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
 
 
@@ -147,12 +133,9 @@ async def get_run_status_impl(
 ) -> dict[str, Any]:
     """Fetch a dispatched run's status through the app.
 
-    A non-terminal status on a run `deps.monitors` already watches halts the
-    turn instead of returning, so the model never polls a monitored run
-    itself. A non-terminal status on an unmonitored run adds a hint to call
-    `monitor` instead of halting, since nothing is watching it yet. `passive`
-    (a subagent's read) never halts the turn and only notes the run is not
-    terminal yet.
+    A non-terminal status on a monitored run halts the turn, so the model never
+    polls it.
+    `passive` (a subagent's read) never halts.
     """
     try:
         response = await deps.http.get(
@@ -189,9 +172,7 @@ async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     """Run a Python script, staged through the executor into the project dir.
 
-    Nothing is written by this process. Under the microVM runtime the script
-    lands in the guest's throwaway `.pypsa-app` shadow, under the local
-    backing the executor removes its temp file after the call.
+    Nothing is written by this process.
     """
     exec_config, root = await _require_project_dir(deps)
     script_rel = stage_path(".py")
@@ -262,12 +243,9 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
 async def _write_through_executor(
     deps: TurnDeps, root: Path, target: Path, content: str
 ) -> None:
-    """The one write path both write tools share, handing the resolved target
-    to the executor, which owns where (and whether) it lands.
+    """The one write path both write tools share, through the executor.
 
-    Under the microVM runtime this means through the VM and its mount table.
-    A refusal comes back as a `ModelRetry` naming the path, so the model
-    picks a different path instead of retrying blindly.
+    A refusal comes back as a `ModelRetry` so the model picks a different path.
     """
     rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
     try:

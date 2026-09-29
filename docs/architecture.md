@@ -311,7 +311,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
-- `diagnostician.py`: The diagnostician, the first subagent: why a run failed, and a checked fix.
+- `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `executor.py`: Command execution seam for the agent service.

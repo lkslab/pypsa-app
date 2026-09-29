@@ -484,8 +484,7 @@ class AgentMessage(Base):
 class AgentRun(Base):
     """One completed in-process subagent delegation within a turn's message.
 
-    Written with the message in one commit. A delegation a cancelled turn left
-    unfinished never gets a row.
+    A delegation a cancelled turn left unfinished never gets a row.
     """
 
     __tablename__ = "agent_runs"
@@ -576,10 +575,9 @@ class AgentMonitor(Base):
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     # The resume turn's event message this monitor's outcome was carried
-    # into, set in the same commit that writes that row. No FK (would be
-    # circular between agent_monitors and agent_messages in the squashed
-    # migration, same as AgentMonitor.subject_id), so the delete
-    # cascade is service-owned.
+    # into. No FK, it would be circular between agent_monitors and
+    # agent_messages in the squashed migration, so the delete cascade is
+    # service-owned.
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )

@@ -1,10 +1,4 @@
-"""The diagnostician, the first subagent: why a run failed, and a checked fix.
-
-It reads one failed run's status, inspects the project checkout, applies the
-smallest config edit that removes the cause and validates it with a dry run,
-then returns a typed `Diagnosis`. Its tools call the shared exec impls with the
-parent turn's deps, so the turn's executor and project gates apply unchanged.
-"""
+"""The diagnostician subagent: why a run failed, and a dry-run-checked config fix."""
 
 from typing import Any
 

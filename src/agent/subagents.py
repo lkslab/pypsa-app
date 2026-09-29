@@ -1,9 +1,7 @@
 """Subagent definitions, the registry, and its boot-time check against the tree.
 
-A subagent's prose lives in `agents/<name>.md` (mode `subagent`); its code side,
-the input and output models and the toolsets it may call, is built here by
-`define` and kept in `REGISTRY`. `verify_registry` refuses to boot when the two
-sides disagree, or when a subagent holds a delegating tool (depth stays one).
+`verify_registry` refuses to boot when config and registry disagree, or a subagent
+holds a delegating tool.
 """
 
 import logging
@@ -122,11 +120,8 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
 ) -> OutputT | DelegationFailure:
     """Run `spec`'s agent in-process on `input` and return its typed output.
 
-    The child's tool events ride the turn's event queue tagged with the
-    delegation, bracketed by a `delegation-start` and a `delegation-end`. Every
-    child failure comes back as a `DelegationFailure` for the calling tool to
-    return; only cancellation propagates. The child's transcript never reaches
-    the parent's history.
+    Child tool events ride the turn's queue tagged, between `delegation-start` and
+    `delegation-end`. Every child failure comes back as a `DelegationFailure`.
     """
     if ctx.tool_call_id is None:
         msg = "delegate must run inside a tool call"
@@ -190,10 +185,7 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
 
 
 def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
-    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds.
-
-    Unwraps a `WrapperToolset` chain down to the underlying `FunctionToolset`.
-    """
+    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds."""
     if isinstance(toolset, FunctionToolset):
         return set(toolset.tools)
     if isinstance(toolset, WrapperToolset):

@@ -6,8 +6,8 @@ import { OUTCOME_LABEL } from "@/lib/monitor-status"
 
 /**
  * A watched background task's settled outcome, inline in the parent's event
- * stream. No click target - unlike a run or subagent there is nowhere else to
- * send the reader, so the task id only shows as the chip's title.
+ * stream. No click target, unlike a run there is nowhere else to send the
+ * reader, so the task id only shows as the chip's title.
  */
 export function TaskChip({ part }: { part: TaskRefPart }) {
   return (

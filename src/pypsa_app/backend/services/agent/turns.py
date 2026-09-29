@@ -146,7 +146,7 @@ class _PartsAccumulator:
         self.cache_write_tokens: int | None = None
         self.model_messages: list[dict[str, Any]] | None = None
         self.status = "complete"
-        # Delegations by event id, in start order. Only ended ones persist.
+        # Keyed by event id, only ended delegations persist.
         self.delegations: dict[str, dict[str, Any]] = {}
 
     def take(self, event: TurnEvent) -> None:

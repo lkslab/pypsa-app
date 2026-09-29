@@ -1,10 +1,4 @@
-"""The turn event vocabulary and the node streamer that produces it.
-
-`stream_nodes` turns one bound agent run into `(event, data)` pairs. The
-primary run and every delegated child run go through it, so a tagged child
-stream (no text, tool events carrying the tag) shares one shape with the
-primary's. `TreeBudget` bounds the model requests of the whole run tree.
-"""
+"""The turn event vocabulary and the node streamer that produces it."""
 
 import json
 from collections.abc import AsyncIterator, Mapping
@@ -32,9 +26,7 @@ TREE_REQUEST_BUDGET = 80
 MAX_CONCURRENT_DELEGATIONS = 4
 SUMMARY_CAP = 200
 
-# Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it). The whole tool result dict rides as the event's data either way,
-# so the model still sees every field regardless of whether the chip fires.
+# Tool name -> (SSE event name, result key that must be present to fire it).
 _REF_EVENTS: dict[str, tuple[str, str]] = {
     "attach_figure": ("figure", "figure_id"),
     "render_plot": ("plot", "kind"),
@@ -113,10 +105,7 @@ async def stream_nodes(
 ) -> AsyncIterator[TurnEvent]:
     """Iterate one bound agent run's nodes, yielding its text and tool events.
 
-    Each model request spends one unit of `budget` first. With `tag` set (a
-    child run) text is dropped and the tag is merged into every tool event.
-    A `UsageLimitExceeded` raised mid-iteration leaves `run` still bound (its
-    `async with` never unwound) for the history and usage read that follows.
+    With `tag` set (a child run) text is dropped and the tag joins every tool event.
     """
     async for node in run:
         if Agent.is_model_request_node(node):
