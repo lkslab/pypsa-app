@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -1937,6 +1937,8 @@ def _mark_workflow_cloned(project: Project) -> None:
 
     Only the presence check needs satisfying here, not a real git repository.
     """
+    project.workflow_sha = "a" * 40
+    object_session(project).commit()
     mark_checkout(project_dir(project))
 
 

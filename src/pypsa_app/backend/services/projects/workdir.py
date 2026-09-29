@@ -103,8 +103,16 @@ def is_checkout(path: Path) -> bool:
 
 
 def has_workflow(project: Project) -> bool:
-    """True when the workdir has been materialized as a workflow checkout."""
-    return is_checkout(project_dir(project))
+    """True when the workflow checkout is ready to run from.
+
+    A provisioned project also needs its sha recorded, the last thing a clone
+    writes, since `git init` lands before the fetch does. A registered
+    project never clones, and its sha is `None` for an unborn HEAD, so the
+    checkout alone decides it there.
+    """
+    return is_checkout(project_dir(project)) and (
+        project.path is not None or project.workflow_sha is not None
+    )
 
 
 def _is_empty_dir(path: Path) -> bool:
@@ -219,7 +227,7 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     Gated on the checkout, unlike `create_session_dir`, since a bundle run
     folds config into the workflow and genuinely needs it.
     """
-    if project.path is None and not has_workflow(project):
+    if not has_workflow(project):
         msg = "workflow not ready"
         raise WorkflowNotReadyError(msg)
     sdir = create_session_dir(project, session_id)
@@ -267,11 +275,10 @@ def _validate_variant_name(variant: str) -> None:
 def write_baseline_config(project: Project, variant: str, text: str) -> str:
     """Write a baseline config overlay under the app-owned tree.
 
-    Gated on the checkout the same way `bundle_run_dir` is. A provisioned
-    project needs its clone first, a registered directory never does.
+    Gated on the checkout the same way `bundle_run_dir` is.
     """
     _validate_variant_name(variant)
-    if project.path is None and not has_workflow(project):
+    if not has_workflow(project):
         msg = "workflow not ready"
         raise WorkflowNotReadyError(msg)
     path = ensure_app_dir(project) / BASELINES_DIR / variant

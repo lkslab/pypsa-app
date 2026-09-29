@@ -29,6 +29,7 @@ import pytest
 from fastapi.testclient import TestClient
 from prefect.client.orchestration import get_client
 from sqlalchemy import select
+from sqlalchemy.orm import object_session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
@@ -99,6 +100,8 @@ def _materialize_clone(project: Project, origin: Path) -> None:
     subprocess.run(
         ["git", "clone", str(origin), str(workdir)], check=True, capture_output=True
     )
+    project.workflow_sha = _head_sha(origin)
+    object_session(project).commit()
 
 
 def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:

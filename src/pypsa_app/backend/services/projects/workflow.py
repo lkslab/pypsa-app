@@ -139,27 +139,18 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
     """The project's workflow status, from disk first, else the latest
     tagged flow run.
 
-    `ready` once the checkout exists on disk *and* either its sha is recorded
-    on the row or the project is registered (`project.path` set). The sha is
-    the last thing a clone writes (`clone_workflow`), so a `.git` dir with no
-    sha yet is still mid-clone for a provisioned project (`git init` lands
-    before the fetch does), and gating on the sha too keeps that window
-    observable as `cloning` instead of a premature `ready`. A registered
-    project never runs `clone_workflow` at all: registration records
-    `workflow_sha` from whatever HEAD it found, which is `None` for an
-    unborn HEAD, so gating that case on the sha would strand it at `absent`
-    forever with no clone to retry. Otherwise the newest flow run tagged
-    both `workflow-clone` and this project's own tag decides it. Scheduled
-    or running maps to `cloning`, a failed or revoked run to `failed` with
-    its error, a completed run whose own result reports an error to `failed`
-    with that message, a completed run reporting success to `absent` (disk
-    disagrees, so a later clone will re-populate), and no matching run at
-    all to `absent`. Prefect being unreachable also reports `absent`, logged
+    `ready` once `has_workflow` holds, so a mid-clone provisioned checkout
+    (`git init` landed, sha not yet recorded) reads as `cloning` instead.
+    Otherwise the newest flow run tagged both `workflow-clone` and this
+    project's own tag decides it. Scheduled or running maps to `cloning`, a
+    failed or revoked run to `failed` with its error, a completed run whose
+    own result reports an error to `failed` with that message, a completed
+    run reporting success to `absent` (disk disagrees, so a later clone will
+    re-populate), and no matching run at all to `absent`. Prefect being
+    unreachable also reports `absent`, logged
     at debug rather than surfaced to the caller.
     """
-    if project_workdir.has_workflow(project) and (
-        project.path is not None or project.workflow_sha is not None
-    ):
+    if project_workdir.has_workflow(project):
         # An unborn HEAD (a registered project's bare `git init` dir) or a
         # checkout damaged on disk after the row was written both raise
         # here; either way there's no branch to report.

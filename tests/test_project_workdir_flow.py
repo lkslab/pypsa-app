@@ -98,6 +98,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     with new_session() as session:
         project = session.get(Project, uuid.UUID(project_id))
         project.workflow_url = workflow_url
+        project.workflow_sha = "a" * 40
         session.commit()
     mark_checkout(provisioned_dir(project_id))
 
@@ -325,6 +326,9 @@ def _materialize_workspace(project_id: str) -> None:
     root = provisioned_dir(project_id)
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+    with new_session() as db:
+        db.get(Project, uuid.UUID(project_id)).workflow_sha = "a" * 40
+        db.commit()
 
 
 def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:

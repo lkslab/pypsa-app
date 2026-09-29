@@ -30,7 +30,6 @@ from prefect.context import FlowRunContext, get_run_context
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     ComputeBackendRow,
-    Project,
     Run,
     RunStatus,
     utcnow,
@@ -609,16 +608,6 @@ def finalize(
                 if run.status_reason
                 else pull_reason
             )
-        # A registered project's HEAD tracks the user's own commits, so the
-        # registration pin never moves with a run.
-        project = db.get(Project, spec.project_id)
-        if (
-            project is not None
-            and project.path is None
-            and project.workflow_sha is None
-            and run.git_sha
-        ):
-            project.workflow_sha = run.git_sha
         db.commit()
         if fresh_terminal:
             pending = pending_callback(run)

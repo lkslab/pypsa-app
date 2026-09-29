@@ -800,6 +800,8 @@ def test_upload_over_the_limit_is_a_413(
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
+    project.workflow_sha = "a" * 40
+    db.commit()
     mark_checkout(project_dir(project))
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
 
