@@ -46,7 +46,7 @@ class BackChannelRefusal(BackChannelError):  # noqa: N818 named for its pair
 
 
 class BackChannelFailure(BackChannelError):  # noqa: N818 named for its pair
-    """The request never got a meant answer: a transport error or a 5xx."""
+    """A transport error or a 5xx, so the app gave no meant answer."""
 
 
 def _body(response: httpx.Response) -> dict[str, Any]:

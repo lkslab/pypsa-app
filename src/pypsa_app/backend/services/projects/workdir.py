@@ -109,10 +109,8 @@ def is_checkout(path: Path) -> bool:
 def has_workflow(project: Project) -> bool:
     """True when the workflow checkout is ready to run from.
 
-    A provisioned project also needs its sha recorded, the last thing a clone
-    writes, since `git init` lands before the fetch does. A registered
-    project never clones, and its sha is `None` for an unborn HEAD, so the
-    checkout alone decides it there.
+    A provisioned project also needs its sha, which a clone records last. A
+    registered project never clones, so its checkout alone decides.
     """
     return is_checkout(project_dir(project)) and (
         project.path is not None or project.workflow_sha is not None
