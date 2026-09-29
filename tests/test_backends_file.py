@@ -227,6 +227,55 @@ def test_slurm_ssh_unset_env_reference_raises_naming_it(tmp_path: Path) -> None:
         load_backends_file(path)
 
 
+def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            user: runner
+            key_path: ~/.ssh/id_ed25519
+            known_hosts: ${HOME}/.ssh/known_hosts_hpc
+            remote_root: ~/pypsa-app
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+
+    assert spec.key_path == f"{tmp_path}/home/.ssh/id_ed25519"
+    assert spec.known_hosts == f"{tmp_path}/home/.ssh/known_hosts_hpc"
+    assert spec.remote_root == "~/pypsa-app"
+
+
+def test_slurm_ssh_expands_a_tilde_in_known_hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            user: runner
+            key_path: ${HOME}/.ssh/id
+            known_hosts: ~/.ssh/known_hosts_hpc
+            remote_root: /scratch/runner
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+
+    assert spec.key_path == f"{tmp_path}/home/.ssh/id"
+    assert spec.known_hosts == f"{tmp_path}/home/.ssh/known_hosts_hpc"
+
+
 # --- settings --------------------------------------------------------------
 
 
