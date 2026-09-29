@@ -696,6 +696,34 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
 
 
 @respx.mock
+async def test_get_run_status_passive_never_halts_or_points_at_monitor(
+    deps: TurnDeps,
+) -> None:
+    """A subagent's read of a monitored running run returns instead of halting,
+    and its hint does not send it to monitor()."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    armed = [
+        ArmedMonitor(
+            id="mon-1",
+            kind="run",
+            subject_id=run_id,
+            name="config.yaml",
+            started_at="2026-01-01T00:00:00",
+        )
+    ]
+    deps.monitors = MonitorContext(armed=list(armed))
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id, passive=True)
+
+    assert deps.halt is None
+    assert "monitor" not in result["hint"]
+    assert deps.monitors.armed == armed
+
+
+@respx.mock
 async def test_get_run_status_terminal_neither_halts_nor_hints(
     deps: TurnDeps,
 ) -> None:

@@ -2312,6 +2312,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         agent_session_id=session.id,
         project_id=project.id,
         workflow="x",
+        configfile="config/a.yaml",
         status=RunStatus.RUNNING,
         jobs_finished=3,
         total_job_count=10,
@@ -2328,6 +2329,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     assert r.json() == {
         "run_id": str(run.id),
         "status": "RUNNING",
+        "configfile": "config/a.yaml",
         "exit_code": None,
         "jobs_finished": 3,
         "total_job_count": 10,
