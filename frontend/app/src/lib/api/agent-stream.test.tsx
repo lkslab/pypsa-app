@@ -98,6 +98,40 @@ describe("useAgentTurn", () => {
     expect(result.current.status).toBe("streaming")
   })
 
+  it("copies agent and parent_id onto a tagged tool-call part, and only then", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "p1", name: "delegate", args: {} })
+      source.emit("tool-call", {
+        id: "c1",
+        name: "read_file",
+        args: {},
+        agent: "diagnostician",
+        parent_id: "p1",
+      })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "tool-call", id: "p1", name: "delegate", args: {}, summary: "" },
+      {
+        type: "tool-call",
+        id: "c1",
+        name: "read_file",
+        args: {},
+        summary: "",
+        agent: "diagnostician",
+        parent_id: "p1",
+      },
+    ])
+    expect(result.current.parts[0]).not.toHaveProperty("agent")
+    expect(result.current.parts[0]).not.toHaveProperty("parent_id")
+  })
+
   it("folds a change-card event into a change-card part", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })

@@ -41,8 +41,6 @@ export interface WorkspaceLayoutState {
   currentProjectId: string
   /** Per project id, the chat session last on screen there. */
   activeSessions: Record<string, string>
-  /** Per project id, the open child (subagent) session, if any. Absent means the normal chat is on screen. */
-  subagentSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
   toggle: (panel: LayoutPanel) => void
@@ -52,12 +50,8 @@ export interface WorkspaceLayoutState {
   /** Fold or unfold an explorer category (Networks/Reports) for every project. */
   toggleCategory: (category: string) => void
   setExplorerSort: (sort: ExplorerSort) => void
-  /** null forgets the project's session. Also clears the project's open child pointer. */
+  /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
-  /** Open a child session, overwriting any pointer already there. */
-  openSubagent: (projectId: string, sessionId: string) => void
-  /** Return to the normal chat for the project. */
-  closeSubagent: (projectId: string) => void
   setSizes: (surface: string, layout: unknown) => void
 }
 
@@ -71,7 +65,6 @@ type LayoutData = Pick<
   | "explorerSort"
   | "currentProjectId"
   | "activeSessions"
-  | "subagentSessions"
   | "sizes"
 >
 
@@ -83,7 +76,6 @@ const DEFAULTS: LayoutData = {
   explorerSort: "newest",
   currentProjectId: "",
   activeSessions: {},
-  subagentSessions: {},
   sizes: {},
 }
 
@@ -106,12 +98,6 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
       if (typeof sessionId === "string" && sessionId) activeSessions[projectId] = sessionId
     }
   }
-  const subagentSessions: Record<string, string> = {}
-  if (isRecord(p.subagentSessions)) {
-    for (const [projectId, sessionId] of Object.entries(p.subagentSessions)) {
-      if (typeof sessionId === "string" && sessionId) subagentSessions[projectId] = sessionId
-    }
-  }
   return {
     sidebar: typeof p.sidebar === "boolean" ? p.sidebar : DEFAULTS.sidebar,
     chat: typeof p.chat === "boolean" ? p.chat : DEFAULTS.chat,
@@ -122,7 +108,6 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
       : DEFAULTS.explorerSort,
     currentProjectId: typeof p.currentProjectId === "string" ? p.currentProjectId : "",
     activeSessions,
-    subagentSessions,
     sizes: isRecord(p.sizes) ? p.sizes : {},
   }
 }
@@ -157,26 +142,10 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
 
       setActiveSession: (projectId, sessionId) =>
         set((s) => {
-          const hadSubagent = projectId in s.subagentSessions
-          const { [projectId]: _closed, ...subagentSessions } = s.subagentSessions
-          if (sessionId)
-            return {
-              activeSessions: { ...s.activeSessions, [projectId]: sessionId },
-              ...(hadSubagent ? { subagentSessions } : {}),
-            }
-          if (!(projectId in s.activeSessions)) return hadSubagent ? { subagentSessions } : s
+          if (sessionId) return { activeSessions: { ...s.activeSessions, [projectId]: sessionId } }
+          if (!(projectId in s.activeSessions)) return s
           const { [projectId]: _gone, ...activeSessions } = s.activeSessions
-          return { activeSessions, ...(hadSubagent ? { subagentSessions } : {}) }
-        }),
-
-      openSubagent: (projectId, sessionId) =>
-        set((s) => ({ subagentSessions: { ...s.subagentSessions, [projectId]: sessionId } })),
-
-      closeSubagent: (projectId) =>
-        set((s) => {
-          if (!(projectId in s.subagentSessions)) return s
-          const { [projectId]: _gone, ...subagentSessions } = s.subagentSessions
-          return { subagentSessions }
+          return { activeSessions }
         }),
 
       setSizes: (surface, layout) => set((s) => ({ sizes: { ...s.sizes, [surface]: layout } })),
@@ -193,7 +162,6 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         explorerSort,
         currentProjectId,
         activeSessions,
-        subagentSessions,
         sizes,
       }) => ({
         sidebar,
@@ -203,7 +171,6 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         explorerSort,
         currentProjectId,
         activeSessions,
-        subagentSessions,
         sizes,
       }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedLayout(persisted) }),

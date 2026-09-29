@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import type { ReactNode } from "react"
 import { Task, TaskItem } from "./task"
+import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
@@ -42,10 +43,10 @@ interface ToolCallView {
   args: unknown
   summary: string
   state: ToolState
-  /** Overrides the per-tool icon, e.g. the dispatch mark for a subagent call. */
-  icon?: LucideIcon
-  /** When set, the entry is a plain button to that target instead of a foldable one. */
-  onOpen?: () => void
+  /** The subagent that made the call, when it was not the primary agent. */
+  agent?: string
+  /** Calls a subagent made under this one, one level deep. */
+  children?: ToolCallView[]
 }
 
 interface ToolsUsedProps {
@@ -58,15 +59,24 @@ interface ToolsUsedProps {
 function ToolsUsed({ calls, streaming, className }: ToolsUsedProps) {
   if (calls.length === 0) return null
 
+  const total = calls.reduce((n, c) => n + 1 + (c.children?.length ?? 0), 0)
+
   return (
     <Task
-      title={`Tools used (${calls.length})`}
+      title={`Tools used (${total})`}
       status={streaming ? "running" : "done"}
       className={className}
     >
       {calls.map((call, i) => (
         <TaskItem key={i}>
           <ToolEntry call={call} />
+          {call.children && call.children.length > 0 && (
+            <div data-slot="ai-tool-children" className="mt-0.5 ml-4 flex flex-col gap-0.5">
+              {call.children.map((child, j) => (
+                <ToolEntry key={j} call={child} />
+              ))}
+            </div>
+          )}
         </TaskItem>
       ))}
     </Task>
@@ -75,20 +85,7 @@ function ToolsUsed({ calls, streaming, className }: ToolsUsedProps) {
 
 /** One bullet, icon plus label. Arguments and result are a click away. */
 function ToolEntry({ call }: { call: ToolCallView }) {
-  const Icon = call.icon ?? toolIcon(call.name)
-
-  if (call.onOpen) {
-    return (
-      <button
-        type="button"
-        onClick={call.onOpen}
-        className="flex w-full items-center gap-2 rounded-[0.375rem] px-1.5 py-0.5 text-left text-xs outline-none hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 truncate font-medium">{call.name}</span>
-      </button>
-    )
-  }
+  const Icon = toolIcon(call.name)
 
   const snippet = argsSnippet(call.args)
 
@@ -107,6 +104,11 @@ function ToolEntry({ call }: { call: ToolCallView }) {
           )}
         </span>
         <span className="min-w-0 break-all">
+          {call.agent && (
+            <Badge variant="secondary" className="mr-1.5 align-middle">
+              {call.agent}
+            </Badge>
+          )}
           <span className="font-medium">{call.name}</span>
           {snippet && <span className="text-muted-foreground"> {snippet}</span>}
         </span>

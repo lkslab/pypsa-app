@@ -139,7 +139,15 @@ export function useAgentTurn(
       if (!data) return
       partsRef.current = [
         ...partsRef.current,
-        { type: "tool-call", id: data.id, name: data.name, args: data.args, summary: "" },
+        {
+          type: "tool-call",
+          id: data.id,
+          name: data.name,
+          args: data.args,
+          summary: "",
+          ...(data.agent ? { agent: data.agent } : {}),
+          ...(data.parent_id ? { parent_id: data.parent_id } : {}),
+        },
       ]
       dirty = true
     })
