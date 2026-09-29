@@ -3,8 +3,8 @@
 Every run's control files are staged locally in the hub workdir's own
 `.pypsa-app/runs/<job_id>/` (`hctl`), then the whole workdir is mirrored to
 `<remote_root>/<workdir basename>-<digest>` on the cluster's login node
-(`mirror`), the digest a short hash of the hub path so two checkouts sharing a
-name never collide while a re-registered directory reuses its mirror, and
+(`mirror`), the digest a hash of the hub path so same-named checkouts never
+collide, and
 `hctl` is pushed on top of it into the mirror's own control directory
 (`rctl`), all over one `SshSession`. The shared wrapper (`build_wrapper_script`,
 with a heartbeat) runs detached on the login node. `status`/`tail`/`cancel`

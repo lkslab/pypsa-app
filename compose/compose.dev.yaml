@@ -6,18 +6,8 @@
 #   docker compose -p pypsa-dev -f compose/compose.yaml -f compose/compose.test.yaml \
 #     -f compose/compose.preview.yaml -f compose/compose.dev.yaml --env-file <preview.env> up -d
 #
-# Only this stack reaches a compute cluster: api and prefect-worker both read
-# BACKENDS_FILE from /etc/pypsa-app/cluster, an infra-owned directory on the VM
-# that is never in the repo, bind-mounted read-only at the same path. PR
-# previews keep the repo's empty backends.yaml, so they never see a cluster.
-# The worker rebuilds each backend from the file, so both containers need the
-# mount. The directory holds backends.yaml, id_ed25519 and known_hosts, and the
-# entry names them by these container paths (see compose/backends.yaml). The
-# key must be owned by uid 1000 with mode 0400, since the entrypoint's chown
-# reaches only /data. The file may name the cluster user literally or through
-# a ${VAR} set in preview.env. Place the file before the first deploy: Docker
-# creates a missing bind source as an empty root-owned directory, and an
-# explicit BACKENDS_FILE pointing at a missing file refuses to boot.
+# Only this stack mounts the infra-owned /etc/pypsa-app/cluster (docs/backends.md), so previews
+# never see a cluster. Place it before the first deploy, with the key owned by uid 1000 mode 0400.
 name: pypsa-app
 
 services:
