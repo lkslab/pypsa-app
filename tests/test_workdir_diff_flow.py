@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
@@ -117,7 +118,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409, res.text
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(

@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
-from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.errors import DomainError, ErrorCode, UnsupportedSourceError
 from pypsa_app.backend.services.networks.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
@@ -59,9 +59,13 @@ class WorkdirEntry(NamedTuple):
 
 
 class WorkflowNotReadyError(DomainError):
-    """A write needs the workflow checkout, which is not materialized yet."""
+    """A request needs the workflow checkout, which is not ready yet."""
 
     status_code = 409
+    code = ErrorCode.WORKFLOW_NOT_READY
+
+    def __init__(self) -> None:
+        super().__init__("project has no workflow yet; clone one first")
 
 
 def project_dir(project: Project) -> Path:
@@ -228,8 +232,7 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     folds config into the workflow and genuinely needs it.
     """
     if not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+        raise WorkflowNotReadyError
     sdir = create_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(index)
     path.mkdir(parents=True, exist_ok=True)
@@ -279,8 +282,7 @@ def write_baseline_config(project: Project, variant: str, text: str) -> str:
     """
     _validate_variant_name(variant)
     if not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+        raise WorkflowNotReadyError
     path = ensure_app_dir(project) / BASELINES_DIR / variant
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -693,8 +695,7 @@ def write_workdir_file(
     # Key first, so an escape is refused as one whether or not a clone exists.
     _resolve_visible(root, rel_path, must_exist=False)
     if not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+        raise WorkflowNotReadyError
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)

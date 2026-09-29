@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.errors import ErrorCode
 from agent.executor import ExecResult
 from agent.loop import turn_events, turn_sse
 from agent.schemas import (
@@ -591,15 +592,14 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_created() ->
         return_value=httpx.Response(
             409,
             json={
-                "detail": {
-                    "message": "The report changed since you read it.",
-                    "report": {
-                        "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                        "name": "R",
-                        "markdown": "server copy",
-                        "updated_at": "2024-01-01T00:00:00",
-                    },
-                }
+                "detail": "The report changed since you read it.",
+                "code": ErrorCode.REPORT_CONFLICT,
+                "current": {
+                    "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                    "name": "R",
+                    "markdown": "server copy",
+                    "updated_at": "2024-01-01T00:00:00",
+                },
             },
         )
     )

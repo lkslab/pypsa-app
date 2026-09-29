@@ -1,5 +1,5 @@
 """Project-directory readiness: the exec/project prepare-gates and the
-"workflow not ready" refusal every project-scoped tool shares.
+not-ready result every project-scoped tool shares.
 
 Split out of `agent.tools` so `agent.plot_tools` and `agent.figure_tools` can
 import these without importing `agent.tools` itself, which would cycle back
@@ -19,10 +19,6 @@ from pydantic_ai.tools import ToolDefinition
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
 from agent.schemas import ExecConfig, ProjectDirInfo
-
-# The 409 detail the backend raises (projects/workdir.py, workflow_configs.py)
-# when a route needs the workflow checkout and it is not there yet.
-WORKFLOW_NOT_READY_DETAIL = "workflow not ready"
 
 # The fixed name arm_monitor gives the workflow clone's own task monitor
 # (backchannel/workflow.py), so a not-ready site can pick it out of
@@ -154,9 +150,9 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
             f"workflow clone failed: {body['error']}. Call clone_workflow to retry."
         )
     elif status == "ready":
-        # The clone can land between a caller's own 409 (already in
-        # progress) and this follow-up read, so `ready` is reachable here
-        # too: tell the model to retry its call instead of re-cloning.
+        # The clone can land between a caller's own not-ready refusal and
+        # this follow-up read, so `ready` is reachable here too: tell the
+        # model to retry its call instead of re-cloning.
         message = "workflow clone just landed, retry the call"
     elif status == "cloning" and task_monitor is not None:
         halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.api.routes.projects as projects_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
@@ -947,7 +948,7 @@ def test_clone_workflow_second_post_once_ready_is_409(
     )
 
     assert res.status_code == 409, res.text
-    assert "already has a workflow" in res.json()["detail"]
+    assert res.json()["code"] == ErrorCode.WORKFLOW_READY
 
 
 @pytest.mark.prefect
@@ -985,7 +986,7 @@ def test_clone_workflow_post_while_cloning_is_a_conflict(
         release.set()
 
     assert second.status_code == 409, second.text
-    assert "already in progress" in second.json()["detail"]
+    assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def _init_git_repo(dest: Path) -> None:

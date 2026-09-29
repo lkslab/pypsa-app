@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
@@ -121,7 +122,7 @@ def test_unpinned_project_without_a_workspace_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_pinned_project_without_a_clone_on_disk_is_409(
@@ -139,7 +140,7 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(

@@ -11,10 +11,12 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import tools
+from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
+from tests.helpers.back_channel import refusal
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -862,9 +864,7 @@ async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
 @respx.mock
 async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "project already has a workflow"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_READY)
     )
 
     result = await tools.clone_workflow_impl(deps)
@@ -879,7 +879,7 @@ async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
 async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     deps: TurnDeps,
 ) -> None:
-    """A 409 saying a clone is already running defers to workflow_not_ready,
+    """A clone already running defers to workflow_not_ready,
     which halts on the armed clone monitor rather than surfacing a bare
     error the model might retry against."""
     deps.monitors = MonitorContext(
@@ -894,9 +894,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
         ]
     )
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "workflow clone already in progress"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
@@ -917,9 +915,7 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     model should be told to retry its call, not that nothing is ready and
     not left waiting on a monitor that will never fire again."""
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "workflow clone already in progress"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "ready"})
@@ -1036,7 +1032,7 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
         ]
     )
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
@@ -1059,7 +1055,7 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     deps: TurnDeps,
 ) -> None:
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
@@ -1083,7 +1079,7 @@ async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
 ) -> None:
     """`absent` with no monitor armed has nothing to wait on yet."""
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})

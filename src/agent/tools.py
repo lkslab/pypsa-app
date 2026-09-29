@@ -48,6 +48,7 @@ from agent.context import (
 )
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
+from agent.errors import ErrorCode
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.figure_tools import figure_toolset
 from agent.knowledge import Model
@@ -55,7 +56,6 @@ from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
 from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
-from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import project_dir_path as _project_dir_path
@@ -336,6 +336,21 @@ async def _run_exec(
 _back_channel_error = back_channel_error
 
 
+def _error_code(response: httpx.Response) -> ErrorCode | None:
+    """The refusal's `code`, None for a success or an uncoded refusal."""
+    if response.is_success:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    code = body.get("code") if isinstance(body, dict) else None
+    try:
+        return ErrorCode(str(code))
+    except ValueError:
+        return None
+
+
 async def clone_workflow_impl(
     deps: TurnDeps,
     model: Model | None = None,
@@ -370,13 +385,12 @@ async def clone_workflow_impl(
             )
         )
         return body
-    detail = _back_channel_error(response)
-    if response.status_code == HTTPStatus.CONFLICT:
-        if "already has a workflow" in detail:
-            return {"status": "ready"}
-        if "already in progress" in detail:
-            return await workflow_not_ready(deps)
-    return {"error": detail}
+    code = _error_code(response)
+    if code == ErrorCode.WORKFLOW_READY:
+        return {"status": "ready"}
+    if code == ErrorCode.WORKFLOW_NOT_READY:
+        return await workflow_not_ready(deps)
+    return {"error": _back_channel_error(response)}
 
 
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
@@ -390,13 +404,9 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
         return {"error": f"Could not list workflow configs: {e}"}
     if response.is_success:
         return json_dict(response)
-    detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKFLOW_NOT_READY_DETAIL
-    ):
+    if _error_code(response) == ErrorCode.WORKFLOW_NOT_READY:
         return await workflow_not_ready(deps)
-    return {"error": detail}
+    return {"error": _back_channel_error(response)}
 
 
 async def activate_agent_impl(deps: TurnDeps, agent: str) -> dict[str, Any]:
@@ -443,13 +453,9 @@ async def _dispatch_run(
         body = json_dict(response)
         halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
         return body
-    detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKFLOW_NOT_READY_DETAIL
-    ):
+    if _error_code(response) == ErrorCode.WORKFLOW_NOT_READY:
         return await workflow_not_ready(deps)
-    return {"error": detail}
+    return {"error": _back_channel_error(response)}
 
 
 async def snakemake_impl(
@@ -759,9 +765,9 @@ async def save_report(
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not save the report: {e}"}
-    if response.status_code == HTTPStatus.CONFLICT:
-        detail = response.json()["detail"]
-        return {"error": detail["message"], "current": detail["report"]}
+    if _error_code(response) == ErrorCode.REPORT_CONFLICT:
+        body = json_dict(response)
+        return {"error": body["detail"], "current": body["current"]}
     if response.is_success:
         return json_dict(response)
     return {"error": _back_channel_error(response)}

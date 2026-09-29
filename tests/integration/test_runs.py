@@ -163,7 +163,7 @@ def test_run_without_a_workflow_is_rejected(
         },
     )
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == ("project has no workflow; clone one first")
+    assert response.json()["code"] == "workflow_not_ready"
 
 
 def test_second_workflow_clone_is_a_conflict(
@@ -173,7 +173,7 @@ def test_second_workflow_clone_is_a_conflict(
 
     The endpoint's readiness check fires before it would compare the new
     workflow URL against the cloned one, so even an unrelated workflow gets
-    the same "already has a workflow" detail rather than a pin-conflict one.
+    the same `workflow_ready` code rather than a pin conflict.
     """
     ensure_workflow(api, project)
 
@@ -182,7 +182,7 @@ def test_second_workflow_clone_is_a_conflict(
         json={"workflow": "https://example.invalid/other-workflow.git"},
     )
     assert conflicting.status_code == 409, conflicting.text
-    assert conflicting.json()["detail"] == "project already has a workflow"
+    assert conflicting.json()["code"] == "workflow_ready"
 
 
 def _cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
