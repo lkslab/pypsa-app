@@ -172,8 +172,6 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
-        elif event.event == "output":
-            self.parts.append({"type": "output", "envelope": event.data})
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`

@@ -2,9 +2,7 @@
 
 report.md used to be a session-dir file; it is now the session's `Report`
 row (`AgentSession.report_id`), so the study agent's report artifact and a
-saved report are the same document. A subagent's own child session never
-gets one of its own -- it is scratch space for the dispatching turn, not a
-project deliverable.
+saved report are the same document.
 """
 
 from __future__ import annotations
@@ -12,10 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report
-from pypsa_app.backend.services.agent.errors import (
-    ReportNotInProjectError,
-    SubagentSessionError,
-)
+from pypsa_app.backend.services.agent.errors import ReportNotInProjectError
 from pypsa_app.backend.services.report import create_report
 
 if TYPE_CHECKING:
@@ -50,15 +45,11 @@ def ensure_session_report(
 ) -> Report:
     """The session's report row, creating it on first call.
 
-    Named ``name`` or, for the study path, the session's own name. Refuses on
-    a subagent's own child session: it never creates a report of its own.
+    Named ``name`` or, for the study path, the session's own name.
     """
     existing = session_report(db, session)
     if existing is not None:
         return existing
-    if session.subagent_name is not None:
-        msg = "This session belongs to a subagent and cannot create a report."
-        raise SubagentSessionError(msg)
     report = create_report(db, session.project, name or session.name, "")
     session.report_id = report.id
     db.commit()

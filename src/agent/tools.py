@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -65,7 +65,6 @@ from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.project_dir import workflow_not_ready
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext
-from agent.subagents import dispatch_toolset
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +83,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "policy": policy_toolset,
     "plot": plot_toolset,
     "figure": figure_toolset,
-    "dispatch": dispatch_toolset,
     "artifact": artifact_toolset,
     "baseline": baseline_toolset,
     "bundle": bundle_toolset,
@@ -102,8 +100,7 @@ if TOOLSETS.keys() != TOOLSET_NAMES:
 def _function_toolset_tool_names(toolset: AbstractToolset[TurnDeps]) -> set[str]:
     """Every tool name a `FunctionToolset`, possibly wrapped, actually holds.
 
-    Unwraps a `WrapperToolset` chain (e.g. `dispatch_toolset`'s own
-    `.filtered()` wrapper) down to the underlying `FunctionToolset`.
+    Unwraps a `WrapperToolset` chain down to the underlying `FunctionToolset`.
     """
     if isinstance(toolset, FunctionToolset):
         return set(toolset.tools)
@@ -245,9 +242,8 @@ def monitor_notice(deps: TurnDeps) -> str:
     tool has halted the turn, appends the halt notice that strips every tool
     from the model's next (and last) request this turn.
 
-    Takes `TurnDeps` directly (not a `RunContext`) so a subagent's own
-    instructions function (`subagent_tools._monitor_instructions`) can call it
-    straight off `ctx.deps.turn` without fabricating a `RunContext`.
+    Takes `TurnDeps` directly (not a `RunContext`), so a caller holding only
+    the deps needs no fabricated `RunContext`.
     """
     monitors = deps.monitors
     lines: list[str] = []
@@ -271,27 +267,6 @@ def monitor_notice(deps: TurnDeps) -> str:
 def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The consultant-side wiring for `monitor_notice`, see it for the wording."""
     return monitor_notice(ctx.deps)
-
-
-def _check_scope(
-    target: Path, root: Path, scope: tuple[str, ...], *, kind: Literal["read", "write"]
-) -> None:
-    """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
-
-    `target` is already resolved (by `_safe_path` or `_safe_write_path`);
-    this is the one place
-    that relativizes it against `root` for the scope check, instead of each
-    call site repeating the expression.
-    """
-    if not scope:
-        return
-    path = target.relative_to(root.resolve()).as_posix()
-    prefixes = tuple(p.rstrip("/") for p in scope)
-    if any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes):
-        return
-    granted = ", ".join(f"{prefix}/" for prefix in prefixes)
-    msg = f"Path {path!r} is outside this subagent's {kind} scope (granted: {granted})."
-    raise ModelRetry(msg)
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -604,17 +579,10 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
-async def read_file_impl(
-    deps: TurnDeps, path: str, *, scope: tuple[str, ...] = ()
-) -> str:
-    """Read a project-dir file, capped at the configured output size.
-
-    `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted.
-    """
+async def read_file_impl(deps: TurnDeps, path: str) -> str:
+    """Read a project-dir file, capped at the configured output size."""
     exec_config, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
-    _check_scope(target, root, scope, kind="read")
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
@@ -645,37 +613,20 @@ async def _write_through_executor(
         raise ModelRetry(e.detail) from e
 
 
-async def write_file_impl(
-    deps: TurnDeps, path: str, content: str, *, scope: tuple[str, ...] = ()
-) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it.
-
-    `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted.
-    """
+async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
+    """Write a project-dir file, creating parent directories inside it."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
-    _check_scope(target, root, scope, kind="write")
     await _write_through_executor(deps, root, target, content)
     return {"path": path, "bytes_written": len(content.encode())}
 
 
 async def edit_file_impl(
-    deps: TurnDeps,
-    path: str,
-    old_string: str,
-    new_string: str,
-    *,
-    scope: tuple[str, ...] = (),
+    deps: TurnDeps, path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file.
-
-    `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted.
-    """
+    """Replace the single occurrence of old_string in a project-dir file."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
-    _check_scope(target, root, scope, kind="write")
     try:
         with _open_verified(target) as handle:
             content = handle.read().decode()

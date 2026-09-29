@@ -15,9 +15,8 @@ from dataclasses import dataclass
 
 from agent.context import TREE
 from agent.schemas import TurnRequest
-from agent.subagents import DEPTH_CAP
 
-__all__ = ["DEPTH_CAP", "AgentOption", "TurnRequest", "agent_options", "is_known_agent"]
+__all__ = ["AgentOption", "TurnRequest", "agent_options", "is_known_agent"]
 
 
 @dataclass(frozen=True)

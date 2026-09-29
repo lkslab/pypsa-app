@@ -11,7 +11,6 @@ from agent.context import (
     ContextError,
     load_tree,
 )
-from agent.subagents import ShellGrant, WorkdirReadGrant
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -37,8 +36,6 @@ def test_valid_fixture_loads() -> None:
     helper = tree.agents["helper"]
     assert helper.mode == "subagent"
     assert helper.request_limit == 10
-    assert WorkdirReadGrant(prefixes=("scripts",)) in helper.grants
-    assert ShellGrant() in helper.grants
 
     assert len(tree.skills) == 1
     assert tree.skills[0].name == "demo"
@@ -86,12 +83,6 @@ def test_prompt_primary_with_empty_body_is_system_alone() -> None:
     assert tree.prompt(primary) == tree.system
 
 
-def test_prompt_subagent_is_body_alone() -> None:
-    tree = load_tree(FIXTURES / "valid")
-    subagent = tree.agents["helper"]
-    assert tree.prompt(subagent) == subagent.body
-
-
 def test_render_substitutes_and_raises_on_missing_value() -> None:
     tree = load_tree(FIXTURES / "valid")
     assert "x" in tree.render("halt", reason="x")
@@ -121,13 +112,9 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-bad-yaml", "main.md"),
     ("broken-unknown-key", "main.md"),
     ("broken-missing-key", "main.md"),
-    ("broken-primary-with-grants", "main.md"),
     ("broken-subagent-with-tools", "helper.md"),
     ("broken-agent-name-mismatch", "wrong.md"),
     ("broken-unknown-toolset", "main.md"),
-    ("broken-unknown-grant", "helper.md"),
-    ("broken-bad-grant-kwargs", "helper.md"),
-    ("broken-bad-grant-kwarg-types", "helper.md"),
     ("broken-no-default", "agents"),
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
@@ -157,17 +144,17 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 # --- packaged tree -----------------------------------------------------------
 
 
-def test_packaged_tree_consultant_is_default_with_six_tools() -> None:
+def test_packaged_tree_consultant_is_default_with_five_tools() -> None:
     consultant = TREE.agents["consultant"]
     assert consultant is TREE.default
     assert consultant.mode == "primary"
-    assert len(consultant.tools) == 6
+    assert len(consultant.tools) == 5
 
 
-def test_packaged_tree_study_has_ten_tools() -> None:
+def test_packaged_tree_study_has_nine_tools() -> None:
     study = TREE.agents["study"]
     assert study.mode == "primary"
-    assert len(study.tools) == 10
+    assert len(study.tools) == 9
 
 
 def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:

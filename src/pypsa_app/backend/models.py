@@ -392,9 +392,6 @@ class AgentSession(Base):
     # Null means the default agent, else the name of the primary agent governing
     # this session.
     active_agent: Mapped[str | None] = mapped_column(String(255), default=None)
-    # The dispatched subagent's registered name, model-facing, set only on a
-    # subagent's own child session.
-    subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
     # The session's own report, created lazily on first write. Deleting the
     # session leaves the report behind (a report is a project deliverable,
     # not scratch space that dies with its chat) since nothing cascades that
@@ -406,15 +403,6 @@ class AgentSession(Base):
         default=None,
     )
     report: Mapped["Report | None"] = relationship(foreign_keys=[report_id])
-    # The parent session's message whose dispatch call spawned this child
-    # session. No FK (would be circular between agent_sessions and
-    # agent_messages in the squashed migration, same as AgentMonitor.subject_id),
-    # so the delete cascade is service-owned.
-    parent_message_id: Mapped[uuid.UUID | None] = mapped_column(
-        index=True, default=None
-    )
-    # The dispatch call's tool-call id, echoed back to the parent turn on resume.
-    dispatch_call_id: Mapped[str | None] = mapped_column(String(255), default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -441,18 +429,6 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMonitor.created_at",
     )
-    # No FK backing `parent_message_id` (see above), so the join is spelled
-    # out and the relationship stays read-only.
-    parent_message: Mapped["AgentMessage | None"] = relationship(
-        primaryjoin="foreign(AgentSession.parent_message_id) == AgentMessage.id",
-        viewonly=True,
-    )
-
-    @property
-    def parent_session_id(self) -> uuid.UUID | None:
-        """The parent session's id, via the dispatching message, or null for
-        a non-subagent session."""
-        return self.parent_message.session_id if self.parent_message else None
 
 
 class AgentMessage(Base):
@@ -511,7 +487,6 @@ class MonitorKind(enum.StrEnum):
 
     RUN = "run"
     TASK = "task"
-    SUBAGENT = "subagent"
 
 
 class MonitorState(enum.StrEnum):
@@ -568,7 +543,7 @@ class AgentMonitor(Base):
     # The resume turn's event message this monitor's outcome was carried
     # into, set in the same commit that writes that row. No FK (would be
     # circular between agent_monitors and agent_messages in the squashed
-    # migration, same as AgentSession.parent_message_id), so the delete
+    # migration, same as AgentMonitor.subject_id), so the delete
     # cascade is service-owned.
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None

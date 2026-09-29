@@ -12,8 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-from opentelemetry.trace import Span, StatusCode
-from pydantic import ValidationError
+from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent, AgentRun
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -39,18 +38,8 @@ from agent.llm import build_model
 from agent.schemas import (
     HistoryEntry,
     RecordedEntry,
-    SubagentBlock,
     TextEntry,
     TurnRequest,
-)
-from agent.subagent_tools import build_agent
-from agent.subagents import (
-    DEPTH_CAP,
-    SubagentConfig,
-    SubagentDeps,
-    SubagentEnvelope,
-    get_config,
-    render_prompt,
 )
 from agent.tools import TOOL_CALL_BUDGET, agent
 
@@ -132,11 +121,7 @@ def _resolve_active_agent(request: TurnRequest) -> str | None:
 def _turn_deps(
     request: TurnRequest, http: httpx.AsyncClient, executor: Executor | None
 ) -> TurnDeps:
-    """The `TurnDeps` the consultant and subagent branches both build.
-
-    Shared so a new `TurnDeps` field only needs adding here, instead of in
-    both `turn_events` and `_run_subagent`.
-    """
+    """The `TurnDeps` a turn runs with."""
     return TurnDeps(
         app_base_url=request.app.base_url.rstrip("/"),
         turn_token=request.app.turn_token,
@@ -152,7 +137,7 @@ def _turn_deps(
 
 
 def _usage_event(usage: RunUsage) -> TurnEvent:
-    """The `usage` event both branches yield once their run ends."""
+    """The `usage` event yielded once a run ends."""
     return (
         "usage",
         {
@@ -221,131 +206,6 @@ async def _stream_nodes(run: AgentRun[Any, Any]) -> AsyncIterator[TurnEvent]:
                             yield (ref[0], result.content)
 
 
-async def _run_subagent(
-    request: TurnRequest,
-    block: SubagentBlock,
-    config: SubagentConfig[Any],
-    state: Any,
-    span: Span,
-    *,
-    executor: Executor | None,
-) -> AsyncIterator[TurnEvent]:
-    """Run a validated subagent call, ending with the envelope and `done`.
-
-    Emits history and usage before any error, mirroring the consultant
-    branch of `turn_events`. The one extra step is the envelope itself,
-    always emitted right after `usage` and before any paired `error` event.
-    """
-    async with httpx.AsyncClient(timeout=30.0) as http:
-        turn = _turn_deps(request, http, executor)
-        try:
-            model = build_model(request.model)
-            turn.model = model
-            history = _to_history(request.history)
-            deps = SubagentDeps(
-                turn=turn, name=block.name, call_id=block.call_id, state=state
-            )
-            budget_exceeded = False
-            async with build_agent(config).iter(
-                request.prompt if request.prompt else render_prompt(state),
-                deps=deps,
-                model=model,
-                message_history=history,
-                usage_limits=UsageLimits(request_limit=config.request_limit),
-            ) as run:
-                try:
-                    async for event in _stream_nodes(run):
-                        yield event
-                except UsageLimitExceeded:
-                    budget_exceeded = True
-                    logger.warning(
-                        "Subagent hit its request budget",
-                        extra={"subagent": config.name, "limit": config.request_limit},
-                    )
-            usage = run.usage
-            yield ("history", {"messages": json.loads(run.new_messages_json())})
-            yield _usage_event(usage)
-            counts = {
-                "requests": usage.requests,
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
-            }
-            result = run.result
-            if budget_exceeded:
-                message = f"request budget of {config.request_limit} exhausted"
-                envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump(mode="json"))
-                yield ("error", {"kind": "budget", "message": message})
-            elif result is None:
-                message = "the subagent run ended without an output"
-                envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump(mode="json"))
-                yield ("error", {"kind": "subagent", "message": message})
-            else:
-                output = result.output
-                envelope = SubagentEnvelope(
-                    output=output if isinstance(output, str) else output.model_dump(),
-                    **counts,
-                )
-                yield ("output", envelope.model_dump(mode="json"))
-        except Exception as e:
-            logger.exception("Subagent run failed", extra={"subagent": config.name})
-            span.record_exception(e)
-            span.set_status(StatusCode.ERROR)
-            message = str(e)[:500]
-            yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
-            yield ("error", {"kind": "subagent", "message": message})
-        yield ("done", {})
-
-
-def _validation_message(e: ValidationError) -> str:
-    """A compact, complete field-by-field refusal for a subagent input.
-
-    `str(e)` carries pydantic's own `input_value=...` dump, `[type=missing,
-    ...]` markers and an `errors.pydantic.dev` URL per error, none of it
-    meant for a model to read; this renders just the field path and message.
-    """
-    return "; ".join(
-        f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-        for err in e.errors()
-    )
-
-
-async def _subagent_turn_events(
-    request: TurnRequest,
-    block: SubagentBlock,
-    span: Span,
-    *,
-    executor: Executor | None,
-) -> AsyncIterator[TurnEvent]:
-    """The subagent branch of `turn_events`.
-
-    Refuses before any run for an unknown name, an over-cap depth, or input
-    that fails validation, emitting just the envelope, `error`, and `done`
-    with no `TurnDeps` or HTTP client. Anything past that hands off to
-    `_run_subagent`.
-    """
-    config = get_config(block.name)
-    if config is None:
-        message = f"unknown subagent '{block.name}'"
-    elif block.depth > DEPTH_CAP:
-        message = f"subagent depth cap of {DEPTH_CAP} exceeded"
-    else:
-        try:
-            state = config.input_model.model_validate(block.input)
-        except ValidationError as e:
-            message = _validation_message(e)
-        else:
-            async for event in _run_subagent(
-                request, block, config, state, span, executor=executor
-            ):
-                yield event
-            return
-    yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
-    yield ("error", {"kind": "subagent", "message": message})
-    yield ("done", {})
-
-
 async def turn_events(
     request: TurnRequest, *, executor: Executor | None = None
 ) -> AsyncIterator[TurnEvent]:
@@ -355,23 +215,9 @@ async def turn_events(
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
     an unhandled exception on the stream. `executor` is the seam the HTTP service
     injects a runtime-built executor through; local mode leaves it unset, which
-    defaults to the in-process `LocalExecutor`. A `request.subagent` block
-    replays that dispatch as a turn of its own instead of the consultant's.
+    defaults to the in-process `LocalExecutor`.
     """
     telemetry.configure()
-    if request.subagent is not None:
-        block = request.subagent
-        with telemetry.turn_span(
-            request.session_id,
-            request.message_id,
-            subagent_name=block.name,
-            call_id=block.call_id,
-        ) as span:
-            async for event in _subagent_turn_events(
-                request, block, span, executor=executor
-            ):
-                yield event
-        return
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
             deps = _turn_deps(request, http, executor)
