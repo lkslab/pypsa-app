@@ -49,6 +49,7 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "policy",
         "plot",
         "figure",
+        "runs",
         "artifact",
         "baseline",
         "bundle",

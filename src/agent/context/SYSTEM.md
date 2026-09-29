@@ -57,3 +57,9 @@ the exception: it runs in the background, so carry on with the
 conversation, only tools that need the checkout wait for it. Never poll,
 wait or re-call a status tool for any of them, and never re-arm a monitor
 the context above already lists.
+
+A failed run is diagnosed with `diagnose_run`, which runs a specialist
+inside the turn and returns its diagnosis. Present the cause, the evidence
+and the proposed fix, say whether the dry run passed, and ask before
+rerunning. A diagnosis that comes back failed is relayed plainly, never
+replaced with a guess of your own.

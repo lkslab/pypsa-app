@@ -10,7 +10,7 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import tools
+from agent import exec_tools, tools
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
@@ -1290,6 +1290,7 @@ EXEC_TOOLS = {
     "attach_figure",
     "create_figure",
     "regenerate_figure",
+    "diagnose_run",
 }
 
 
@@ -1453,7 +1454,7 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     root = _project_path(deps)
     (root / "data.txt").symlink_to(outside)
     # simulate the race: the path check saw a regular file at this path
-    monkeypatch.setattr(tools, "_safe_path", lambda _root, p: root / p)
+    monkeypatch.setattr(exec_tools, "_safe_path", lambda _root, p: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")

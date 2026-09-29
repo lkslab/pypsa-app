@@ -395,7 +395,7 @@ async def test_halt_appends_the_halt_sentence_with_the_reason(
 async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     """A backticked tool name drifting from tools.py breaks this test."""
     mentioned = _backticked_tool_mentions(TREE.system)
-    for spec in TREE.agents.values():
+    for spec in TREE.primaries():
         mentioned |= _backticked_tool_mentions(spec.body)
     for fragment in TREE.fragments.values():
         mentioned |= _backticked_tool_mentions(fragment)

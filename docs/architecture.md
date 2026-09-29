@@ -311,7 +311,9 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
+- `diagnostician.py`: The diagnostician, the first subagent: why a run failed, and a checked fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
+- `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
@@ -324,6 +326,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
+- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.

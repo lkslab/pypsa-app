@@ -165,17 +165,17 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 # --- packaged tree -----------------------------------------------------------
 
 
-def test_packaged_tree_consultant_is_default_with_five_tools() -> None:
+def test_packaged_tree_consultant_is_default_with_six_tools() -> None:
     consultant = TREE.agents["consultant"]
     assert consultant is TREE.default
     assert consultant.mode == "primary"
-    assert len(consultant.tools) == 5
+    assert len(consultant.tools) == 6
 
 
-def test_packaged_tree_study_has_nine_tools() -> None:
+def test_packaged_tree_study_has_ten_tools() -> None:
     study = TREE.agents["study"]
     assert study.mode == "primary"
-    assert len(study.tools) == 9
+    assert len(study.tools) == 10
 
 
 def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
@@ -183,9 +183,9 @@ def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
     assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 
-def test_packaged_tree_has_no_skill_and_no_subagent() -> None:
+def test_packaged_tree_has_no_skill_and_only_the_diagnostician() -> None:
     assert TREE.skills == ()
-    assert TREE.subagents() == []
+    assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 
 
 def test_packaged_tree_agents_are_all_primary_specs() -> None:
