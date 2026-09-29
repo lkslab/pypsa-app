@@ -2123,8 +2123,8 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
 ) -> None:
     """A registered project has no clone to key on, and needs no pinned workflow.
 
-    Only the local backend can run one, and it does so through the local flow:
-    the row records the directory as its workflow and never gets a job id."""
+    On the local backend it runs through the local flow: the row records the
+    directory as its workflow and never gets a job id."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = local_git_origin()
@@ -2142,22 +2142,25 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     assert run.workflow == repo
 
 
-def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
-    agent_client: TestClient, db: Session, tmp_path: Path
+def test_agent_run_on_a_registered_project_runs_on_a_remote_backend(
+    agent_client: TestClient, db: Session, tmp_path: Path, monkeypatch
 ) -> None:
-    """A path on this machine means nothing to a remote executor."""
+    """The checkout is pushed to the cluster and results pulled back into it."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = tmp_path / "study"
     mark_checkout(repo)
     project.path = str(repo)
     db.commit()
-    _add_backend(agent_client.app, db, "remote")
+    backend = _add_backend(agent_client.app, db, "remote")
+    _mock_client(monkeypatch)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
-    assert r.status_code == 422
-    assert r.json()["detail"] == "registered projects can only run on the local backend"
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.workflow == str(repo)
+    assert run.backend_id == backend.id
 
 
 def test_second_run_queues_instead_of_409(
