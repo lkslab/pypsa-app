@@ -47,9 +47,9 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `type` | yes | `slurm-ssh`. |
 | `host` | yes | The ssh target's hostname. A pinned login node, not a round-robin alias: `status`/`cancel`/`collect` re-derive everything from that same host's own control files and clock on every call, so a different node on a later connection would see a different (or missing) state. |
 | `user` | yes | The ssh user. |
-| `key_path` | yes | Private key file used to authenticate. |
-| `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it. |
-| `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir basename. Must be writable by `user`. |
+| `key_path` | yes | Private key file used to authenticate. A leading `~` expands on the app host, alongside `${VAR}`. |
+| `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). A leading `~` expands on the app host, alongside `${VAR}`. |
+| `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a re-registered directory reuses its mirror. Must be writable by `user`. Never tilde-expanded on the app host, so a `~` here reaches the login node's shell. |
 | `pixi_path` | no (default `pixi`) | The `pixi` binary on the login node: a bare name resolved via the `PATH` of the non-interactive ssh command shell the run starts in, or a full path. A run's whole command is a single `ssh user@host '...'` invocation, so no login shell profile (`~/.profile`, `~/.bash_profile`) is ever sourced and a `PATH` addition living only there never applies; a full path is the safer choice. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. This backend never injects `--executor slurm` or `--jobs N` itself, so both belong here (see the compose example below). |
 | `partition` | no | Optional Slurm partition, passed through as `--default-resources slurm_partition=...` when set. |
@@ -62,7 +62,8 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 `account`, and every element of `snakemake_args` and `pull_exclude` may reference
 `${NAME}` environment variables (e.g. `user: ${HPC_USER}`), expanded from the app
 process's own environment once the file is parsed. A reference to a variable that is not
-set fails the file load, and so fails boot the same way a malformed entry does.
+set fails the file load, and so fails boot the same way a malformed entry does. `key_path`
+and `known_hosts` then also expand a leading `~` against the app host's home directory.
 
 ### `known_hosts`
 
@@ -115,7 +116,8 @@ place is visible after the fact instead of silently discarded.
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
 `find -printf` and similar, not available on BSD/macOS), `setsid`, `rsync`, a `pixi`
-installation reachable at `pixi_path`, and a `remote_root` writable by `user`.
+installation reachable at `pixi_path`, and a `remote_root` writable by `user`. No root
+access on the cluster is needed.
 
 ## Health probing and boot behavior
 
@@ -130,25 +132,82 @@ itself, not this check.
 
 ## Local mode
 
-Local mode has no `slurm-ssh` use case of its own (runs execute in-process there), but the
-same file format applies if `data_dir/backends.yaml` declares a `slurm-ssh` entry: it is
-parsed and synced exactly like server mode, appended after the reserved `local` sentinel.
+Local mode reads `data_dir/backends.yaml`, parsed and synced exactly like server mode and
+appended after the reserved `local` sentinel. An entry there uses the user's own key, and
+tilde paths keep it portable across machines:
+
+```yaml
+# data_dir/backends.yaml
+backends:
+- name: hpc
+  type: slurm-ssh
+  host: hpc
+  user: jdoe
+  key_path: ~/.ssh/id_ed25519
+  known_hosts: ~/.ssh/known_hosts_hpc
+  remote_root: /scratch/jdoe/pypsa-app
+  pixi_path: /home/jdoe/.pixi/bin/pixi
+  snakemake_args: ["--executor", "slurm", "--jobs", "4"]
+  pull_exclude: ["cutouts/", "data/", ".snakemake/"]
+```
+
+A passphrase-protected key works as long as the running ssh agent holds it: the connection
+runs under `BatchMode=yes`, so ssh never prompts, but it still offers the agent's keys.
+
+The system `ssh` reads `~/.ssh/config`, and OpenSSH applies the app's command-line options
+to the destination only, never to a jump host. So a cluster reachable only through a jump
+host gets a `Host` alias with `ProxyJump` there, and the entry names that alias as `host`:
+
+```
+# ~/.ssh/config
+Host hpc
+  HostName login.hpc.example.org
+  ProxyJump gateway.example.org
+```
+
+The pinned `known_hosts` then carries the login node's key under the alias's resolved
+`HostName`, while the jump host's own key lives in the default `~/.ssh/known_hosts`.
+
+A registered directory (`pypsa-app ~/my-study`) may run on the entry. Its working tree is
+pushed as-is, and after the run the app writes back what the cluster produced: the pull is
+newer-local-wins (`--update`), so a file changed locally since the push is left alone and
+listed as skipped, and it never deletes a local file. `.pypsa-app/` crosses in neither
+direction. `pull_exclude` keeps bulk inputs such as cutouts, downloaded data and
+`.snakemake/` on the cluster, which is the recommended setup for pypsa-eur.
 
 ## Compose example
 
-Mount the private key and `known_hosts` file as Docker secrets rather than bind-mounting
-them from the repository, and reference `${HPC_USER}` from the environment instead of
-hardcoding it:
+A real cluster reaches a compose stack as one read-only directory mounted at the same path
+in `api` and `prefect-worker`, holding the backends file, the private key and the
+`known_hosts`, none of them in the repository. The persistent dev.pypsa.org stack does this
+in `compose/compose.dev.yaml`:
 
 ```yaml
-# compose/backends.yaml
+services:
+  api:
+    environment:
+      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    volumes:
+    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
+
+  prefect-worker:
+    environment:
+      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    volumes:
+    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
+```
+
+The entry names the other two files by their container paths, which are the host paths too:
+
+```yaml
+# /etc/pypsa-app/cluster/backends.yaml
 backends:
 - name: hpc
   type: slurm-ssh
   host: login.hpc.example.org
   user: ${HPC_USER}
-  key_path: /run/secrets/hpc_ssh_key
-  known_hosts: /run/secrets/hpc_known_hosts
+  key_path: /etc/pypsa-app/cluster/id_ed25519
+  known_hosts: /etc/pypsa-app/cluster/known_hosts
   remote_root: /scratch/pypsa-app
   pixi_path: /usr/local/bin/pixi
   snakemake_args: ["--executor", "slurm", "--jobs", "4"]
@@ -157,39 +216,15 @@ backends:
   pull_exclude: ["resources/**"]
 ```
 
-The key file under `/run/secrets` must be readable by the container's `appuser` (uid
-1000): a compose `file:` secret is a bind mount that keeps the host file's own owner and
-mode, and the entrypoint's ownership fix only reaches `/data`, never `/run/secrets`. Own
-the host file by uid 1000 (or a group `appuser` belongs to) with mode `0600` before
-mounting it; a key that `appuser` cannot read, or one world- or group-readable that ssh
-refuses outright, both surface only as a `degraded` boot warning followed by a run that
-fails at its first ssh call.
+The key must be readable by the container's `appuser`: a bind mount keeps the host file's
+own owner and mode, and the entrypoint's ownership fix only reaches `/data`. Own the key by
+uid 1000 with mode `0400`; a key `appuser` cannot read, or one group- or world-readable
+that ssh refuses outright, surfaces only as a run that fails at its first ssh call. Place
+the directory before the first deploy with the mount: Docker creates a missing bind source
+as an empty root-owned directory, and a `BACKENDS_FILE` naming a missing file refuses to
+boot.
 
 The run flow itself executes in `prefect-worker`, not `api`: it rebuilds the backend from
 `BACKENDS_FILE` independently at run start, so both containers need the same environment
-and secrets, or every Slurm run fails on the unset `HPC_USER` or a missing key file even
-though `api` boots and lists the backend fine.
-
-```yaml
-# compose/compose.yaml, api and prefect-worker services
-services:
-  api:
-    environment:
-      HPC_USER: hpc-runner
-    secrets:
-    - hpc_ssh_key
-    - hpc_known_hosts
-
-  prefect-worker:
-    environment:
-      HPC_USER: hpc-runner
-    secrets:
-    - hpc_ssh_key
-    - hpc_known_hosts
-
-secrets:
-  hpc_ssh_key:
-    file: ./secrets/hpc_ssh_key
-  hpc_known_hosts:
-    file: ./secrets/hpc_known_hosts
-```
+and mount, or every Slurm run fails on an unset `HPC_USER` or a missing key file even
+though `api` boots and lists the backend fine. `user` may equally be written literally.
