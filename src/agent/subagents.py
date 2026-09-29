@@ -6,16 +6,23 @@ the input and output models and the toolsets it may call, is built here by
 sides disagree, or when a subagent holds a delegating tool (depth stays one).
 """
 
+import asyncio
+import logging
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel
-from pydantic_ai import Agent
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
+from agent.events import stream_nodes
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -89,6 +96,95 @@ def register(spec: SubagentSpec[Any, Any]) -> None:
         msg = f"subagent {spec.name!r} is already registered"
         raise ValueError(msg)
     REGISTRY[spec.name] = spec
+
+
+def render_prompt(input: BaseModel) -> str:  # noqa: A002 the brief names the parameter
+    """The subagent's prompt: one `field: value` line per field the caller set."""
+    return "\n".join(
+        f"{field}: {value}"
+        for field, value in input.model_dump(exclude_unset=True).items()
+    )
+
+
+def _usage_data(usage: RunUsage) -> dict[str, int]:
+    return {
+        "requests": usage.requests,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cache_read_tokens": usage.cache_read_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
+    }
+
+
+async def delegate[InputT: BaseModel, OutputT: BaseModel](
+    spec: SubagentSpec[InputT, OutputT],
+    input: InputT,  # noqa: A002 the brief names the parameter
+    ctx: RunContext[TurnDeps],
+) -> OutputT | DelegationFailure:
+    """Run `spec`'s agent in-process on `input` and return its typed output.
+
+    The child's tool events ride the turn's event queue tagged with the
+    delegation, bracketed by a `delegation-start` and a `delegation-end`. Every
+    child failure comes back as a `DelegationFailure` for the calling tool to
+    return; only cancellation propagates. The child's transcript never reaches
+    the parent's history.
+    """
+    deps = ctx.deps
+    delegation_id = uuid4().hex
+    tag = {"agent": spec.name, "parent_id": ctx.tool_call_id}
+    await deps.events.put(
+        (
+            "delegation-start",
+            {"id": delegation_id, **tag, "input": input.model_dump(mode="json")},
+        )
+    )
+    usage = RunUsage()
+    output: OutputT | None = None
+    failure: DelegationFailure | None = None
+    try:
+        async with deps.slots:
+            async with spec.agent.iter(
+                render_prompt(input),
+                deps=SubagentDeps(turn=deps, input=input),
+                model=ctx.model,
+                usage=usage,
+                usage_limits=UsageLimits(request_limit=spec.request_limit),
+            ) as run:
+                async for event in stream_nodes(run, budget=deps.budget, tag=tag):
+                    await deps.events.put(event)
+            if run.result is None:
+                failure = DelegationFailure(
+                    reason="the subagent ended without an output"
+                )
+            else:
+                output = run.result.output
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # fault isolation: a child failure is the tool's result
+        logger.warning("Subagent failed", extra={"subagent": spec.name}, exc_info=True)
+        failure = DelegationFailure(reason=str(e)[:500])
+    finally:
+        # Tool calls stay parent-only: the parent's tool-call budget is its own.
+        ctx.usage.incr(replace(usage, tool_calls=0))
+    await deps.events.put(
+        (
+            "delegation-end",
+            {
+                "id": delegation_id,
+                **tag,
+                "status": "failed" if failure is not None else "succeeded",
+                "output": output.model_dump(mode="json")
+                if output is not None
+                else None,
+                "error": failure.reason if failure is not None else None,
+                "usage": _usage_data(usage),
+            },
+        )
+    )
+    if failure is not None:
+        return failure
+    assert output is not None  # noqa: S101 failure is set whenever output is not
+    return output
 
 
 def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
