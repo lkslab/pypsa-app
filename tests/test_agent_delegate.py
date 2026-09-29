@@ -15,8 +15,8 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.context import load_tree
-from agent.loop import turn_events
 from agent.deps import TurnDeps
+from agent.loop import turn_events
 from agent.schemas import AppConfig, ModelConfig, TurnRequest
 from agent.subagents import (
     DelegationFailure,
@@ -47,6 +47,7 @@ class _Probe:
     peak = 0
     entered = 0
     cancelled = False
+    fan = 6
 
     def __init__(self) -> None:
         self.gate = asyncio.Event()
@@ -125,7 +126,7 @@ async def _script(
     elif returns == 0:
         args = {
             "call_helper": '{"task": "dig"}',
-            "call_helpers": '{"n": 6}',
+            "call_helpers": json.dumps({"n": PROBE.fan}),
             "call_helper_forever": "{}",
         }[PROBE.parent]
         yield {0: DeltaToolCall(name=PROBE.parent, json_args=args)}
@@ -135,7 +136,7 @@ async def _script(
 
 @pytest.fixture(autouse=True)
 def _reset() -> None:
-    global PROBE  # noqa: PLW0603 tests share one probe the tools above read
+    global PROBE
     PROBE = _Probe()
 
 
@@ -335,3 +336,30 @@ def test_render_prompt_lists_only_the_fields_the_caller_set() -> None:
 
     assert render_prompt(Wide(a="x")) == "a: x"
     assert render_prompt(Wide(a="x", b=4)) == "a: x\nb: 4"
+
+
+@respx.mock
+async def test_children_past_the_default_request_limit_do_not_trip_the_parent() -> None:
+    # 60 child requests: past pydantic-ai's default 50, under the tree's 80
+    PROBE.fan = 30
+
+    events = await _run(parent="call_helpers")
+
+    ends = _named(events, "delegation-end")
+    assert len(ends) == 30
+    assert {e["status"] for e in ends} == {"succeeded"}
+    assert sum(e["usage"]["requests"] for e in ends) > 50
+    assert len(_named(events, "done")) == 1
+    assert not _named(events, "error")
+
+
+@respx.mock
+async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
+    PROBE.fan = 30  # 30 child tool calls, past TOOL_CALL_BUDGET (25)
+
+    events = await _run(parent="call_helpers")
+
+    assert PROBE.entered == 30
+    assert {e["status"] for e in _named(events, "delegation-end")} == {"succeeded"}
+    assert len(_named(events, "done")) == 1
+    assert not _named(events, "error")

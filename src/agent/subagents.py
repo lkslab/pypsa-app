@@ -6,7 +6,6 @@ the input and output models and the toolsets it may call, is built here by
 sides disagree, or when a subagent holds a delegating tool (depth stays one).
 """
 
-import asyncio
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -129,6 +128,9 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     return; only cancellation propagates. The child's transcript never reaches
     the parent's history.
     """
+    if ctx.tool_call_id is None:
+        msg = "delegate must run inside a tool call"
+        raise RuntimeError(msg)
     deps = ctx.deps
     delegation_id = uuid4().hex
     tag = {"agent": spec.name, "parent_id": ctx.tool_call_id}
@@ -158,9 +160,9 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
                 )
             else:
                 output = run.result.output
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:  # fault isolation: a child failure is the tool's result
+    except (
+        Exception
+    ) as e:  # fault isolation; cancellation is a BaseException and propagates
         logger.warning("Subagent failed", extra={"subagent": spec.name}, exc_info=True)
         failure = DelegationFailure(reason=str(e)[:500])
     finally:

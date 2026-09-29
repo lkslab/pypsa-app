@@ -156,7 +156,11 @@ async def turn_events(
                     deps=deps,
                     model=model,
                     message_history=history,
-                    usage_limits=UsageLimits(tool_calls_limit=TOOL_CALL_BUDGET),
+                    usage_limits=UsageLimits(
+                        tool_calls_limit=TOOL_CALL_BUDGET,
+                        # the tree budget is the only request cap across delegations
+                        request_limit=None,
+                    ),
                 ) as run:
                     pump = asyncio.create_task(_pump(run, deps))
                     try:
