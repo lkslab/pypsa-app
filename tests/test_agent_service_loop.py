@@ -1132,3 +1132,29 @@ async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
     assert history["messages"]
     assert names.index("history") < names.index("error")
     assert names.index("usage") < names.index("error")
+
+
+@respx.mock
+async def test_tree_request_budget_exhausted_yields_budget_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model that keeps requesting past the tree budget ends the turn with a
+    `budget` error naming the request budget, after usage."""
+    monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 3)
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request())]
+
+    names = [n for n, _ in events]
+    assert names.index("usage") < names.index("error")
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "budget"
+    assert "Request budget of 3" in error["message"]
+    assert names.count("done") == 1
+    assert names[-1] == "done"

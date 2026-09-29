@@ -6,6 +6,7 @@ for the HTTP service. An ASGI-transport hop would buffer the whole body, so the
 in-process path must never go through the HTTP app.
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -13,26 +14,22 @@ from typing import Any
 
 import httpx
 from opentelemetry.trace import StatusCode
-from pydantic_ai import Agent, AgentRun
+from pydantic_ai import AgentRun
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
-    FunctionToolCallEvent,
-    FunctionToolResultEvent,
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
-    PartDeltaEvent,
-    PartStartEvent,
     TextPart,
-    TextPartDelta,
     UserPromptPart,
 )
-from pydantic_ai.usage import RunUsage, UsageLimits
+from pydantic_ai.usage import UsageLimits
 
 from agent import telemetry
 from agent.context import TREE, ContextError
 from agent.deps import TurnDeps
+from agent.events import TreeBudgetExceeded, TurnEvent, stream_nodes, usage_event
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import (
@@ -44,19 +41,6 @@ from agent.schemas import (
 from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
-
-# Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it). The whole tool result dict rides as the event's data either way,
-# so the model still sees every field regardless of whether the chip fires.
-_REF_EVENTS: dict[str, tuple[str, str]] = {
-    "attach_figure": ("figure", "figure_id"),
-    "render_plot": ("plot", "kind"),
-    "create_figure": ("custom-figure", "figure_id"),
-    "regenerate_figure": ("custom-figure", "figure_id"),
-}
-
-
-type TurnEvent = tuple[str, dict[str, Any]]
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -84,11 +68,6 @@ def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
         elif isinstance(entry, RecordedEntry):
             history.extend(ModelMessagesTypeAdapter.validate_python(entry.messages))
     return history
-
-
-def _summarize(content: object) -> str:
-    text = json.dumps(content, default=str) if not isinstance(content, str) else content
-    return text[:200]
 
 
 def _resolve_active_agent(request: TurnRequest) -> str | None:
@@ -136,74 +115,20 @@ def _turn_deps(
     )
 
 
-def _usage_event(usage: RunUsage) -> TurnEvent:
-    """The `usage` event yielded once a run ends."""
-    return (
-        "usage",
-        {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "cache_read_tokens": usage.cache_read_tokens,
-            "cache_write_tokens": usage.cache_write_tokens,
-        },
-    )
+_END: Any = object()
 
 
-async def _stream_nodes(run: AgentRun[Any, Any]) -> AsyncIterator[TurnEvent]:
-    """Iterate one bound agent run's nodes, yielding its text and tool events.
+class _StreamClosed(Exception):  # noqa: N818 internal control flow, not an error
+    """The consumer closed the turn stream."""
 
-    Split out of `turn_events` so a `UsageLimitExceeded` raised mid-iteration
-    can be caught around just this call, leaving `run` itself still bound
-    (its `async with` block never unwound) for the history and usage read
-    that follows either way.
-    """
-    async for node in run:
-        if Agent.is_model_request_node(node):
-            async with node.stream(run.ctx) as stream:
-                async for event in stream:
-                    if (
-                        isinstance(event, PartStartEvent)
-                        and isinstance(event.part, TextPart)
-                        and event.part.content
-                    ):
-                        yield ("text-delta", {"delta": event.part.content})
-                    elif isinstance(event, PartDeltaEvent) and isinstance(
-                        event.delta, TextPartDelta
-                    ):
-                        yield ("text-delta", {"delta": event.delta.content_delta})
-        elif Agent.is_call_tools_node(node):
-            async with node.stream(run.ctx) as stream:
-                async for event in stream:
-                    if isinstance(event, FunctionToolCallEvent):
-                        yield (
-                            "tool-call",
-                            {
-                                "id": event.part.tool_call_id,
-                                "name": event.part.tool_name,
-                                "args": event.part.args_as_dict(),
-                            },
-                        )
-                    elif isinstance(event, FunctionToolResultEvent):
-                        result = event.part
-                        yield (
-                            "tool-result",
-                            {
-                                "id": result.tool_call_id,
-                                "name": result.tool_name,
-                                "summary": _summarize(result.content),
-                            },
-                        )
-                        ref = (
-                            _REF_EVENTS.get(result.tool_name)
-                            if result.tool_name is not None
-                            else None
-                        )
-                        if (
-                            ref is not None
-                            and isinstance(result.content, dict)
-                            and ref[1] in result.content
-                        ):
-                            yield (ref[0], result.content)
+
+async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
+    """Feed the run's events onto the turn queue, then the end sentinel."""
+    try:
+        async for event in stream_nodes(run, budget=deps.budget):
+            await deps.events.put(event)
+    finally:
+        await deps.events.put(_END)
 
 
 async def turn_events(
@@ -225,7 +150,7 @@ async def turn_events(
                 model = build_model(request.model)
                 deps.model = model
                 history = _to_history(request.history)
-                budget_exceeded = False
+                budget_message: str | None = None
                 async with agent.iter(
                     request.prompt,
                     deps=deps,
@@ -233,32 +158,49 @@ async def turn_events(
                     message_history=history,
                     usage_limits=UsageLimits(tool_calls_limit=TOOL_CALL_BUDGET),
                 ) as run:
+                    pump = asyncio.create_task(_pump(run, deps))
                     try:
-                        async for event in _stream_nodes(run):
-                            yield event
-                    except UsageLimitExceeded:
-                        budget_exceeded = True
-                        logger.warning(
-                            "Turn hit the tool-call budget",
-                            extra={"limit": TOOL_CALL_BUDGET},
+                        while (item := await deps.events.get()) is not _END:
+                            yield item
+                        await pump
+                    except GeneratorExit:
+                        # pydantic-ai's `iter` awaits its run task while
+                        # unwinding, which a GeneratorExit cannot do; leave
+                        # the block through an ordinary exception instead.
+                        raise _StreamClosed from None
+                    except UsageLimitExceeded as exc:
+                        budget_message = (
+                            str(exc)
+                            if isinstance(exc, TreeBudgetExceeded)
+                            else (
+                                f"Tool-call budget of {TOOL_CALL_BUDGET} "
+                                "exhausted for this turn"
+                            )
                         )
+                        logger.warning(
+                            "Turn hit a request budget",
+                            extra={"message_id": request.message_id},
+                        )
+                    finally:
+                        # Closing the stream cancels the run and its tool tasks.
+                        pump.cancel()
+                        await asyncio.gather(pump, return_exceptions=True)
                 usage = run.usage
                 # Persisted even on the error-status row a budget exceedance
                 # produces: build_history only replays a complete assistant
                 # row's blob, so the mid-tool-call one here is never replayed.
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
-                yield _usage_event(usage)
-                if budget_exceeded:
+                yield usage_event(usage)
+                if budget_message is not None:
                     yield (
                         "error",
                         {
                             "kind": "budget",
-                            "message": (
-                                f"Tool-call budget of {TOOL_CALL_BUDGET} exhausted "
-                                "for this turn"
-                            ),
+                            "message": budget_message,
                         },
                     )
+            except _StreamClosed:
+                return
             except Exception as e:
                 logger.exception("Turn failed")
                 span.record_exception(e)
