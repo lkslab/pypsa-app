@@ -18,7 +18,7 @@ from agent import tools
 from agent.assumptions_planner import planner_agent, show_assumptions_planned
 from agent.context import TREE
 from agent.executor import LocalExecutor
-from agent.figure_tools import attach_chart_impl
+from agent.figure_tools import attach_chart_impl, attach_figure_impl
 from agent.prompt import agent_text
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from agent.schemas import ExecConfig, ProjectDirInfo
@@ -156,6 +156,34 @@ async def test_attach_figure_omits_figure_id_when_not_given(deps: TurnDeps) -> N
 
     body = route.calls[0].request.read()
     assert b'name="figure_id"' not in body
+
+
+async def test_attach_figure_refuses_a_symlink_outside_the_project(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"secret")
+    (_project_path(deps) / "chart.png").symlink_to(outside)
+
+    with pytest.raises(ModelRetry):
+        await attach_figure_impl(deps, "chart.png", "Chart")
+
+
+async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlink swapped in after the path check must be refused by the
+    open itself, not read through."""
+    import agent.figure_tools as figure_tools_module
+
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"secret")
+    root = _project_path(deps)
+    (root / "chart.png").symlink_to(outside)
+    monkeypatch.setattr(figure_tools_module, "_safe_path", lambda _root, p: root / p)
+
+    with pytest.raises(ModelRetry, match="Could not read"):
+        await attach_figure_impl(deps, "chart.png", "Chart")
 
 
 @respx.mock

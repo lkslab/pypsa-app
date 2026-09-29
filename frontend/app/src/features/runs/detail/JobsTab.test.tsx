@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { RunResponse } from "@/lib/api/client"
+import { TabProvider } from "@/stores/tab-providers"
+import { useTabStore } from "@/stores/tabs"
 import { JobsTab } from "./JobsTab"
 
 // ScrollArea/Sheet ask the viewport for its animations, which jsdom lacks.
@@ -13,23 +15,48 @@ Element.prototype.getAnimations ??= () => []
 const RUN_ID = "j1"
 const RUNNING_RUN = { ...RUN, status: "RUNNING" as const }
 const COMPLETED_RUN = { ...RUN, status: "COMPLETED" as const }
+const TAB_KEY = `run:${RUN_ID}`
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  useTabStore.setState({
+    activeProjectId: "p1",
+    projects: {
+      p1: {
+        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID }, state: {} }], activeKey: TAB_KEY }],
+        focusedGroupId: "g1",
+      },
+    },
+  })
 })
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
+/** JobsTab keeps its filter and Dim cached switch in the tab, so it needs the
+ * live entry (following the store, the way the real editor group does) rather
+ * than a one-shot object, or a write would never be seen back. */
+function Live({ children }: { children: ReactNode }) {
+  const entry = useTabStore((s) => s.projects.p1?.groups[0].entries.find((e) => e.key === TAB_KEY))
+  if (!entry) return null
+  return (
+    <TabProvider groupId="g1" entry={entry} isFocused>
+      {children}
+    </TabProvider>
+  )
+}
+
 function renderTab(
   props: Partial<Parameters<typeof JobsTab>[0]> = {},
   client = testQueryClient(),
 ) {
   return render(
-    <JobsTab run={COMPLETED_RUN} selectedJob="" onSelectJob={vi.fn()} {...props} />,
+    <Live>
+      <JobsTab run={COMPLETED_RUN} selectedJob="" onSelectJob={vi.fn()} {...props} />
+    </Live>,
     { wrapper: wrapper(client) },
   )
 }
@@ -42,7 +69,12 @@ function ControlledTab({ run, initialJob = "" }: { run: RunResponse; initialJob?
 }
 
 function renderControlled(run: RunResponse, initialJob = "", client = testQueryClient()) {
-  return render(<ControlledTab run={run} initialJob={initialJob} />, { wrapper: wrapper(client) })
+  return render(
+    <Live>
+      <ControlledTab run={run} initialJob={initialJob} />
+    </Live>,
+    { wrapper: wrapper(client) },
+  )
 }
 
 describe("JobsTab", () => {
@@ -153,7 +185,9 @@ describe("JobsTab", () => {
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     const client = testQueryClient()
     const { rerender } = render(
-      <JobsTab run={RUNNING_RUN} selectedJob="" onSelectJob={vi.fn()} />,
+      <Live>
+        <JobsTab run={RUNNING_RUN} selectedJob="" onSelectJob={vi.fn()} />
+      </Live>,
       { wrapper: wrapper(client) },
     )
 
@@ -184,7 +218,11 @@ describe("JobsTab", () => {
       expect(screen.getAllByRole("button", { name: /^per_sample ·/ })).toHaveLength(3),
     )
 
-    rerender(<JobsTab run={{ ...RUNNING_RUN, status: "COMPLETED" }} selectedJob="" onSelectJob={vi.fn()} />)
+    rerender(
+      <Live>
+        <JobsTab run={{ ...RUNNING_RUN, status: "COMPLETED" }} selectedJob="" onSelectJob={vi.fn()} />
+      </Live>,
+    )
     await waitFor(() => expect(http.requests).toHaveLength(3))
 
     await act(async () => {

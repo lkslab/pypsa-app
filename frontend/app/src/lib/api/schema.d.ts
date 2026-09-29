@@ -121,6 +121,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Feedback */
+        get: operations["list_feedback_api_v1_admin_feedback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/networks": {
         parameters: {
             query?: never;
@@ -1369,7 +1386,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Messages */
+        /**
+         * List Messages
+         * @description The session's messages, each carrying the caller's own rating if any.
+         *
+         *     In local mode ``ratings_for_session`` returns an empty dict (no
+         *     ``Feedback`` row can exist there), so no mode branch is needed.
+         */
         get: operations["list_messages_api_v1_agent_sessions__session_id__messages_get"];
         put?: never;
         /**
@@ -1385,6 +1408,24 @@ export interface paths {
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/messages/{message_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rate */
+        put: operations["rate_api_v1_agent_sessions__session_id__messages__message_id__feedback_put"];
+        post?: never;
+        /** Clear */
+        delete: operations["clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1619,6 +1660,23 @@ export interface paths {
          *     database still reaches setup.
          */
         post: operations["setup_api_v1_auth_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit */
+        post: operations["submit_api_v1_feedback_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3385,6 +3443,8 @@ export interface components {
             /** Output Tokens */
             output_tokens?: number | null;
             parts: components["schemas"]["AgentMessageParts"];
+            /** Rating */
+            rating?: (1 | -1) | null;
             /**
              * Role
              * @enum {string}
@@ -4370,6 +4430,128 @@ export interface components {
             parent?: string | null;
             /** Path */
             path: string;
+        };
+        /**
+         * FeedbackAdminResponse
+         * @description One feedback row as the admin listing sees it, with the rater's
+         *     username and the ratings-only conversation snapshot.
+         */
+        FeedbackAdminResponse: {
+            /** Comment */
+            comment: string | null;
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rating" | "bug" | "idea" | "other";
+            /** Message Id */
+            message_id: string | null;
+            /** Rating */
+            rating: number | null;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            } | null;
+            /** Tags */
+            tags: string[];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /**
+         * FeedbackContext
+         * @description Where feedback was raised from, captured client-side at submit time.
+         */
+        FeedbackContext: {
+            /** App Version */
+            app_version: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "local" | "server";
+            /** Route */
+            route: string;
+            /** Session Id */
+            session_id?: string | null;
+            /** User Agent */
+            user_agent: string;
+        };
+        /**
+         * FeedbackCreate
+         * @description A general report (bug, idea, or other), not tied to a message.
+         */
+        FeedbackCreate: {
+            /** Comment */
+            comment: string;
+            context: components["schemas"]["FeedbackContext"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bug" | "idea" | "other";
+        };
+        /** FeedbackListResponse */
+        FeedbackListResponse: {
+            /** Data */
+            data: components["schemas"]["FeedbackAdminResponse"][];
+            meta: components["schemas"]["ListMeta"];
+        };
+        /**
+         * FeedbackResponse
+         * @description One feedback row as its own author sees it, no snapshot or username.
+         */
+        FeedbackResponse: {
+            /** Comment */
+            comment: string | null;
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rating" | "bug" | "idea" | "other";
+            /** Message Id */
+            message_id: string | null;
+            /** Rating */
+            rating: number | null;
+            /** Tags */
+            tags: string[];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /**
          * FigureListItemResponse
@@ -5408,6 +5590,25 @@ export interface components {
             path: string;
             /** Run Id */
             run_id?: string | null;
+        };
+        /**
+         * RatingRequest
+         * @description A thumbs rating on one assistant message. The message and rater come
+         *     from the route path and session, never the body.
+         */
+        RatingRequest: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * Rating
+             * @enum {integer}
+             */
+            rating: 1 | -1;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: ("not_factual" | "ignored_instructions" | "wrong_data" | "too_long" | "other")[];
         };
         /** RedisStatsResponse */
         RedisStatsResponse: {
@@ -6768,6 +6969,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RedisStatsResponse"];
+                };
+            };
+        };
+    };
+    list_feedback_api_v1_admin_feedback_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                sort_by?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
+                filter_q?: string | null;
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8990,6 +9228,72 @@ export interface operations {
             };
         };
     };
+    rate_api_v1_agent_sessions__session_id__messages__message_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_session_subagents_api_v1_agent_sessions__session_id__subagents_get: {
         parameters: {
             query?: never;
@@ -9339,6 +9643,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackResponse"];
                 };
             };
             /** @description Validation Error */

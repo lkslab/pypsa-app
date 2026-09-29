@@ -1,4 +1,4 @@
-"""Runner-environment gates for sandbox tests."""
+"""Runner-environment gates for microvm tests."""
 
 from __future__ import annotations
 

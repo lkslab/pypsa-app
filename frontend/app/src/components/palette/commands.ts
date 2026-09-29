@@ -170,7 +170,7 @@ export const commands: Command[] = [
     icon: MapIcon,
     // Nothing to draw a map of outside a focused network tab.
     enabled: (c) => !!c.networkId,
-    run: () => setFocusedTabState({ view: "map" }),
+    run: () => setFocusedTabState({ section: "map" }),
   },
   {
     id: "view.tables",
@@ -178,7 +178,7 @@ export const commands: Command[] = [
     group: "View",
     icon: Table,
     enabled: (c) => !!c.networkId,
-    run: () => setFocusedTabState({ view: "tables" }),
+    run: () => setFocusedTabState({ section: "tables" }),
   },
   {
     id: "editor.close",

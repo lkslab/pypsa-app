@@ -91,6 +91,14 @@ export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
 export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type FigureListItemResponse = Schemas["FigureListItemResponse"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
+export type RatingRequest = Schemas["RatingRequest"]
+export type FeedbackContext = Schemas["FeedbackContext"]
+export type FeedbackCreate = Schemas["FeedbackCreate"]
+export type FeedbackResponse = Schemas["FeedbackResponse"]
+export type FeedbackAdminResponse = Schemas["FeedbackAdminResponse"]
+export type FeedbackListResponse = Schemas["FeedbackListResponse"]
+/** The five reasons a thumbs-down rating may carry, the single source `RatingRequest.tags` already enumerates. */
+export type FeedbackTag = RatingRequest["tags"][number]
 export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
 export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>

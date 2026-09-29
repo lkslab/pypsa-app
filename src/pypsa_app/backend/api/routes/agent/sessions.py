@@ -84,6 +84,7 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.feedback import ratings_for_session
 from pypsa_app.backend.services.projects.workdir import create_session_dir
 
 logger = logging.getLogger(__name__)
@@ -261,15 +262,25 @@ async def delete_session(
     delete_agent_session(_own_session(db, user, session_id), db, turns)
 
 
-@router.get(
-    "/sessions/{session_id}/messages", response_model=list[AgentMessageResponse]
-)
+@router.get("/sessions/{session_id}/messages")
 def list_messages(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> list[AgentMessage]:
-    return list(_own_session(db, user, session_id).messages)
+) -> list[AgentMessageResponse]:
+    """The session's messages, each carrying the caller's own rating if any.
+
+    In local mode ``ratings_for_session`` returns an empty dict (no
+    ``Feedback`` row can exist there), so no mode branch is needed.
+    """
+    session = _own_session(db, user, session_id)
+    ratings = ratings_for_session(db, user, session_id)
+    responses = []
+    for message in session.messages:
+        response = AgentMessageResponse.model_validate(message)
+        response.rating = ratings.get(message.id)
+        responses.append(response)
+    return responses
 
 
 @router.get("/sessions/{session_id}/calls/{call_id}", response_model=ToolCallDetail)

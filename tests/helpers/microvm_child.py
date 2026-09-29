@@ -9,9 +9,9 @@ killing the test process itself would also end the test. Run as:
 
 It builds the same kind of backend the test itself would, launches one job in
 it, prints ``READY <pid>`` once `create` returns (so the parent test knows the
-sandbox exists and can read this process's own pid), then sleeps forever so
+VM exists and can read this process's own pid), then sleeps forever so
 the parent can `SIGKILL` it and observe how a third backend, started fresh on
-the same config, reconciles the now-orphaned sandbox.
+the same config, reconciles the now-orphaned VM.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import sys
 from runner.backend import build_backend
 from runner.config import RunnerConfig
 from runner.models import JobCreate
+from runner.settings import VmSettings
 
 
 def _parse_args() -> argparse.Namespace:
@@ -40,12 +41,14 @@ async def _main() -> None:
     args = _parse_args()
     config = RunnerConfig(
         local_runtime="microvm",
-        image=args.image,
         pixi_path=f"{args.workdir}/pixi",
-        pixi_cache_dir=args.pixi_cache,
         cache_dir=args.cache,
-        vm_cpus=1,
-        vm_memory_mib=1024,
+        vm=VmSettings(
+            image=args.image,
+            pixi_cache_dir=args.pixi_cache,
+            run_cpus=1,
+            run_memory_mib=1024,
+        ),
     )
     backend = build_backend(config)
     await backend.start()

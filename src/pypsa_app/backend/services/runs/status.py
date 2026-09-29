@@ -160,11 +160,11 @@ def _apply_status_transition(run: Run, status: JobStatusResponse) -> bool:
     before the backend's next poll observes it, reporting ``exited`` with no
     exit code, must not flip CANCELLED to FAILED).
 
-    RUNNING also never regresses to QUEUED, since the reconcile poller can
-    already have advanced the row to RUNNING off the wrapper flow's own
-    Prefect state before the remote job itself has left the queue, and a
-    queued-on-HPC job keeps reporting ``queued`` until the job actually
-    starts.
+    RUNNING also never regresses to QUEUED. The reconcile poller no longer
+    advances a row to RUNNING on its own, so a queued-on-HPC job's row now
+    stays QUEUED until the remote job itself actually starts; this guard is
+    what still protects a row that reached RUNNING some other way (a stale
+    or reordered report) from being pushed back to QUEUED underneath it.
 
     Returns True exactly when the run freshly entered a terminal status.
     """

@@ -4,7 +4,7 @@ own listing, and the detail and replace routes. Served
 by the project route (`api/routes/projects.py`) and here alike.
 
 `generate.py` is stored verbatim and never executed in this process -- the
-sandbox script runner is what runs it; an app-drawn bundle has none.
+VM script runner is what runs it; an app-drawn bundle has none.
 """
 
 from typing import Annotated

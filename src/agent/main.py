@@ -24,12 +24,14 @@ from agent.runtime import ExecRuntime, build_runtime
 from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
 from agent.title import TitleRequest, TitleResponse, generate_title
+from runner.settings import VmSettings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = AgentSettings()
-    runtime = build_runtime(settings)
+    vm = VmSettings()
+    runtime = build_runtime(settings, vm)
     await runtime.start()
     app.state.runtime = runtime
     try:
@@ -82,7 +84,7 @@ async def post_figure_run(
         )
     except ExecutorError as e:
         # Mirrors tools._run_exec's own mapping: admission exhaustion or a
-        # sandbox that failed to start is a retryable service condition, not
+        # VM that failed to start is a retryable service condition, not
         # a server bug.
         return JSONResponse(status_code=503, content={"detail": e.detail})
 
@@ -127,7 +129,7 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
 
     `run_cells` is an async generator: nothing in it runs until this first
     advance, which is where a start-up `ExecutorError` (a busy or failed
-    sandbox) actually raises -- propagated here via `Task.result()`, same as
+    VM) actually raises -- propagated here via `Task.result()`, same as
     a bare `await anext(lines)` would. Priming before the `StreamingResponse`
     exists is what lets that map to a 503 instead of a broken stream after
     headers are already committed.

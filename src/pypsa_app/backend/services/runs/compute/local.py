@@ -1,6 +1,6 @@
 """`LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
-`ShellBackend` runs over runner's own runtime here (an unsandboxed
+`ShellBackend` runs over runner's own runtime here (an unconfined
 process, or a microVM when the worker's host has `/dev/kvm`). Its methods are
 async, and the run flow is a synchronous Prefect flow polling in a loop, so
 this hides that async surface behind one private event loop rather than an
@@ -40,6 +40,7 @@ from runner.backend import (
     build_backend,
 )
 from runner.config import RunnerConfig
+from runner.settings import VmSettings
 from runner.transport import TransportError
 from runner.vmhost import VmHostError
 from runner.vmimage import VmImageError
@@ -62,14 +63,16 @@ logger = logging.getLogger(__name__)
 
 
 def runner_config_from_settings(settings: Settings) -> RunnerConfig:
-    """Build runner's own config from the app's `RUN_*` settings fields.
+    """Build runner's own config from the app's `RUN_*` and `VM_*` settings.
 
     Pure and side-effect free: builds a plain pydantic model, so it is
-    unit-testable without the sandbox extra installed (`build_backend` is the
+    unit-testable without the microvm extra installed (`build_backend` is the
     one that lazily imports the microVM transport). `cache_dir` is
     runner-wide, so every run, a registered directory's included, shares
-    the app-wide between-workflow cache.
+    the app-wide between-workflow cache; it resolves from `vm.cache_dir`
+    (`VM_CACHE_DIR`) when set, the app's own default otherwise.
     """
+    vm = VmSettings()
     return RunnerConfig(
         local_runtime=settings.resolved_run_runtime,
         pixi_path=settings.pixi_path,
@@ -78,17 +81,9 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         # reports every reachable result and failure. Client args are appended
         # after these, so an explicit --cores N from a client still wins.
         default_snakemake_args=["--cores", "all", "--keep-going"],
-        cache_dir=str(snakemake_cache_dir()),
-        image=settings.run_vm_image,
-        vm_cpus=settings.run_vm_cpus,
-        vm_memory_mib=settings.run_vm_memory_mib,
-        vm_rootfs_mib=settings.run_vm_rootfs_mib,
-        workdir_quota_mib=settings.run_workdir_quota_mib,
-        cache_quota_mib=settings.run_cache_quota_mib,
+        cache_dir=vm.cache_dir or str(snakemake_cache_dir()),
         max_vms=settings.run_vm_slots,
-        pixi_cache_dir=settings.run_pixi_cache_dir,
-        download_cache_dir=settings.run_download_cache_dir,
-        vm_env=settings.run_vm_env,
+        vm=vm,
     )
 
 
@@ -109,7 +104,7 @@ def _map_errors() -> Iterator[None]:
     `VmHostError` (the worker's host fails the microvm preflight, no
     `/dev/kvm` say) are config refusals, not something a retry fixes, so they
     map to 500 like `LaunchError`. `VmImageError` (the configured guest image
-    will not load or boot) maps to 503 instead: when `RUN_VM_IMAGE` names a
+    will not load or boot) maps to 503 instead: when `VM_IMAGE` names a
     registry reference the per-run boot probe pulls it, and a network flake
     there is transient, so the flow's own retry policy applies the same as
     `RunnerBusyError`. `VmHostError` and `VmImageError` carry runner's
@@ -163,7 +158,7 @@ class LocalComputeBackend:
         """Build over runner's own runtime, configured from the app's settings.
 
         `build_backend` picks the transport `resolved_run_runtime` names
-        (an unsandboxed process, or a microVM one when the host offers
+        (an unconfined process, or a microVM one when the host offers
         `/dev/kvm`), so the API process, which only ever constructs the
         adapter, never boot-probes an image, while the worker's own instance
         runs that probe lazily on its first `create` (see `create`).
@@ -175,7 +170,7 @@ class LocalComputeBackend:
 
         A fresh `LocalComputeBackend` is built per flow run in the worker
         (see `from_settings`), so under the microvm runtime this lazy start
-        pays a guest-image boot probe plus a host-wide sandbox sweep on
+        pays a guest-image boot probe plus a host-wide VM sweep on
         every run, not once per worker. That costs a few seconds per run,
         by design rather than an oversight, and no caching across runs is
         planned.

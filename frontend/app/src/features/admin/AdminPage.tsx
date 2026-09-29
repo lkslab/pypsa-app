@@ -1,10 +1,11 @@
 import { ShieldOff } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { SectionBar } from "@/components/shell/SectionBar"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { useNavigate, useParams } from "react-router"
+import { FeedbackTab } from "@/features/feedback"
 import { UsersTab } from "./tabs/UsersTab"
 import { ProjectsTab } from "./tabs/ProjectsTab"
 import { NetworksTab } from "./tabs/NetworksTab"
@@ -13,7 +14,16 @@ import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
 import { ModelsTab } from "./tabs/ModelsTab"
 
-const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions", "models"] as const
+const RESOURCES = [
+  "users",
+  "projects",
+  "networks",
+  "runs",
+  "backends",
+  "sessions",
+  "models",
+  "feedback",
+] as const
 type Resource = (typeof RESOURCES)[number]
 
 /** Display label for a resource, on its tab trigger and in the document title. */
@@ -49,24 +59,18 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, project, network, run, backend, assistant session and model on this server.
+            Every account, project, network, run, backend, assistant session, model and piece of
+            feedback on this server.
           </p>
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs
+          <SectionBar
+            sections={RESOURCES.map((r) => ({ id: r, label: resourceLabel(r) }))}
             value={active}
-            onValueChange={(r) => navigate(`/admin/${r}`)}
-            className="w-full overflow-x-auto"
-          >
-            <TabsList className="shrink-0">
-              {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="shrink-0">
-                  {resourceLabel(r)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+            onChange={(r) => navigate(`/admin/${r}`)}
+            label="Resources"
+          />
           {active === "users" && (
             <Card className="gap-0 py-0">
               <UsersTab />
@@ -100,6 +104,11 @@ export default function AdminPage() {
           {active === "models" && (
             <div className="px-3 py-2">
               <ModelsTab />
+            </div>
+          )}
+          {active === "feedback" && (
+            <div className="px-3 py-2">
+              <FeedbackTab />
             </div>
           )}
         </div>

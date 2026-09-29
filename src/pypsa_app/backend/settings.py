@@ -2,7 +2,7 @@
 
 import logging
 import urllib.parse
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Literal, Self
 
 from platformdirs import user_data_dir
@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflow_catalog import get_entry
+from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -414,76 +415,11 @@ class Settings(BaseSettings):
     run_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
         default="disabled",
         description=(
-            "The sandbox a run executes under on the worker: 'disabled' "
+            "The confinement a run executes under on the worker: 'disabled' "
             "refuses to launch runs at all, 'unsafe-process' runs them "
-            "unsandboxed on the worker's host, 'microvm' runs them in an "
+            "unconfined on the worker's host, 'microvm' runs them in an "
             "ephemeral microVM. Local mode always resolves to "
             "'unsafe-process' (see resolved_run_runtime)."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_vm_image: str | None = Field(
-        default=None,
-        description=(
-            "Run VM guest image, a tarball path or a registry reference. "
-            "Required when run_runtime is 'microvm'."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_vm_cpus: int | None = Field(
-        default=None,
-        ge=1,
-        description=(
-            "vCPUs for a run VM. Unset resolves to the worker host's core "
-            "count minus one."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_vm_memory_mib: int | None = Field(
-        default=None,
-        ge=1024,
-        description=(
-            "Memory in MiB for a run VM. Unset resolves to the worker "
-            "host's memory minus headroom for run_vm_slots concurrent VMs."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_vm_rootfs_mib: int = Field(
-        default=8192,
-        description="Root filesystem size in MiB for a run VM's guest disk.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_workdir_quota_mib: int = Field(
-        default=204800,
-        description="Quota in MiB for a run VM's workdir bind mount.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_cache_quota_mib: int = Field(
-        default=512000,
-        description="Quota in MiB for a run VM's shared cache bind mount.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_pixi_cache_dir: str | None = Field(
-        default=None,
-        description=(
-            "Absolute path to the pixi package cache shared across run VMs. "
-            "Required when run_runtime is 'microvm'."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_download_cache_dir: str | None = Field(
-        default=None,
-        description=(
-            "Absolute path to Snakemake's shared download cache, mounted "
-            "into each run VM."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_vm_env: dict[str, str] = Field(
-        default={},
-        description=(
-            "Extra environment variables for every run VM, as a JSON object, "
-            "e.g. a solver license path. Never overrides the guest's own keys."
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
@@ -605,7 +541,7 @@ class Settings(BaseSettings):
         description=(
             "Runtime the assistant's tool calls execute under. Must equal "
             "the agent service's own AGENT_EXEC_RUNTIME setting. "
-            "unsafe-process runs model code unsandboxed on the host, keep "
+            "unsafe-process runs model code unconfined on the host, keep "
             "off shared or public deployments; disabled refuses every tool "
             "call."
         ),
@@ -692,7 +628,7 @@ class Settings(BaseSettings):
     def resolved_agent_exec_runtime(
         self,
     ) -> Literal["microvm", "disabled", "unsafe-process"]:
-        """Local mode always runs unsandboxed; server mode honours the setting."""
+        """Local mode always runs unconfined; server mode honours the setting."""
         if self.is_local:
             return "unsafe-process"
         return self.agent_exec_runtime
@@ -858,10 +794,22 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
+            # VM_* lives on its own settings class (runner.settings.VmSettings),
+            # not a Settings field, so the server-only matrix above can't see
+            # it; reject any explicitly-set VM_* the same way.
+            vm = VmSettings()
+            for name in vm.model_fields_set:
+                msg = f"VM_{name.upper()} is a server-mode setting and MODE=local"
+                raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
+        # Construct once here so a malformed VM_* config (e.g. a relative
+        # VM_CACHE_DIR) fails at boot for every server-mode config, not just
+        # RUN_RUNTIME=microvm (validate_microvm_run_runtime below adds the
+        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set).
+        VmSettings()
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
@@ -898,29 +846,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_microvm_run_runtime(self) -> Self:
-        # Mirrors RunnerConfig's own per-field microvm validators
-        # (runner/config.py), so a bad RUN_* config fails at boot
-        # instead of on the worker's first flow run.
+        # Mirrors RunnerConfig's own microvm requirement (runner/config.py),
+        # so a bad VM_* config fails at boot instead of on the worker's first
+        # flow run. VmSettings' own absolute-path validator already covers a
+        # relative VM_PIXI_CACHE_DIR/VM_DOWNLOAD_CACHE_DIR.
         if self.run_runtime == "microvm":
-            if self.run_vm_image is None:
-                msg = "RUN_VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
+            vm = VmSettings()
+            if vm.image is None:
+                msg = "VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
                 raise ValueError(msg)
-            if self.run_pixi_cache_dir is None:
-                msg = "RUN_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
-                raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
-    def validate_run_cache_dirs_are_absolute(self) -> Self:
-        # Mirrors RunnerConfig's own `_require_absolute_paths`
-        # (runner/config.py: pixi_cache_dir, download_cache_dir), so a
-        # relative RUN_PIXI_CACHE_DIR/RUN_DOWNLOAD_CACHE_DIR fails at boot
-        # instead of as a raw pydantic ValidationError on the worker's first
-        # flow run.
-        for field in ("run_pixi_cache_dir", "run_download_cache_dir"):
-            value = getattr(self, field)
-            if value is not None and not PurePosixPath(value).is_absolute():
-                msg = f"{field.upper()} must be an absolute path"
+            if vm.pixi_cache_dir is None:
+                msg = "VM_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
                 raise ValueError(msg)
         return self
 

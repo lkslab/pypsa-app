@@ -38,6 +38,7 @@ PyPSA App
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `network_ingest.py`: Network import routes (upload, from-url).
 - `networks.py`: Network routes.
 - `plots.py`: The plot registry's two synchronous routes: discovery and render.
@@ -55,6 +56,7 @@ Admin routes (users, networks, projects, runs, backends, cache).
 
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
+- `feedback.py`: Admin feedback listing: every rating and report, across every user.
 - `meta.py`: Admin meta endpoints (permission catalogue).
 - `networks.py`: Admin network management routes (bypasses project-membership rules).
 - `projects.py`: Admin project listing (bypasses project-membership rules).
@@ -150,6 +152,7 @@ Pydantic schemas for API request/response models.
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
 - `common.py`: Common response schemas shared across routes
+- `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `findings.py`: Findings back-channel bodies: the blocks of the session's plots-only report.
 - `network.py`: Network response schemas
@@ -166,6 +169,7 @@ Pydantic schemas for API request/response models.
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
+- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
@@ -333,7 +337,7 @@ Frozen development scenarios: a project's state recorded once and restored into 
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `admission.py`: Sandbox admission: bounded, in-process global and per-user concurrency caps.
+- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: the consultant's specs.yaml.
 - `assumptions_planner.py`: The assumptions planner: a nested agent that decides what the sign-off chart shows for this study.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
@@ -370,7 +374,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
 - `runtime.py`: The tool-call execution runtime seam.
-- `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
@@ -385,6 +388,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its skills and its instructions.
 - `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
+- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.
 
 ## src/runner
@@ -399,10 +403,12 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
+- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
+- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/plugin
@@ -424,8 +430,9 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `assistant`: The assistant domain's public surface is the project workspace's chat panel, plus the naming of the knowledge documents its Context tab opens as tabs. `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
+- `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
-- `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting. The file chooser is shared with the networks dialog, which imports a file the same way a project imports a folder.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).

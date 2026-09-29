@@ -65,7 +65,8 @@ export function ListBody<N extends string>({
   total: number
   /** Singular noun for the footer count, e.g. "network"; pluralized with a trailing "s". */
   noun: string
-  searchPlaceholder: string
+  /** Omit for a list with no free-text field to search, hiding the search box entirely. */
+  searchPlaceholder?: string
   facets?: ReactNode
   trailing?: ReactNode
   children: ReactNode
@@ -74,13 +75,15 @@ export function ListBody<N extends string>({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <SearchInput
-            className="w-56"
-            inputClassName="h-8"
-            placeholder={searchPlaceholder}
-            value={list.search}
-            onChange={(v) => setList({ search: v, offset: 0 } as Partial<ListState<N>>)}
-          />
+          {searchPlaceholder && (
+            <SearchInput
+              className="w-56"
+              inputClassName="h-8"
+              placeholder={searchPlaceholder}
+              value={list.search}
+              onChange={(v) => setList({ search: v, offset: 0 } as Partial<ListState<N>>)}
+            />
+          )}
           {facets}
           {filtered && (
             <Button variant="ghost" size="sm" onClick={clearFilters}>

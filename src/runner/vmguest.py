@@ -1,38 +1,30 @@
-"""The guest env dict, per-mount constructors, quota and git-dir constants,
-and boot probe that make up the microVM guest environment shared by the run
-transport and the agent sandbox.
+"""The guest env dicts, per-mount constructors, and quota and git-dir
+constants that make up the microVM guest environment shared by the run
+transport and the agent's VM runtime.
 
-Both `runner.transports.microvm` and `agent.sandbox` import from here
+Both `runner.transports.microvm` and `agent.vm` import from here
 and compose their own mount tables out of these constructors, since which
 paths get mounted, and under what guest path, is caller-specific. `microsandbox`
 is imported eagerly here, as in `transports/microvm.py`, because both of this
-module's importers already depend on the `sandbox` extra, unlike `vmimage.py`,
+module's importers already depend on the `microvm` extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
-install.
+install. `Sandbox.create` itself, and the boot probe built on it, live in
+`vmlaunch.py`, the one module that calls it.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-from uuid import uuid4
+from pathlib import Path
 
-from microsandbox import (
-    HostPermissions,
-    Image,
-    MicrosandboxError,
-    MountConfig,
-    MountKind,
-    Network,
-    RootDisk,
-    Sandbox,
-)
-
-from runner.vmimage import PreparedImage, VmImageError
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from microsandbox import HostPermissions, MountConfig, MountKind
 
 GUEST_HOME = "/home/appuser"
+
+# Where the guest image's baked pixi env (Dockerfile's `guest` stage) puts
+# its `bin` dir. Only `tool_env` ever puts this on PATH; `guest_env` (the
+# dry-run and run job classes) never does, so a project's own pixi.lock
+# resolution never sees it.
+TOOLS_BIN = "/opt/tools/.pixi/envs/default/bin"
 
 # Write quota for the throwaway scratch that shadows the app-owned state
 # directory, small since it only needs to hide a directory name, never hold
@@ -58,6 +50,20 @@ def guest_env(pixi_cache_dir: str) -> dict[str, str]:
         "LANG": "C.UTF-8",
         "PIXI_CACHE_DIR": pixi_cache_dir,
         "PYTHONUNBUFFERED": "1",
+    }
+
+
+def tool_env() -> dict[str, str]:
+    """The assistant's tool-call VM's whole guest environment. Nothing
+    is inherited from the agent process. `TOOLS_BIN` is prepended ahead of
+    the base guest PATH, so a tool-class job resolves the baked pixi env's
+    Python and libraries; no other job class ever uses this."""
+    return {
+        "HOME": "/tmp",  # noqa: S108 guest-side path, not a host tempfile
+        "LANG": "C.UTF-8",
+        "PYTHONUNBUFFERED": "1",
+        "MPLBACKEND": "Agg",
+        "PATH": f"{TOOLS_BIN}:/usr/local/bin:/usr/bin:/bin",
     }
 
 
@@ -108,7 +114,11 @@ def cache_mount(
 ) -> MountConfig:
     """A quota'd bind of a shared cache directory (pixi, download, output)
     onto itself in the guest, `readonly` for a cache this VM only reads.
+
+    Creates `host_path` if missing, since microsandbox refuses a bind whose
+    source does not exist and a fresh data volume holds no caches yet.
     """
+    Path(host_path).mkdir(parents=True, exist_ok=True)
     return MountConfig(
         kind=MountKind.BIND,
         bind=host_path,
@@ -116,39 +126,3 @@ def cache_mount(
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
     )
-
-
-async def boot_probe(
-    image: PreparedImage, *, rootfs_mib: int, cpus: int = 1, memory_mib: int = 512
-) -> PreparedImage:
-    """Boot `image` in an ephemeral, network-less sandbox and run a no-op,
-    proving the guest actually starts rather than just resolving.
-
-    Returns `image`, its `digest` filled in from `Image.get(image.ref)` when
-    `prepare_image` reported none (a registry ref not yet in the local store
-    when it ran, this probe's own pull, under the same pull policy, just put
-    it there). Any `MicrosandboxError` from create, exec or the digest lookup
-    becomes a `VmImageError` naming `image.ref`.
-    """
-    probe_name = f"boot-probe-{uuid4().hex[:12]}"
-    try:
-        probe = await Sandbox.create(
-            probe_name,
-            image=Image.oci(image.ref, root_disk=RootDisk.managed(rootfs_mib)),
-            cpus=cpus,
-            memory=memory_mib,
-            network=Network.none(),
-            ephemeral=True,
-            pull_policy=image.pull_policy,
-        )
-        try:
-            await probe.exec("/bin/sh", ["-c", "true"])
-        finally:
-            await probe.destroy(force=True, timeout=STOP_TIMEOUT)
-        digest = image.digest
-        if digest is None:
-            digest = (await Image.get(image.ref)).manifest_digest
-    except MicrosandboxError as e:
-        msg = f"sandbox image {image.ref} could not be booted: {type(e).__name__}"
-        raise VmImageError(msg) from e
-    return PreparedImage(ref=image.ref, pull_policy=image.pull_policy, digest=digest)

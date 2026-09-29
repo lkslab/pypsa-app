@@ -28,8 +28,9 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.runs.limits import (
+    acquire_run_slots,
     ensure_run_limits_sync,
-    hold_run_slots,
+    hold_lease,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
@@ -70,7 +71,8 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     to the caller (the flow's own `_execute` records it in the task result).
     """
     ensure_run_limits_sync(project_id=project_id)
-    with hold_run_slots(project_id, vm=False):
+    lease_id = acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
+    with hold_lease(lease_id):
         with new_session() as db:
             project = db.get(Project, project_id)
             if project is None:
@@ -78,7 +80,7 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
                 raise ValueError(msg)
             dest = project_workdir.project_dir(project)
 
-        if (dest / ".git").is_dir():
+        if project_workdir.is_checkout(dest):
             sha = workdir_git.head_sha_at(dest)
             if sha is not None:
                 with new_session() as db:

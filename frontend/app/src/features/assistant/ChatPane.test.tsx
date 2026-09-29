@@ -62,12 +62,16 @@ const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGE
 const messageGets = () =>
   http.requests.filter((r) => r.method === "GET" && r.path === MESSAGES_PATH).length
 
-/** Holds one path's response back so its pending state is observable. */
-const holdBack = (path: string, ms = 150) => {
+/** Holds one path's (optionally one method's) response back so its pending state is observable. */
+const holdBack = (path: string, ms = 150, method?: string) => {
   const inner = globalThis.fetch
   vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.url
-    if (new URL(url, "http://localhost").pathname === path) {
+    const requestMethod = (typeof input === "string" ? init?.method : input.method) ?? "GET"
+    if (
+      new URL(url, "http://localhost").pathname === path &&
+      (!method || requestMethod.toUpperCase() === method)
+    ) {
       await new Promise((resolve) => setTimeout(resolve, ms))
     }
     return inner(input, init)
@@ -868,6 +872,45 @@ describe("ChatPane composer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(box).toHaveValue(""))
+  })
+
+  it("refocuses the composer after the send's disabled blip", async () => {
+    setup({ messages: [] })
+    const box = await screen.findByPlaceholderText(/ask/i)
+
+    // Let the auth probe settle so it does not consume the reply queued below.
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    holdBack(MESSAGES_PATH, 150, "POST")
+    await userEvent.type(box, "First question{enter}")
+    await waitFor(() => expect(box).toBeDisabled())
+
+    // The browser drops focus from a disabled element. jsdom neither does that
+    // nor lets a disabled element blur, so park focus on the body by hand.
+    document.body.tabIndex = -1
+    document.body.focus()
+    document.body.removeAttribute("tabindex")
+
+    await waitFor(() => expect(box).toHaveValue(""))
+    await waitFor(() => expect(box).toHaveFocus())
+  })
+
+  it("leaves focus alone when the user moved it during a send", async () => {
+    setup({ messages: [] })
+    const box = await screen.findByPlaceholderText(/ask/i)
+
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    holdBack(MESSAGES_PATH, 150, "POST")
+    await userEvent.type(box, "First question{enter}")
+    await waitFor(() => expect(box).toBeDisabled())
+
+    const elsewhere = screen.getByRole("button", { name: "Attach" })
+    elsewhere.focus()
+
+    await waitFor(() => expect(box).toHaveValue(""))
+    await waitFor(() => expect(box).toBeEnabled())
+    expect(elsewhere).toHaveFocus()
   })
 
   it("leaves a draft alone when a failed turn is retried", async () => {

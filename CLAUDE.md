@@ -23,7 +23,7 @@ Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month
 
 ### Python/Backend
 ```bash
-uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass; the sandbox extra, microsandbox, is KVM-only and never required locally)
+uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass; the microvm extra, microsandbox, is KVM-only and never required locally)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
@@ -87,10 +87,10 @@ make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
-make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
+make check-compose  # render every compose stack shape (dev/test/isolated/microvm/preview), Docker-only, not part of `make check`
 
-make sandbox-images  # build both microVM guest images: data/sandbox-images/{sandbox,runner}.tar
-bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/runner/test_transport_microvm_kvm.py boots
+make guest-image  # build the one microVM guest image: data/guest-image/guest.tar
+bash scripts/build_guest_image.sh  # same tarball, what tests/runner/test_transport_microvm_kvm.py boots
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -101,7 +101,7 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 
 `AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
-defaults to `unsafe-process` (tool calls run unsandboxed). `RUN_RUNTIME` is the same shape for
+defaults to `unsafe-process` (tool calls run unconfined). `RUN_RUNTIME` is the same shape for
 runs, one line feeding the `api` and `prefect-worker` containers so the api's own `/health` reflects
 the worker's resolved runtime; `Settings` itself defaults it to `disabled` (fail-safe, mirroring
 `AGENT_EXEC_RUNTIME`), but `compose/.env.local` sets it to `unsafe-process` for the dev and test
@@ -109,25 +109,26 @@ stacks, explicit on the preview overlay instead. The `agent` container also bind
 `data/networks` read-only, at the same absolute path `record_path` stores, so every exec tool call
 and the figure-script runner can read a project's promoted network records without ever writing to
 them.
-`compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+`compose/compose.microvm.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
-adds `-f compose/compose.sandbox.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
+adds `-f compose/compose.microvm.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
 non-empty. The probe only runs when nothing already set `KVM_GID`, so an env var or a command-line
 override always wins — `KVM_GID= make dev` forces the base stack even on a KVM host. On a host
 where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
-also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
-per target so a tarball that already reflects the current Dockerfile and pinned requirements isn't
-rebuilt on every invocation. The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm`
+also depend on `make guest-image`, which shells out to the build script's own `--check` first
+so a tarball that already reflects the current Dockerfile and pinned tool lock isn't rebuilt on
+every invocation. The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm`
 and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the
-host's doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox
+host's doesn't already exist in the container) before dropping to it via `gosu`, so the microvm
 runtime opens the device without the container running as root or gaining capabilities. It refuses
 to boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
 appuser in root.
 
-Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`RUN_PIXI_CACHE_DIR`
-(and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
+Both `microvm` runtimes need a warm pixi cache: one setting, `VM_PIXI_CACHE_DIR`
+(`runner.settings.VmSettings`, and the optional `VM_DOWNLOAD_CACHE_DIR`), points every
+container — api, prefect-worker and agent alike — at the same host-side
 `data/runner/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
 workflow's conda env than a warm one in the spike this replaced. Warm it once with
 `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by
@@ -140,7 +141,16 @@ global concurrency limit (`services/runs/limits.py`) the run flow acquires befor
 doubles as the library's own `max_vms` cap, so one setting feeds both and there is no cross-knob
 mismatch to check at boot. Every run, on any runtime, also holds its project's size-1
 `project-run-<id>` limit, so a second run on the same project waits QUEUED instead of hitting a
-workdir-busy refusal.
+workdir-busy refusal. A run waiting on either limit stays QUEUED and alive rather than blocking or
+crashing: `limits.py` acquires both through explicit lease primitives (a per-attempt timeout to
+acquire, a background renewal while held, release by id) instead of Prefect's own `concurrency()`
+context manager, and the run flow bumps the row's `heartbeat_at` every ~30s while it waits, so the
+reconciler (`services/runs/reconcile.py`) reads a fresh-heartbeat QUEUED row as alive and never
+promotes it to RUNNING on Prefect's say-so alone — only the row's own `launch` step does that. The
+lease id lives on the row itself (`Run.concurrency_lease_id`), so when a flow dies mid-wait or
+mid-run, the reconciler renews that stored lease before dispatching adoption, and the adoption flow
+resumes holding the same slots rather than racing a fresh acquire against the dead flow's still-live
+lease.
 
 ### Scenarios (frozen states for checking a change by eye)
 
@@ -175,7 +185,7 @@ black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
 `unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
-`test_sandbox_runs.py`, each also has "any stack" tests that run in both shapes) skip. On the
+`test_microvm_runs.py`, each also has "any stack" tests that run in both shapes) skip. On the
 `Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
 One env var keys the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
 `sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
@@ -194,14 +204,14 @@ helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/netw
 extend those instead of redefining per-file `_git`-style helpers.
 
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
-locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=1` turns that skip
+locally without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns that skip
 into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on the same Blacksmith
 runner class as every other job (`blacksmith-2vcpu-ubuntu-2404`, whose Firecracker microVMs expose
 `/dev/kvm`) with that env var set, so a collection bug that silently drops every `kvm` test fails
 the job instead of passing green — pytest exits 5 when a marker selects nothing. The udev-rule step
 is shared with `Integration (KVM)` through the `.github/actions/enable-kvm` composite action, which
 fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither required check can
-go green having skipped the sandbox suite. Both jobs are meant to be required checks; branch
+go green having skipped the microvm suite. Both jobs are meant to be required checks; branch
 protection is configured out of band, not in this repo.
 
 The `slurm-ssh` compute backend has its own opt-in stack shape, alongside the KVM one:
@@ -255,7 +265,10 @@ here.
 Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
 back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
 `get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
-datarecord; `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths.
+datarecord; `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. Agent
+tools never write a project path with host Python: writes go through the executor seam
+(`Executor.write_text`, or `stage` for a command's inputs), so under the `microvm` runtime
+the VM mount table stays the one write policy.
 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
@@ -557,7 +570,7 @@ PR to `pr-<n>.dev.pypsa.org`, stacking `compose/compose.yaml` +
 topology: pulls the tag instead of building, no host ports, routed through the
 VM's traefik). The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml`
 on top and tracks `:main`, plus `compose/compose.preview-sandbox.yaml` (the image-run
-counterpart of `compose.sandbox.yaml`: exec, cells and runs in microVMs, guest images pulled
+counterpart of `compose.microvm.yaml`: exec, cells and runs in microVMs, guest images pulled
 from ghcr at the app's short sha, `KVM_GID`/`SANDBOX_TAG` from the reconciler). The reconciler seeds a fresh deploy with
 `scripts/preview_seed.sh` and posts the sticky preview-URL PR comment with
 `scripts/preview_comment.sh`. `make check-compose` (`scripts/check_compose.sh`)

@@ -1,4 +1,5 @@
 import { ArrowUp, Mic, Plus, Square } from "lucide-react"
+import { useEffect, useRef } from "react"
 import type { FormEvent, KeyboardEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -55,6 +56,18 @@ function PromptInput({
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && value.trim().length > 0
 
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const wasDisabled = useRef(false)
+  useEffect(() => {
+    // The browser drops focus from a textarea that goes disabled (a send's
+    // pending blip), so give it back when the blip ends, unless the user
+    // parked focus elsewhere meanwhile.
+    if (wasDisabled.current && !disabled && document.activeElement === document.body) {
+      textareaRef.current?.focus()
+    }
+    wasDisabled.current = Boolean(disabled)
+  }, [disabled])
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
@@ -78,6 +91,7 @@ function PromptInput({
         className="flex flex-col gap-1.5 rounded-2xl border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
       >
         <Textarea
+          ref={textareaRef}
           data-slot="ai-prompt-input-textarea"
           value={value}
           rows={1}

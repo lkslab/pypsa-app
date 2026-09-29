@@ -43,7 +43,6 @@ export type TabDescriptor =
 export type AddressableField =
   | "component"
   | "row"
-  | "view"
   | "carrier"
   | "size"
   | "buscolor"
@@ -101,7 +100,6 @@ export const tabKey = (d: TabDescriptor): string => {
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   network: [
-    "view",
     "carrier",
     "size",
     "buscolor",
@@ -145,6 +143,19 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+/**
+ * A persisted entry may still carry the old "view" slot a network used before
+ * it was renamed to "section". Rename it in place on a network that has not
+ * already got a section, and drop it everywhere else, the field itself is
+ * gone from this build.
+ */
+function migrateViewField(e: TabEntry): TabEntry {
+  const { view, ...rest } = e.state
+  if (!("view" in e.state)) return e
+  const section = e.desc.kind === "network" && !("section" in rest) && str(view) ? str(view) : undefined
+  return { ...e, state: section ? { ...rest, section } : rest }
+}
+
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
@@ -171,7 +182,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   }
   const component = str(state.component)
   const row = str(state.row)
-  const view = str(state.view)
+  const section = str(state.section)
   const carrier = str(state.carrier)
   const size = str(state.size)
   const buscolor = str(state.buscolor)
@@ -186,7 +197,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const t = str(state.t)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
-  if (view && view !== "map") params.set("view", view)
+  if (section && section !== "map") params.set("section", section)
   if (carrier) params.set("carrier", carrier)
   if (size) params.set("size", size)
   if (buscolor) params.set("buscolor", buscolor)
@@ -273,7 +284,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: {
         component: q.get("component"),
         row: q.get("row"),
-        view: q.get("view"),
+        section: q.get("section") ?? q.get("view"),
         carrier: q.get("carrier"),
         size: q.get("size"),
         buscolor: q.get("buscolor"),
@@ -505,6 +516,7 @@ export function mergePersistedGroups(persisted: unknown): ProjectTabs {
         // Per-tab state is rebuildable, so a missing one is repaired rather than
         // dropped — tabPath reads it unguarded and would crash the boot.
         .map((e) => (e.state && typeof e.state === "object" ? e : { ...e, state: {} }))
+        .map(migrateViewField)
       const activeKey = entries.some((e) => e.key === g.activeKey) ? g.activeKey : (entries[0]?.key ?? null)
       return { id: g.id, entries, activeKey }
     })

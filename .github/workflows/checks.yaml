@@ -104,7 +104,7 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -155,7 +155,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -211,7 +211,7 @@ jobs:
   kvm:
     name: Sandbox (KVM)
     # Blacksmith x64 runners expose /dev/kvm (Firecracker microVMs with nested
-    # virt), so the sandbox suite runs on the same compute as every other job.
+    # virt), so the microvm suite runs on the same compute as every other job.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
@@ -220,27 +220,26 @@ jobs:
 
     # Shared with the integration-kvm job below. It fails the job if /dev/kvm
     # is absent or stays unwritable, so a required check can't pass having
-    # skipped the sandbox suite.
+    # skipped the microvm suite.
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
 
     - name: Install dependencies
-      run: uv sync --extra dev --extra server --extra sandbox
+      run: uv sync --extra dev --extra server --extra microvm
 
-    # Both images, the agent's tool-call sandbox and the dry-run/run-VM runner.
-    - name: Build the sandbox images
-      run: |
-        bash scripts/build_sandbox_images.sh sandbox
-        bash scripts/build_sandbox_images.sh runner
+    # The one guest image, both the agent's tool-call VM and the
+    # dry-run/run-VM runner boot it.
+    - name: Build the guest image
+      run: bash scripts/build_guest_image.sh
 
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
-    # job cannot pass by silently running zero sandbox tests.
+    # job cannot pass by silently running zero microvm tests.
     # PYPSA_APP_TEST_NO_NESTED_EGRESS=1 relaxes only the positive "public
     # reachable" controls in the two egress tests: Blacksmith's user-mode
     # gvproxy gateway can't carry a nested guest's public TLS flow, a runner
@@ -251,18 +250,17 @@ jobs:
       env:
         REQUIRE_KVM_TESTS: "1"
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
-        SANDBOX_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/sandbox.tar
-        RUNNER_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/runner.tar
+        GUEST_TEST_IMAGE: ${{ github.workspace }}/data/guest-image/guest.tar
       run: uv run --no-sync pytest -m kvm -v
 
     # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
-    # in the plain pytest job (no sandbox extra there); this is the one CI
+    # in the plain pytest job (no microvm extra there); this is the one CI
     # job with that extra installed, so it's the one place these SDK-mocked
     # tests execute.
-    - name: Run sandbox runtime tests
+    - name: Run VM runtime tests
       run: |
-        uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
-        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py -v
+        uv run --no-sync pytest tests/test_agent_vm_runtime.py -v
+        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py tests/runner/test_vmlaunch.py -v
 
   integration:
     name: Integration
@@ -282,7 +280,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -333,10 +331,10 @@ jobs:
   integration-kvm:
     name: Integration (KVM)
     # Same Blacksmith KVM-capable runner as the `kvm` job above. This is the
-    # sandboxed shape of the integration suite; the `integration` job above is
-    # the unsafe-process shape, where the sandbox-only tests skip.
+    # confined shape of the integration suite; the `integration` job above is
+    # the unsafe-process shape, where the microvm-only tests skip.
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    # `make test-stack-up` also builds both sandbox image tarballs here, on
+    # `make test-stack-up` also builds the guest image tarball here, on
     # top of the cold-image-build and pixi-lock-install cost the plain
     # `integration` job already budgets for.
     timeout-minutes: 75
@@ -352,11 +350,11 @@ jobs:
 
     # Shared with the `kvm` job above. It fails the job if /dev/kvm is absent
     # or stays unwritable, so this required check can't pass having skipped the
-    # sandboxed suite.
+    # confined suite.
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -385,8 +383,8 @@ jobs:
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
-    # This job boots the whole compose stack AND materializes both sandbox
-    # tarballs into microsandbox's store, so reclaim any large preinstalled
+    # This job boots the whole compose stack AND materializes the guest
+    # tarball into microsandbox's store, so reclaim any large preinstalled
     # toolchains it never touches as a precaution against the agent boot dying
     # on "No space left on device". The rm targets tolerate missing paths, so
     # this is a no-op for anything the runner image doesn't ship.
@@ -399,13 +397,13 @@ jobs:
         df -h /
 
     # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
-    # the enable-kvm step above), builds both sandbox image tarballs and
-    # stacks the sandbox overlay, so this job needs no extra plumbing beyond
+    # the enable-kvm step above), builds the guest image tarball and
+    # stacks the microvm overlay, so this job needs no extra plumbing beyond
     # what a KVM-capable dev host already gets.
     - name: Start the test stack
       run: make test-stack-up
 
-    # PYPSA_APP_TEST_REQUIRE_SANDBOX=1 turns the sandbox-only tests' skip into
+    # PYPSA_APP_TEST_REQUIRE_SANDBOX=1 turns the microvm-only tests' skip into
     # a failure, so this job cannot go green with them silently skipped.
     - name: Run integration suite
       env:
@@ -413,7 +411,7 @@ jobs:
       run: make test-integration
 
     # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
-    # only thing the CI jobs add, plus the sandbox overlay this job's stack
+    # only thing the CI jobs add, plus the microvm overlay this job's stack
     # always carries. KVM_GID=0 is only for the compose file's own
     # interpolation at config-render time. `docker compose logs`/`ps` target
     # already-running containers by project name and don't need the device.
@@ -423,7 +421,7 @@ jobs:
         KVM_GID: "0"
       run: |
         docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-          -f compose/compose.fakellm.yaml -f compose/compose.sandbox.yaml \
+          -f compose/compose.fakellm.yaml -f compose/compose.microvm.yaml \
           --env-file compose/.env.local logs --no-color --tail=300
         docker ps -a
 
@@ -444,7 +442,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -474,7 +472,7 @@ jobs:
         key: slurm-pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: slurm-pixi-cache-
 
-    # KVM_GID='' pins the base stack shape, so no sandbox images are built on
+    # KVM_GID='' pins the base stack shape, so no guest images are built on
     # this runner; SLURM_STACK=1 adds the slurm fixture container and its
     # compose overlay.
     - name: Start the test stack
@@ -519,7 +517,7 @@ jobs:
     # Not for a test runner. `make test-stack-up` computes the image version with
     # setuptools_scm through `uv run`.
     - name: Install uv
-      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
       with:
         enable-cache: true
         python-version: "3.13"

@@ -58,6 +58,7 @@ export type DialogRequest =
    */
   | { kind: "edit-project"; projectId: string; tab?: "general" | "members" }
   | { kind: "delete-project"; projectId: string }
+  | { kind: "feedback" }
 
 interface DialogStore {
   open: DialogRequest | null

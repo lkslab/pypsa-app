@@ -9,17 +9,26 @@ the (future) IPython cell driver needs. The runner never inspects the
 script's content, only its declared output file or its stdout, so the same
 seam works for a model-authored script and a Prefect flow driving a stored
 `generate.py` bundle.
+
+The script and any input text go through the executor's `stage` mapping, so
+the agent process writes nothing into the workdir: under the microVM runtime
+they land in the guest's `.pypsa-app` shadow and vanish with the VM, under
+the local backing the executor itself removes them after the call. Only
+`run_script`'s output file exists on the host - written by the script through
+the workdir bind at a reserved, never-pre-created dot-name - and is unlinked
+here after the read-back.
 """
 
 import contextlib
-import stat
-import tempfile
+import os
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
+from uuid import uuid4
 
 from pydantic import BaseModel
 
-from agent.executor import ExecResult, Executor
+from agent.executor import ExecResult, Executor, stage_path
+from agent.project_dir import open_verified
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 SCRIPT_TEMP_PREFIX = ".script-"
@@ -50,6 +59,58 @@ def oversized_output_error(output_max_bytes: int) -> str:
     return f"The script's output exceeds {size}"
 
 
+def _failure(result: ExecResult, error: str) -> ScriptRunResult:
+    return ScriptRunResult(
+        ok=False,
+        output=None,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        exit_code=result.exit_code,
+        timed_out=result.timed_out,
+        error=error,
+    )
+
+
+def _read_output(
+    result: ExecResult, out_path: Path, output_max_bytes: int
+) -> ScriptRunResult:
+    """Read the script's declared output back from the host, refusing any
+    swap.
+
+    The script runs inside a guest that can see this path and symlink it to
+    any file the host process can read, so the read goes through
+    `open_verified` and only the regular file the pre-open check saw is ever
+    read. The reserved name is never pre-created, so a script that wrote
+    nothing leaves no file at all - the same refusal as an empty one - while
+    a symlink or any other non-regular replacement gets its own message.
+    """
+    try:
+        handle = open_verified(out_path)
+    except FileNotFoundError:
+        return _failure(result, "The script wrote nothing to sys.argv[1]")
+    except OSError:
+        return _failure(
+            result,
+            "The script replaced sys.argv[1] with something other than a regular file",
+        )
+    with handle:
+        size = os.fstat(handle.fileno()).st_size
+        if size == 0:
+            return _failure(result, "The script wrote nothing to sys.argv[1]")
+        if size > output_max_bytes:
+            return _failure(result, oversized_output_error(output_max_bytes))
+        output = handle.read().decode("utf-8")
+    return ScriptRunResult(
+        ok=True,
+        output=output,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        exit_code=result.exit_code,
+        timed_out=False,
+        error=None,
+    )
+
+
 async def run_script(
     executor: Executor,
     *,
@@ -63,114 +124,33 @@ async def run_script(
 
     `readonly_paths` are mounted read-only beside the records.
 
-    Both temp files (the script and the reserved output path) live directly
-    in the workdir, dot-prefixed so they never surface through the app's
-    dot-hiding listings, and are unlinked in `finally` regardless of outcome.
-    Nothing is unlinked twice: the script file is created and guarded by its
-    own `finally` first, so a failure creating the output file's temp name
-    still cleans it up.
+    The script is staged through the executor. The reserved output path is a
+    workdir-root dot-name (hidden from the app's listings) the script itself
+    creates, read back and unlinked here regardless of outcome.
     """
     workdir = Path(project.workdir)
-    script_file = tempfile.NamedTemporaryFile(  # noqa: SIM115 unlinked in the finally below
-        dir=workdir,
-        prefix=SCRIPT_TEMP_PREFIX,
-        suffix=".py",
-        delete=False,
-        mode="w",
-        encoding="utf-8",
-    )
-    script_path = Path(script_file.name)
+    script_rel = stage_path(".py")
+    out_path = workdir / f"{SCRIPT_TEMP_PREFIX}{uuid4().hex}.json"
     try:
-        with script_file:
-            script_file.write(script)
-
-        out_file = tempfile.NamedTemporaryFile(  # noqa: SIM115 unlinked below
-            dir=workdir, prefix=SCRIPT_TEMP_PREFIX, suffix=".json", delete=False
+        result = await executor.run(
+            [exec_config.python, str(workdir / script_rel), str(out_path)],
+            workdir,
+            exec_config.timeout,
+            exec_config.output_cap,
+            job="tool",
+            readonly_paths=[*project.record_paths(), *readonly_paths],
+            stage={script_rel: script},
         )
-        out_path = Path(out_file.name)
-        out_file.close()
 
-        try:
-            result = await executor.run(
-                [exec_config.python, str(script_path), str(out_path)],
-                workdir,
-                exec_config.timeout,
-                exec_config.output_cap,
-                job="tool",
-                readonly_paths=[*project.record_paths(), *readonly_paths],
+        if result.timed_out:
+            return _failure(
+                result, f"The script timed out after {exec_config.timeout} s"
             )
-
-            if result.timed_out:
-                return ScriptRunResult(
-                    ok=False,
-                    output=None,
-                    stdout=result.stdout,
-                    stderr=result.stderr,
-                    exit_code=result.exit_code,
-                    timed_out=True,
-                    error=f"The script timed out after {exec_config.timeout} s",
-                )
-            if result.exit_code != 0:
-                return ScriptRunResult(
-                    ok=False,
-                    output=None,
-                    stdout=result.stdout,
-                    stderr=result.stderr,
-                    exit_code=result.exit_code,
-                    timed_out=False,
-                    error=f"The script exited with {result.exit_code}",
-                )
-
-            # lstat, never stat: the script runs inside a guest that can see
-            # this path, unlink it and symlink it to any file the host
-            # process can read. Refusing anything but a regular file here
-            # means the read below can never follow that symlink out. A
-            # script that unlinks sys.argv[1] and leaves it gone is the same
-            # refusal, not a 500: lstat raises FileNotFoundError for that case.
-            try:
-                st = out_path.lstat()  # noqa: ASYNC240 single cheap local-FS stat
-            except FileNotFoundError:
-                st = None
-            if st is None or not stat.S_ISREG(st.st_mode):
-                return ScriptRunResult(
-                    ok=False,
-                    output=None,
-                    stdout=result.stdout,
-                    stderr=result.stderr,
-                    exit_code=result.exit_code,
-                    timed_out=False,
-                    error=(
-                        "The script replaced sys.argv[1] with something "
-                        "other than a regular file"
-                    ),
-                )
-
-            size = st.st_size
-            if size == 0:
-                error = "The script wrote nothing to sys.argv[1]"
-            elif size > output_max_bytes:
-                error = oversized_output_error(output_max_bytes)
-            else:
-                error = None
-
-            output = (
-                out_path.read_text(encoding="utf-8")  # noqa: ASYNC240 cheap local-FS read
-                if error is None
-                else None
-            )
-            return ScriptRunResult(
-                ok=error is None,
-                output=output,
-                stdout=result.stdout,
-                stderr=result.stderr,
-                exit_code=result.exit_code,
-                timed_out=False,
-                error=error,
-            )
-        finally:
-            out_path.unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
+        if result.exit_code != 0:
+            return _failure(result, f"The script exited with {result.exit_code}")
+        return _read_output(result, out_path, output_max_bytes)
     finally:
-        script_path.unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
+        out_path.unlink(missing_ok=True)
 
 
 async def stream_script(
@@ -185,52 +165,24 @@ async def stream_script(
     """Stream `script`'s stdout, handing it `input_text` to read from
     `sys.argv[1]`.
 
-    Both temp files (the script and its input) live directly in the workdir,
-    dot-prefixed, and are unlinked in `finally` whether the stream runs to
-    completion or the caller closes the generator early. The child's own
-    generator is closed explicitly in that same `finally`, not left for
-    garbage collection: it holds the workdir lock (`executor.stream`'s
+    Script and input both go through `stage`, so nothing is written here.
+    The child's own generator is closed explicitly in the `finally`, not left
+    for garbage collection: it holds the workdir lock (`executor.stream`'s
     docstring) for its whole life, so an unclosed stream would wedge every
     later call against the same workdir.
     """
     workdir = Path(project.workdir)
-    script_file = tempfile.NamedTemporaryFile(  # noqa: SIM115 unlinked in the finally below
-        dir=workdir,
-        prefix=SCRIPT_TEMP_PREFIX,
-        suffix=".py",
-        delete=False,
-        mode="w",
-        encoding="utf-8",
+    script_rel = stage_path(".py")
+    input_rel = stage_path(".json")
+
+    stream = executor.stream(
+        [exec_config.python, str(workdir / script_rel), str(workdir / input_rel)],
+        workdir,
+        timeout,
+        exec_config.output_cap,
+        readonly_paths=project.record_paths(),
+        stage={script_rel: script, input_rel: input_text},
     )
-    script_path = Path(script_file.name)
-    try:
-        with script_file:
-            script_file.write(script)
-
-        input_file = tempfile.NamedTemporaryFile(  # noqa: SIM115 unlinked below
-            dir=workdir,
-            prefix=SCRIPT_TEMP_PREFIX,
-            suffix=".json",
-            delete=False,
-            mode="w",
-            encoding="utf-8",
-        )
-        input_path = Path(input_file.name)
-        try:
-            with input_file:
-                input_file.write(input_text)
-
-            stream = executor.stream(
-                [exec_config.python, str(script_path), str(input_path)],
-                workdir,
-                timeout,
-                exec_config.output_cap,
-                readonly_paths=project.record_paths(),
-            )
-            async with contextlib.aclosing(stream):
-                async for item in stream:
-                    yield item
-        finally:
-            input_path.unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
-    finally:
-        script_path.unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
+    async with contextlib.aclosing(stream):
+        async for item in stream:
+            yield item

@@ -1,9 +1,9 @@
-"""Sandbox image resolution shared by the agent's tool runtime and
+"""Guest image resolution shared by the agent's tool runtime and
 runner's microVM transport, over the microsandbox SDK.
 
 `microsandbox` is imported lazily, inside `prepare_image` itself, never at
 module level. Importing `runner.vmimage` must never require the
-`sandbox` extra, since runner and settings modules that reference this
+`microvm` extra, since runner and settings modules that reference this
 package are loaded in every install, local mode included.
 """
 
@@ -18,13 +18,13 @@ if TYPE_CHECKING:
 
 
 class VmImageError(RuntimeError):
-    """The configured sandbox image could not be resolved. The message names
+    """The configured guest image could not be resolved. The message names
     the setting and the SDK failure."""
 
 
 @dataclass(frozen=True)
 class PreparedImage:
-    """A resolved sandbox image, the reference to boot, its pull policy, and
+    """A resolved guest image, the reference to boot, its pull policy, and
     the manifest digest reported after resolution."""
 
     ref: str
@@ -61,7 +61,7 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
             await Image.load(setting, tag=loaded_tag)
             digest = (await Image.get(ref)).manifest_digest
         except MicrosandboxError as e:
-            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
             raise VmImageError(msg) from e
     else:
         ref = setting
@@ -74,7 +74,7 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
             # the image under this same IF_MISSING policy.
             digest = None
         except MicrosandboxError as e:
-            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
             raise VmImageError(msg) from e
 
     return PreparedImage(ref=ref, pull_policy=pull_policy, digest=digest)

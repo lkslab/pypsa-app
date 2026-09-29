@@ -302,7 +302,7 @@ async def test_stream_cell_run_local_validation_failure_maps_to_502(
 async def test_stream_cell_run_local_executor_error_maps_to_503(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    """A busy or failed-to-start sandbox (`ExecutorError`) maps to 503 with
+    """A busy or failed-to-start VM (`ExecutorError`) maps to 503 with
     its own detail, mirroring the agent service's own `/cells/run` route
     rather than surfacing as an unexplained run failure."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
@@ -311,7 +311,7 @@ async def test_stream_cell_run_local_executor_error_maps_to_503(
     from agent.executor import ExecutorError
 
     async def _boom(*args: object, **kwargs: object):
-        msg = "sandbox busy"
+        msg = "VM busy"
         raise ExecutorError(msg)
         yield  # pragma: no cover - unreachable, keeps this an async generator
 
@@ -320,7 +320,7 @@ async def test_stream_cell_run_local_executor_error_maps_to_503(
     with pytest.raises(AgentServiceError) as err:
         _ = [e async for e in stream_cell_run(_cells_payload(tmp_path, []))]
     assert err.value.status_code == 503
-    assert err.value.detail == "sandbox busy"
+    assert err.value.detail == "VM busy"
 
 
 def _title_payload() -> dict:

@@ -4,9 +4,11 @@
 only ever imported once `local_runtime == "microvm"` is selected, deferred
 from `build_backend`, so a top-level import there does not cost a local-mode
 install anything (see the module's own docstring). These tests therefore
-patch the names bound inside `runner.transports.microvm` directly
-(`Sandbox`, `Image`, `check_vm_host`, `prepare_image`), not the `microsandbox`
-package itself. Still gated on `pytest.importorskip("microsandbox")` since it
+patch the names bound inside `runner.transports.microvm` (`Sandbox`, for
+`list_with`/`get`, and `check_vm_host`) and inside `runner.vmlaunch`
+(`Sandbox`, `Image`, `prepare_image`, the one module `create_vm`'s
+`Sandbox.create` and `boot_probe` live in), not the `microsandbox` package
+itself. Still gated on `pytest.importorskip("microsandbox")` since it
 exercises real SDK types (`MountConfig`, `SandboxStatus`, `MicrosandboxError`,
 ...).
 
@@ -40,26 +42,42 @@ from microsandbox import (
     SandboxStatus,
 )
 
-from runner import control, vmguest
+from runner import control, vmlaunch
 from runner.backend import LaunchError, RunnerBusyError, build_backend
 from runner.config import RunnerConfig
+from runner.settings import VmSettings
 from runner.transports import microvm
 from runner.vmhost import VmHostError
 from runner.vmimage import PreparedImage, VmImageError
+
+# A real dir, since `vmguest.cache_mount` creates its host path.
+CACHE = tempfile.mkdtemp(prefix="vm-cache-")
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
 
 
 def _config(**overrides: object) -> RunnerConfig:
+    """Build a `microvm`-runtime `RunnerConfig`.
+
+    `vm_*`-prefixed kwargs (`vm_image`, `vm_pixi_cache_dir`, ...) build the
+    nested `VmSettings`, stripped of that prefix; everything else is a
+    `RunnerConfig` field. Fixed vCPUs/memory rather than host-resolved
+    (`resolved_run_cpus`/`resolved_run_memory_mib` fall back to
+    `host_cpu_count`/`host_memory_mib`, which read Linux-only `/proc` and
+    `os.sched_getaffinity`).
+    """
+    vm_overrides = {
+        key.removeprefix("vm_"): overrides.pop(key)
+        for key in list(overrides)
+        if key.startswith("vm_")
+    }
+    vm_overrides.setdefault("image", "runner:loaded")
+    vm_overrides.setdefault("pixi_cache_dir", f"{CACHE}/pixi")
+    vm_overrides.setdefault("run_cpus", 2)
+    vm_overrides.setdefault("run_memory_mib", 2048)
     overrides.setdefault("local_runtime", "microvm")
-    overrides.setdefault("image", "runner:loaded")
-    overrides.setdefault("pixi_cache_dir", "/cache/pixi")
-    # Fixed rather than host-resolved (`resolved_vm_cpus`/`resolved_vm_memory_mib`
-    # fall back to `host_cpu_count`/`host_memory_mib`, which read
-    # Linux-only `/proc` and `os.sched_getaffinity`).
-    overrides.setdefault("vm_cpus", 2)
-    overrides.setdefault("vm_memory_mib", 2048)
+    overrides.setdefault("vm", VmSettings(**vm_overrides))  # type: ignore[arg-type]
     return RunnerConfig(**overrides)  # type: ignore[arg-type]
 
 
@@ -69,7 +87,7 @@ def _started_transport(
     """A transport with `image` already set, skipping the real `start()`."""
     transport = microvm.MicroVMTransport(config or _config())
     transport.image = PreparedImage(
-        ref="pypsa-app-runner:loaded",
+        ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafe",
     )
@@ -164,7 +182,7 @@ class FakeSandboxSDK:
 
     `page_size`, when set, splits `list_with`'s matches across that many
     pages instead of always answering in one, so a test can drive a
-    paginating caller (`_sweep`, `_count_live_run_sandboxes`) past its first
+    paginating caller (`_sweep`, `_count_live_run_vms`) past its first
     `Sandbox.list_with` call.
     """
 
@@ -267,15 +285,14 @@ class FakeImage:
 def fake_sandbox(monkeypatch: pytest.MonkeyPatch) -> FakeSandboxSDK:
     sandbox = FakeSandboxSDK()
     monkeypatch.setattr(microvm, "Sandbox", sandbox)
-    monkeypatch.setattr(vmguest, "Sandbox", sandbox)
+    monkeypatch.setattr(vmlaunch, "Sandbox", sandbox)
     return sandbox
 
 
 @pytest.fixture
 def fake_image(monkeypatch: pytest.MonkeyPatch) -> FakeImage:
     image = FakeImage()
-    monkeypatch.setattr(microvm, "Image", image)
-    monkeypatch.setattr(vmguest, "Image", image)
+    monkeypatch.setattr(vmlaunch, "Image", image)
     return image
 
 
@@ -291,7 +308,7 @@ def _ok_host_and_image(monkeypatch: pytest.MonkeyPatch) -> None:
             ref=loaded_tag, pull_policy=PullPolicy.NEVER, digest="sha256:cafe"
         )
 
-    monkeypatch.setattr(microvm, "prepare_image", _prepare_image)
+    monkeypatch.setattr(vmlaunch, "prepare_image", _prepare_image)
 
 
 @pytest.fixture(autouse=True)
@@ -307,7 +324,7 @@ def _shadow_root_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 class TestRunVolumes:
     def test_seven_paths_with_every_cache_set(self, tmp_path: Path) -> None:
         config = _config(
-            cache_dir="/cache/shared", download_cache_dir="/cache/downloads"
+            cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         assert len(volumes) == 7
@@ -321,7 +338,7 @@ class TestRunVolumes:
         self, tmp_path: Path
     ) -> None:
         config = _config(
-            cache_dir="/cache/shared", download_cache_dir="/cache/downloads"
+            cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         for mount in volumes.values():
@@ -357,20 +374,20 @@ class TestRunVolumes:
 
 class TestRunEnv:
     def test_exactly_five_keys(self) -> None:
-        config = _config(pixi_cache_dir="/cache/pixi")
+        config = _config(vm_pixi_cache_dir=f"{CACHE}/pixi")
         env = microvm.run_env(config)
         assert env == {
             "HOME": microvm.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
-            "PIXI_CACHE_DIR": "/cache/pixi",
+            "PIXI_CACHE_DIR": f"{CACHE}/pixi",
             "PYTHONUNBUFFERED": "1",
         }
 
     def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
         config = _config(
-            pixi_cache_dir="/cache/pixi",
-            vm_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
+            vm_pixi_cache_dir=f"{CACHE}/pixi",
+            vm_run_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
         )
         env = microvm.run_env(config)
         assert env["GRB_LICENSE_FILE"] == "/lic"
@@ -442,11 +459,11 @@ class TestSpawnDetached:
 
         fake_sandbox.handle_cls = _FailingShellHandle
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
 
         with (
             caplog.at_level(logging.WARNING),
-            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+            pytest.raises(LaunchError, match="The run VM failed to start"),
         ):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
@@ -488,7 +505,7 @@ class TestSpawnDetached:
         """
         del fake_image
         transport = _started_transport(_config(max_vms=1))
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox,
             name=name,
@@ -509,7 +526,7 @@ class TestSpawnDetached:
     ) -> None:
         del fake_image
         transport = _started_transport(_config(max_vms=1))
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         stale = FakeSandboxHandle(
             fake_sandbox,
             name=name,
@@ -539,7 +556,7 @@ class TestSpawnDetached:
 
         with (
             caplog.at_level(logging.WARNING),
-            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+            pytest.raises(LaunchError, match="The run VM failed to start"),
         ):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
@@ -557,10 +574,10 @@ class TestSpawnDetached:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """The same mapping applies to the recreate attempt in
-        `_replace_stale_sandbox`, reached via a stale duplicate's `create`
+        `_replace_stale_vm`, reached via a stale duplicate's `create`
         raising `SandboxAlreadyExistsError` first."""
         del fake_image
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.STOPPED
         )
@@ -569,7 +586,7 @@ class TestSpawnDetached:
 
         with (
             caplog.at_level(logging.WARNING),
-            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+            pytest.raises(LaunchError, match="The run VM failed to start"),
         ):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
@@ -588,7 +605,7 @@ class TestIsAlive:
         self, fake_sandbox: FakeSandboxSDK
     ) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         for status in (SandboxStatus.STARTING, SandboxStatus.RUNNING):
             fake_sandbox.handles[name] = FakeSandboxHandle(
                 fake_sandbox, name=name, status=status
@@ -597,7 +614,7 @@ class TestIsAlive:
 
     async def test_false_for_other_statuses(self, fake_sandbox: FakeSandboxSDK) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         for status in (SandboxStatus.STOPPED, SandboxStatus.CRASHED):
             fake_sandbox.handles[name] = FakeSandboxHandle(
                 fake_sandbox, name=name, status=status
@@ -615,7 +632,7 @@ class TestIsAlive:
 class TestTerminate:
     async def test_force_maps_to_kill(self, fake_sandbox: FakeSandboxSDK) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         handle = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.RUNNING
         )
@@ -629,7 +646,7 @@ class TestTerminate:
 
     async def test_default_maps_to_stop(self, fake_sandbox: FakeSandboxSDK) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         handle = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.RUNNING
         )
@@ -660,7 +677,7 @@ class TestTerminate:
         self, fake_sandbox: FakeSandboxSDK
     ) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.RUNNING
         )
@@ -673,7 +690,7 @@ class TestTerminate:
 class TestCancelDuringLaunch:
     """A cancel that lands while the run VM is still being created must
     still win. `spawn_detached` checks the tombstone `terminate` left after
-    `_create_sandbox` returns and, finding it, destroys the sandbox it just
+    `_create_vm` returns and, finding it, destroys the sandbox it just
     booted instead of handing it off to the wrapper launch.
     """
 
@@ -685,7 +702,7 @@ class TestCancelDuringLaunch:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The real race, `terminate` runs concurrently with `spawn_detached`
-        and lands while `_create_sandbox` is still in flight, finding no
+        and lands while `_create_vm` is still in flight, finding no
         sandbox yet (recording the tombstone) a moment before one exists.
 
         The fake SDK's `create` resolves instantly with no real await gap for
@@ -695,7 +712,7 @@ class TestCancelDuringLaunch:
         """
         del fake_image
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         real_create = fake_sandbox.create
         created_handles: list[FakeSandboxHandle] = []
 
@@ -709,9 +726,7 @@ class TestCancelDuringLaunch:
 
         monkeypatch.setattr(fake_sandbox, "create", _create_with_concurrent_cancel)
 
-        with pytest.raises(
-            LaunchError, match="cancelled while its sandbox was starting"
-        ):
+        with pytest.raises(LaunchError, match="cancelled while its VM was starting"):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
             )
@@ -729,7 +744,7 @@ class TestCancelDuringLaunch:
     ) -> None:
         del fake_image
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
 
         await transport.spawn_detached(
             str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
@@ -748,7 +763,7 @@ class TestCancelDuringLaunch:
         """
         del fake_image
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.RUNNING
         )
@@ -786,14 +801,14 @@ class TestCancelDuringLaunch:
             status=SandboxStatus.RUNNING,
             labels={microvm.LABEL_KIND: "run"},
         )
-        real_count = transport._count_live_run_sandboxes
+        real_count = transport._count_live_run_vms
 
         async def _count_with_concurrent_cancel(*, exclude: str | None = None) -> int:
             assert await transport.terminate(JOB_ID, WORKDIR) is False
             return await real_count(exclude=exclude)
 
         monkeypatch.setattr(
-            transport, "_count_live_run_sandboxes", _count_with_concurrent_cancel
+            transport, "_count_live_run_vms", _count_with_concurrent_cancel
         )
 
         with pytest.raises(RunnerBusyError):
@@ -810,7 +825,7 @@ class TestCancelDuringLaunch:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The `_create_sandbox` `MicrosandboxError` handler also never
+        """The `_create_vm` `MicrosandboxError` handler also never
         reaches the post-create tombstone check, so it must discard any
         tombstone a concurrent `terminate` recorded itself too.
         """
@@ -827,7 +842,7 @@ class TestCancelDuringLaunch:
         fake_sandbox.create_error = MicrosandboxError
         monkeypatch.setattr(fake_sandbox, "create", _create_with_concurrent_cancel)
 
-        with pytest.raises(LaunchError, match="The run sandbox failed to start"):
+        with pytest.raises(LaunchError, match="The run VM failed to start"):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
             )
@@ -857,7 +872,7 @@ class TestRelease:
         self, fake_sandbox: FakeSandboxSDK
     ) -> None:
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         handle = FakeSandboxHandle(
             fake_sandbox, name=name, status=SandboxStatus.STOPPED
         )
@@ -891,7 +906,7 @@ class TestRelease:
                 raise MicrosandboxError(msg)
 
         transport = _started_transport()
-        name = microvm.sandbox_name(JOB_ID)
+        name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = _FailingDestroyHandle(
             fake_sandbox, name=name, status=SandboxStatus.STOPPED
         )
@@ -939,11 +954,11 @@ class TestStartRefusals:
     ) -> None:
         async def _raise(setting: str, *, loaded_tag: str) -> PreparedImage:
             del loaded_tag
-            msg = f"sandbox image {setting} could not be loaded: MicrosandboxError"
+            msg = f"guest image {setting} could not be loaded: MicrosandboxError"
             raise VmImageError(msg)
 
-        monkeypatch.setattr(microvm, "prepare_image", _raise)
-        transport = microvm.MicroVMTransport(_config(image="runner:loaded"))
+        monkeypatch.setattr(vmlaunch, "prepare_image", _raise)
+        transport = microvm.MicroVMTransport(_config(vm_image="runner:loaded"))
 
         with pytest.raises(VmImageError, match="could not be loaded"):
             await transport.start()
@@ -953,11 +968,11 @@ class TestStartRefusals:
     ) -> None:
         del fake_image
         fake_sandbox.create_error = MicrosandboxError
-        transport = microvm.MicroVMTransport(_config(image="runner:loaded"))
+        transport = microvm.MicroVMTransport(_config(vm_image="runner:loaded"))
 
         with pytest.raises(
             VmImageError,
-            match=r"^sandbox image pypsa-app-runner:loaded could not be booted: MicrosandboxError$",
+            match=r"^guest image pypsa-app-vm:loaded could not be booted: MicrosandboxError$",
         ):
             await transport.start()
 
@@ -1119,7 +1134,7 @@ class TestPagination:
         tmp_path: Path,
     ) -> None:
         """`max_vms=3` with three pre-existing live sandboxes, split one per
-        page. The cap only fires if `_count_live_run_sandboxes` totals every
+        page. The cap only fires if `_count_live_run_vms` totals every
         page rather than stopping at the first.
         """
         del fake_image

@@ -9,7 +9,8 @@ and the executor seam is crossed in one place.
 
 import logging
 import re
-import tempfile
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -19,14 +20,15 @@ from pydantic_ai import ModelRetry
 
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.project_dir import (
     WORKFLOW_CLONE_TASK_NAME,
     WORKFLOW_NOT_READY_DETAIL,
+    open_verified,
     workflow_not_ready,
 )
 from agent.project_dir import safe_write_path as _safe_write_path
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +82,7 @@ async def _run_exec(
     *,
     timeout: int | None = None,  # noqa: ASYNC109 asyncio, not trio/anyio
     job: JobClass = "tool",
+    stage: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
@@ -93,6 +96,7 @@ async def _run_exec(
             timeout if timeout is not None else exec_config.timeout,
             exec_config.output_cap,
             job=job,
+            stage=stage,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -114,8 +118,8 @@ async def clone_workflow_impl(
     """Clone the project's workflow through the app, in the background.
 
     `model` names a catalog entry, `url` a git URL; neither means the app's
-    default. The clone lands as a task the app arms a monitor on, so a
-    successful request halts the turn and the session resumes once it lands.
+    default. The clone lands as a task the app arms a monitor on. The turn
+    carries on, only the checkout gate (`workflow_not_ready`) halts on it.
     """
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}
@@ -129,10 +133,19 @@ async def clone_workflow_impl(
         return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
         body = json_dict(response)
+        # The turn's monitor snapshot predates this dispatch, so record the
+        # armed monitor here for the checkout gate to halt on within the turn.
         if body.get("monitor_id") is not None:
-            monitor_id = body["monitor_id"]
-            halt_turn(
-                deps, f"monitor {monitor_id} armed on task {WORKFLOW_CLONE_TASK_NAME}"
+            if deps.monitors is None:
+                deps.monitors = MonitorContext()
+            deps.monitors.armed.append(
+                ArmedMonitor(
+                    id=str(body["monitor_id"]),
+                    kind="task",
+                    subject_id=str(body["task_id"]),
+                    name=WORKFLOW_CLONE_TASK_NAME,
+                    started_at=datetime.now(tz=UTC).isoformat(),
+                )
             )
         return body
     detail = _back_channel_error(response)
@@ -337,17 +350,21 @@ async def query_network_impl(deps: TurnDeps, network: str, sql: str) -> dict[str
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script from a temp file inside the project dir."""
+    """Run a Python script, staged through the executor into the project dir.
+
+    Nothing is written by this process. Under the microVM runtime the script
+    lands in the guest's throwaway `.pypsa-app` shadow, under the local
+    backing the executor removes its temp file after the call.
+    """
     exec_config, root = _require_project_dir(deps)
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
-        dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
+    script_rel = stage_path(".py")
+    return await _run_exec(
+        deps,
+        exec_config,
+        [exec_config.python, str(root / script_rel)],
+        root,
+        stage={script_rel: script},
     )
-    try:
-        with tmp:
-            tmp.write(script)
-        return await _run_exec(deps, exec_config, [exec_config.python, tmp.name], root)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
@@ -422,7 +439,7 @@ async def read_file_impl(
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
-        with target.open("rb") as handle:
+        with open_verified(target) as handle:
             data = handle.read(cap + 1)
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
@@ -443,6 +460,23 @@ def _write_target(root: Path, path: str, app_prefix: str | None) -> Path:
     return _safe_write_path(root, path)
 
 
+async def _write_through_executor(
+    deps: TurnDeps, root: Path, target: Path, content: str
+) -> None:
+    """The one write path both write tools share, handing the resolved target
+    to the executor, which owns where (and whether) it lands.
+
+    Under the microVM runtime this means through the VM and its mount table.
+    A refusal comes back as a `ModelRetry` naming the path, so the model
+    picks a different path instead of retrying blindly.
+    """
+    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
+    try:
+        await deps.executor.write_text(rel, content, root)
+    except ExecutorError as e:
+        raise ModelRetry(e.detail) from e
+
+
 async def write_file_impl(
     deps: TurnDeps,
     path: str,
@@ -460,9 +494,15 @@ async def write_file_impl(
     _, root = _require_project_dir(deps)
     target = _write_target(root, path, app_prefix)
     _check_scope(target, root, scope, kind="write")
-    target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
-    target.write_bytes(data)
+    if app_prefix is not None and path.startswith(app_prefix):
+        # ponytail: bridge, the app-state dir is a throwaway shadow in a microVM,
+        # so this one caller still writes on the host. See the dev merge's open
+        # design conflicts.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    else:
+        await _write_through_executor(deps, root, target, content)
     return {"path": path, "bytes_written": len(data)}
 
 
@@ -483,7 +523,8 @@ async def edit_file_impl(
     target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
     try:
-        content = target.read_text()
+        with open_verified(target) as handle:
+            content = handle.read().decode()
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
@@ -494,7 +535,9 @@ async def edit_file_impl(
     if count > 1:
         msg = f"old_string is not unique in {path} ({count} matches), add more context"
         raise ModelRetry(msg)
-    target.write_bytes(content.replace(old_string, new_string).encode())
+    await _write_through_executor(
+        deps, root, target, content.replace(old_string, new_string)
+    )
     return {"path": path, "replacements": 1}
 
 

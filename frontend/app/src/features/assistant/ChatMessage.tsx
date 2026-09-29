@@ -29,6 +29,8 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
+import { TurnFeedback } from "@/features/feedback"
+import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { useTabStore } from "@/stores/tabs"
@@ -302,7 +304,10 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
 
-  const empty = !text && !usage && !view.createdAt
+  const { deploymentMode } = useAuth()
+  const showFeedback =
+    view.role === "assistant" && view.status === "complete" && deploymentMode === "server"
+  const empty = !text && !usage && !view.createdAt && !showFeedback
 
   const copy = async () => {
     if (await copyToClipboard(text)) {
@@ -332,6 +337,7 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>
       )}
+      {showFeedback && <TurnFeedback sessionId={view.sessionId} messageId={view.id} rating={view.rating} />}
       {usage && isLast && (
         <Tooltip>
           <TooltipTrigger

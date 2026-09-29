@@ -59,3 +59,9 @@ def clone_into(repo: Path, dest: Path) -> str:
     git("checkout", "-q", "--detach", "FETCH_HEAD", cwd=dest)
     exclude_app_dir(dest)
     return git("rev-parse", "HEAD", cwd=dest)
+
+
+def mark_checkout(path: Path) -> None:
+    """Leave what a clone leaves, as far as `is_checkout` cares: `.git/HEAD`."""
+    (path / ".git").mkdir(parents=True, exist_ok=True)
+    (path / ".git" / "HEAD").touch()

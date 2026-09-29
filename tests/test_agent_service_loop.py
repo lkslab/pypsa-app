@@ -55,6 +55,7 @@ class _RecordingExecutor:
         *,
         job="tool",
         readonly_paths=(),
+        stage=None,
     ):
         self.calls.append(argv)
         return ExecResult(

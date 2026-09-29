@@ -27,6 +27,7 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
+from tests.helpers.git import mark_checkout
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -56,7 +57,7 @@ iterations:
 
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
 
 
 @pytest.fixture

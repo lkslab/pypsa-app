@@ -297,6 +297,12 @@ describe("Sidebar footer", () => {
     renderSidebar("/settings")
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
+
+  it("shows Send feedback in local mode", () => {
+    authState = { ...authState, deploymentMode: "local" }
+    renderSidebar("/settings")
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeInTheDocument()
+  })
 })
 
 describe("Sidebar gating", () => {

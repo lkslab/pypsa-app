@@ -17,7 +17,7 @@ from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import has_workflow, project_dir
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     WorkflowRequestError,
@@ -145,6 +145,24 @@ def test_clone_workflow_clones_and_sets_url_and_sha(
         pinned = fresh.get(Project, project_id)
         assert pinned.workflow_url == str(repo)
         assert pinned.workflow_sha == sha
+
+
+def test_clone_workflow_fills_an_empty_vm_mountpoint_git_dir(
+    db: Session, tmp_path: Path
+) -> None:
+    """A microVM tool call before the first clone leaves an empty `.git`
+    mountpoint behind, which is neither a checkout nor foreign content."""
+    repo = _make_local_repo(tmp_path)
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    (project_dir(project) / ".git").mkdir(parents=True)
+    assert not has_workflow(project)
+
+    sha = clone_workflow(project.id, str(repo), "master")
+
+    assert git("rev-parse", "HEAD", cwd=project_dir(project)) == sha
+    assert has_workflow(project)
 
 
 def test_clone_workflow_on_a_populated_dir_is_a_no_op_returning_the_sha(

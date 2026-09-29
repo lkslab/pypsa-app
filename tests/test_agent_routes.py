@@ -90,6 +90,7 @@ from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.networks import add_network
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
+from tests.helpers.git import mark_checkout
 from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, authenticate_as
 from tests.test_figure_bundles import VALID_FIGURE_JSON
@@ -2024,7 +2025,7 @@ def _mark_workflow_cloned(project: Project) -> None:
 
     Only the presence check needs satisfying here, not a real git repository.
     """
-    (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+    mark_checkout(project_dir(project))
 
 
 def _mock_client(
@@ -2236,7 +2237,7 @@ def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = tmp_path / "study"
-    (repo / ".git").mkdir(parents=True)
+    mark_checkout(repo)
     project.path = str(repo)
     db.commit()
     _add_backend(agent_client.app, db, "remote")

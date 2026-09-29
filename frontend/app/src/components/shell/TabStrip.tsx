@@ -17,6 +17,8 @@ import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { basename } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { RunStatusDot } from "@/components/run-status"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   focusedGroupIdOf,
@@ -47,6 +49,15 @@ function RunName({ runId }: { runId: string }) {
   return <>{run ? runLabel(run.configfile, run.workflow) : "…"}</>
 }
 
+/** Appends the backend's status reason, when there is one, to the dot's own label. */
+function RunStatusGlyph({ runId }: { runId: string }) {
+  const { data: run } = useRun(runId)
+  if (!run) return null
+  const label = RUN_STATUS_LABEL[run.status]
+  const title = run.status_reason ? `${label}: ${run.status_reason}` : label
+  return <RunStatusDot status={run.status} title={title} className="size-3" />
+}
+
 /** A tab's icon and name, one shape per descriptor kind. */
 function TabLabel({ desc }: { desc: TabDescriptor }) {
   if (desc.kind === "network")
@@ -65,6 +76,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <span className="truncate">
           <RunName runId={desc.runId} />
         </span>
+        <RunStatusGlyph runId={desc.runId} />
       </>
     )
   if (desc.kind === "file")

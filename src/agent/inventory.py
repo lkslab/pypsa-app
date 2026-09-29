@@ -40,13 +40,15 @@ async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
     """
     model = TestModel(call_tools=[], custom_output_text="ok")
     await agent.run("list the tools", deps=deps, model=model)
+    params = model.last_model_request_parameters
+    assert params is not None  # noqa: S101 the run above made one request
     return [
         ToolSpec(
             name=tool.name,
             description=tool.description or "",
             parameters=dict(tool.parameters_json_schema),
         )
-        for tool in model.last_model_request_parameters.function_tools
+        for tool in params.function_tools
     ]
 
 

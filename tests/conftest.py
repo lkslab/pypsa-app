@@ -36,29 +36,24 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
+from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 
-# Repo root, used to resolve the default sandbox test image path below.
+# Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
 
 
-def _default_sandbox_image() -> str:
-    return os.environ.get("SANDBOX_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "sandbox-images" / "sandbox.tar"
-    )
-
-
-def _default_runner_image() -> str:
-    return os.environ.get("RUNNER_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "sandbox-images" / "runner.tar"
+def _default_guest_image() -> str:
+    return os.environ.get("GUEST_TEST_IMAGE") or str(
+        _REPO_ROOT / "data" / "guest-image" / "guest.tar"
     )
 
 
 def _is_path_like(image: str) -> bool:
     """True for a filesystem path (a tarball); false for a registry reference.
 
-    A reference like ``ghcr.io/example/sandbox:latest`` never exists as a
-    local file and needs none, unlike the tarball path `make sandbox-images`
+    A reference like ``ghcr.io/example/guest:latest`` never exists as a
+    local file and needs none, unlike the tarball path `make guest-image`
     produces.
     """
     return image.endswith(".tar") or Path(image).is_absolute()
@@ -68,14 +63,14 @@ def _kvm_skip_reason() -> str | None:
     """Why a `kvm`-marked test can't run here, or None when it can."""
     if not kvm_available():
         return "KVM device /dev/kvm is missing or not accessible"
-    image = _default_sandbox_image()
+    image = _default_guest_image()
     if _is_path_like(image) and not Path(image).exists():
-        return f"sandbox test image not found: {image}"
+        return f"guest test image not found: {image}"
     return None
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Gate `kvm`-marked tests on a usable /dev/kvm and a sandbox image.
+    """Gate `kvm`-marked tests on a usable /dev/kvm and a guest image.
 
     Skipped by default (this host has neither on macOS/most CI runners); the
     dedicated KVM CI job sets REQUIRE_KVM_TESTS=1 so a missing device or image
@@ -224,13 +219,18 @@ def _no_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_developer_dotenv():
     """Settings() built inside tests must not read a developer .env.
 
-    The env_file is disabled on the class, so every construction resolves from
-    explicit kwargs and the env vars a test sets, nothing else.
+    The env_file is disabled on the classes, so every construction resolves
+    from explicit kwargs and the env vars a test sets, nothing else.
+    `VmSettings` reads the same .env, including inside Settings' validators,
+    so it is disabled alongside.
     """
     previous = settings_module.Settings.model_config.get("env_file")
+    vm_previous = VmSettings.model_config.get("env_file")
     settings_module.Settings.model_config["env_file"] = None
+    VmSettings.model_config["env_file"] = None
     yield
     settings_module.Settings.model_config["env_file"] = previous
+    VmSettings.model_config["env_file"] = vm_previous
 
 
 def _engine_params() -> list:
@@ -538,73 +538,48 @@ def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(scope="session")
-def sandbox_image() -> str:
-    """Path or reference of the microVM image the `kvm` suite boots.
+def guest_image() -> str:
+    """Path or reference of the one microVM guest image the `kvm` suite
+    boots, for every job class (tool-call VM, dry-run, run VM alike).
 
-    `SANDBOX_TEST_IMAGE` overrides it; otherwise the tarball
-    `make sandbox-images` (or the equivalent `docker buildx build` one-liner)
+    `GUEST_TEST_IMAGE` overrides it; otherwise the tarball
+    `make guest-image` (or the equivalent `docker buildx build` one-liner)
     produces locally. `pytest_runtest_setup` above already skipped every
     `kvm`-marked test before this fixture would be requested if the image is
     missing, so a test that reaches this fixture can assume it exists.
     """
-    return _default_sandbox_image()
-
-
-@pytest.fixture(scope="session")
-def runner_image() -> str:
-    """Path or reference of the runner-stage image runner's `kvm`
-    transport tests boot.
-
-    `RUNNER_TEST_IMAGE` overrides it, otherwise the tarball
-    `bash scripts/build_sandbox_images.sh runner` produces locally. This is a
-    separate image from `sandbox_image` (the agent's tool-call sandbox), so
-    it is missing or present independently of it and gates itself here
-    rather than through `pytest_runtest_setup`, which only checks the
-    latter. Skipped, or failed under `REQUIRE_KVM_TESTS=1`, when the path is
-    missing.
-    """
-    image = _default_runner_image()
-    if _is_path_like(image) and not Path(image).exists():
-        reason = f"runner test image not found: {image}"
-        if os.environ.get("REQUIRE_KVM_TESTS") == "1":
-            pytest.fail(reason)
-        pytest.skip(reason)
-    return image
+    return _default_guest_image()
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def microvm_runtime(
-    sandbox_image: str,
-    runner_image: str,
+    guest_image: str,
     tmp_path_factory: pytest.TempPathFactory,
 ):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
-    Imports `agent.sandbox` lazily so collecting this fixture never requires
-    the `sandbox` extra outside a `kvm`-marked test actually requesting it.
+    Imports `agent.vm` lazily so collecting this fixture never requires
+    the `microvm` extra outside a `kvm`-marked test actually requesting it.
     `loop_scope="session"` keeps it on the same event loop as the tests in
-    `tests/test_agent_sandbox_executor.py` (which pins the same scope via its
+    `tests/test_agent_vm_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
-    the sandboxes/locks it holds) is still alive. `runner_image` gates this
-    fixture on its own image being present, independently of `sandbox_image`.
+    the VMs/locks it holds) is still alive.
     """
-    from agent.sandbox import MicroVMRuntime
     from agent.settings import AgentSettings
+    from agent.vm import MicroVMRuntime
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
-    settings = AgentSettings(
-        exec_runtime="microvm",
-        sandbox_image=sandbox_image,
-        sandbox_cpus=1,
-        sandbox_memory_mib=1024,
-        sandbox_admission_wait=1.0,
-        runner_image=runner_image,
+    settings = AgentSettings(exec_runtime="microvm", vm_admission_wait=1.0)
+    vm = VmSettings(
+        tool_cpus=1,
+        tool_memory_mib=1024,
+        image=guest_image,
         pixi_cache_dir=str(pixi_cache_dir),
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(settings)
+    runtime = MicroVMRuntime(settings, vm)
     await runtime.start()
     yield runtime
     await runtime.stop()

@@ -391,6 +391,9 @@ class AgentMessageResponse(BaseModel):
     # Null until the turn reports usage, or if the provider reported none.
     cache_read_tokens: int | None = None
     cache_write_tokens: int | None = None
+    # The caller's own rating on this message, hydrated by the route from
+    # `Feedback`, never the ORM message row itself. None means unrated.
+    rating: Literal[1, -1] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -534,7 +537,7 @@ class AgentNetworkListed(BaseModel):
     created_at: datetime | None = None
     record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the
-    # agent-facing surface: a sandboxed figure script needs it. None once the
+    # agent-facing surface: a VM-run figure script needs it. None once the
     # record has gone from disk.
     record_path: str | None = None
 

@@ -84,7 +84,7 @@ class ProjectNetwork(BaseModel):
     # The record has gone from disk: listed, never readable.
     record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the payload:
-    # the sandbox mounts it read-only for figure scripts (`agent.sandbox`).
+    # the VM mounts it read-only for figure scripts (`agent.vm`).
     record_path: str | None = None
     # Added to the project after the session's last completed reply, so the
     # landing block can mark it; False on a session's first turn.
@@ -116,8 +116,8 @@ class ProjectDirInfo(BaseModel):
     specs: str | None = None
 
     def record_paths(self) -> list[Path]:
-        """The project's network records, as host paths for a sandbox's
-        read-only mounts (`agent.sandbox.tool_volumes`)."""
+        """The project's network records, as host paths for a VM's
+        read-only mounts (`agent.vm.tool_volumes`)."""
         return [Path(n.record_path) for n in self.networks if n.record_path]
 
 

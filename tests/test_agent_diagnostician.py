@@ -36,7 +36,12 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        target = cwd / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool", stage=None):  # noqa: ASYNC109 matches the Executor protocol
         self.calls.append({"argv": argv, "cwd": cwd, "job": job})
         return ExecResult(
             stdout="Nothing to be done.",

@@ -94,7 +94,7 @@ describe("tabPath / resolveTab round trip", () => {
     expect(r.addressable).toEqual({
       component: "Generator",
       row: "coal 1",
-      view: null,
+      section: null,
       carrier: null,
       size: null,
       buscolor: null,
@@ -115,7 +115,7 @@ describe("tabPath / resolveTab round trip", () => {
     expect(r.addressable).toEqual({
       component: null,
       row: null,
-      view: null,
+      section: null,
       carrier: null,
       size: null,
       buscolor: null,
@@ -132,15 +132,15 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
   })
 
-  it("network keeps view and carrier", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { view: "tables", carrier: "H2" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?view=tables&carrier=H2")
+  it("network keeps section and carrier", () => {
+    const e = entry({ kind: "network", networkId: "n1" }, { section: "tables", carrier: "H2" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?section=tables&carrier=H2")
     const r = roundTrip(e)
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
     expect(r.addressable).toEqual({
       component: null,
       row: null,
-      view: "tables",
+      section: "tables",
       carrier: "H2",
       size: null,
       buscolor: null,
@@ -157,10 +157,10 @@ describe("tabPath / resolveTab round trip", () => {
   })
 
   it("network omits the default map view", () => {
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { view: "map" }))).toBe(
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { section: "map" }))).toBe(
       "/projects/p1/networks/n1",
     )
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { view: "map", carrier: "H2" }))).toBe(
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { section: "map", carrier: "H2" }))).toBe(
       "/projects/p1/networks/n1?carrier=H2",
     )
   })
@@ -181,7 +181,7 @@ describe("tabPath / resolveTab round trip", () => {
     expect(r.addressable).toEqual({
       component: null,
       row: null,
-      view: null,
+      section: null,
       carrier: null,
       ...channels,
       buscmap: null,
@@ -298,14 +298,14 @@ describe("resolveTab", () => {
     })
   })
 
-  it("resolves an explicit ?view=map URL to the network tab", () => {
-    const r = resolveTab("/projects/p1/networks/n1", "?view=map")
+  it("resolves an old ?view= link to section, with no view key, and re-serializes to ?section=", () => {
+    const r = resolveTab("/projects/p1/networks/n1", "?view=tables")
     expect(r).not.toBeNull()
     expect(r!.desc).toEqual({ kind: "network", networkId: "n1" })
     expect(r!.addressable).toEqual({
       component: null,
       row: null,
-      view: "map",
+      section: "tables",
       carrier: null,
       size: null,
       buscolor: null,
@@ -319,10 +319,13 @@ describe("resolveTab", () => {
       scale: null,
       t: null,
     })
+    expect(r!.addressable).not.toHaveProperty("view")
+    const resolvedEntry: TabEntry = { key: tabKey(r!.desc), desc: r!.desc, state: r!.addressable }
+    expect(tabPath("p1", resolvedEntry)).toBe("/projects/p1/networks/n1?section=tables")
   })
 })
 
-describe("view and carrier history semantics", () => {
+describe("section and carrier history semantics", () => {
   const store = () => useTabStore.getState()
 
   beforeEach(() => {
@@ -337,10 +340,10 @@ describe("view and carrier history semantics", () => {
     })
   })
 
-  it("switching view produces a push history key", () => {
+  it("setTabState of section on a network leaves historyKey unchanged", () => {
     const before = historyKey(store())
-    store().setTabState("g1", "network:n0", { view: "map" })
-    expect(historyKey(store())).not.toBe(before)
+    store().setTabState("g1", "network:n0", { section: "map" })
+    expect(historyKey(store())).toBe(before)
   })
 
   it("switching carrier produces a push history key", () => {
@@ -452,6 +455,34 @@ describe("mergePersistedGroups", () => {
   it("falls back to the empty workspace for junk", () => {
     expect(mergePersistedGroups(null).groups[0].entries).toHaveLength(0)
     expect(mergePersistedGroups({ groups: "nope" }).groups[0].entries).toHaveLength(0)
+  })
+
+  it("renames a persisted network's view to section", () => {
+    const { groups } = mergePersistedGroups({
+      groups: [
+        {
+          id: "g1",
+          entries: [entry({ kind: "network", networkId: "n1" }, { view: "tables" })],
+          activeKey: "network:n1",
+        },
+      ],
+      focusedGroupId: "g1",
+    })
+    expect(groups[0].entries[0].state).toEqual({ section: "tables" })
+  })
+
+  it("keeps an already-migrated section and just drops the stale view", () => {
+    const { groups } = mergePersistedGroups({
+      groups: [
+        {
+          id: "g1",
+          entries: [entry({ kind: "network", networkId: "n1" }, { view: "tables", section: "map" })],
+          activeKey: "network:n1",
+        },
+      ],
+      focusedGroupId: "g1",
+    })
+    expect(groups[0].entries[0].state).toEqual({ section: "map" })
   })
 })
 

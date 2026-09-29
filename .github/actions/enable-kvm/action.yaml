@@ -3,7 +3,7 @@ description: >
   Blacksmith x64 Linux runners expose a /dev/kvm the default user can't open.
   This applies the standard opt-in udev rule for nested virt. Shared by every
   job that needs /dev/kvm, so its failure behavior lives in one place. These
-  jobs are required checks whose whole point is the sandbox suite, so a missing
+  jobs are required checks whose whole point is the microvm suite, so a missing
   or unwritable device fails the job rather than letting it pass having run
   nothing.
 

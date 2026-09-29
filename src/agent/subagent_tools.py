@@ -7,7 +7,7 @@ name and docstring so the model recognises them across a dispatch. No
 exec-config prepare filters run here, unlike the consultant's tools. The
 impls' own `_require_project_dir` still refuses safely when exec or project
 is missing, so a subagent granted a workdir tool without exec configured
-just gets a clean refusal instead of an unsandboxed call.
+just gets a clean refusal instead of an unconfined call.
 
 `build_agent` turns one config into one pydantic-ai `Agent`, cached by the
 config object so a config registered twice with identical fields intentionally

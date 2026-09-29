@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
@@ -26,6 +26,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
+from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import add_member, add_project
 
 GOOD_PASSWORD = "correct-horse"
@@ -403,14 +404,7 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     add_member(db, project, admin, ProjectRole.OWNER)
     user_id, admin_id, project_id = user.id, admin.id, project.id
 
-    db.close()
-    engine = db.get_bind()
-    engine.dispose()
-    event.listen(
-        engine,
-        "connect",
-        lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
-    )
+    enable_sqlite_fk_cascades(db)
 
     username = users_service.delete_user(
         db,

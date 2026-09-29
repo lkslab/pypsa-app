@@ -11,6 +11,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
+import type { AdminFeedbackListParams } from "./feedback"
 import type { ComponentParams, FramesWindow, NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
@@ -132,6 +133,8 @@ export const keys = {
   adminSessionsList: (params: AdminSessionListParams) => ["admin", "sessions", params],
   adminProjects: () => ["admin", "projects"],
   adminProjectsList: (params: ProjectListParams) => ["admin", "projects", params],
+  adminFeedback: () => ["admin", "feedback"],
+  adminFeedbackList: (params: AdminFeedbackListParams) => ["admin", "feedback", params],
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],

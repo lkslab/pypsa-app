@@ -12,6 +12,7 @@ import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
+  editorTabStrip,
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
   LIST_META,
@@ -640,7 +641,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(
       () =>
         expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
+          within(editorTabStrip()).getByRole("tab", { name: /n1\.nc/ }),
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )
@@ -663,7 +664,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(
       () =>
         expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /Findings/ }),
+          within(editorTabStrip()).getByRole("tab", { name: /Findings/ }),
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )
@@ -676,7 +677,8 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
-    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
+    // The run's own section bar, present regardless of which section is active.
+    expect(await screen.findByRole("tab", { name: /overview/i })).toBeInTheDocument()
   })
 
   it("keeps the URL and shows not found for a network that answers 404", async () => {
@@ -709,7 +711,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
     })
     await waitFor(
-      () => expect(within(screen.getByRole("tablist")).getAllByRole("tab")).toHaveLength(1),
+      () => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1),
       { timeout: 5000 },
     )
   })
@@ -740,8 +742,9 @@ describe("AppRoutes run page", () => {
       })
     })
 
-    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
-    expect(await screen.findByRole("tab", { name: "config.validator.yaml" })).toHaveAttribute(
+    // The strip tab's accessible name also carries the status glyph's label
+    // ("Queued", RUN's default status), hence the regex over an exact string.
+    expect(await screen.findByRole("tab", { name: /config\.validator\.yaml/ })).toHaveAttribute(
       "aria-selected",
       "true",
     )
@@ -816,7 +819,7 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findByText(RUN.workflow)
+    await screen.findByRole("tab", { name: /overview/i })
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
     await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
     expect(within(nav).getAllByRole("listitem")).toHaveLength(2)

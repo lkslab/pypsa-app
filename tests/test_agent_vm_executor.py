@@ -1,18 +1,18 @@
-"""Behavioral tests for MicroVMExecutor, run against a real libkrun sandbox.
+"""Behavioral tests for MicroVMExecutor, run against a real libkrun VM.
 
 Mirrors `tests/test_agent_executor.py`'s coverage of `LocalExecutor` so the
 two share the same `Executor` seam guarantees, plus the microVM-specific
 isolation guarantees (workdir visibility, the hidden app dir, no network, no
-inherited env or fds) and, for the `dryrun` job class, the runner image's own
-guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH). Every
-test is `kvm`-marked and skips on a host without a usable `/dev/kvm` and a
-sandbox image (see `tests/conftest.py`'s `pytest_runtest_setup`). The
-dedicated KVM CI job is where these run for real. `microvm_runtime` also
-depends on its own `runner_image` fixture, so a `dryrun`-job test additionally
-needs that image present. None of this module's own imports touch
-`microsandbox`, so it collects fine even without the `sandbox` extra
+inherited env or fds) and, for the `dryrun` job class, the shared image's own
+guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH, no
+`/opt/tools`); the `tool` job class instead gets no network and the image's
+baked `/opt/tools` pixi env ahead of PATH. Every test is `kvm`-marked and
+skips on a host without a usable `/dev/kvm` and a guest image (see
+`tests/conftest.py`'s `pytest_runtest_setup`). The dedicated KVM CI job is
+where these run for real. None of this module's own imports touch
+`microsandbox`, so it collects fine even without the `microvm` extra
 installed. Only the `microvm_runtime` fixture (defined in conftest.py)
-imports `agent.sandbox` lazily, and only once a `kvm`-marked test actually
+imports `agent.vm` lazily, and only once a `kvm`-marked test actually
 runs.
 """
 
@@ -23,17 +23,17 @@ from pathlib import Path
 
 import pytest
 
-from agent.admission import SandboxAdmission
-from agent.executor import ExecResult, SandboxBusyError
+from agent.admission import VmAdmission
+from agent.executor import ExecResult, VmBusyError, WriteRefusedError, stage_path
 from runner.control import APP_DIR
-from tests.helpers.sandbox_env import NO_NESTED_EGRESS
+from tests.helpers.vm_env import NO_NESTED_EGRESS
 
 pytestmark = [
     pytest.mark.kvm,
     # Shares the session-scoped `microvm_runtime` fixture's event loop
     # (`loop_scope="session"` on that fixture in conftest.py); otherwise
     # pytest-asyncio's default function-scoped loop would tear down between
-    # tests while the fixture's sandboxes and admission locks are still live.
+    # tests while the fixture's VMs and admission locks are still live.
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
@@ -181,6 +181,50 @@ async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
         ["/bin/sh", "-c", "ls"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
     )
     assert "marker.txt" in listing.stdout
+
+
+async def test_tool_job_has_the_baked_tool_stack_with_no_network(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The tool job's `tool_env` puts /opt/tools ahead of the base guest
+    PATH, so its baked pixi env's own python resolves under it and imports
+    the scientific stack; the job still has no network (`test_no_network`
+    and `test_tool_job_has_no_network_but_dryrun_job_does` cover that
+    generally, unaffected by which python3 answers)."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    which = await executor.run(
+        ["/bin/sh", "-c", "command -v python3"], tmp_path, timeout=10, output_cap=1024
+    )
+    assert which.exit_code == 0
+    assert which.stdout.strip().startswith("/opt/tools/")
+
+    result = await executor.run(
+        ["python3", "-c", "import pypsa, matplotlib"],
+        tmp_path,
+        timeout=30,
+        output_cap=4096,
+        job="tool",
+    )
+    assert result.exit_code == 0
+
+
+async def test_dryrun_job_has_no_stray_python3_on_path(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The dry-run job's `guest_env` never puts /opt/tools on PATH, so
+    nothing stray from the tool stack leaks into a project's own pixi.lock
+    resolution."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    which = await executor.run(
+        ["/bin/sh", "-c", "command -v python3"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        job="dryrun",
+    )
+    assert which.exit_code != 0
 
 
 async def test_tool_job_has_no_network_but_dryrun_job_does(
@@ -343,7 +387,7 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
     )
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
@@ -356,7 +400,7 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
     )
     await asyncio.sleep(0.2)  # let task_a claim the one per-user slot first
     try:
-        with pytest.raises(SandboxBusyError):
+        with pytest.raises(VmBusyError):
             await executor.run(
                 ["/bin/sh", "-c", "true"], cwd_b, timeout=10, output_cap=1024
             )
@@ -370,7 +414,7 @@ async def test_admission_two_different_users_both_proceed(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
     )
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
@@ -420,7 +464,7 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     monkeypatch.setattr(
         microvm_runtime,
         "admission",
-        SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
+        VmAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
     )
     executor = microvm_runtime.executor_for("user-a")
 
@@ -542,7 +586,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
 async def test_quota_flood_is_capped_on_the_host(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(microvm_runtime.settings, "sandbox_workdir_quota_mib", 32)
+    monkeypatch.setattr(microvm_runtime.vm, "workdir_quota_mib", 32)
     executor = microvm_runtime.executor_for("user-a")
 
     result = await executor.run(
@@ -750,6 +794,73 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     elapsed = time.monotonic() - start
     assert elapsed < 15
     # aclosing forces _stream_locked's own finally to run, which destroys the
-    # sandbox and, via the `async with ... admission.slot(...)` it unwinds
+    # VM and, via the `async with ... admission.slot(...)` it unwinds
     # through, releases the admission slot too.
     assert microvm_runtime.admission.active_for("user-a") == 0
+
+
+async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A `stage` entry under `.pypsa-app` lands in the guest's shadow. The
+    command reads it, the host never carries it - during or after the call."""
+    executor = microvm_runtime.executor_for("user-a")
+    rel = stage_path(".txt")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", f"cat {rel} && ls {APP_DIR}"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        stage={rel: "staged content"},
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.startswith("staged content")
+    assert not (tmp_path / APP_DIR).exists() or not list((tmp_path / APP_DIR).iterdir())
+
+
+async def test_write_text_lands_on_the_host_at_the_right_path(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+
+    await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
+
+    assert (tmp_path / "results" / "notes" / "summary.md").read_text() == "# hi\n"
+
+
+async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The read-only `.git` bind is the write policy, locking for the
+    file-tool path the guarantee that the api's later git run never executes
+    planted configuration."""
+    git_dir = tmp_path / ".git"
+    git_dir.mkdir()
+    config = git_dir / "config"
+    config.write_text("[core]\n\tbare = false\n")
+    executor = microvm_runtime.executor_for("user-a")
+
+    with pytest.raises(WriteRefusedError, match=r"\.git/config"):
+        await executor.write_text(
+            ".git/config", "[core]\n\tfsmonitor = evil\n", tmp_path
+        )
+
+    assert config.read_text() == "[core]\n\tbare = false\n"
+
+
+async def test_write_text_into_the_app_dir_never_reaches_the_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """`.pypsa-app` is the throwaway shadow. The write lands there and
+    vanishes with the VM, so the app's own state file is untouched."""
+    app_dir = tmp_path / APP_DIR
+    app_dir.mkdir()
+    project_json = app_dir / "project.json"
+    project_json.write_text('{"id": "real"}')
+    executor = microvm_runtime.executor_for("user-a")
+
+    await executor.write_text(f"{APP_DIR}/project.json", '{"id": "planted"}', tmp_path)
+
+    assert project_json.read_text() == '{"id": "real"}'
