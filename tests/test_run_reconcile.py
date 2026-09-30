@@ -1098,13 +1098,14 @@ async def test_reconcile_dead_path_does_not_clobber_a_row_settled_between_passes
     )
     run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
     db.commit()
-    install_fake_backend(monkeypatch, _SettlesRowThenRaises(run.id))
+    fake = install_fake_backend(monkeypatch, _SettlesRowThenRaises(run.id))
     dispatched = _record_dispatches(monkeypatch)
 
     callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == []
+    assert fake.cancelled == []
     with new_session() as fresh:
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
@@ -1215,6 +1216,221 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
     assert callbacks == []
     with new_session() as fresh:
         assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
+
+
+# --- forced terminals settle through the guard and stop the job --------------
+
+
+async def _timed_out_run(
+    db: Session, *, backend_type: BackendType = BackendType.SLURM_SSH
+) -> tuple[Run, uuid.UUID]:
+    """A RUNNING row past the duration cap with a fresh heartbeat, a project,
+    a backend row and a stored lease. Returns the row and its lease id."""
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
+    backend = ComputeBackendRow(
+        name=f"b-{uuid.uuid4().hex[:6]}", type=backend_type, is_active=True
+    )
+    db.add_all([project, backend])
+    db.commit()
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(
+        db,
+        run_id=flow_run_id,
+        callback_url="http://listener.invalid/hook",
+        project_id=project.id,
+        backend_id=backend.id,
+    )
+    now = datetime.now(UTC).replace(tzinfo=None)
+    run.started_at = now - timedelta(seconds=10)
+    run.heartbeat_at = now
+    lease_id = uuid.uuid4()
+    run.concurrency_lease_id = lease_id
+    db.commit()
+    return run, lease_id
+
+
+async def test_reconcile_race_with_a_cancel_leaves_the_row_cancelled(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel commits between the pass's select and its write: the guard
+    loses, so no callback, no job stop and no Prefect cancel."""
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    with new_session() as db:
+        run, _ = await _timed_out_run(db)
+        run_id = run.id
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    real = reconcile._reconcile_row
+
+    def _cancel_then_decide(*args, **kwargs):
+        with new_session() as other:
+            row = other.get(Run, run_id)
+            row.status = RunStatus.CANCELLED
+            row.completed_at = utcnow()
+            other.commit()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reconcile, "_reconcile_row", _cancel_then_decide)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert fake.cancelled == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.CANCELLED
+        assert row.status_reason is None
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(run_id)
+    assert flow_run.state_type is StateType.RUNNING
+
+
+async def test_reconcile_duration_timeout_stops_the_job_and_keeps_the_lease(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    with new_session() as db:
+        run, _ = await _timed_out_run(db)
+        run_id = run.id
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert len(callbacks) == 1
+    assert fake.cancelled == [str(run_id)]
+    assert released == []
+    with new_session() as fresh:
+        assert fresh.get(Run, run_id).status == RunStatus.FAILED
+
+
+async def test_reconcile_prefect_reported_crashed_stops_the_job_and_releases(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, lease_id = await _timed_out_run(db)
+    await _set_state(run.id, StateType.CRASHED)
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert [cb.payload["status"] for cb in callbacks] == ["CRASHED"]
+    assert fake.cancelled == [str(run.id)]
+    assert released == [lease_id]
+
+
+async def test_reconcile_worker_lost_stops_the_job_and_releases(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, lease_id = await _timed_out_run(db)
+    run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+    db.commit()
+    fake = install_fake_backend(
+        monkeypatch, FakeComputeBackend([JobNotFoundError(404, "gone")])
+    )
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert [cb.payload["status"] for cb in callbacks] == ["CRASHED"]
+    assert fake.cancelled == [str(run.id)]
+    assert released == [lease_id]
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status_reason == REASON_WORKER_LOST
+
+
+async def test_reconcile_local_sentinel_in_server_mode_never_gets_a_cancel(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    with new_session() as db:
+        timed_out, _ = await _timed_out_run(db, backend_type=BackendType.LOCAL)
+        crashed, _ = await _timed_out_run(db, backend_type=BackendType.LOCAL)
+        lost, _ = await _timed_out_run(db, backend_type=BackendType.LOCAL)
+        lost.heartbeat_at = utcnow() - timedelta(seconds=200)
+        db.commit()
+        crashed_id = crashed.id
+        crashed.started_at = None  # only Prefect's own CRASHED applies
+        db.commit()
+        ids = [timed_out.id, crashed_id, lost.id]
+    await _set_state(crashed_id, StateType.CRASHED)
+    fake = install_fake_backend(
+        monkeypatch, FakeComputeBackend([JobNotFoundError(404, "gone")])
+    )
+    monkeypatch.setattr(reconcile, "release_lease", lambda _lease: None)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert len(callbacks) == 3
+    assert fake.cancelled == []
+    with new_session() as fresh:
+        for run_id in ids:
+            assert fresh.get(Run, run_id).status in {
+                RunStatus.FAILED,
+                RunStatus.CRASHED,
+            }
+
+
+async def test_reconcile_no_worker_and_record_lost_never_cancel_the_job(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    with new_session() as db:
+        project, backend = add_project_and_backend(db)
+        old = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+        no_worker = add_run(
+            db,
+            run_id=_new_flow_run(),
+            status=RunStatus.QUEUED,
+            project_id=project.id,
+            backend_id=backend.id,
+        )
+        no_worker.created_at = old
+        lost = add_run(
+            db,
+            status=RunStatus.QUEUED,
+            project_id=project.id,
+            backend_id=backend.id,
+        )  # no flow run at all
+        lost.created_at = old
+        db.commit()
+        no_worker_id, lost_id = no_worker.id, lost.id
+
+    await reconcile.reconcile_runs()
+
+    assert fake.cancelled == []
+    with new_session() as fresh:
+        assert fresh.get(Run, no_worker_id).status_reason == REASON_NO_WORKER
+        assert fresh.get(Run, lost_id).status_reason == REASON_RECORD_LOST
+
+
+async def test_reconcile_stop_failure_for_one_id_does_not_drop_the_others(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory(run_max_queue_age=100_000, run_max_duration=5)
+    with new_session() as db:
+        run_a, _ = await _timed_out_run(db)
+        run_b, _ = await _timed_out_run(db)
+        id_a, id_b = run_a.id, run_b.id
+    stopped: list[uuid.UUID] = []
+
+    def _flaky_stop(run_id: uuid.UUID) -> None:
+        stopped.append(run_id)
+        if run_id == id_a:
+            msg = "backend unreachable"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(reconcile, "stop_job", _flaky_stop)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
+    assert set(stopped) == {id_a, id_b}
 
 
 # --- lifespan wiring ---------------------------------------------------------
