@@ -1,13 +1,13 @@
-"""`services.runs.control`'s best-effort compute-backend courtesy call, and
-the guard that skips it for a run on the `local` sentinel in server mode.
+"""`services.runs.control`: cancel settles the row first, `stop_job` and
+`stop_cancelled_run` are the best-effort follow-up.
 
 Server mode's local sentinel executes in the worker container, not this API
-process, so cancelling or deleting by a stale pid here could hit an unrelated
-process on this host. `cancel_run`/`delete_run` still settle the row and
-fire the Prefect cancel, but skip the backend call for that one case. Local
-mode's own local run has no such split (the API process is the one running
-the flow), so both calls still fire there.
+process, so stopping or deleting by a stale pid here could hit an unrelated
+process on this host. Both skip the backend call for that one case. Local
+mode's own local run has no such split, so the calls still fire there.
 """
+
+import uuid
 
 import pytest
 from fastapi import FastAPI
@@ -15,6 +15,7 @@ from prefect.client.orchestration import get_client
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -69,20 +70,77 @@ def _flow_run_state_type(run_id) -> str:
     return flow_run.state.type.value
 
 
-def test_cancel_run_in_local_mode_fires_both_the_backend_and_prefect_cancel(
+def _load(run_id: uuid.UUID) -> Run:
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row is not None
+        fresh.expunge(row)
+        return row
+
+
+def test_cancel_running_settles_the_row_and_stops_the_job_only(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert settings_module.settings.is_local is True
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
-    registry = app.state.backend_registry
-    run = _local_run(db, registry)
+    run = _local_run(db, app.state.backend_registry)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
 
-    control.cancel_run(db, run, registry)
+    outcome = control.cancel_run(db, run)
+
+    assert outcome is not None
+    assert outcome.callback is not None
+    assert outcome.prefect_cancel is False
+    row = _load(run.id)
+    assert row.status == RunStatus.CANCELLED
+    assert row.status_reason is None
+    assert row.exit_code is None
+    assert row.completed_at is not None
+    assert fake.cancelled == []
+
+    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
 
     assert fake.cancelled == [str(run.id)]
+    assert _flow_run_state_type(run.id) != "CANCELLING"
+
+
+def test_cancel_queued_also_cancels_the_flow_run(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    run.status = RunStatus.QUEUED
+    db.commit()
+
+    outcome = control.cancel_run(db, run)
+
+    assert outcome is not None
+    assert outcome.prefect_cancel is True
+    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
+    assert fake.cancelled == [str(run.id)]
     assert _flow_run_state_type(run.id) == "CANCELLING"
-    db.refresh(run)
-    assert run.status == RunStatus.CANCELLED
+    assert _load(run.id).status == RunStatus.CANCELLED
+
+
+def test_cancel_loses_to_a_terminal_write_from_another_session(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    with new_session() as other:
+        row = other.get(Run, run.id)
+        assert row is not None
+        row.status = RunStatus.FAILED
+        row.status_reason = "boom"
+        other.commit()
+
+    assert control.cancel_run(db, run) is None
+
+    row = _load(run.id)
+    assert row.status == RunStatus.FAILED
+    assert row.status_reason == "boom"
+    assert fake.cancelled == []
 
 
 def test_delete_run_in_local_mode_fires_the_backend_delete(
@@ -98,20 +156,16 @@ def test_delete_run_in_local_mode_fires_the_backend_delete(
     assert fake.deleted == [str(run_id)]
 
 
-def test_cancel_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
+def test_stop_job_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
-    registry = app.state.backend_registry
-    run = _local_run(db, registry)
+    run = _local_run(db, app.state.backend_registry)
     monkeypatch.setattr(settings_module.settings, "mode", "server")
 
-    control.cancel_run(db, run, registry)
+    control.stop_job(run.id)
 
     assert fake.cancelled == []
-    assert _flow_run_state_type(run.id) == "CANCELLING"
-    db.refresh(run)
-    assert run.status == RunStatus.CANCELLED
 
 
 def test_delete_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
@@ -127,18 +181,31 @@ def test_delete_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
     assert fake.deleted == []
 
 
-def test_cancel_run_on_a_non_local_backend_in_server_mode_still_calls_it(
+def test_stop_job_on_a_non_local_backend_in_server_mode_still_calls_it(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Skipping applies only to the local sentinel. A real slurm-ssh
-    backend's courtesy call still fires in server mode."""
+    """Skipping applies only to the local sentinel."""
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
-    registry = app.state.backend_registry
-    run = _local_run(db, registry)
+    run = _local_run(db, app.state.backend_registry)
     run.backend.type = BackendType.SLURM_SSH
     db.commit()
     monkeypatch.setattr(settings_module.settings, "mode", "server")
 
-    control.cancel_run(db, run, registry)
+    control.stop_job(run.id)
 
     assert fake.cancelled == [str(run.id)]
+
+
+def test_stop_job_swallows_a_backend_exception(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+
+    def _boom(job_id: str, workdir: str) -> None:
+        msg = "cluster unreachable"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(fake, "cancel", _boom)
+
+    control.stop_job(run.id)
