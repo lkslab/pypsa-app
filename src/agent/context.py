@@ -20,15 +20,8 @@ Frontmatter is the YAML block between a file's first two `---` lines,
 validated against a strict (`extra="forbid"`) schema before anything else
 runs. A file that fails validation raises `ContextError` naming the file and
 the rule it broke.
-
-`subagent_configs` turns every `mode: subagent` entry in a tree into a
-`SubagentConfig` (its body is the instructions, its grants gate its
-dispatcher tool's visibility) and `register_subagents` registers each into
-`agent.subagents`' shared registry, called once at import for `TREE`. The
-packaged tree ships no subagent today, so that call is a no-op.
 """
 
-import dataclasses
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -37,25 +30,11 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 from pydantic_ai.capabilities import Capability
 
-from agent.deps import TurnDeps
-from agent.subagents import (
-    DEFAULT_REQUEST_LIMIT,
-    ArtifactsGrant,
-    DispatchGrant,
-    FiguresGrant,
-    Grant,
-    KnowledgeGrant,
-    ShellGrant,
-    SubagentConfig,
-    TaskInput,
-    WorkdirReadGrant,
-    WorkdirWriteGrant,
-    grant_satisfied,
-    register,
-)
+# A subagent config's request budget when its frontmatter names none.
+DEFAULT_REQUEST_LIMIT = 12
 
 CONTEXT_ROOT = Path(__file__).parent / "context"
 
@@ -70,23 +49,13 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "policy",
         "plot",
         "figure",
-        "dispatch",
+        "runs",
         "artifact",
         "baseline",
         "bundle",
         "check",
     }
 )
-
-GRANTS: dict[str, type[Grant]] = {
-    "knowledge": KnowledgeGrant,
-    "workdir-read": WorkdirReadGrant,
-    "workdir-write": WorkdirWriteGrant,
-    "shell": ShellGrant,
-    "artifacts": ArtifactsGrant,
-    "figures": FiguresGrant,
-    "dispatch": DispatchGrant,
-}
 
 # Fragment name -> the set of $placeholders it may use. string.Template's
 # own identifier syntax, checked with get_identifiers().
@@ -118,7 +87,6 @@ class AgentSpec(BaseModel, frozen=True):
     mode: Literal["primary", "subagent"]
     tools: tuple[str, ...] = ()
     default: bool = False
-    grants: tuple[Grant, ...] = ()
     request_limit: int = DEFAULT_REQUEST_LIMIT
     body: str
 
@@ -165,21 +133,33 @@ class ContextTree:
         """Every subagent config, in file-name order."""
         return [spec for spec in self.agents.values() if spec.mode == "subagent"]
 
-    def prompt(self, agent: AgentSpec) -> str:
-        """The full instruction text for `agent`.
+    def subagent(self, name: str) -> AgentSpec:
+        """The named subagent config.
 
-        A primary agent's prompt is the root system prose plus its own body,
-        joined by a single blank line. An empty body (a legitimate primary
-        shape, e.g. the default consultant, whose whole prose lives in
-        SYSTEM.md) collapses to the system prose alone rather than leaving a
-        dangling join. A subagent's prompt is its body alone, since it never
-        carries the root.
+        Raises `ContextError` for an unknown name or one naming a primary.
         """
-        if agent.mode == "primary":
-            if not agent.body:
-                return self.system
-            return f"{self.system}\n{agent.body}"
-        return agent.body
+        spec = self.agents.get(name)
+        if spec is None or spec.mode != "subagent":
+            msg = f"no subagent named {name!r}"
+            raise ContextError(msg)
+        return spec
+
+    def prompt(self, agent: AgentSpec) -> str:
+        """The full instruction text for the primary `agent`.
+
+        The root system prose plus its own body, joined by a single blank
+        line. An empty body (a legitimate primary shape, e.g. the default
+        consultant, whose whole prose lives in SYSTEM.md) collapses to the
+        system prose alone rather than leaving a dangling join.
+
+        Raises `ContextError` for a subagent, which never carries the root.
+        """
+        if agent.mode != "primary":
+            msg = f"{agent.name!r} is not a primary agent"
+            raise ContextError(msg)
+        if not agent.body:
+            return self.system
+        return f"{self.system}\n{agent.body}"
 
     def render(self, fragment: str, **values: str) -> str:
         """`fragment`'s text with `$placeholder` values substituted.
@@ -206,7 +186,6 @@ class _RawAgentFrontmatter(BaseModel, extra="forbid"):
     mode: Literal["primary", "subagent"]
     tools: list[str] | None = None
     default: bool | None = None
-    grants: dict[str, dict[str, Any]] | None = None
     request_limit: int | None = None
 
 
@@ -249,34 +228,6 @@ def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, Any], str]:
     return raw, body
 
 
-def _parse_grants(mapping: dict[str, dict[str, Any]], path: Path) -> tuple[Grant, ...]:
-    """`mapping` (grant name -> kwargs) into constructed, type-checked grants.
-
-    Each grant's kwargs are validated through a pydantic `TypeAdapter` over
-    its dataclass, so a wrong-typed value (a string for `prefixes`, an int
-    for a str field) fails to load instead of building a grant that
-    misbehaves later. A `prefixes` kwarg arrives as a YAML list, and the
-    adapter converts it to the tuple the grant dataclasses require.
-    """
-    grants: list[Grant] = []
-    for grant_name, kwargs in mapping.items():
-        grant_cls = GRANTS.get(grant_name)
-        if grant_cls is None:
-            msg = f"{path}: unknown grant {grant_name!r}"
-            raise ContextError(msg)
-        known = {field.name for field in dataclasses.fields(grant_cls)}
-        extra = sorted(set(kwargs) - known)
-        if extra:
-            msg = f"{path}: grant {grant_name!r} carries unknown kwarg(s): {extra}"
-            raise ContextError(msg)
-        try:
-            grants.append(TypeAdapter(grant_cls).validate_python(kwargs))
-        except ValidationError as exc:
-            msg = f"{path}: grant {grant_name!r} rejected its arguments: {exc}"
-            raise ContextError(msg) from exc
-    return tuple(grants)
-
-
 def _load_agent(path: Path) -> AgentSpec:
     """Parse and validate one `agents/*.md` file."""
     raw, body = _split_frontmatter(path.read_text(encoding="utf-8"), path)
@@ -289,9 +240,6 @@ def _load_agent(path: Path) -> AgentSpec:
         msg = f"{path}: name {parsed.name!r} does not match the file name {path.stem!r}"
         raise ContextError(msg)
     if parsed.mode == "primary":
-        if parsed.grants is not None:
-            msg = f"{path}: a primary agent cannot carry grants"
-            raise ContextError(msg)
         if parsed.request_limit is not None:
             msg = f"{path}: a primary agent cannot carry request_limit"
             raise ContextError(msg)
@@ -314,7 +262,6 @@ def _load_agent(path: Path) -> AgentSpec:
     if parsed.default is not None:
         msg = f"{path}: a subagent cannot carry default"
         raise ContextError(msg)
-    grants = _parse_grants(parsed.grants or {}, path)
     request_limit = parsed.request_limit
     if request_limit is None:
         request_limit = DEFAULT_REQUEST_LIMIT
@@ -322,7 +269,6 @@ def _load_agent(path: Path) -> AgentSpec:
         name=parsed.name,
         description=parsed.description,
         mode="subagent",
-        grants=grants,
         request_limit=request_limit,
         body=body,
     )
@@ -448,49 +394,6 @@ def load_tree(root: Path) -> ContextTree:
     )
 
 
-def subagent_configs(tree: ContextTree) -> list[SubagentConfig[TaskInput]]:
-    """Every markdown subagent in `tree` as a registerable `SubagentConfig`.
-
-    A markdown subagent always takes one free-text `task` and replies with
-    plain text: `input_model=TaskInput`, `output_model=None`. Its gate is the
-    conjunction of `grant_satisfied` over its own grants, so its dispatcher
-    tool is hidden the moment one of its capabilities is unavailable this
-    turn. Each gate binds its own `grants` as a default argument, since a
-    closure over the loop variable would have every gate see the last
-    subagent's grants instead of its own.
-    """
-    configs: list[SubagentConfig[TaskInput]] = []
-    for spec in tree.subagents():
-
-        def gate(deps: TurnDeps, grants: tuple[Grant, ...] = spec.grants) -> bool:
-            return all(grant_satisfied(grant, deps) for grant in grants)
-
-        configs.append(
-            SubagentConfig(
-                name=spec.name,
-                description=spec.description,
-                instructions=spec.body,
-                grants=spec.grants,
-                input_model=TaskInput,
-                output_model=None,
-                request_limit=spec.request_limit,
-                gate=gate,
-            )
-        )
-    return configs
-
-
-def register_subagents(tree: ContextTree) -> None:
-    """Register every markdown subagent in `tree` into the shared registry.
-
-    A no-op for a tree with no subagent, which is what the packaged tree
-    ships today. A duplicate name (against another markdown subagent or a
-    code-registered config) raises `ValueError` from `register`, unchanged.
-    """
-    for config in subagent_configs(tree):
-        register(config)
-
-
 def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
     """Every skill in `tree` as a pydantic-ai deferred capability.
 
@@ -511,4 +414,3 @@ def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
 
 
 TREE: ContextTree = load_tree(CONTEXT_ROOT)
-register_subagents(TREE)

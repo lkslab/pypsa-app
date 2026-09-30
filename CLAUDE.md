@@ -263,12 +263,12 @@ loaders and policy registry as retrieval; `services/agent/client.py`'s local-mod
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
 `agent.contract.is_known_agent` so the session route and the back channel share one validation
-identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
-and the dispatcher tool agree on one nesting bound. The
+identity; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`, `delegate`,
+and the boot-time `verify_registry` check against the context tree). The
 agent package imports runner only through its control, host, image and guest modules
 (`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
-`src/agent/subagents.py`'s registry is empty on main by design; real subagents land in a later
-phase, so an empty registry is not dead code.
+`agent/runs_tools.py`'s `diagnose_run` is the only model-facing wrapper over a subagent (the
+diagnostician).
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at

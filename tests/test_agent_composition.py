@@ -25,11 +25,9 @@ from agent.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
+from agent.subagents import REGISTRY, toolset_tool_names
 from agent.tools import agent, agent_instructions, project_instructions
 from tests.helpers.agent import run_context, tool_names
-from tests.helpers.subagents import registered_fixture
-
-__all__ = ["registered_fixture"]
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -46,16 +44,15 @@ STUDY_TOOLS = {
 }
 
 # One always-visible tool per always-on toolset (core, knowledge, policy,
-# plot, figure, dispatch), each needing whatever capability its own gate
-# demands (a project, an exec config, a knowledge config, a registered
-# subagent), never the study agent.
+# plot, figure), each needing whatever capability its own gate
+# demands (a project, an exec config, a knowledge config), never the study
+# agent.
 ALWAYS_ON_TOOLS = {
     "list_networks",
     "list_topics",
     "get_policy_coverage",
     "list_plots",
     "attach_figure",
-    "fixture_scout",
 }
 
 # A bare identifier, or a call on one, is a plausible tool mention. Anything
@@ -304,9 +301,7 @@ async def test_study_tools_hidden_for_consultant_and_visible_for_study(
     assert STUDY_TOOLS <= study_names
 
 
-async def test_always_on_toolsets_visible_for_both_consultant_and_study(
-    registered_fixture,
-) -> None:
+async def test_always_on_toolsets_visible_for_both_consultant_and_study() -> None:
     consultant_names = await _registered_tool_names(active_agent=None)
     study_names = await _registered_tool_names(active_agent="study")
 
@@ -401,7 +396,7 @@ async def test_halt_appends_the_halt_sentence_with_the_reason(
 async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     """A backticked tool name drifting from tools.py breaks this test."""
     mentioned = _backticked_tool_mentions(TREE.system)
-    for spec in TREE.agents.values():
+    for spec in TREE.primaries():
         mentioned |= _backticked_tool_mentions(spec.body)
     for fragment in TREE.fragments.values():
         mentioned |= _backticked_tool_mentions(fragment)
@@ -409,3 +404,14 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     assert mentioned, "expected at least one backticked tool mention"
     registered = await _registered_tool_names()
     assert mentioned <= registered, mentioned - registered
+
+
+async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
+    """A subagent body naming a primary tool it does not hold is a prompt bug."""
+    primary = await _registered_tool_names()
+    for config in TREE.subagents():
+        toolsets = REGISTRY[config.name].agent.toolsets
+        held = set().union(*(toolset_tool_names(t) for t in toolsets))
+        named = _backticked_tool_mentions(config.body) & (primary | held)
+        assert named & held, config.name
+        assert named <= held, (config.name, named - held)

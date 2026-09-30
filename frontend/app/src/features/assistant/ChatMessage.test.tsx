@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, NetworkResponse, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
@@ -64,7 +63,6 @@ let restoreClipboard: (() => void) | undefined
 
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
-  useWorkspaceLayout.setState({ subagentSessions: {} })
 })
 
 afterEach(() => {
@@ -359,92 +357,6 @@ describe("event-role message", () => {
   })
 })
 
-describe("subagent-ref chip", () => {
-  const subagentRef = (error: string | null, sessionId = "child-1"): MessagePart =>
-    ({
-      type: "subagent-ref",
-      session_id: sessionId,
-      name: "Explore workflow",
-      status: error ? "failed" : "finished",
-      error,
-      envelope: { output: null, error, requests: 1, input_tokens: 10, output_tokens: 5 },
-      started_at: "2026-01-01T00:00:00",
-      finished_at: "2026-01-01T00:05:00",
-    }) as MessagePart
-
-  it("shows the mark, name and Finished for a clean envelope", () => {
-    stubFetch()
-    renderTurn(eventTurn([subagentRef(null)]))
-
-    expect(screen.getByRole("button", { name: /Explore workflow/ })).toBeInTheDocument()
-    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
-  })
-
-  it("shows Failed on an error envelope", () => {
-    stubFetch()
-    renderTurn(eventTurn([subagentRef("boom")]))
-
-    expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
-  })
-
-  it("opens the child session on click", async () => {
-    stubFetch()
-    const user = userEvent.setup()
-    renderTurn(eventTurn([subagentRef(null)]))
-
-    await user.click(screen.getByRole("button", { name: /Explore workflow/ }))
-    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
-  })
-})
-
-describe("event text suppression for subagent parts", () => {
-  it("shows no text line for an event carrying only subagent-ref parts", () => {
-    stubFetch()
-    renderTurn(
-      eventTurn([
-        { type: "text", text: "Dispatched a subagent" } as MessagePart,
-        {
-          type: "subagent-ref",
-          session_id: "child-2",
-          name: "Task",
-          status: "finished",
-          error: null,
-          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
-          started_at: "2026-01-01T00:00:00",
-          finished_at: "2026-01-01T00:05:00",
-        } as MessagePart,
-      ]),
-    )
-
-    expect(screen.queryByText("Dispatched a subagent")).not.toBeInTheDocument()
-  })
-
-  it("drops the text line for a mixed run-ref and subagent-ref event too", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
-    renderTurn(
-      eventTurn([
-        { type: "text", text: "Run and subagent both fired" } as MessagePart,
-        { type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" },
-        {
-          type: "subagent-ref",
-          session_id: "child-3",
-          name: "Task",
-          status: "finished",
-          error: null,
-          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
-          started_at: "2026-01-01T00:00:00",
-          finished_at: "2026-01-01T00:05:00",
-        } as MessagePart,
-      ]),
-    )
-
-    expect(screen.queryByText("Run and subagent both fired")).not.toBeInTheDocument()
-    expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
-  })
-})
-
 describe("event text line with no ref part", () => {
   it("still renders the first line when nothing else covers it", () => {
     stubFetch()
@@ -480,138 +392,7 @@ describe("task-ref chip", () => {
   })
 })
 
-describe("subagent-ref chip outcome statuses", () => {
-  it("renders Timed out as a disabled button when the session id is null", () => {
-    stubFetch()
-    renderTurn(
-      eventTurn([
-        {
-          type: "subagent-ref",
-          session_id: null,
-          name: "Explore workflow",
-          status: "timed_out",
-          error: null,
-          envelope: null,
-          started_at: "2026-01-01T00:00:00",
-          finished_at: null,
-        } as MessagePart,
-      ]),
-    )
-
-    const button = screen.getByRole("button", { name: /Explore workflow/ })
-    expect(button).toBeDisabled()
-    expect(screen.getByText("Timed out", { selector: "span" })).toBeInTheDocument()
-  })
-
-  it("renders no detail line for a finished subagent", () => {
-    stubFetch()
-    const { container } = renderTurn(
-      eventTurn([
-        {
-          type: "subagent-ref",
-          session_id: "child-4",
-          name: "Explore workflow",
-          status: "finished",
-          error: null,
-          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
-          started_at: "2026-01-01T00:00:00",
-          finished_at: "2026-01-01T00:05:00",
-        } as MessagePart,
-      ]),
-    )
-
-    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
-    expect(container.querySelector(".line-clamp-2")).toBeNull()
-  })
-})
-
-describe("subagent-input part", () => {
-  it("renders the input's key/value lines", () => {
-    stubFetch()
-    renderTurn(
-      eventTurn([{ type: "subagent-input", input: { task: "Explore configs", depth: 1 } } as MessagePart]),
-    )
-
-    expect(screen.getByText(/task: Explore configs/)).toBeInTheDocument()
-    expect(screen.getByText(/depth: 1/)).toBeInTheDocument()
-  })
-})
-
-describe("output part", () => {
-  it("shows the summary immediately and folds the fields until toggled", async () => {
-    stubFetch()
-    const user = userEvent.setup()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "output",
-          envelope: {
-            output: { summary: "Explored 3 configs", detail: "no issues found" },
-            error: null,
-            requests: 2,
-            input_tokens: 100,
-            output_tokens: 50,
-          },
-        } as MessagePart,
-      ]),
-    )
-
-    expect(screen.getByText("Explored 3 configs")).toBeInTheDocument()
-    expect(screen.queryByText(/detail: no issues found/)).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Details" }))
-    expect(screen.getByText(/detail: no issues found/)).toBeInTheDocument()
-  })
-
-  it("renders nothing when the envelope carries an error", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "output",
-          envelope: {
-            output: { summary: "should not show" },
-            error: "boom",
-            requests: 0,
-            input_tokens: 0,
-            output_tokens: 0,
-          },
-        } as MessagePart,
-      ]),
-    )
-
-    expect(screen.queryByText("should not show")).not.toBeInTheDocument()
-  })
-})
-
-describe("dispatch tool entry", () => {
-  it("renders the mark and name, folds away arguments, and opens the child on click", async () => {
-    stubFetch()
-    const user = userEvent.setup()
-    renderTurn({
-      id: "m2",
-      sessionId: "s1",
-      role: "assistant",
-      status: "complete",
-      parts: [
-        {
-          type: "tool-call",
-          id: "t1",
-          name: "dispatch_subagent",
-          args: { task: "Explore configs" },
-          summary: JSON.stringify({ status: "dispatched", session_id: "child-9" }),
-        } as MessagePart,
-      ],
-    })
-
-    await user.click(screen.getByRole("button", { name: /Tools used/ }))
-    const entry = screen.getByRole("button", { name: /dispatch_subagent/ })
-    expect(screen.queryByText(/Explore configs/)).not.toBeInTheDocument()
-
-    await user.click(entry)
-    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-9")
-  })
-
+describe("tool entries", () => {
   it("renders an ordinary tool entry unchanged", async () => {
     stubFetch()
     const user = userEvent.setup()
@@ -636,6 +417,60 @@ describe("dispatch tool entry", () => {
 
     expect(screen.getByText(/"demo"/)).toBeInTheDocument()
     expect(screen.getByText(/3 networks found/)).toBeInTheDocument()
+  })
+
+  const call = (over: Record<string, unknown>): MessagePart =>
+    ({ type: "tool-call", summary: "ok", args: {}, ...over }) as MessagePart
+
+  const nested = [
+    call({ id: "p1", name: "delegate", summary: "done" }),
+    call({ id: "c1", name: "read_file", agent: "diagnostician", parent_id: "p1" }),
+    call({ id: "c2", name: "run_shell", agent: "diagnostician", parent_id: "p1" }),
+  ]
+
+  async function expectNested(view: TurnView) {
+    const user = userEvent.setup()
+    const { container } = renderTurn(view)
+    // Parent plus two children.
+    await user.click(screen.getByRole("button", { name: /Tools used \(3\)/ }))
+    const group = container.querySelector('[data-slot="ai-tool-children"]')!
+    expect(group).not.toBeNull()
+    expect(group).toHaveTextContent("read_file")
+    expect(group).toHaveTextContent("run_shell")
+    expect(group.textContent?.match(/diagnostician/g)).toHaveLength(2)
+    // The parent sits outside the nested group, the children inside it.
+    expect(group).not.toHaveTextContent("delegate")
+    const entries = container.querySelectorAll('[data-slot="ai-tool-entry"]')
+    expect(entries).toHaveLength(3)
+    expect(entries[0]).toHaveTextContent("delegate")
+    expect(entries[0]).not.toHaveTextContent("diagnostician")
+  }
+
+  it("nests tagged children under their parent from persisted parts", async () => {
+    stubFetch()
+    await expectNested(assistantTurn(nested))
+  })
+
+  it("nests tagged children under their parent from a live streaming view", async () => {
+    stubFetch()
+    await expectNested({
+      id: "live",
+      sessionId: "s1",
+      role: "assistant",
+      status: "streaming",
+      parts: nested.map((p) => ({ ...p, summary: "" }) as MessagePart),
+    })
+  })
+
+  it("keeps a call whose parent is missing at the top level", async () => {
+    stubFetch()
+    const user = userEvent.setup()
+    const { container } = renderTurn(
+      assistantTurn([call({ id: "c9", name: "read_file", agent: "diagnostician", parent_id: "gone" })]),
+    )
+    await user.click(screen.getByRole("button", { name: /Tools used \(1\)/ }))
+    expect(container.querySelector('[data-slot="ai-tool-children"]')).toBeNull()
+    expect(screen.getByText("diagnostician")).toBeInTheDocument()
   })
 })
 

@@ -53,7 +53,7 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
 
 def make_turn_spec(**overrides: Any) -> TurnSpec:
     """A `TurnSpec` with sane defaults, one keyword away from any test's edge
-    case (a set model, a subagent block, project fields, ...)."""
+    case (a set model, project fields, ...)."""
     defaults: dict[str, Any] = {
         "session_id": uuid.uuid4(),
         "message_id": uuid.uuid4(),
@@ -67,7 +67,6 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "instructions": None,
         "active_agent": None,
         "monitors": {"armed": [], "notes": []},
-        "subagent": None,
     }
     defaults.update(overrides)
     return TurnSpec(**defaults)

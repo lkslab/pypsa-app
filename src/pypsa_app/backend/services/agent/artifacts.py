@@ -148,8 +148,8 @@ def write_artifact(
 ) -> Verdict:
     """Write an artifact and return its verdict. Persists even on a failing verdict.
 
-    report.md's first write creates the session's report row (lazily, and
-    never for a subagent's own child session); later writes update it.
+    report.md's first write creates the session's report row (lazily);
+    later writes update it.
     """
     _require_known(name)
     if name == "report.md":

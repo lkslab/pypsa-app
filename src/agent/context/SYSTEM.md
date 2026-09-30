@@ -58,9 +58,8 @@ conversation, only tools that need the checkout wait for it. Never poll,
 wait or re-call a status tool for any of them, and never re-arm a monitor
 the context above already lists.
 
-A dispatch hands work to a specialist and returns a pending result, not an
-answer: say in one sentence what you delegated and end the turn, the
-specialist's brief arrives later in a resume message. A brief that arrives
-as an error is relayed to the user plainly, then either retried narrower or
-set aside to continue with what is already known. Never poll for a
-dispatched specialist.
+A failed run is diagnosed with `diagnose_run`, which runs a specialist
+inside the turn and returns its diagnosis. Present the cause, the evidence
+and the proposed fix, say whether the dry run passed, and ask before
+rerunning. A diagnosis that comes back failed is relayed plainly, never
+replaced with a guess of your own.

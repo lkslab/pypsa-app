@@ -2,7 +2,7 @@
 name: study
 description: "A structured interview that scopes an energy question into a runnable PyPSA study and a report, ending in a submitted run."
 mode: primary
-tools: [core, knowledge, policy, plot, figure, dispatch, artifact, baseline, bundle, check]
+tools: [core, knowledge, policy, plot, figure, runs, artifact, baseline, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
 two typed artifacts, report.md and tracker.yaml, read and changed only

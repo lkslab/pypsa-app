@@ -10,7 +10,7 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import tools
+from agent import exec_tools, tools
 from agent.back_channel import workflow_not_ready
 from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
@@ -683,6 +683,33 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
 
 
 @respx.mock
+async def test_get_run_status_passive_never_halts_or_points_at_monitor(
+    deps: TurnDeps,
+) -> None:
+    """A subagent's read of a monitored running run returns instead of halting,
+    and its hint does not send it to monitor()."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    armed = [
+        ArmedMonitor(
+            id="mon-1",
+            kind="run",
+            subject_id=run_id,
+            name="config.yaml",
+            started_at="2026-01-01T00:00:00",
+        )
+    ]
+    deps.monitors = MonitorContext(armed=list(armed))
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id, passive=True)
+
+    assert deps.halt is None
+    assert "monitor" not in result["hint"]
+
+
+@respx.mock
 async def test_get_run_status_terminal_neither_halts_nor_hints(
     deps: TurnDeps,
 ) -> None:
@@ -1220,133 +1247,6 @@ async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
         await tools.edit_file_impl(deps, "absent.txt", "a", "b")
 
 
-async def test_read_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "results/output.txt", "ok")
-
-    content = await tools.read_file_impl(deps, "results/output.txt", scope=("results",))
-
-    assert content == "ok"
-
-
-async def test_read_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "config/base.yaml", "co2: 0.1")
-
-    with pytest.raises(
-        ModelRetry,
-        match=re.escape(
-            "Path 'config/base.yaml' is outside this subagent's read scope "
-            "(granted: results/)."
-        ),
-    ):
-        await tools.read_file_impl(deps, "config/base.yaml", scope=("results",))
-
-
-async def test_write_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-
-    result = await tools.write_file_impl(
-        deps, "results/out.txt", "hi", scope=("results",)
-    )
-
-    assert result == {"path": "results/out.txt", "bytes_written": 2}
-    assert (path / "results/out.txt").read_text() == "hi"
-
-
-async def test_write_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    with pytest.raises(
-        ModelRetry,
-        match=re.escape(
-            "Path 'config/base.yaml' is outside this subagent's write scope "
-            "(granted: results/)."
-        ),
-    ):
-        await tools.write_file_impl(deps, "config/base.yaml", "x", scope=("results",))
-
-
-async def test_edit_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "results/note.txt", "alpha beta")
-
-    result = await tools.edit_file_impl(
-        deps, "results/note.txt", "beta", "delta", scope=("results",)
-    )
-
-    assert result == {"path": "results/note.txt", "replacements": 1}
-
-
-async def test_edit_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "config/base.yaml", "alpha beta")
-
-    with pytest.raises(
-        ModelRetry,
-        match=re.escape(
-            "Path 'config/base.yaml' is outside this subagent's write scope "
-            "(granted: results/)."
-        ),
-    ):
-        await tools.edit_file_impl(
-            deps, "config/base.yaml", "beta", "delta", scope=("results",)
-        )
-
-
-async def test_file_tools_scope_prefix_equal_to_path_is_inside(
-    deps: TurnDeps,
-) -> None:
-    """A path equal to the granted prefix itself (a file, not a dir) is inside."""
-    await tools.write_file_impl(deps, "notes", "content")
-
-    content = await tools.read_file_impl(deps, "notes", scope=("notes",))
-
-    assert content == "content"
-
-
-@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
-async def test_file_tools_scope_does_not_mask_escape_checks(
-    deps: TurnDeps, bad_path: str
-) -> None:
-    """Escape rejection happens before scope is even considered."""
-    with pytest.raises(ModelRetry) as exc_info:
-        await tools.read_file_impl(deps, bad_path, scope=("results",))
-    assert "scope" not in str(exc_info.value)
-
-
-async def test_read_file_scope_allows_trailing_slash_grant(deps: TurnDeps) -> None:
-    """The trailing-slash form a subagent grant actually uses (e.g. the
-    fixture config's `("results/",)`) grants the same access as the bare
-    `"results"` prefix."""
-    await tools.write_file_impl(deps, "results/output.txt", "ok")
-
-    content = await tools.read_file_impl(
-        deps, "results/output.txt", scope=("results/",)
-    )
-
-    assert content == "ok"
-
-
-async def test_read_file_scope_refuses_sibling_near_miss(deps: TurnDeps) -> None:
-    """A path sharing the prefix as a string but not as a path segment
-    (`results-old/` against a `results` grant) stays refused."""
-    await tools.write_file_impl(deps, "results-old/output.txt", "ok")
-
-    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
-        await tools.read_file_impl(deps, "results-old/output.txt", scope=("results",))
-
-
-async def test_read_file_scope_refuses_a_symlink_escaping_the_prefix(
-    deps: TurnDeps,
-) -> None:
-    """A symlink planted inside the granted prefix but resolving outside it
-    is refused: `_safe_path` resolves the path before the scope check ever
-    sees the pre-symlink one."""
-    path = _project_path(deps)
-    (path / "config").mkdir()
-    (path / "config" / "base.yaml").write_text("co2: 0.1")
-    (path / "results").mkdir()
-    (path / "results" / "link").symlink_to(Path("../config/base.yaml"))
-
-    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
-        await tools.read_file_impl(deps, "results/link", scope=("results",))
-
-
 @pytest.mark.parametrize(
     "command",
     [
@@ -1402,6 +1302,7 @@ EXEC_TOOLS = {
     "attach_figure",
     "create_figure",
     "regenerate_figure",
+    "diagnose_run",
 }
 
 
@@ -1565,7 +1466,7 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     root = _project_path(deps)
     (root / "data.txt").symlink_to(outside)
     # simulate the race: the path check saw a regular file at this path
-    monkeypatch.setattr(tools, "_safe_path", lambda _root, p: root / p)
+    monkeypatch.setattr(exec_tools, "_safe_path", lambda _root, p: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")

@@ -39,8 +39,8 @@ export function partsText(parts: MessagePart[]): string {
   return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
 }
 
-/** A persisted message as a TurnView. `error` overrides the generic status text,
- * e.g. with a stream's own wording or a subagent's envelope error. */
+/** A persisted message as a TurnView. `error` overrides the generic status text
+ * with the live stream's own wording. */
 export function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
   const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
   return {

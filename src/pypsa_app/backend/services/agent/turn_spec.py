@@ -7,7 +7,7 @@ adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
-``subagents``, ``history``, or anything reaching ``pypsa_app.backend.tasks``,
+``history``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
 from here directly, and a lazy-import workaround for that edge is exactly what
 the module split away from ``turns.py`` removes.
@@ -70,11 +70,8 @@ class TurnSpec:
     """Everything a turn's opener knows before enrichment fills in the rest.
 
     Built once, from a session alone, by ``turn_open.py``'s ``open_spec``.
-    ``prompt`` is ``""`` for a fresh subagent dispatch, whose own opening
-    message lives in ``subagent`` instead. ``monitors`` is always the
-    ``monitor_context`` shape, ``subagent`` is ``None`` for a consultant
-    session. Carries no secrets and no tokens. ``build_turn_request`` mints
-    those itself from ``user_id``/``message_id``.
+    ``monitors`` is always the ``monitor_context`` shape. Carries no secrets and no
+    tokens. ``build_turn_request`` mints those itself from ``user_id``/``message_id``.
     """
 
     session_id: uuid.UUID
@@ -89,7 +86,6 @@ class TurnSpec:
     instructions: str | None
     active_agent: str | None
     monitors: dict[str, Any]
-    subagent: dict[str, Any] | None
 
 
 def _model_block(model: str | None, db: Session) -> dict[str, Any]:
@@ -149,17 +145,13 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
     Adds the resolved model block (with its API key), a turn token minted for
     ``spec.user_id``/``spec.message_id``, this app's own base URL, the exec
     config, the project's present networks, and the knowledge root -- every
-    field a ``TurnSpec`` itself has no business carrying. ``prompt`` degrades
-    to ``None`` when a subagent block is set and the spec's own prompt is
-    empty, the fresh-dispatch case. A resumed subagent carries both.
+    field a ``TurnSpec`` itself has no business carrying.
     """
-    prompt = spec.prompt or None if spec.subagent is not None else spec.prompt
     return TurnRequest(
         session_id=str(spec.session_id),
         message_id=str(spec.message_id),
         user_id=str(spec.user_id),
-        prompt=prompt,
-        subagent=spec.subagent,
+        prompt=spec.prompt,
         history=spec.history,
         instructions=spec.instructions,
         active_agent=spec.active_agent,

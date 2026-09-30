@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0032
+Revision ID: 0034
 Revises:
-Create Date: 2026-09-28 14:00:21.798087
+Create Date: 2026-09-30 01:15:15.127616
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0032"
+revision: str = "0034"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -237,10 +237,7 @@ def upgrade() -> None:
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("instructions", sa.Text(), nullable=True),
         sa.Column("active_agent", sa.String(length=255), nullable=True),
-        sa.Column("subagent_name", sa.String(length=255), nullable=True),
         sa.Column("report_id", sa.Uuid(), nullable=True),
-        sa.Column("parent_message_id", sa.Uuid(), nullable=True),
-        sa.Column("dispatch_call_id", sa.String(length=255), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -257,12 +254,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_parent_message_id"),
-        "agent_sessions",
-        ["parent_message_id"],
-        unique=False,
     )
     op.create_index(
         op.f("ix_agent_sessions_project_id"),
@@ -424,6 +415,38 @@ def upgrade() -> None:
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
+    op.create_table(
+        "agent_runs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("session_id", sa.Uuid(), nullable=False),
+        sa.Column("message_id", sa.Uuid(), nullable=False),
+        sa.Column("agent", sa.String(length=255), nullable=False),
+        sa.Column("parent_call_id", sa.String(length=255), nullable=True),
+        sa.Column("input", sa.JSON(), nullable=False),
+        sa.Column("output", sa.JSON(), nullable=True),
+        sa.Column("status", sa.String(length=9), nullable=False),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("requests", sa.Integer(), nullable=False),
+        sa.Column("input_tokens", sa.Integer(), nullable=False),
+        sa.Column("output_tokens", sa.Integer(), nullable=False),
+        sa.Column("cache_read_tokens", sa.Integer(), nullable=False),
+        sa.Column("cache_write_tokens", sa.Integer(), nullable=False),
+        sa.Column("started_at", sa.TIMESTAMP(), nullable=False),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["message_id"], ["agent_messages.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_runs_message_id"), "agent_runs", ["message_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_agent_runs_session_id"), "agent_runs", ["session_id"], unique=False
+    )
     op.create_table(
         "feedback",
         sa.Column("id", sa.Uuid(), nullable=False),

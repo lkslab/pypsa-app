@@ -1,17 +1,18 @@
 """Tests for the context tree loader, over fixture trees and the packaged tree."""
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from agent.context import (
     CONTEXT_ROOT,
+    DEFAULT_REQUEST_LIMIT,
     TREE,
     AgentSpec,
     ContextError,
     load_tree,
 )
-from agent.subagents import ShellGrant, WorkdirReadGrant
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -37,8 +38,6 @@ def test_valid_fixture_loads() -> None:
     helper = tree.agents["helper"]
     assert helper.mode == "subagent"
     assert helper.request_limit == 10
-    assert WorkdirReadGrant(prefixes=("scripts",)) in helper.grants
-    assert ShellGrant() in helper.grants
 
     assert len(tree.skills) == 1
     assert tree.skills[0].name == "demo"
@@ -86,12 +85,6 @@ def test_prompt_primary_with_empty_body_is_system_alone() -> None:
     assert tree.prompt(primary) == tree.system
 
 
-def test_prompt_subagent_is_body_alone() -> None:
-    tree = load_tree(FIXTURES / "valid")
-    subagent = tree.agents["helper"]
-    assert tree.prompt(subagent) == subagent.body
-
-
 def test_render_substitutes_and_raises_on_missing_value() -> None:
     tree = load_tree(FIXTURES / "valid")
     assert "x" in tree.render("halt", reason="x")
@@ -113,6 +106,21 @@ def test_render_figure_guide_braces_survive() -> None:
     assert '{"version": 1, "option": {}}' in rendered
 
 
+def test_subagent_lookup_and_default_request_limit(tmp_path: Path) -> None:
+    tree = load_tree(FIXTURES / "valid")
+    assert tree.subagent("helper").request_limit == 10
+    with pytest.raises(ContextError):
+        tree.subagent("main")
+    with pytest.raises(ContextError):
+        tree.subagent("nope")
+    root = tmp_path / "tree"
+    shutil.copytree(FIXTURES / "valid", root)
+    (root / "agents" / "plain.md").write_text(
+        '---\nname: plain\ndescription: "No limit."\nmode: subagent\n---\nBody.\n'
+    )
+    assert load_tree(root).subagent("plain").request_limit == DEFAULT_REQUEST_LIMIT
+
+
 # --- broken fixtures ---------------------------------------------------------
 
 _BROKEN: list[tuple[str, str]] = [
@@ -121,13 +129,11 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-bad-yaml", "main.md"),
     ("broken-unknown-key", "main.md"),
     ("broken-missing-key", "main.md"),
-    ("broken-primary-with-grants", "main.md"),
     ("broken-subagent-with-tools", "helper.md"),
+    ("broken-subagent-with-grants", "helper.md"),
+    ("broken-subagent-with-default", "helper.md"),
     ("broken-agent-name-mismatch", "wrong.md"),
     ("broken-unknown-toolset", "main.md"),
-    ("broken-unknown-grant", "helper.md"),
-    ("broken-bad-grant-kwargs", "helper.md"),
-    ("broken-bad-grant-kwarg-types", "helper.md"),
     ("broken-no-default", "agents"),
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
@@ -175,9 +181,9 @@ def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
     assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 
-def test_packaged_tree_has_no_skill_and_no_subagent() -> None:
+def test_packaged_tree_has_no_skill_and_only_the_diagnostician() -> None:
     assert TREE.skills == ()
-    assert TREE.subagents() == []
+    assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 
 
 def test_packaged_tree_agents_are_all_primary_specs() -> None:

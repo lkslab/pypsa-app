@@ -507,11 +507,8 @@
          "change-card": "#/components/schemas/ChangeCardPart",
          "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
-         "output": "#/components/schemas/SubagentOutputPart",
          "plot": "#/components/schemas/PlotPart",
          "run-ref": "#/components/schemas/RunRefPart",
-         "subagent-input": "#/components/schemas/SubagentInputPart",
-         "subagent-ref": "#/components/schemas/SubagentRefPart",
          "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
@@ -542,15 +539,6 @@
         },
         {
          "$ref": "#/components/schemas/CustomFigurePart"
-        },
-        {
-         "$ref": "#/components/schemas/SubagentInputPart"
-        },
-        {
-         "$ref": "#/components/schemas/SubagentOutputPart"
-        },
-        {
-         "$ref": "#/components/schemas/SubagentRefPart"
         }
        ]
       },
@@ -1232,6 +1220,17 @@
       ],
       "title": "Completed At"
      },
+     "configfile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Configfile"
+     },
      "error": {
       "anyOf": [
        {
@@ -1524,30 +1523,6 @@
       "title": "Name",
       "type": "string"
      },
-     "parent_message_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Parent Message Id"
-     },
-     "parent_session_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Parent Session Id"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -1564,17 +1539,6 @@
        }
       ],
       "title": "Report Id"
-     },
-     "subagent_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Subagent Name"
      },
      "updated_at": {
       "format": "date-time",
@@ -3977,20 +3941,8 @@
     "type": "object"
    },
    "MonitorResponse": {
-    "description": "One armed or settled watch over a run, Prefect task, or subagent.",
+    "description": "One armed or settled watch over a run or Prefect task.",
     "properties": {
-     "child_session_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Child Session Id"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -3999,8 +3951,7 @@
      "kind": {
       "enum": [
        "run",
-       "task",
-       "subagent"
+       "task"
       ],
       "title": "Kind",
       "type": "string"
@@ -7139,201 +7090,6 @@
     "title": "SourceValuesResponse",
     "type": "object"
    },
-   "SubagentDispatchRequest": {
-    "description": "A parent turn's dispatch call, relayed to the back channel to spawn\nthe child session.",
-    "properties": {
-     "call_id": {
-      "anyOf": [
-       {
-        "maxLength": 255,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Call Id"
-     },
-     "input": {
-      "additionalProperties": true,
-      "title": "Input",
-      "type": "object"
-     },
-     "name": {
-      "maxLength": 255,
-      "minLength": 1,
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "input"
-    ],
-    "title": "SubagentDispatchRequest",
-    "type": "object"
-   },
-   "SubagentDispatchResponse": {
-    "properties": {
-     "monitor_id": {
-      "format": "uuid",
-      "title": "Monitor Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "session_id": {
-      "format": "uuid",
-      "title": "Session Id",
-      "type": "string"
-     },
-     "status": {
-      "const": "dispatched",
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "monitor_id",
-     "session_id",
-     "name",
-     "status"
-    ],
-    "title": "SubagentDispatchResponse",
-    "type": "object"
-   },
-   "SubagentInputPart": {
-    "description": "The input a dispatch call handed to a subagent, replayed in the parent turn.",
-    "properties": {
-     "input": {
-      "additionalProperties": true,
-      "title": "Input",
-      "type": "object"
-     },
-     "type": {
-      "const": "subagent-input",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "input"
-    ],
-    "title": "SubagentInputPart",
-    "type": "object"
-   },
-   "SubagentOutputPart": {
-    "description": "A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape\n(``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).",
-    "properties": {
-     "envelope": {
-      "additionalProperties": true,
-      "title": "Envelope",
-      "type": "object"
-     },
-     "type": {
-      "const": "output",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "envelope"
-    ],
-    "title": "SubagentOutputPart",
-    "type": "object"
-   },
-   "SubagentRefPart": {
-    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.\n\n``session_id`` and ``envelope`` are null when the settled outcome carries\nneither (an expired watch never learned the child session's outcome).",
-    "properties": {
-     "envelope": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Envelope"
-     },
-     "error": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Error"
-     },
-     "finished_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Finished At"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "session_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Session Id"
-     },
-     "started_at": {
-      "format": "date-time",
-      "title": "Started At",
-      "type": "string"
-     },
-     "status": {
-      "enum": [
-       "finished",
-       "failed",
-       "timed_out",
-       "cancelled"
-      ],
-      "title": "Status",
-      "type": "string"
-     },
-     "type": {
-      "const": "subagent-ref",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "session_id",
-     "name",
-     "status",
-     "error",
-     "envelope",
-     "started_at",
-     "finished_at"
-    ],
-    "title": "SubagentRefPart",
-    "type": "object"
-   },
    "TaskListItem": {
     "description": "One owned task row in the listing, with its live Prefect-mapped state.",
     "properties": {
@@ -7600,6 +7356,17 @@
    },
    "ToolCallPart": {
     "properties": {
+     "agent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent"
+     },
      "args": {
       "additionalProperties": true,
       "title": "Args",
@@ -7612,6 +7379,17 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
      },
      "summary": {
       "default": "",
@@ -10774,25 +10552,6 @@
        "description": "JSON filter AST",
        "title": "Filter Q"
       }
-     },
-     {
-      "description": "List this message's child sessions instead",
-      "in": "query",
-      "name": "parent_message",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "uuid",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "List this message's child sessions instead",
-       "title": "Parent Message"
-      }
      }
     ],
     "responses": {
@@ -11517,59 +11276,6 @@
     "summary": "Rate",
     "tags": [
      "feedback"
-    ]
-   }
-  },
-  "/api/v1/agent/subagents": {
-   "post": {
-    "description": "Spawn ``body.name``'s child session off the calling turn and start its\nown turn in the background.\n\nDispatch spends budget and grants may write, matching the runs back\nchannel's own EDITOR requirement.",
-    "operationId": "create_subagent_dispatch_api_v1_agent_subagents_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/SubagentDispatchRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/SubagentDispatchResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Subagent Dispatch",
-    "tags": [
-     "agent"
     ]
    }
   },
@@ -13471,7 +13177,7 @@
   },
   "/api/v1/projects/{project_id}/contents": {
    "get": {
-    "description": "Everything the project holds, as the delete dialog and outline need it.\n\nSubagent child sessions are hidden here, since they aren't a chat a user\npicks from. Only the cascade (``include_subagents`` default) needs to see them.",
+    "description": "Everything the project holds, as the delete dialog and outline need it.",
     "operationId": "get_project_contents_api_v1_projects__project_id__contents_get",
     "parameters": [
      {

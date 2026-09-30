@@ -16,10 +16,8 @@ from dataclasses import dataclass
 from agent.context import TREE
 from agent.errors import ErrorCode
 from agent.schemas import TurnRequest
-from agent.subagents import DEPTH_CAP
 
 __all__ = [
-    "DEPTH_CAP",
     "AgentOption",
     "ErrorCode",
     "TurnRequest",

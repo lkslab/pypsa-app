@@ -12,10 +12,7 @@
  * zero-projects landing composer arrives with its first session already made.
  * This panel adopts that session and its pending message from
  * `first-chat-handoff.ts` on mount instead of starting its own empty
- * composer. When the
- * project's subagent pointer is set, the whole header/chat block is swapped for
- * SubagentView, and the session list and write-back effects underneath keep
- * naming the parent, so closing the child lands back on it.
+ * composer.
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
@@ -40,7 +37,6 @@ import { RenameInput } from "@/components/rename-input"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
-import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
 import {
@@ -68,7 +64,6 @@ export default function ProjectAssistantPanel({
   const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
-  const subagentId = useWorkspaceLayout((s) => s.subagentSessions[projectId])
   const intentProjectId = useNewChatIntent((s) => s.projectId)
   const clearNewChatIntent = useNewChatIntent((s) => s.clear)
   const firstChatHandoff = useFirstChatHandoff((s) => s.handoff)
@@ -195,14 +190,6 @@ export default function ProjectAssistantPanel({
             </EmptyContent>
           )}
         </Empty>
-      </div>
-    )
-  }
-
-  if (subagentId) {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <SubagentView sessionId={subagentId} projectId={projectId} />
       </div>
     )
   }

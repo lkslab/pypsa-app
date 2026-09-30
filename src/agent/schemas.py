@@ -1,9 +1,9 @@
 """Wire schemas between pypsa-app and the agent service."""
 
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ModelConfig(BaseModel):
@@ -82,7 +82,7 @@ class ArmedMonitor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    kind: Literal["run", "task", "subagent"]
+    kind: Literal["run", "task"]
     subject_id: str
     name: str
     started_at: str
@@ -99,29 +99,13 @@ class MonitorContext(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
-class SubagentBlock(BaseModel):
-    """A dispatched subagent call, replayed as a turn of its own.
-
-    `depth` counts nesting (a subagent's own dispatch of a peer increments
-    it), checked against `agent.subagents.DEPTH_CAP` before any run starts.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    input: dict[str, Any]
-    call_id: str | None = None
-    depth: int = 1
-
-
 class TurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str
     message_id: str
     user_id: str
-    prompt: str | None = None
-    subagent: SubagentBlock | None = None
+    prompt: str
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     active_agent: str | None = None
@@ -131,17 +115,3 @@ class TurnRequest(BaseModel):
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
-
-    @model_validator(mode="after")
-    def _prompt_required(self) -> Self:
-        """At least one of `prompt` and `subagent` must be set.
-
-        A subagent-block payload with no `prompt` derives its own opening
-        message from the input (`render_prompt`); one that carries both is a
-        resumed child turn, where `prompt` is the new user message laid over
-        `subagent`'s recorded history.
-        """
-        if self.subagent is None and not self.prompt:
-            msg = "prompt is required when subagent is not set"
-            raise ValueError(msg)
-        return self
