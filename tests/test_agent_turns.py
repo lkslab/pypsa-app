@@ -5,6 +5,7 @@ import contextlib
 import subprocess
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -31,6 +32,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
@@ -1083,6 +1085,94 @@ async def test_complete_turn_records_a_skill_load(
 ) -> None:
     session, _ = await _run_fake_turn(db, monkeypatch, registry, [_load("study")])
 
+    assert db.get(AgentSession, session.id).skills == ["study"]
+
+
+async def test_repeat_load_of_an_in_effect_skill_is_not_recorded(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, session, msg = seed_streaming_message(db)
+    session.skills = ["study"]
+    db.commit()
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield _load("study")
+        yield TurnEvent(
+            "tool-result",
+            {
+                "id": "l1",
+                "name": "load_skill",
+                "summary": '{"loaded": "study", "already": true}',
+            },
+        )
+        with new_session() as other:
+            other.get(AgentSession, session.id).skills = []
+            other.commit()
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            skills=("study",),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
+async def test_a_load_after_a_bundle_promote_closed_the_study_reopens_it(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, session, msg = seed_streaming_message(db)
+    session.skills = ["study"]
+    db.commit()
+    close_study(
+        db,
+        SimpleNamespace(kind="bundle", agent_session_id=session.id),  # type: ignore[arg-type]
+    )
+    db.commit()
+    assert db.get(AgentSession, session.id).skills == []
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield _load("study")
+        yield TurnEvent(
+            "tool-result",
+            {"id": "l1", "name": "load_skill", "summary": '{"loaded": "study"}'},
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
     assert db.get(AgentSession, session.id).skills == ["study"]
 
 

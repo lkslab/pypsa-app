@@ -1,5 +1,6 @@
 """The session's loaded-skill set: written when a turn persists or a study closes."""
 
+import json
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -8,14 +9,26 @@ from agent.contract import LOAD_TOOL_NAME, STUDY_SKILL, skill_names
 from pypsa_app.backend.models import AgentSession, Run
 
 
+def _was_noop(part: dict[str, Any]) -> bool:
+    """Whether the call's result marked the skill as already in effect."""
+    try:
+        result = json.loads(part.get("summary") or "")
+    except ValueError:
+        return False
+    return isinstance(result, dict) and result.get("already") is True
+
+
 def loaded_skills(parts: list[dict[str, Any]]) -> set[str]:
-    """Skills a turn's own `load_skill` calls named, delegated calls excluded."""
+    """Skills a turn's own `load_skill` calls put into effect: delegated calls
+    and repeats of an in-effect skill are excluded."""
     known = skill_names()
     loaded: set[str] = set()
     for part in parts:
         if part.get("type") != "tool-call" or "agent" in part:
             continue
         if part.get("name") != LOAD_TOOL_NAME:
+            continue
+        if _was_noop(part):
             continue
         args = part.get("args")
         if isinstance(args, dict) and args.get("skill") in known:

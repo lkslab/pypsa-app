@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.api.routes.projects as projects_module
@@ -808,7 +809,7 @@ def test_promote_route_appends_the_path_to_an_unsupported_suffix(
 
 def _promote_run(
     app: FastAPI, db: Session, nc_file: Path, *, kind: str, foreign: bool = False
-) -> tuple[AgentSession, int]:
+) -> tuple[AgentSession, Response]:
     owner = admin_user(db)
     project = add_project(db, owner)
     session = add_session(db, owner, project)
@@ -827,33 +828,34 @@ def _promote_run(
     )
 
     db.expire_all()
-    return db.get(AgentSession, session.id), res.status_code
+    return db.get(AgentSession, session.id), res
 
 
 def test_promote_of_a_bundle_run_closes_the_study(
     app: FastAPI, db: Session, nc_file: Path
 ) -> None:
-    session, status = _promote_run(app, db, nc_file, kind="bundle")
+    session, res = _promote_run(app, db, nc_file, kind="bundle")
 
-    assert status == 201
+    assert res.status_code == 201
     assert session.skills == []
 
 
 def test_promote_of_a_plain_run_keeps_the_study(
     app: FastAPI, db: Session, nc_file: Path
 ) -> None:
-    session, status = _promote_run(app, db, nc_file, kind="study")
+    session, res = _promote_run(app, db, nc_file, kind="study")
 
-    assert status == 201
+    assert res.status_code == 201
     assert session.skills == ["study"]
 
 
 def test_promote_with_a_run_from_another_project_is_422(
     app: FastAPI, db: Session, nc_file: Path
 ) -> None:
-    session, status = _promote_run(app, db, nc_file, kind="bundle", foreign=True)
+    session, res = _promote_run(app, db, nc_file, kind="bundle", foreign=True)
 
-    assert status == 422
+    assert res.status_code == 422
+    assert "run does not belong to this project" in res.json()["detail"]
     assert session.skills == ["study"]
 
 

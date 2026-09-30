@@ -19,7 +19,7 @@ def toolsets_in_effect(deps: TurnDeps) -> frozenset[str]:
 
 
 @skill_toolset.tool(name=LOAD_TOOL_NAME)
-async def load_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, str]:
+async def load_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, str | bool]:
     """Load a skill listed in your instructions. Its method and tools apply
     from your next step and stay in effect on later turns.
     """
@@ -28,6 +28,6 @@ async def load_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, str]:
         msg = f"No skill named '{skill}'. Known skills: {known}."
         raise ModelRetry(msg)
     if skill in ctx.deps.skills:
-        return {"loaded": skill, "note": "already in effect"}
+        return {"loaded": skill, "already": True}
     ctx.deps.skills.add(skill)
     return {"loaded": skill}

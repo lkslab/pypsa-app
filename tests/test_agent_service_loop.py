@@ -559,7 +559,7 @@ async def test_load_skill_twice_is_a_noop() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(_exec_request())]
 
-    assert "already in effect" in results[0]
+    assert "'already': True" in results[0]
 
 
 @respx.mock
