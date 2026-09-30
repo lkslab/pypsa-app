@@ -28,12 +28,19 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
 
-import httpx
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
 from agent.artifact_tools import artifact_toolset
+from agent.back_channel import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
+from agent.back_channel import (
+    BackChannelError,
+    BackChannelRefusal,
+    back_channel,
+    error_result,
+    send,
+)
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
@@ -44,8 +51,8 @@ from agent.context import (
     ContextTree,
     skill_capabilities,
 )
-from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
-from agent.deps import headers as _headers
+from agent.deps import TurnDeps, halt_turn, json_dict, json_list
+from agent.errors import ErrorCode
 from agent.exec_tools import (
     edit_file_impl,
     get_run_status_impl,
@@ -61,12 +68,9 @@ from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
-from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
-from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
-from agent.project_dir import workflow_not_ready
 from agent.runs_tools import runs_toolset
 from agent.schemas import ArmedMonitor, MonitorContext
 from agent.subagents import (
@@ -168,13 +172,14 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 
 @core_toolset.tool
-async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
+async def list_networks(
+    ctx: RunContext[TurnDeps],
+) -> list[dict[str, Any]] | dict[str, Any]:
     """List the user's energy system networks with their ids and names."""
-    response = await ctx.deps.http.get(
-        f"{ctx.deps.app_base_url}/api/v1/agent/networks", headers=_headers(ctx.deps)
-    )
-    response.raise_for_status()
-    return json_list(response)
+    try:
+        return json_list(await send(ctx.deps, "GET", "/networks"))
+    except BackChannelError as e:
+        return await error_result(ctx.deps, e)
 
 
 @core_toolset.tool(prepare=_project_present)
@@ -187,18 +192,9 @@ async def query_network(
     same record the report page itself draws from. network is the network's
     id from list_networks.
     """
-    try:
-        response = await ctx.deps.http.post(
-            f"{ctx.deps.app_base_url}/api/v1/agent/networks/{network}/query",
-            headers=_headers(ctx.deps),
-            json={"sql": sql},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not query the network: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
+    return await back_channel(
+        ctx.deps, "POST", f"/networks/{network}/query", json={"sql": sql}
+    )
 
 
 @agent.instructions
@@ -270,11 +266,6 @@ def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
     return monitor_notice(ctx.deps)
 
 
-# Re-exported for this module's other call sites. Canonical helper lives in
-# agent.deps beside headers().
-_back_channel_error = back_channel_error
-
-
 async def clone_workflow_impl(
     deps: TurnDeps,
     model: Model | None = None,
@@ -285,72 +276,39 @@ async def clone_workflow_impl(
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/workflow",
-            headers=_headers(deps),
-            json={"workflow": model or url, "ref": ref},
+        response = await send(
+            deps, "POST", "/workflow", json={"workflow": model or url, "ref": ref}
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not clone the workflow: {e}"}
-    if response.is_success:
-        body = json_dict(response)
-        # The turn's monitor snapshot predates this dispatch, so record the
-        # armed monitor here for the checkout gate (workflow_not_ready) to
-        # halt on within the same turn.
-        if deps.monitors is None:
-            deps.monitors = MonitorContext()
-        deps.monitors.armed.append(
-            ArmedMonitor(
-                id=str(body["monitor_id"]),
-                kind="task",
-                subject_id=str(body["task_id"]),
-                name=_WORKFLOW_CLONE_TASK_NAME,
-                started_at=datetime.now(tz=UTC).isoformat(),
-            )
-        )
-        return body
-    detail = _back_channel_error(response)
-    if response.status_code == HTTPStatus.CONFLICT:
-        if "already has a workflow" in detail:
+    except BackChannelError as e:
+        if e.code == ErrorCode.WORKFLOW_READY:
             return {"status": "ready"}
-        if "already in progress" in detail:
-            return await workflow_not_ready(deps)
-    return {"error": detail}
+        return await error_result(deps, e)
+    body = json_dict(response)
+    # The turn's monitor snapshot predates this dispatch, so record the
+    # armed monitor here for the checkout gate (workflow_not_ready) to
+    # halt on within the same turn.
+    if deps.monitors is None:
+        deps.monitors = MonitorContext()
+    deps.monitors.armed.append(
+        ArmedMonitor(
+            id=str(body["monitor_id"]),
+            kind="task",
+            subject_id=str(body["task_id"]),
+            name=_WORKFLOW_CLONE_TASK_NAME,
+            started_at=datetime.now(tz=UTC).isoformat(),
+        )
+    )
+    return body
 
 
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow."""
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workflow-configs",
-            headers=_headers(deps),
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not list workflow configs: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKFLOW_NOT_READY_DETAIL
-    ):
-        return await workflow_not_ready(deps)
-    return {"error": detail}
+    return await back_channel(deps, "GET", "/workflow-configs")
 
 
 async def activate_agent_impl(deps: TurnDeps, agent: str) -> dict[str, Any]:
     """Turn on a different agent for the rest of the session through the app."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/activate-agent",
-            headers=_headers(deps),
-            json={"agent": agent},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not activate the agent: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(deps, "POST", "/activate-agent", json={"agent": agent})
 
 
 async def monitor_impl(
@@ -360,35 +318,26 @@ async def monitor_impl(
 ) -> dict[str, Any]:
     """Arm an explicit watch over a run or task through the app."""
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/monitors",
-            headers=_headers(deps),
+        response = await send(
+            deps,
+            "POST",
+            "/monitors",
             json={"subject_id": subject_id, "timeout": timeout},
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not arm the monitor: {e}"}
-    if response.is_success:
-        body = json_dict(response)
-        halt_turn(deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
-        return body
-    return {"error": _back_channel_error(response)}
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(response)
+    halt_turn(deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
+    return body
 
 
 async def promote_network_impl(
     deps: TurnDeps, path: str, run_id: str | None = None
 ) -> dict[str, Any]:
     """Promote a produced network file into a project network through the app."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/networks/promote",
-            headers=_headers(deps),
-            json={"path": path, "run_id": run_id},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not promote the network: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(
+        deps, "POST", "/networks/promote", json={"path": path, "run_id": run_id}
+    )
 
 
 @core_toolset.tool
@@ -398,17 +347,11 @@ async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     before the session's first save.
     """
     try:
-        response = await ctx.deps.http.get(
-            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
-            headers=_headers(ctx.deps),
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not read the report: {e}"}
-    if response.status_code == HTTPStatus.NOT_FOUND:
-        return {"error": "No report yet"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+        return await back_channel(ctx.deps, "GET", "/reports", refusals=True)
+    except BackChannelRefusal as e:
+        if e.status == HTTPStatus.NOT_FOUND:
+            return {"error": "No report yet"}
+        return {"error": e.detail}
 
 
 @core_toolset.tool
@@ -431,19 +374,17 @@ async def save_report(
     reader running the report, so never paste output into the markdown.
     """
     try:
-        response = await ctx.deps.http.post(
-            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
-            headers=_headers(ctx.deps),
+        return await back_channel(
+            ctx.deps,
+            "POST",
+            "/reports",
             json={"markdown": markdown, "updated_at": updated_at, "name": name},
+            refusals=True,
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not save the report: {e}"}
-    if response.status_code == HTTPStatus.CONFLICT:
-        detail = response.json()["detail"]
-        return {"error": detail["message"], "current": detail["report"]}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    except BackChannelRefusal as e:
+        if e.code == ErrorCode.REPORT_CONFLICT:
+            return {"error": e.detail, "current": e.body["current"]}
+        return {"error": e.detail}
 
 
 @core_toolset.tool

@@ -37,6 +37,7 @@ from pypsa_app.backend.models import Run, RunStatus
 # class-definition time.
 from pypsa_app.backend.referee.bundle import ModelName  # noqa: TC001
 from pypsa_app.backend.services.projects.workdir import (
+    WorkflowNotReadyError,
     baseline_config_relpath,
     has_workflow,
     project_dir,
@@ -418,12 +419,6 @@ async def ensure_baseline(
     if existing is not None:
         return existing, False
 
-    profile = load_profile(settings.knowledge_path, model)
-    overlay_text = read_variant(settings.knowledge_path, model, variant)
-    relpath = write_baseline_config(project, variant, overlay_text)
-    cfg = effective_config(project_dir(project), overlay_text)
-    targets = render_templates(profile.targets, cfg)
-
     if project.path is not None:
         if not has_workflow(project):
             msg = "registered project directory is unavailable"
@@ -432,8 +427,13 @@ async def ensure_baseline(
     elif project.workflow_url:
         workflow = project.workflow_url
     else:
-        msg = "Project has no workflow; call clone_workflow first"
-        raise BaselineError(msg)
+        raise WorkflowNotReadyError
+
+    profile = load_profile(settings.knowledge_path, model)
+    overlay_text = read_variant(settings.knowledge_path, model, variant)
+    relpath = write_baseline_config(project, variant, overlay_text)
+    cfg = effective_config(project_dir(project), overlay_text)
+    targets = render_templates(profile.targets, cfg)
 
     params = RunCreateParams(
         workflow=workflow,

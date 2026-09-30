@@ -104,7 +104,7 @@ def _materialize_config_default(root: Path) -> None:
 def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     """A provisioned project with a materialized workdir, ready for overlays."""
     user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name="p")
+    project = Project(name="p", workflow_sha="a" * 40)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()

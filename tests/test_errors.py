@@ -5,7 +5,7 @@ task-error sanitizer built on top of it.
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -92,3 +92,23 @@ def test_sanitize_task_error_returns_the_invalid_path_detail() -> None:
 
 def test_sanitize_task_error_still_hides_the_os_error_path() -> None:
     assert sanitize_task_error(OSError("/secret")) == "A file system error occurred"
+
+
+class _CodedError(DomainError):
+    status_code = 409
+    code = ErrorCode.WORKFLOW_NOT_READY
+
+
+@router.get("/coded")
+def _coded() -> None:
+    msg = "not yet"
+    raise _CodedError(msg)
+
+
+def test_a_coded_domain_error_renders_its_code_beside_the_detail(
+    app_factory,
+) -> None:
+    response = TestClient(build_app(app_factory)).get("/coded")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "not yet", "code": "workflow_not_ready"}

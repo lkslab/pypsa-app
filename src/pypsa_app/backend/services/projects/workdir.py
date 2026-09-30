@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
-from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.errors import DomainError, ErrorCode, UnsupportedSourceError
 from pypsa_app.backend.services.networks.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
@@ -59,9 +59,15 @@ class WorkdirEntry(NamedTuple):
 
 
 class WorkflowNotReadyError(DomainError):
-    """A write needs the workflow checkout, which is not materialized yet."""
+    """A request needs the workflow checkout, which is not ready yet."""
 
     status_code = 409
+    code = ErrorCode.WORKFLOW_NOT_READY
+
+    def __init__(
+        self, detail: str = "project has no workflow yet; clone one first"
+    ) -> None:
+        super().__init__(detail)
 
 
 def project_dir(project: Project) -> Path:
@@ -103,8 +109,14 @@ def is_checkout(path: Path) -> bool:
 
 
 def has_workflow(project: Project) -> bool:
-    """True when the workdir has been materialized as a workflow checkout."""
-    return is_checkout(project_dir(project))
+    """True when the workflow checkout is ready to run from.
+
+    A provisioned project also needs its sha, which a clone records last. A
+    registered project never clones, so its checkout alone decides.
+    """
+    return is_checkout(project_dir(project)) and (
+        project.path is not None or project.workflow_sha is not None
+    )
 
 
 def _is_empty_dir(path: Path) -> bool:
@@ -219,9 +231,8 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     Gated on the checkout, unlike `create_session_dir`, since a bundle run
     folds config into the workflow and genuinely needs it.
     """
-    if project.path is None and not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+    if not has_workflow(project):
+        raise WorkflowNotReadyError
     sdir = create_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(index)
     path.mkdir(parents=True, exist_ok=True)
@@ -267,13 +278,11 @@ def _validate_variant_name(variant: str) -> None:
 def write_baseline_config(project: Project, variant: str, text: str) -> str:
     """Write a baseline config overlay under the app-owned tree.
 
-    Gated on the checkout the same way `bundle_run_dir` is. A provisioned
-    project needs its clone first, a registered directory never does.
+    Gated on the checkout the same way `bundle_run_dir` is.
     """
     _validate_variant_name(variant)
-    if project.path is None and not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+    if not has_workflow(project):
+        raise WorkflowNotReadyError
     path = ensure_app_dir(project) / BASELINES_DIR / variant
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -686,8 +695,7 @@ def write_workdir_file(
     # Key first, so an escape is refused as one whether or not a clone exists.
     _resolve_visible(root, rel_path, must_exist=False)
     if not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+        raise WorkflowNotReadyError
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,16 +1,39 @@
 """The one exception type every client-facing refusal is expressed through."""
 
+from typing import Any, ClassVar
+
+from agent.contract import ErrorCode
+
+__all__ = [
+    "DomainError",
+    "ErrorCode",
+    "PayloadTooLargeError",
+    "RegistrationError",
+    "SharingDisabledError",
+    "TaskBackendUnavailableError",
+    "UnsupportedSourceError",
+]
+
 
 class DomainError(Exception):
-    """A refusal the client should see. Subclasses set status_code."""
+    """A refusal the client should see. Subclasses set status_code, and
+    `code` where a client branches on the refusal."""
 
     status_code: int = 400
+    code: ClassVar[ErrorCode | None] = None
 
     def __init__(self, detail: str, *, status_code: int | None = None) -> None:
         self.detail = detail
         if status_code is not None:
             self.status_code = status_code
         super().__init__(detail)
+
+    def body(self) -> dict[str, Any]:
+        """The JSON body the handler answers with."""
+        body: dict[str, Any] = {"detail": self.detail}
+        if self.code is not None:
+            body["code"] = self.code
+        return body
 
 
 class RegistrationError(DomainError):

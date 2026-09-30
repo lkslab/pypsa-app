@@ -13,8 +13,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
@@ -331,10 +332,10 @@ def test_backchannel_save_report_with_a_stale_token_is_409(
     )
 
     assert r.status_code == 409, r.text
-    detail = r.json()["detail"]
-    assert detail["message"] == "The report changed since you read it."
-    assert detail["report"]["report_id"] == created["report_id"]
-    assert detail["report"]["markdown"] == "## Findings\nWind dominates."
+    body = r.json()
+    assert body["code"] == ErrorCode.REPORT_CONFLICT
+    assert body["current"]["report_id"] == created["report_id"]
+    assert body["current"]["markdown"] == "## Findings\nWind dominates."
     assert read_report_file(project, report_id) == "## Findings\nWind dominates."
 
 
@@ -1917,6 +1918,8 @@ def _mark_workflow_cloned(project: Project) -> None:
 
     Only the presence check needs satisfying here, not a real git repository.
     """
+    project.workflow_sha = "a" * 40
+    object_session(project).commit()
     mark_checkout(project_dir(project))
 
 
@@ -2081,7 +2084,7 @@ def test_agent_run_without_pinned_workflow_is_409(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 409
-    assert r.json()["detail"] == "project has no workflow; clone one first"
+    assert r.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_agent_run_pinned_without_a_clone_is_409(
@@ -2095,7 +2098,7 @@ def test_agent_run_pinned_without_a_clone_is_409(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 409
-    assert r.json()["detail"] == "project has no workflow; clone one first"
+    assert r.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
@@ -2103,8 +2106,8 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
 ) -> None:
     """A registered project has no clone to key on, and needs no pinned workflow.
 
-    Only the local backend can run one, and it does so through the local flow:
-    the row records the directory as its workflow and never gets a job id."""
+    On the local backend it runs through the local flow: the row records the
+    directory as its workflow and never gets a job id."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = local_git_origin()
@@ -2122,22 +2125,25 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     assert run.workflow == repo
 
 
-def test_agent_run_on_a_registered_project_rejects_a_remote_backend(
-    agent_client: TestClient, db: Session, tmp_path: Path
+def test_agent_run_on_a_registered_project_runs_on_a_remote_backend(
+    agent_client: TestClient, db: Session, tmp_path: Path, monkeypatch
 ) -> None:
-    """A path on this machine means nothing to a remote executor."""
+    """The checkout is pushed to the cluster and results pulled back into it."""
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
     repo = tmp_path / "study"
     mark_checkout(repo)
     project.path = str(repo)
     db.commit()
-    _add_backend(agent_client.app, db, "remote")
+    backend = _add_backend(agent_client.app, db, "remote")
+    _mock_client(monkeypatch)
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
-    assert r.status_code == 422
-    assert r.json()["detail"] == "registered projects can only run on the local backend"
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.workflow == str(repo)
+    assert run.backend_id == backend.id
 
 
 def test_second_run_queues_instead_of_409(
@@ -2748,7 +2754,7 @@ def test_agent_workflow_second_create_is_409(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 409, r.text
-    assert "already has a workflow" in r.json()["detail"]
+    assert r.json()["code"] == ErrorCode.WORKFLOW_READY
 
 
 def test_agent_workflow_on_a_registered_project_is_409(
@@ -2843,7 +2849,7 @@ def test_agent_workflow_post_while_cloning_is_a_conflict(
         release.set()
 
     assert second.status_code == 409, second.text
-    assert "already in progress" in second.json()["detail"]
+    assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(

@@ -25,6 +25,7 @@ from agent.schemas import (
     TurnRequest,
 )
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 ARTIFACTS_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -87,59 +88,45 @@ async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
         )
     )
 
-    content = await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "report.md")
 
-    assert content == "# scaffold"
+    assert result == {"name": "report.md", "content": "# scaffold"}
 
 
 @respx.mock
-async def test_read_artifact_409_returns_detail_without_raising(
+async def test_read_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/bundle.yaml").mock(
+        return_value=refusal(422, "bundle.yaml does not exist yet")
+    )
+
+    with pytest.raises(ModelRetry, match=re.escape("bundle.yaml does not exist yet")):
+        await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
+
+
+@respx.mock
+async def test_read_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
     respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(500, "internal error")
     )
 
     result = await artifact_tools.read_artifact_impl(deps, "report.md")
 
-    assert result == "workflow not ready"
+    assert result == {"error": "GET /artifacts/report.md failed: internal error"}
 
 
 @respx.mock
-async def test_read_artifact_422_returns_detail_without_raising(
-    deps: TurnDeps,
-) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/bundle.yaml").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml does not exist yet"}
-        )
-    )
-
-    result = await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
-
-    assert result == "bundle.yaml does not exist yet"
-
-
-@respx.mock
-async def test_read_artifact_500_raises_model_retry(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
-    )
-
-    with pytest.raises(ModelRetry, match=re.escape("internal error")):
-        await artifact_tools.read_artifact_impl(deps, "report.md")
-
-
-@respx.mock
-async def test_read_artifact_surfaces_transport_error_as_retry(
+async def test_read_artifact_surfaces_transport_error(
     deps: TurnDeps,
 ) -> None:
     respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
-    with pytest.raises(ModelRetry):
-        await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+
+    assert result == {"error": "GET /artifacts/report.md failed: boom"}
 
 
 # --- write -------------------------------------------------------------------
@@ -178,7 +165,7 @@ async def test_write_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.put(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
-        return_value=httpx.Response(422, json={"detail": "unknown artifact: nope"})
+        return_value=refusal(422, "unknown artifact: nope")
     )
 
     with pytest.raises(ModelRetry, match="unknown artifact: nope"):
@@ -188,12 +175,12 @@ async def test_write_artifact_422_raises_model_retry_with_detail(
 @respx.mock
 async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
     respx.put(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
+        return_value=refusal(500, "internal error")
     )
 
     result = await artifact_tools.write_artifact_impl(deps, "report.md", "# x")
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "PUT /artifacts/report.md failed: internal error"}
 
 
 @respx.mock
@@ -235,9 +222,7 @@ async def test_edit_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.post(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml/edit").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "old_string not found in tracker.yaml"}
-        )
+        return_value=refusal(422, "old_string not found in tracker.yaml")
     )
 
     with pytest.raises(
@@ -249,12 +234,12 @@ async def test_edit_artifact_422_raises_model_retry_with_detail(
 @respx.mock
 async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
     respx.post(f"{ARTIFACTS_BACKCHANNEL}/report.md/edit").mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
+        return_value=refusal(500, "internal error")
     )
 
     result = await artifact_tools.edit_artifact_impl(deps, "report.md", "a", "b")
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "POST /artifacts/report.md/edit failed: internal error"}
 
 
 # --- instructions ------------------------------------------------------------

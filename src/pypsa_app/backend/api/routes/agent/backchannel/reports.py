@@ -4,7 +4,7 @@ project editor may also have open."""
 import logging
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db
@@ -18,7 +18,10 @@ from pypsa_app.backend.schemas.agent import (
     AgentReportResponse,
 )
 from pypsa_app.backend.services import report as report_service
-from pypsa_app.backend.services.agent.errors import NoSessionReportError
+from pypsa_app.backend.services.agent.errors import (
+    NoSessionReportError,
+    ReportConflictError,
+)
 from pypsa_app.backend.services.agent.session_report import (
     ensure_session_report,
     session_report,
@@ -81,13 +84,7 @@ def create_agent_report(
         body.updated_at is None
         or not report_service.is_current(report, body.updated_at)
     ):
-        raise HTTPException(
-            409,
-            detail={
-                "message": "The report changed since you read it.",
-                "report": _report_response(report).model_dump(mode="json"),
-            },
-        )
+        raise ReportConflictError(_report_response(report).model_dump(mode="json"))
 
     report = ensure_session_report(db, session, name=body.name)
     report = report_service.save_report(

@@ -5,25 +5,19 @@ They live apart from `agent.tools` so a subagent can call them without a cycle.
 
 import re
 from collections.abc import Mapping
-from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-import httpx
 from pydantic_ai import ModelRetry
 
-from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import BackChannelError, error_result, send
+from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
-from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
 from agent.project_dir import safe_write_path as _safe_write_path
-from agent.project_dir import workflow_not_ready
 from agent.schemas import ExecConfig
-
-_back_channel_error = back_channel_error
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -68,9 +62,10 @@ async def _dispatch_run(
 ) -> dict[str, Any]:
     """POST a run dispatch through the app's back channel."""
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
+        response = await send(
+            deps,
+            "POST",
+            "/runs",
             json={
                 "configfile": configfile,
                 "targets": targets,
@@ -78,19 +73,11 @@ async def _dispatch_run(
                 "backend_id": None,
             },
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        body = json_dict(response)
-        halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
-        return body
-    detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKFLOW_NOT_READY_DETAIL
-    ):
-        return await workflow_not_ready(deps)
-    return {"error": detail}
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(response)
+    halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+    return body
 
 
 async def snakemake_impl(
@@ -138,15 +125,9 @@ async def get_run_status_impl(
     `passive` (a subagent's read) never halts.
     """
     try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/runs/{run_id}",
-            headers=_headers(deps),
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not fetch run status: {e}"}
-    if not response.is_success:
-        return {"error": _back_channel_error(response)}
-    body = json_dict(response)
+        body = json_dict(await send(deps, "GET", f"/runs/{run_id}"))
+    except BackChannelError as e:
+        return await error_result(deps, e)
     if body.get("status") not in _TERMINAL_RUN_STATUSES:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"

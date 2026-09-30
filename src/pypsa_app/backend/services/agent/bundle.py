@@ -50,6 +50,7 @@ from pypsa_app.backend.services.agent.baseline import (
 )
 from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
+    WorkflowNotReadyError,
     bundle_run_dir,
     bundle_run_reldir,
     has_workflow,
@@ -226,11 +227,6 @@ async def submit_bundle(
 
     spec = build_run_spec(db, session, settings.knowledge_path)
 
-    index = next_bundle_run_index(project, session.id)
-    run_dir = bundle_run_dir(project, session.id, index)
-    run_dir.joinpath("config.yaml").write_text(spec.config_text)
-    configfile = f"{bundle_run_reldir(session.id, index)}/config.yaml"
-
     if project.path is not None:
         if not has_workflow(project):
             msg = "registered project directory is unavailable"
@@ -239,8 +235,12 @@ async def submit_bundle(
     elif project.workflow_url:
         workflow = project.workflow_url
     else:
-        msg = "Project has no workflow; call clone_workflow first"
-        raise BundleError(msg)
+        raise WorkflowNotReadyError
+
+    index = next_bundle_run_index(project, session.id)
+    run_dir = bundle_run_dir(project, session.id, index)
+    run_dir.joinpath("config.yaml").write_text(spec.config_text)
+    configfile = f"{bundle_run_reldir(session.id, index)}/config.yaml"
 
     params = RunCreateParams(
         workflow=workflow,

@@ -51,7 +51,7 @@ def add_pinned_project(db: Session, workflow_url: str) -> Project:
     Only ``has_workflow``'s presence check needs satisfying here, not a
     real git repository: the mocked client never touches the local tree.
     """
-    project = Project(name="p", workflow_url=workflow_url)
+    project = Project(name="p", workflow_url=workflow_url, workflow_sha="a" * 40)
     db.add(project)
     db.commit()
     mark_checkout(project_dir(project))

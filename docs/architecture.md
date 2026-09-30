@@ -303,6 +303,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
@@ -312,6 +313,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `executor.py`: Command execution seam for the agent service.
@@ -324,7 +326,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `main.py`: Agent service FastAPI app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
 - `runtime.py`: The tool-call execution runtime seam.

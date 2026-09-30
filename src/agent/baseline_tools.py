@@ -14,12 +14,11 @@ filter alone, same as the artifact tools.
 from http import HTTPStatus
 from typing import Any
 
-import httpx
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import BackChannelError, back_channel, error_result, send
+from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.knowledge import Model
 
 baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -27,19 +26,9 @@ baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str, Any]:
     """The model's config variant names, default variant first."""
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/baseline/variants",
-            headers=_headers(deps),
-            params={"model": model},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not list baseline variants: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(back_channel_error(response))
-    if response.is_success:
-        return json_dict(response)
-    return {"error": back_channel_error(response)}
+    return await back_channel(
+        deps, "GET", "/baseline/variants", params={"model": model}
+    )
 
 
 async def ensure_baseline_impl(
@@ -52,23 +41,13 @@ async def ensure_baseline_impl(
     run comes back `ready: false` with no monitor, so the model sees the
     failure this same turn instead of being stranded.
     """
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/baseline",
-            headers=_headers(deps),
-            json={"model": model, "variant": variant},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not ensure the baseline: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(back_channel_error(response))
-    if response.is_success:
-        body = json_dict(response)
-        monitor_id = body.get("monitor_id")
-        if not body.get("ready", False) and monitor_id is not None:
-            halt_turn(deps, f"monitor {monitor_id} armed on run {body['name']}")
-        return body
-    return {"error": back_channel_error(response)}
+    body = await back_channel(
+        deps, "POST", "/baseline", json={"model": model, "variant": variant}
+    )
+    monitor_id = body.get("monitor_id")
+    if not body.get("ready", False) and monitor_id is not None:
+        halt_turn(deps, f"monitor {monitor_id} armed on run {body['name']}")
+    return body
 
 
 async def get_baseline_impl(
@@ -81,33 +60,27 @@ async def get_baseline_impl(
     status check never turns into a poll loop.
     """
     try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/baseline",
-            headers=_headers(deps),
-            params={"model": model, "variant": variant},
+        response = await send(
+            deps, "GET", "/baseline", params={"model": model, "variant": variant}
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not read the baseline: {e}"}
-    if response.status_code == HTTPStatus.NOT_FOUND:
-        return {"ready": False, "status": "absent"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(back_channel_error(response))
-    if response.is_success:
-        body = json_dict(response)
-        if not body.get("ready", False):
-            armed = deps.monitors.armed if deps.monitors is not None else []
-            watching = next(
-                (
-                    m
-                    for m in armed
-                    if m.kind == "run" and m.subject_id == body.get("run_id")
-                ),
-                None,
-            )
-            if watching is not None:
-                halt_turn(deps, f"monitor {watching.id} armed on run {watching.name}")
-        return body
-    return {"error": back_channel_error(response)}
+    except BackChannelError as e:
+        if e.status == HTTPStatus.NOT_FOUND:
+            return {"ready": False, "status": "absent"}
+        return await error_result(deps, e)
+    body = json_dict(response)
+    if not body.get("ready", False):
+        armed = deps.monitors.armed if deps.monitors is not None else []
+        watching = next(
+            (
+                m
+                for m in armed
+                if m.kind == "run" and m.subject_id == body.get("run_id")
+            ),
+            None,
+        )
+        if watching is not None:
+            halt_turn(deps, f"monitor {watching.id} armed on run {watching.name}")
+    return body
 
 
 @baseline_toolset.tool

@@ -14,9 +14,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from agent.context import TREE
+from agent.errors import ErrorCode
 from agent.schemas import TurnRequest
 
-__all__ = ["AgentOption", "TurnRequest", "agent_options", "is_known_agent"]
+__all__ = [
+    "AgentOption",
+    "ErrorCode",
+    "TurnRequest",
+    "agent_options",
+    "is_known_agent",
+]
 
 
 @dataclass(frozen=True)

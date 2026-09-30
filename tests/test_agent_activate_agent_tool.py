@@ -8,10 +8,12 @@ import json
 import httpx
 import pytest
 import respx
+from pydantic_ai import ModelRetry
 
 from agent import tools
 from agent.deps import TurnDeps
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 ACTIVATE_AGENT_BACKCHANNEL = "http://app:8000/api/v1/agent/activate-agent"
 
@@ -46,16 +48,15 @@ async def test_activate_agent_impl_posts_and_returns_active_agent(
 
 
 @respx.mock
-async def test_activate_agent_impl_surfaces_unknown_agent_error(
+async def test_activate_agent_impl_unknown_agent_is_model_retry(
     deps: TurnDeps,
 ) -> None:
     respx.post(ACTIVATE_AGENT_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "Unknown skill: 'nope'"})
+        return_value=refusal(422, "Unknown skill: 'nope'")
     )
 
-    result = await tools.activate_agent_impl(deps, "nope")
-
-    assert result == {"error": "Unknown skill: 'nope'"}
+    with pytest.raises(ModelRetry, match="Unknown skill"):
+        await tools.activate_agent_impl(deps, "nope")
 
 
 @respx.mock

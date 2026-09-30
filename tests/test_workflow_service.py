@@ -17,7 +17,12 @@ from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.projects.workdir import has_workflow, project_dir
+from pypsa_app.backend.services.agent.workflow_configs import project_workflow_configs
+from pypsa_app.backend.services.projects.workdir import (
+    WorkflowNotReadyError,
+    has_workflow,
+    project_dir,
+)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     WorkflowRequestError,
@@ -29,7 +34,7 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.settings import Settings, settings
 from pypsa_app.backend.workflow_catalog import CATALOG
-from tests.helpers.git import git
+from tests.helpers.git import git, mark_checkout
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -162,6 +167,7 @@ def test_clone_workflow_fills_an_empty_vm_mountpoint_git_dir(
     sha = clone_workflow(project.id, str(repo), "master")
 
     assert git("rev-parse", "HEAD", cwd=project_dir(project)) == sha
+    db.refresh(project)
     assert has_workflow(project)
 
 
@@ -355,6 +361,35 @@ async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_tagged_run(
     info = await workflow_status(project)
 
     assert info.status == "cloning"
+
+
+def test_a_provisioned_checkout_without_a_sha_is_not_ready(db: Session) -> None:
+    """Mid-clone, `git init` has landed but the sha is not recorded yet."""
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    mark_checkout(project_dir(project))
+
+    assert not has_workflow(project)
+    with pytest.raises(WorkflowNotReadyError):
+        project_workflow_configs(project)
+
+    project.workflow_sha = "a" * 40
+    assert has_workflow(project)
+
+
+def test_a_registered_checkout_without_a_sha_is_ready(
+    db: Session, tmp_path: Path
+) -> None:
+    """Registration records no sha for an unborn HEAD, and never clones."""
+    root = tmp_path / "registered"
+    mark_checkout(root)
+    project = Project(name="p", path=str(root))
+    db.add(project)
+    db.commit()
+
+    assert project.workflow_sha is None
+    assert has_workflow(project)
 
 
 async def test_workflow_status_is_failed_for_a_completed_run_whose_result_errors(
