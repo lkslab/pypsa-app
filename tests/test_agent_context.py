@@ -32,7 +32,9 @@ def test_valid_fixture_loads() -> None:
     tree = load_tree(FIXTURES / "valid")
     assert set(tree.agents) == {"main", "helper"}
     assert tree.default.name == "main"
-    assert [spec.name for spec in tree.primaries()] == ["main"]
+    assert [spec.name for spec in tree.agents.values() if spec.mode == "primary"] == [
+        "main"
+    ]
     assert [spec.name for spec in tree.subagents()] == ["helper"]
 
     helper = tree.agents["helper"]
@@ -170,7 +172,7 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 
 def test_packaged_tree_has_one_primary_assistant() -> None:
     assert TREE.default.name == "assistant"
-    assert TREE.primaries() == [TREE.default]
+    assert [s for s in TREE.agents.values() if s.mode == "primary"] == [TREE.default]
     assert TREE.default.tools == (
         "core",
         "knowledge",
@@ -204,6 +206,18 @@ def test_packaged_line_budget() -> None:
     now measured against the tree instead of the retired string constants.
     """
     total_lines = TREE.system.count("\n") + sum(
-        spec.body.count("\n") for spec in [*TREE.primaries(), *TREE.skills]
+        spec.body.count("\n") for spec in [TREE.default, *TREE.skills]
     )
     assert total_lines < 250
+
+
+def test_contract_exports_the_skill_surface() -> None:
+    from agent import contract
+
+    assert contract.STUDY_SKILL == "study"
+    assert contract.LOAD_TOOL_NAME == "load_skill"
+    assert contract.skill_names() == TREE.skill_names
+    assert "study" in contract.skill_names()
+    assert not hasattr(contract, "is_known_agent")
+    assert not hasattr(contract, "agent_options")
+    assert not hasattr(TREE, "primaries")

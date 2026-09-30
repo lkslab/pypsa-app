@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -908,15 +909,60 @@ async def test_start_turn_passes_monitors_into_payload(
     assert captured["monitors"] == monitors
 
 
-def test_agent_session_response_serializes_active_agent(db: Session) -> None:
-    _, session, _ = seed_streaming_message(db)
-    session.active_agent = "study"
+def test_build_turn_request_carries_the_session_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    request = build_turn_request(db, make_turn_spec(skills=("study",)))
+
+    assert request.skills == ["study"]
+
+
+def test_open_spec_reads_the_session_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    _, session, msg = seed_streaming_message(db)
+    msg.status = "completed"
+    session.skills = ["study"]
     db.commit()
-    db.refresh(session)
+
+    spec = open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="hi",
+    )
+
+    assert spec.skills == ("study",)
+    assert build_turn_request(db, spec).skills == ["study"]
+
+
+def test_build_turn_request_defaults_to_no_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    assert build_turn_request(db, make_turn_spec()).skills == []
+
+
+def test_agent_session_response_has_no_active_agent(db: Session) -> None:
+    _, session, _ = seed_streaming_message(db)
 
     response = AgentSessionResponse.model_validate(session)
 
-    assert response.active_agent == "study"
+    assert "active_agent" not in AgentSessionResponse.model_fields
+    assert "agent_options" not in AgentSessionResponse.model_fields
+    assert session.skills == []
+    assert response.id == session.id
 
 
 async def test_run_turn_persists_message(

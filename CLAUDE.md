@@ -261,9 +261,7 @@ eager import surface, plus lazy edges and sanctioned referee exceptions: `refere
 imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
 loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
-shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`agent.contract.is_known_agent` so the session route and the back channel share one validation
-identity; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`, `delegate`,
+shared figure-script runner with a `LocalExecutor`); `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`, `delegate`,
 and the boot-time `verify_registry` check against the context tree). The
 agent package imports runner only through its control, host, image and guest modules
 (`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).

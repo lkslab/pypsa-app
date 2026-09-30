@@ -123,10 +123,6 @@ class ContextTree:
         msg = f"no skill named {name!r}"
         raise ContextError(msg)
 
-    def primaries(self) -> list[AgentSpec]:
-        """Every primary agent, in file-name order."""
-        return [spec for spec in self.agents.values() if spec.mode == "primary"]
-
     def subagents(self) -> list[AgentSpec]:
         """Every subagent config, in file-name order."""
         return [spec for spec in self.agents.values() if spec.mode == "subagent"]

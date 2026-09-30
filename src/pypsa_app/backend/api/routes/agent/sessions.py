@@ -32,7 +32,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
-    AgentActivate,
     AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
@@ -51,10 +50,6 @@ from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
-    activate_agent as activate_agent_service,
-)
-from pypsa_app.backend.services.agent.session import (
-    agent_option_rows,
     cancel_session_turns,
     delete_agent_session,
     live_message_ids,
@@ -101,7 +96,6 @@ def _session_response(db: Session, session: AgentSession) -> AgentSessionRespons
     response = AgentSessionResponse.model_validate(session)
     response.monitors = active_monitors(db, [session.id]).get(session.id, [])
     response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
-    response.agent_options = agent_option_rows()
     return response
 
 
@@ -121,13 +115,11 @@ def list_sessions(
     session_ids = [s.id for s in sessions]
     monitors_by_session = active_monitors(db, session_ids)
     live_ids = live_message_ids(db, session_ids)
-    options = agent_option_rows()
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
         response.monitors = monitors_by_session.get(session.id, [])
         response.live_message_id = live_ids.get(session.id)
-        response.agent_options = options
         responses.append(response)
     return responses
 
@@ -202,24 +194,6 @@ def update_session(
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
     db.commit()
-    db.refresh(session)
-    return _session_response(db, session)
-
-
-@router.post("/sessions/{session_id}/activate-agent")
-def activate_agent(
-    session_id: uuid.UUID,
-    body: AgentActivate,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> AgentSessionResponse:
-    """Deterministic, app-called activation (e.g. the composer's `/study`
-    control), never routed through the model. Switches to any known primary
-    agent and stays active until switched again, so re-activating the same
-    agent is an idempotent no-op.
-    """
-    session = _own_session(db, user, session_id)
-    activate_agent_service(db, session, body.agent)
     db.refresh(session)
     return _session_response(db, session)
 

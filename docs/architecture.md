@@ -74,7 +74,6 @@ Agent routes (chat sessions and the service back-channel).
 
 Endpoints the agent service calls with a turn token.
 
-- `agents.py`: Model-proposed agent activation, only after the user confirms in chat.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `baseline.py`: Agent baseline run lookup and creation.

@@ -157,17 +157,6 @@ class AgentMonitorArm(BaseModel):
     timeout: int | None = Field(default=None, ge=1, le=7200)
 
 
-class AgentOptionResponse(BaseModel):
-    """One primary agent the user can switch a session to, from
-    ``agent.contract.AgentOption``."""
-
-    name: str
-    description: str
-    default: bool
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
@@ -175,7 +164,6 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
-    active_agent: str | None = None
     # The report this session's saves land in: bound at creation, or set
     # lazily on the session's first write. Null until either happens.
     report_id: UUID | None = None
@@ -191,9 +179,6 @@ class AgentSessionResponse(BaseModel):
     # the immediate ``TurnStartedResponse.message_id`` from its own post --
     # the messages list itself is history only.
     live_message_id: UUID | None = None
-    # Set by the route, not the ORM, every primary agent the caller may
-    # switch this session to, from ``contract.agent_options()``.
-    agent_options: list[AgentOptionResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -223,19 +208,6 @@ class AgentSessionUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     instructions: str | None = Field(default=None, max_length=64_000)
-
-
-class AgentActivate(BaseModel):
-    """Activate a primary agent, validated against the registry
-    (`is_known_agent`), never a hardcoded set, so a future agent slots in
-    without a schema change.
-    """
-
-    agent: str = Field(min_length=1, max_length=64)
-
-
-class AgentActivatedResponse(BaseModel):
-    active_agent: str
 
 
 class AgentSessionAdminResponse(BaseModel):
