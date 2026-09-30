@@ -7,7 +7,7 @@ allowed-tools:
 - bundle
 - runner
 - check
-- dispatch
+- runs
 - plot
 - study
 ---

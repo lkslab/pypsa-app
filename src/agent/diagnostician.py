@@ -1,43 +1,30 @@
-"""The diagnostician: a nested agent that works out why a run failed.
+"""The diagnostician subagent: why a run failed, and a dry-run-checked config fix."""
 
-The consultant never opens the checkout to debug. It hands the failed run's
-id to the diagnostician, which reads the run's status and log tail, inspects
-the tree, proposes the smallest config change a cited card supports,
-applies it and dry-run-validates it, and returns a typed diagnosis. The
-user's confirmation and the resubmission stay with the consultant: the
-diagnostician cannot dispatch, its snakemake is a dry run only.
-
-Runs through `subagent.run_nested`: the outer turn's model and usage, every
-inspection call forwarded to the outer stream tagged "diagnostician".
-"""
-
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.usage import RunUsage
+from pydantic_ai import RunContext
+from pydantic_ai.toolsets import FunctionToolset
 
 from agent.context import TREE
-from agent.deps import TurnDeps
-from agent.subagent import run_nested
-from agent.workdir import (
+from agent.exec_tools import (
     edit_file_impl,
     get_run_status_impl,
     read_file_impl,
     run_shell_impl,
     snakemake_impl,
 )
+from agent.subagents import SubagentDeps, SubagentSpec, define, register
 
-# The instruction text lives in the context tree, `agents/diagnostician.md`.
-DIAGNOSTICIAN_INSTRUCTIONS = TREE.nested("diagnostician").body
 
-# Status, a handful of reads and shell calls, one edit, one dry run, the answer.
-DIAGNOSIS_REQUEST_LIMIT = TREE.nested("diagnostician").request_limit
+class RunInput(BaseModel):
+    """The one failed run to diagnose."""
+
+    run_id: str
 
 
 class Fix(BaseModel):
-    """One config change, as a bundle `config` change records it."""
+    """A config change the diagnostician applied."""
 
     file: str
     key: str
@@ -47,7 +34,7 @@ class Fix(BaseModel):
 
 
 class Diagnosis(BaseModel):
-    """Why the run failed and what to change, for the consultant to present."""
+    """What went wrong with a run and, when it is a config matter, the fix."""
 
     run_id: str
     cause: str
@@ -58,86 +45,58 @@ class Diagnosis(BaseModel):
     plain_summary: str
 
 
-class DiagnosisFailure(BaseModel):
-    """The run could not be read or diagnosed."""
-
-    error: str
+diagnostician_toolset: FunctionToolset[SubagentDeps[RunInput]] = FunctionToolset()
 
 
-@dataclass
-class DiagnosticianDeps:
-    turn: TurnDeps
-    run_id: str
+@diagnostician_toolset.tool
+async def get_run_status(ctx: RunContext[SubagentDeps[RunInput]]) -> dict[str, Any]:
+    """The failed run's status, error and failed jobs with their tracebacks."""
+    return await get_run_status_impl(ctx.deps.turn, ctx.deps.input.run_id, passive=True)
 
 
-diagnostician_agent: Agent[DiagnosticianDeps, Diagnosis | DiagnosisFailure] = Agent(
-    deps_type=DiagnosticianDeps,
-    output_type=(Diagnosis, DiagnosisFailure),
-    instructions=DIAGNOSTICIAN_INSTRUCTIONS,
-)
-
-
-@diagnostician_agent.tool
-async def get_run_status(ctx: RunContext[DiagnosticianDeps]) -> dict[str, Any]:
-    """The failed run's status, exit code and log_tail. Call it first."""
-    return await get_run_status_impl(ctx.deps.turn, ctx.deps.run_id)
-
-
-@diagnostician_agent.tool
-async def read_file(ctx: RunContext[DiagnosticianDeps], path: str) -> str:
-    """Read a file from the checkout. The path is relative to its root."""
+@diagnostician_toolset.tool
+async def read_file(ctx: RunContext[SubagentDeps[RunInput]], path: str) -> str:
+    """Read a project-dir file."""
     return await read_file_impl(ctx.deps.turn, path)
 
 
-@diagnostician_agent.tool
-async def run_shell(ctx: RunContext[DiagnosticianDeps], command: str) -> dict[str, Any]:
-    """Run an inspection command in the checkout (git status, git diff, grep).
-
-    Returns stdout, stderr and exit code. A workflow run is refused here.
-    """
+@diagnostician_toolset.tool
+async def run_shell(
+    ctx: RunContext[SubagentDeps[RunInput]], command: str
+) -> dict[str, Any]:
+    """Run a shell command in the project dir (git status, git diff, grep)."""
     return await run_shell_impl(ctx.deps.turn, command)
 
 
-@diagnostician_agent.tool
+@diagnostician_toolset.tool
 async def edit_file(
-    ctx: RunContext[DiagnosticianDeps], path: str, old_string: str, new_string: str
+    ctx: RunContext[SubagentDeps[RunInput]],
+    path: str,
+    old_string: str,
+    new_string: str,
 ) -> dict[str, Any]:
-    """Replace one exact, unique occurrence of old_string in a checkout file."""
+    """Replace the single occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps.turn, path, old_string, new_string)
 
 
-@diagnostician_agent.tool
+@diagnostician_toolset.tool
 async def dry_run(
-    ctx: RunContext[DiagnosticianDeps],
+    ctx: RunContext[SubagentDeps[RunInput]],
     targets: list[str] | None = None,
     configfile: str | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Dry-run the workflow (snakemake -n) to validate a fix. Never dispatches.
-
-    Returns stdout, stderr and exit code.
-    """
+    """Dry-run snakemake in the project dir to validate a config change."""
     return await snakemake_impl(
         ctx.deps.turn, targets, configfile, extra_args, execute=False
     )
 
 
-async def run_diagnostician(
-    deps: TurnDeps,
-    *,
-    run_id: str,
-    usage: RunUsage,
-    parent_id: str | None = None,
-) -> Diagnosis | DiagnosisFailure:
-    """Diagnose one failed run, returning the diagnosis or why none could be made."""
-    return await run_nested(
-        diagnostician_agent,
-        f"Failed run: {run_id}",
-        deps=deps,
-        nested_deps=DiagnosticianDeps(turn=deps, run_id=run_id),
-        usage=usage,
-        name="diagnostician",
-        parent_id=parent_id,
-        on_failure=lambda message: DiagnosisFailure(error=message),
-        request_limit=DIAGNOSIS_REQUEST_LIMIT,
-    )
+DIAGNOSTICIAN: SubagentSpec[RunInput, Diagnosis] = define(
+    TREE,
+    "diagnostician",
+    input_type=RunInput,
+    output_type=Diagnosis,
+    toolsets=[diagnostician_toolset],
+)
+register(DIAGNOSTICIAN)

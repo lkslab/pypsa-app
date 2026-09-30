@@ -58,7 +58,9 @@ class SlurmSshBackendSpec(BaseModel):
     `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_path`,
     `partition`, `account` and every element of `snakemake_args` and
     `pull_exclude` may reference `${NAME}` environment variables, expanded
-    from `os.environ` once the file is parsed.
+    from `os.environ` once the file is parsed. `key_path` and `known_hosts`
+    also expand a leading `~` on the app host. `remote_root` must be
+    absolute, since every command the app sends to the login node quotes it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -80,9 +82,12 @@ class SlurmSshBackendSpec(BaseModel):
     def _expand_env_references(self) -> Self:
         self.host = _expand_env_refs(self.host)
         self.user = _expand_env_refs(self.user)
-        self.key_path = _expand_env_refs(self.key_path)
-        self.known_hosts = _expand_env_refs(self.known_hosts)
+        self.key_path = str(Path(_expand_env_refs(self.key_path)).expanduser())
+        self.known_hosts = str(Path(_expand_env_refs(self.known_hosts)).expanduser())
         self.remote_root = _expand_env_refs(self.remote_root)
+        if not self.remote_root.startswith("/"):
+            msg = f"remote_root must be an absolute path, got {self.remote_root!r}"
+            raise ValueError(msg)
         self.pixi_path = _expand_env_refs(self.pixi_path)
         if self.partition is not None:
             self.partition = _expand_env_refs(self.partition)

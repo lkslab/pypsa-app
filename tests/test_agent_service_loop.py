@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent.diagnostician import diagnostician_agent
+from agent.diagnostician import DIAGNOSTICIAN
 from agent.executor import ExecResult
 from agent.loop import error_text, turn_events, turn_sse
 from agent.results_analyst import results_agent
@@ -20,13 +20,11 @@ from agent.schemas import (
     AppConfig,
     ArmedMonitor,
     ExecConfig,
-    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
     RecordedEntry,
     Stage,
-    SubagentBlock,
     TextEntry,
     TurnRequest,
 )
@@ -132,41 +130,6 @@ def _exec_request(
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
             stage=stage,
         ),
-    )
-
-
-def _subagent_request(
-    name: str = "fixture_scout",
-    subagent_input: dict | None = None,
-    call_id: str | None = "call_1",
-    depth: int = 1,
-    history: list | None = None,
-    project: ProjectDirInfo | None = None,
-    exec_config: ExecConfig | None = None,
-    knowledge: KnowledgeConfig | None = None,
-    prompt: str | None = None,
-) -> TurnRequest:
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
-        prompt=prompt,
-        subagent=SubagentBlock(
-            name=name,
-            input=subagent_input or {"question": "What is peak load?"},
-            call_id=call_id,
-            depth=depth,
-        ),
-        history=history or [],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        exec=exec_config,
-        project=project,
-        knowledge=knowledge,
     )
 
 
@@ -730,7 +693,7 @@ async def _consultant_dispatches_diagnose(messages, info: AgentInfo):
         yield "done"
 
 
-def _diagnostician_runs_shell(messages, info: AgentInfo) -> ModelResponse:
+async def _diagnostician_runs_shell(messages, info: AgentInfo):
     """Diagnostician script: run one shell command, then return a diagnosis.
 
     The injected executor is only reached through the diagnostician subagent's
@@ -740,24 +703,14 @@ def _diagnostician_runs_shell(messages, info: AgentInfo) -> ModelResponse:
     for message in reversed(messages):
         for part in getattr(message, "parts", []):
             if isinstance(part, ToolReturnPart) and part.tool_name == "run_shell":
-                tool = next(
-                    t.name for t in info.output_tools if t.name.endswith("Diagnosis")
+                tool = info.output_tools[0].name
+                args = json.dumps(
+                    {"run_id": "r1", "cause": "checked", "plain_summary": "Looked."}
                 )
-                return ModelResponse(
-                    parts=[
-                        ToolCallPart(
-                            tool_name=tool,
-                            args={
-                                "run_id": "r1",
-                                "cause": "checked",
-                                "plain_summary": "Looked at the run.",
-                            },
-                        )
-                    ]
-                )
-    return ModelResponse(
-        parts=[ToolCallPart(tool_name="run_shell", args={"command": "echo hi"})]
-    )
+                yield {0: DeltaToolCall(name=tool, json_args=args)}
+                return
+    args = json.dumps({"command": "echo hi"})
+    yield {0: DeltaToolCall(name="run_shell", json_args=args)}
 
 
 async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
@@ -769,7 +722,9 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
         agent.override(
             model=FunctionModel(stream_function=_consultant_dispatches_diagnose)
         ),
-        diagnostician_agent.override(model=FunctionModel(_diagnostician_runs_shell)),
+        DIAGNOSTICIAN.agent.override(
+            model=FunctionModel(stream_function=_diagnostician_runs_shell)
+        ),
     ):
         [e async for e in turn_events(request, executor=executor)]
 
@@ -784,7 +739,9 @@ async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
         agent.override(
             model=FunctionModel(stream_function=_consultant_dispatches_diagnose)
         ),
-        diagnostician_agent.override(model=FunctionModel(_diagnostician_runs_shell)),
+        DIAGNOSTICIAN.agent.override(
+            model=FunctionModel(stream_function=_diagnostician_runs_shell)
+        ),
     ):
         [e async for e in turn_sse(request, executor=executor)]
 
@@ -1043,3 +1000,61 @@ def test_error_text_without_a_body_or_for_other_failures() -> None:
     assert error_text(ModelHTTPError(502, "m")) == "The provider returned 502 for m"
     assert error_text(ModelAPIError("m", "Connection error.")) == "m: Connection error."
     assert error_text(ValueError("boom")) == "ValueError: boom"
+
+
+@respx.mock
+async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
+    """A model that keeps calling a tool forever hits the per-turn budget
+    instead of looping past it, and the stream reports why."""
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request())]
+
+    names = [n for n, _ in events]
+    assert names.count("tool-call") == 25
+    error = next(d for n, d in events if n == "error")
+    assert error == {
+        "kind": "budget",
+        "message": "Tool-call budget of 25 exhausted for this turn",
+    }
+    assert names[-1] == "done"
+    # The 25 tool calls the model made before hitting the budget must still
+    # land in history and usage, not vanish with the exhausted run.
+    assert "history" in names
+    assert "usage" in names
+    history = next(d for n, d in events if n == "history")
+    assert history["messages"]
+    assert names.index("history") < names.index("error")
+    assert names.index("usage") < names.index("error")
+
+
+@respx.mock
+async def test_tree_request_budget_exhausted_yields_budget_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model that keeps requesting past the tree budget ends the turn with a
+    `budget` error naming the request budget, after usage."""
+    monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 3)
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request())]
+
+    names = [n for n, _ in events]
+    assert names.index("usage") < names.index("error")
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "budget"
+    assert "Request budget of 3" in error["message"]
+    assert names.count("done") == 1
+    assert names[-1] == "done"

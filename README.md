@@ -95,7 +95,8 @@ uv run pypsa-app --info          # version, interpreter, and the data/database e
 uv run pypsa-app --scenario all  # serve the recorded development scenarios from a fresh data dir
 ```
 
-A registered directory is used in place, never copied; a registered network file is read where
+A registered directory is used in place, never copied (a run on a remote backend writes its
+results back into it, never overwriting a newer local file); a registered network file is read where
 it lies and converted into the app's own record, leaving the original untouched. The only
 settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
 server-mode only. `--scenario` starts into a recorded state (a project with a network

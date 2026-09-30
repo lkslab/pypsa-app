@@ -8,13 +8,12 @@ toolset: the study skill, with a project, like the artifact tools.
 
 from typing import Any
 
-import httpx
 from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error
-from agent.deps import headers as _headers
+from agent.back_channel import BackChannelError, error_result, send
+from agent.deps import TurnDeps, json_dict
 from agent.schemas import Stage
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -40,16 +39,10 @@ def fail_lines(verdict: dict[str, Any]) -> list[str]:
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     """Run the specs check at stage through the back-channel."""
     try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/check",
-            headers=_headers(deps),
-            params={"stage": stage},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not check artifacts: {e}"}
-    if not response.is_success:
-        return {"error": back_channel_error(response)}
-    body: dict[str, Any] = response.json()
+        response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(response)
     body["fix"] = fail_lines(body["specs"])
     return body
 

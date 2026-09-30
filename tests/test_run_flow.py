@@ -681,24 +681,15 @@ def test_missing_clone_fails_preparation_before_any_create_call(
     assert row.status_reason == REASON_PREPARATION_FAILED
 
 
-# --- project ground-truth pinning --------------------------------------------
+# --- the project pin -------------------------------------------------------
 
 
-def test_earliest_run_pins_workflow_sha_once_and_never_for_registered_project(
+def test_a_run_never_moves_the_project_pin(
     db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    project = _project(db)
+    project = _project(db, workflow_sha="sha1")
     _make_clone_dir(project)
     backend_row = _backend(db)
-
-    first = _queued_run(db, project, backend_row)
-    fake1 = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha1")]
-    )
-    install_fake_backend(monkeypatch, fake1)
-    _execute(first)
-    db.expire_all()
-    assert db.get(Project, project.id).workflow_sha == "sha1"
 
     second = _queued_run(db, project, backend_row)
     fake2 = FakeComputeBackend(

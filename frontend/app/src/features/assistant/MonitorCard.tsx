@@ -1,18 +1,14 @@
-import { Check, ChevronDown, ChevronRight, ListChecks, Loader2, Play, TriangleAlert, Workflow } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, ListChecks, Loader2, Play, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { EmbedCard } from "@/components/embed-card"
 import { RunStatusBadge } from "@/components/run-status"
 import type { MonitorResponse } from "@/lib/api/client"
 import { useResolvedRun } from "@/lib/api/queries"
-import type { ToolEffectContext } from "@/lib/api/tool-effects"
 import { formatClock } from "@/lib/format"
 import { runPath } from "@/lib/open"
 import { readString, writeString } from "@/lib/storage"
 import { useTick } from "@/lib/use-tick"
-import { useTabStore } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { useSubagentTurn } from "./subagent"
 
 const ROW_CLASS = "flex items-center gap-2.5 px-2.5 py-1 text-2xs"
 
@@ -26,8 +22,8 @@ function settledLabel(monitor: MonitorResponse): string | null {
 
 /**
  * The chat pane's waiting affordance while monitors are armed or pending: a
- * compact card above the composer counting the watched runs, tasks and
- * subagents by kind, one row each. A single monitor renders as one
+ * compact card above the composer counting the watched runs and
+ * tasks by kind, one row each. A single monitor renders as one
  * header-less row; two or more get a collapsible header. The card ticks every
  * second so each still-armed row's elapsed clock counts up live; a settled
  * one freezes its clock at `settled_at` instead. A pending (fired/expired,
@@ -39,11 +35,9 @@ function settledLabel(monitor: MonitorResponse): string | null {
 export function MonitorCard({
   monitors,
   sessionId,
-  ctx,
 }: {
   monitors: MonitorResponse[]
   sessionId: string
-  ctx?: ToolEffectContext
 }) {
   // Tick only while there is something to count up; with no monitors the card
   // renders null, so an interval here would spin for the pane's whole lifetime.
@@ -91,8 +85,7 @@ export function MonitorCard({
       {!(showHeader && collapsed) &&
         monitors.map((m) => {
           if (m.kind === "run") return <MonitorRunRow key={m.id} monitor={m} />
-          if (m.kind === "task") return <MonitorTaskRow key={m.id} monitor={m} />
-          return <MonitorSubagentRow key={m.id} monitor={m} ctx={ctx} />
+          return <MonitorTaskRow key={m.id} monitor={m} />
         })}
     </EmbedCard>
   )
@@ -162,61 +155,12 @@ function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
   )
 }
 
-/**
- * A watched subagent row: name, the child's current tool once the stream
- * reports one, elapsed time, and a chevron. Disabled without a project or a
- * child session to open. No status badge while running - the tool name
- * carries what the child is doing - but a fired/expired monitor shows its
- * settled status in the same place, until the resume turn's own chip in the
- * conversation takes over.
- */
-function MonitorSubagentRow({ monitor, ctx }: { monitor: MonitorResponse; ctx?: ToolEffectContext }) {
-  const activeProjectId = useTabStore((s) => s.activeProjectId)
-  const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
-  const childId = monitor.child_session_id ?? null
-  // The child's own tool-effects ctx, not the parent pane's: its calls must
-  // invalidate the child's own agentSession/messages and target no bound
-  // report, matching what SubagentView hands the same hook for the full
-  // child transcript view.
-  const childCtx: ToolEffectContext | undefined = childId
-    ? { sessionId: childId, projectId: ctx?.projectId }
-    : undefined
-  const { currentTool } = useSubagentTurn(childId, childCtx)
-  const canOpen = !!activeProjectId && !!childId
-  const settled = settledLabel(monitor)
-
-  return (
-    <button
-      type="button"
-      disabled={!canOpen}
-      onClick={() => {
-        if (activeProjectId && childId) openSubagent(activeProjectId, childId)
-      }}
-      className={`${ROW_CLASS} w-full ${canOpen ? "hover:bg-accent" : ""}`}
-    >
-      <Workflow className="size-3 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate font-medium">{monitor.name}</span>
-      {settled ? (
-        <span className="shrink-0 truncate text-muted-foreground">{settled}</span>
-      ) : (
-        currentTool && <span className="shrink-0 truncate text-muted-foreground">{currentTool}</span>
-      )}
-      <span className="shrink-0 tabular-nums text-muted-foreground">
-        {formatClock(monitor.started_at, monitor.settled_at)}
-      </span>
-      <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
-    </button>
-  )
-}
-
-/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 subagent`, one clause per monitor kind, in order. */
+/** Renders counts like `1 run and 1 task`, or `2 runs`, one clause per monitor kind, in order. */
 function monitorSummary(monitors: MonitorResponse[]): string {
   const runs = monitors.filter((m) => m.kind === "run").length
   const tasks = monitors.filter((m) => m.kind === "task").length
-  const subagents = monitors.filter((m) => m.kind === "subagent").length
   const parts: string[] = []
   if (runs > 0) parts.push(`${runs} run${runs === 1 ? "" : "s"}`)
   if (tasks > 0) parts.push(`${tasks} task${tasks === 1 ? "" : "s"}`)
-  if (subagents > 0) parts.push(`${subagents} subagent${subagents === 1 ? "" : "s"}`)
   return parts.join(" and ")
 }

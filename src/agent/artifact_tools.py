@@ -23,7 +23,8 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, json_dict
+from agent.back_channel import back_channel
+from agent.deps import TurnDeps
 from agent.deps import headers as _headers
 
 log = logging.getLogger(__name__)
@@ -173,38 +174,21 @@ async def write_artifact_impl(
     deps: TurnDeps, name: str, content: str
 ) -> dict[str, Any]:
     """Write a session artifact's content and run its referee check."""
-    try:
-        response = await deps.http.put(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/{name}",
-            headers=_headers(deps),
-            json={"content": content},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not write {name!r}: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(
+        deps, "PUT", f"/artifacts/{name}", json={"content": content}
+    )
 
 
 async def edit_artifact_impl(
     deps: TurnDeps, name: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
     """Replace the unique occurrence of old_string in a session artifact."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/{name}/edit",
-            headers=_headers(deps),
-            json={"old_string": old_string, "new_string": new_string},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not edit {name!r}: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(
+        deps,
+        "POST",
+        f"/artifacts/{name}/edit",
+        json={"old_string": old_string, "new_string": new_string},
+    )
 
 
 @artifact_toolset.tool(prepare=_artifacts_enabled)

@@ -10,7 +10,6 @@ import {
   RotateCw,
   TriangleAlert,
   Unplug,
-  Workflow,
 } from "lucide-react"
 import { memo, useEffect, useRef, useState } from "react"
 import { Message, MessageContent } from "./ai-elements/message"
@@ -33,14 +32,9 @@ import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
-import { useTabStore } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ChatChart } from "./ChatChart"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { FigureCard } from "./FigureCard"
-import { FieldLines, OutputCard } from "./OutputCard"
-import { SubagentChip } from "./SubagentChip"
-import { dispatchTarget, parseEnvelope } from "./subagent"
 import { TaskChip } from "./TaskChip"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
@@ -55,20 +49,17 @@ function tokenTooltip(usage: AgentUsage): string {
 }
 
 /** Memoized so a stream flush that only changes the live turn's props leaves
- * every other message's subtree untouched - the caller (ChatPane, SubagentView)
+ * every other message's subtree untouched - the caller (ChatPane)
  * is responsible for handing it the same `view`/`onRetry` identity across
  * renders where nothing about that message changed. */
 export const ChatMessage = memo(function ChatMessage({
   view,
   onRetry,
   isLast,
-  label,
 }: {
   view: TurnView
   onRetry?: () => void
   isLast?: boolean
-  /** When set, the header shows the subagent mark and this label instead of favicon + "Assistant". */
-  label?: string
 }) {
   if (view.role === "event") return <EventMessage view={view} />
 
@@ -84,45 +75,31 @@ export const ChatMessage = memo(function ChatMessage({
     )
   }
 
-  return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} label={label} />
+  return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} />
 })
 
 /** An assistant turn: its parts, then the tools it used, folded. The header
  * names every subagent the turn dispatched in-process; a tag unfolds the tool
- * list, where the dispatch and the subagent's own calls sit. A child-session
- * dispatch instead renders as a link to that session's transcript. */
+ * list, where the dispatch and the subagent's own calls sit. */
 function AssistantMessage({
   view,
   onRetry,
   isLast,
-  label,
 }: {
   view: TurnView
   onRetry?: () => void
   isLast?: boolean
-  label?: string
 }) {
-  const activeProjectId = useTabStore((s) => s.activeProjectId)
-  const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const tools = toolCalls(view, activeProjectId, openSubagent)
+  const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          {label ? (
-            <>
-              <Workflow className="size-4 shrink-0 text-muted-foreground" />
-              <span className="text-xs font-medium">{label}</span>
-            </>
-          ) : (
-            <>
-              <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-              <span className="text-xs font-medium">Assistant</span>
-            </>
-          )}
+          <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
+          <span className="text-xs font-medium">Assistant</span>
           {dispatches(tools).map((d) => (
             <DispatchTag key={d.agent} {...d} onClick={() => setToolsOpen(true)} />
           ))}
@@ -187,7 +164,7 @@ function AssistantMessage({
   )
 }
 
-/** A system event, e.g. a settled run, task or subagent resuming the chat.
+/** A system event, e.g. a settled run or task resuming the chat.
  * Only the first line renders here, full logs live on the run page. The text
  * line drops whenever any ref part is present, since its chip already covers
  * it. */
@@ -196,10 +173,7 @@ function EventMessage({ view }: { view: TurnView }) {
   const firstLine = textPart?.text.split("\n")[0] ?? ""
   const runRefs = view.parts.filter((p) => p.type === "run-ref")
   const taskRefs = view.parts.filter((p) => p.type === "task-ref")
-  const subagentRefs = view.parts.filter((p) => p.type === "subagent-ref")
-  const subagentInputs = view.parts.filter((p) => p.type === "subagent-input")
-  const showText =
-    firstLine && runRefs.length === 0 && taskRefs.length === 0 && subagentRefs.length === 0
+  const showText = firstLine && runRefs.length === 0 && taskRefs.length === 0
 
   return (
     <div className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
@@ -210,33 +184,20 @@ function EventMessage({ view }: { view: TurnView }) {
       {taskRefs.map((p, i) => (
         <TaskChip key={`${p.task_id}-${i}`} part={p} />
       ))}
-      {subagentRefs.map((p, i) => (
-        <SubagentChip key={`${p.session_id}-${i}`} part={p} />
-      ))}
-      {subagentInputs.map((p, i) => (
-        <div key={i} className="flex flex-col items-center gap-0.5">
-          <FieldLines fields={p.input} />
-        </div>
-      ))}
     </div>
   )
 }
 
-/** Every tool call of the turn, in the order the agent made them; a nested
- * subagent's calls grouped under the call that dispatched it. A child-session
- * dispatch's summary points at the session it opened, and renders with the
- * subagent mark as a link instead of the ordinary foldable entry. */
-function toolCalls(
-  view: TurnView,
-  activeProjectId: string | null,
-  openSubagent: (projectId: string, sessionId: string) => void,
-): ToolCallView[] {
-  const calls: ToolCallView[] = []
+/** Every tool call of the turn, in the order the agent made them. A call a
+ * subagent made nests under the earlier call whose id is its `parent_id`, one
+ * level deep; one whose parent is missing, or is itself a nested child, stays
+ * at the top level (deliberately one level deep). */
+function toolCalls(view: TurnView): ToolCallView[] {
+  const top: ToolCallView[] = []
   const byId = new Map<string, ToolCallView>()
   for (const p of view.parts) {
     if (p.type !== "tool-call") continue
     const dispatched = dispatchedAgent(p.name)
-    const target = dispatchTarget(p.summary)
     const call: ToolCallView = {
       name: p.name,
       args: p.args,
@@ -244,16 +205,16 @@ function toolCalls(
       state: toolState(p.summary, view.status),
       ...(p.agent ? { agent: p.agent, agentLabel: subagentLabel(p.agent) } : {}),
       ...(dispatched ? { dispatches: subagentLabel(dispatched) } : {}),
-      ...(target && activeProjectId
-        ? { icon: Workflow, onOpen: () => openSubagent(activeProjectId, target) }
-        : {}),
     }
-    byId.set(p.id, call)
     const parent = p.parent_id ? byId.get(p.parent_id) : undefined
-    if (parent) (parent.children ??= []).push(call)
-    else calls.push(call)
+    if (parent) {
+      parent.children = [...(parent.children ?? []), call]
+    } else {
+      top.push(call)
+      byId.set(p.id, call)
+    }
   }
-  return calls
+  return top
 }
 
 interface Dispatch {
@@ -383,8 +344,6 @@ function PartView({
     case "plot":
     case "custom-figure":
       return <ChatChart part={part} />
-    case "output":
-      return <OutputCard envelope={parseEnvelope(part.envelope)} />
     default:
       return null
   }

@@ -18,6 +18,7 @@ import httpx
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from agent.back_channel import BackChannelError, back_channel, error_result, send
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.figure_run import run_figure_script
@@ -57,21 +58,15 @@ async def attach_figure_impl(
     except OSError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/figures",
-            headers=_headers(deps),
-            data={"name": name, "caption": caption},
-            files={"file": (target.name, data)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not attach the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        # A 422 here carries one rejection finding per line (JSON path plus
-        # fix), the figure.json validator's output verbatim.
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
+    # A 422 carries one rejection finding per line (JSON path plus fix), the
+    # figure.json validator's output verbatim.
+    return await back_channel(
+        deps,
+        "POST",
+        "/figures",
+        data={"name": name, "caption": caption},
+        files={"file": (target.name, data)},
+    )
 
 
 async def attach_chart_impl(
@@ -163,20 +158,14 @@ async def create_figure_impl(
         "networks": networks or [],
     }
     figure_json = (result.figure_json or "").encode()
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/project-figures",
-            headers=_headers(deps),
-            data={"script": script, "meta": json.dumps(meta)},
-            files={"file": ("figure.json", figure_json)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not create the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        # A 422 here carries the figure.json validator's rejection findings.
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
+    # A 422 carries the figure.json validator's rejection findings.
+    return await back_channel(
+        deps,
+        "POST",
+        "/project-figures",
+        data={"script": script, "meta": json.dumps(meta)},
+        files={"file": ("figure.json", figure_json)},
+    )
 
 
 async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, Any]:
@@ -186,23 +175,17 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         msg = "This session has no project."
         raise ModelRetry(msg)
     try:
-        detail_response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/project-figures/{figure_id}",
-            headers=_headers(deps),
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not fetch the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not detail_response.is_success:
-        raise ModelRetry(back_channel_error(detail_response))
-    detail = json_dict(detail_response)
-    if not detail.get("meta", {}).get("regenerable", True):
+        detail = await send(deps, "GET", f"/project-figures/{figure_id}")
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(detail)
+    if not body.get("meta", {}).get("regenerable", True):
         msg = (
             f"figure {figure_id} was drawn by the app from its network data and "
             "has no script to rerun; draw it again instead"
         )
         raise ModelRetry(msg)
-    script = detail["script"]
+    script = body["script"]
 
     result = await run_figure_script(
         deps.executor,
@@ -215,18 +198,12 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         raise ModelRetry(_run_error(result.error, result.stderr))
 
     figure_json = (result.figure_json or "").encode()
-    try:
-        put_response = await deps.http.put(
-            f"{deps.app_base_url}/api/v1/agent/project-figures/{figure_id}",
-            headers=_headers(deps),
-            files={"file": ("figure.json", figure_json)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not regenerate the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not put_response.is_success:
-        raise ModelRetry(back_channel_error(put_response))
-    return json_dict(put_response)
+    return await back_channel(
+        deps,
+        "PUT",
+        f"/project-figures/{figure_id}",
+        files={"file": ("figure.json", figure_json)},
+    )
 
 
 @figure_toolset.tool(prepare=_exec_enabled, retries=2)

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.api.routes.projects as projects_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
@@ -623,20 +624,6 @@ def test_contents_lists_runs_and_reports_newest_first(
     ]
 
 
-def test_contents_hides_subagent_child_sessions(app: FastAPI, db: Session) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    parent = add_session(db, owner, project, name="parent")
-    child = add_session(db, owner, project, name="child")
-    child.parent_message_id = uuid.uuid4()
-    db.commit()
-
-    res = TestClient(app).get(f"/projects/{project.id}/contents")
-
-    assert res.status_code == 200
-    assert [entry["id"] for entry in res.json()["sessions"]] == [str(parent.id)]
-
-
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
@@ -661,25 +648,6 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
-
-
-def test_delete_still_removes_a_subagent_child_session(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    parent = add_session(db, owner, project, name="parent")
-    child = add_session(db, owner, project, name="child")
-    child.parent_message_id = uuid.uuid4()
-    db.commit()
-    parent_id, child_id, project_id = parent.id, child.id, project.id
-
-    res = TestClient(app).delete(f"/projects/{project_id}")
-
-    assert res.status_code == 200
-    with new_session() as fresh:
-        assert fresh.get(AgentSession, parent_id) is None
-        assert fresh.get(AgentSession, child_id) is None
 
 
 def test_delete_of_a_registered_project_still_removes_its_report_files(
@@ -800,6 +768,8 @@ def test_upload_over_the_limit_is_a_413(
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
+    project.workflow_sha = "a" * 40
+    db.commit()
     mark_checkout(project_dir(project))
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
 
@@ -945,7 +915,7 @@ def test_clone_workflow_second_post_once_ready_is_409(
     )
 
     assert res.status_code == 409, res.text
-    assert "already has a workflow" in res.json()["detail"]
+    assert res.json()["code"] == ErrorCode.WORKFLOW_READY
 
 
 @pytest.mark.prefect
@@ -983,7 +953,7 @@ def test_clone_workflow_post_while_cloning_is_a_conflict(
         release.set()
 
     assert second.status_code == 409, second.text
-    assert "already in progress" in second.json()["detail"]
+    assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def _init_git_repo(dest: Path) -> None:

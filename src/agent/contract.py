@@ -14,19 +14,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from agent.context import TREE
+from agent.errors import ErrorCode
 from agent.inventory import ToolSpec
 from agent.schemas import TurnRequest
 from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL
 from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
 from agent.study_types import is_known_study_type
-from agent.subagents import DEPTH_CAP
 
 __all__ = [
-    "DEPTH_CAP",
     "PLAYGROUND_SKILL",
     "PLAYGROUND_TILE",
     "STUDY_SKILL",
     "AgentOption",
+    "ErrorCode",
     "ToolSpec",
     "TurnRequest",
     "agent_options",

@@ -1471,30 +1471,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/subagents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Subagent Dispatch
-         * @description Spawn ``body.name``'s child session off the calling turn and start its
-         *     own turn in the background.
-         *
-         *     Dispatch spends budget and grants may write, matching the runs back
-         *     channel's own EDITOR requirement.
-         */
-        post: operations["create_subagent_dispatch_api_v1_agent_subagents_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/workflow": {
         parameters: {
             query?: never;
@@ -2141,9 +2117,6 @@ export interface paths {
         /**
          * Get Project Contents
          * @description Everything the project holds, as the delete dialog and outline need it.
-         *
-         *     Subagent child sessions are hidden here, since they aren't a chat a user
-         *     picks from. Only the cascade (``include_subagents`` default) needs to see them.
          */
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
         put?: never;
@@ -3412,7 +3385,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"])[];
             /**
              * Version
              * @default 1
@@ -3984,10 +3957,6 @@ export interface components {
             monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
-            /** Parent Message Id */
-            parent_message_id?: string | null;
-            /** Parent Session Id */
-            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -3997,8 +3966,6 @@ export interface components {
             report_id?: string | null;
             /** Study Type */
             study_type?: string | null;
-            /** Subagent Name */
-            subagent_name?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -5013,11 +4980,9 @@ export interface components {
         };
         /**
          * MonitorResponse
-         * @description One armed or settled watch over a run, Prefect task, or subagent.
+         * @description One armed or settled watch over a run or Prefect task.
          */
         MonitorResponse: {
-            /** Child Session Id */
-            child_session_id?: string | null;
             /**
              * Id
              * Format: uuid
@@ -5027,7 +4992,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "run" | "task" | "subagent";
+            kind: "run" | "task";
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
@@ -6295,109 +6260,6 @@ export interface components {
             unit: string | null;
             /** Values */
             values: (number | string | null)[][];
-        };
-        /**
-         * SubagentDispatchRequest
-         * @description A parent turn's dispatch call, relayed to the back channel to spawn
-         *     the child session.
-         */
-        SubagentDispatchRequest: {
-            /** Call Id */
-            call_id?: string | null;
-            /** Input */
-            input: {
-                [key: string]: unknown;
-            };
-            /** Name */
-            name: string;
-        };
-        /** SubagentDispatchResponse */
-        SubagentDispatchResponse: {
-            /**
-             * Monitor Id
-             * Format: uuid
-             */
-            monitor_id: string;
-            /** Name */
-            name: string;
-            /**
-             * Session Id
-             * Format: uuid
-             */
-            session_id: string;
-            /**
-             * Status
-             * @constant
-             */
-            status: "dispatched";
-        };
-        /**
-         * SubagentInputPart
-         * @description The input a dispatch call handed to a subagent, replayed in the parent turn.
-         */
-        SubagentInputPart: {
-            /** Input */
-            input: {
-                [key: string]: unknown;
-            };
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "subagent-input";
-        };
-        /**
-         * SubagentOutputPart
-         * @description A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
-         *     (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).
-         */
-        SubagentOutputPart: {
-            /** Envelope */
-            envelope: {
-                [key: string]: unknown;
-            };
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "output";
-        };
-        /**
-         * SubagentRefPart
-         * @description A dispatched subagent call as the parent session sees it, a link to
-         *     the child session plus the envelope it resumed with.
-         *
-         *     ``session_id`` and ``envelope`` are null when the settled outcome carries
-         *     neither (an expired watch never learned the child session's outcome).
-         */
-        SubagentRefPart: {
-            /** Envelope */
-            envelope: {
-                [key: string]: unknown;
-            } | null;
-            /** Error */
-            error: string | null;
-            /** Finished At */
-            finished_at: string | null;
-            /** Name */
-            name: string;
-            /** Session Id */
-            session_id: string | null;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "finished" | "failed" | "timed_out" | "cancelled";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "subagent-ref";
         };
         /**
          * SubagentSummary
@@ -8705,8 +8567,6 @@ export interface operations {
             query?: {
                 /** @description JSON filter AST */
                 filter_q?: string | null;
-                /** @description List this message's child sessions instead */
-                parent_message?: string | null;
             };
             header?: never;
             path?: never;
@@ -9343,41 +9203,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolSpec"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_subagent_dispatch_api_v1_agent_subagents_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubagentDispatchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubagentDispatchResponse"];
                 };
             };
             /** @description Validation Error */

@@ -212,38 +212,6 @@ def test_first_exchange_returns_both_texts_for_a_fresh_completed_pair(
     assert exchange.assistant_text == "It is 80 GW."
 
 
-def test_first_exchange_returns_none_for_a_subagent_child_session(
-    db: Session,
-) -> None:
-    user = _user(db)
-    parent = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, parent, "spawn a subagent")
-    parent_message = db.scalars(
-        select(AgentMessage).where(AgentMessage.role == "user")
-    ).one()
-    child = _session(
-        db, user, name=DEFAULT_SESSION_NAME, parent_message_id=parent_message.id
-    )
-    db.add(
-        AgentMessage(
-            session_id=child.id,
-            role="user",
-            parts={"version": 1, "parts": [{"type": "text", "text": "hi"}]},
-        )
-    )
-    db.add(
-        AgentMessage(
-            session_id=child.id,
-            role="assistant",
-            status="complete",
-            parts={"version": 1, "parts": [{"type": "text", "text": "hello"}]},
-        )
-    )
-    db.commit()
-
-    assert first_exchange(db, child.id) is None
-
-
 def test_first_exchange_returns_none_when_the_assistant_message_errored(
     db: Session,
 ) -> None:

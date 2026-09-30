@@ -13,6 +13,7 @@ from agent.plot_tools import list_plots_impl, render_plot_impl
 from agent.schemas import ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 PLOT_KINDS_BACKCHANNEL = "http://app:8000/api/v1/agent/plots/kinds"
 PLOT_RENDER_BACKCHANNEL = "http://app:8000/api/v1/agent/plots/render"
@@ -76,11 +77,10 @@ async def test_list_plots_returns_the_registry(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_list_plots_transport_error_is_model_retry(deps: TurnDeps) -> None:
+async def test_list_plots_transport_error_is_error_result(deps: TurnDeps) -> None:
     respx.get(PLOT_KINDS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
-    with pytest.raises(ModelRetry, match="Could not list plot kinds"):
-        await list_plots_impl(deps)
+    assert await list_plots_impl(deps) == {"error": "GET /plots/kinds failed: boom"}
 
 
 @respx.mock
@@ -119,13 +119,14 @@ async def test_render_plot_posts_kind_network_and_params(deps: TurnDeps) -> None
 
 
 @respx.mock
-async def test_render_plot_404_is_model_retry(deps: TurnDeps) -> None:
+async def test_render_plot_404_is_error_result(deps: TurnDeps) -> None:
     respx.post(PLOT_RENDER_BACKCHANNEL).mock(
-        return_value=httpx.Response(404, json={"detail": "Network not found"})
+        return_value=refusal(404, "Network not found")
     )
 
-    with pytest.raises(ModelRetry, match="Network not found"):
-        await render_plot_impl(deps, "capacity_mix", NETWORK_ID)
+    result = await render_plot_impl(deps, "capacity_mix", NETWORK_ID)
+
+    assert result == {"error": "Network not found"}
 
 
 @respx.mock

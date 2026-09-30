@@ -11,22 +11,24 @@ import logging
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 import httpx
 from pydantic_ai import ModelRetry
 
+from agent.back_channel import (
+    WORKFLOW_CLONE_TASK_NAME,
+    BackChannelError,
+    back_channel,
+    error_result,
+    send,
+)
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
+from agent.errors import ErrorCode
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
-from agent.project_dir import (
-    WORKFLOW_CLONE_TASK_NAME,
-    WORKFLOW_NOT_READY_DETAIL,
-    open_verified,
-    workflow_not_ready,
-)
+from agent.project_dir import open_verified
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 
@@ -124,57 +126,34 @@ async def clone_workflow_impl(
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/workflow",
-            headers=_headers(deps),
-            json={"workflow": model or url, "ref": ref},
+        response = await send(
+            deps, "POST", "/workflow", json={"workflow": model or url, "ref": ref}
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not clone the workflow: {e}"}
-    if response.is_success:
-        body = json_dict(response)
-        # The turn's monitor snapshot predates this dispatch, so record the
-        # armed monitor here for the checkout gate to halt on within the turn.
-        if body.get("monitor_id") is not None:
-            if deps.monitors is None:
-                deps.monitors = MonitorContext()
-            deps.monitors.armed.append(
-                ArmedMonitor(
-                    id=str(body["monitor_id"]),
-                    kind="task",
-                    subject_id=str(body["task_id"]),
-                    name=WORKFLOW_CLONE_TASK_NAME,
-                    started_at=datetime.now(tz=UTC).isoformat(),
-                )
-            )
-        return body
-    detail = _back_channel_error(response)
-    if response.status_code == HTTPStatus.CONFLICT:
-        if "already has a workflow" in detail:
+    except BackChannelError as e:
+        if e.code == ErrorCode.WORKFLOW_READY:
             return {"status": "ready"}
-        if "already in progress" in detail:
-            return await workflow_not_ready(deps)
-    return {"error": detail}
+        return await error_result(deps, e)
+    body = json_dict(response)
+    # The turn's monitor snapshot predates this dispatch, so record the
+    # armed monitor here for the checkout gate to halt on within the turn.
+    if body.get("monitor_id") is not None:
+        if deps.monitors is None:
+            deps.monitors = MonitorContext()
+        deps.monitors.armed.append(
+            ArmedMonitor(
+                id=str(body["monitor_id"]),
+                kind="task",
+                subject_id=str(body["task_id"]),
+                name=WORKFLOW_CLONE_TASK_NAME,
+                started_at=datetime.now(tz=UTC).isoformat(),
+            )
+        )
+    return body
 
 
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow."""
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workflow-configs",
-            headers=_headers(deps),
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not list workflow configs: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and detail == WORKFLOW_NOT_READY_DETAIL
-    ):
-        return await workflow_not_ready(deps)
-    return {"error": detail}
+    return await back_channel(deps, "GET", "/workflow-configs")
 
 
 async def workflow_status_impl(deps: TurnDeps) -> dict[str, Any]:

@@ -56,7 +56,7 @@ let http: FetchStub
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useWorkspaceLayout.setState({ activeSessions: {}, subagentSessions: {}, chat: true, sidebar: true, sizes: {} })
+  useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useNewChatIntent.setState({ projectId: null })
   useFirstChatHandoff.setState({ handoff: null })
@@ -132,29 +132,6 @@ const lastSessionFilter = () => {
 const projectFacet = (value: string) => ({ type: "in", field: "project", values: [value] })
 
 const TWO = [session("s1", "Grid capacity", ALPHA), session("s2", "Cost curve", ALPHA)]
-
-const CHILD_ID = "child-1"
-
-/** A child session, hidden from the default listing, only ever fetched directly by id. */
-const childSession = (id: string, name: string, parentId: string, projectId: string = ALPHA) => ({
-  ...session(id, name, projectId),
-  subagent_name: "network-analyst",
-  parent_session_id: parentId,
-})
-
-const routeChild = (parentSessionId: string) => {
-  http.route(
-    `/api/v1/agent/sessions/${CHILD_ID}`,
-    childSession(CHILD_ID, "Investigate solar", parentSessionId),
-    200,
-  )
-  http.route(`/api/v1/agent/sessions/${CHILD_ID}/messages`, [], 200)
-  http.route(
-    `/api/v1/agent/sessions/${parentSessionId}`,
-    session(parentSessionId, "Grid capacity", ALPHA),
-    200,
-  )
-}
 
 /** The session the panel header names as open. */
 const openSessionName = () => screen.getByTestId("active-session-name").textContent
@@ -688,51 +665,6 @@ describe("ProjectAssistantPanel", () => {
     expect(
       screen.queryByRole("heading", { name: "Where would you like to start?" }),
     ).not.toBeInTheDocument()
-  })
-
-  // A subagent is only ever dispatched from an already-open session, so the
-  // panel's write-back effect has already named it as active before the
-  // pointer exists - set both, matching the real invariant.
-  const setSubagentPointer = () =>
-    useWorkspaceLayout.setState({
-      activeSessions: { [ALPHA]: "s1" },
-      subagentSessions: { [ALPHA]: CHILD_ID },
-    })
-
-  it("renders the child transcript in place of the header and composer when the subagent pointer is set", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    routeChild("s1")
-    setSubagentPointer()
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    expect(await screen.findByText("Investigate solar")).toBeInTheDocument()
-    expect(screen.queryByTestId("active-session-name")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
-  })
-
-  it("returns to the same parent session once Back closes the subagent pointer", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    routeChild("s1")
-    setSubagentPointer()
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await screen.findByText("Investigate solar")
-
-    await userEvent.click(screen.getByRole("button", { name: "Back" }))
-
-    expect(useWorkspaceLayout.getState().subagentSessions[ALPHA]).toBeUndefined()
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-  })
-
-  it("never lists a child session or fetches the list with parent_message, even with the pointer set", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    routeChild("s1")
-    setSubagentPointer()
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await screen.findByText("Investigate solar")
-
-    await waitFor(() => expect(lastSessionFilter()).toEqual(projectFacet(ALPHA)))
-    expect(http.requests.some((r) => r.url.includes("parent_message"))).toBe(false)
-    expect(screen.queryByTestId("active-session-name")).not.toBeInTheDocument()
   })
 })
 

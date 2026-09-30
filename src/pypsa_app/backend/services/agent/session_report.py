@@ -3,8 +3,7 @@
 The session's `Report` row (`AgentSession.report_id`) is the plots-only
 summary the active agent curates through `services.agent.findings`; it is
 named "Findings" and is an ordinary project report the user edits like any
-other. A subagent's own child session never gets one of its own -- it is
-scratch space for the dispatching turn, not a project deliverable.
+other.
 """
 
 from __future__ import annotations
@@ -12,10 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report
-from pypsa_app.backend.services.agent.errors import (
-    ReportNotInProjectError,
-    SubagentSessionError,
-)
+from pypsa_app.backend.services.agent.errors import ReportNotInProjectError
 from pypsa_app.backend.services.report import create_report
 
 if TYPE_CHECKING:
@@ -49,17 +45,10 @@ def session_report(db: Session, session: AgentSession) -> Report | None:
 
 
 def ensure_session_report(db: Session, session: AgentSession) -> Report:
-    """The session's report row, creating it on first call, named "Findings".
-
-    Refuses on a subagent's own child session: it never creates a report of
-    its own.
-    """
+    """The session's report row, creating it on first call, named "Findings"."""
     existing = session_report(db, session)
     if existing is not None:
         return existing
-    if session.subagent_name is not None:
-        msg = "This session belongs to a subagent and cannot create a report."
-        raise SubagentSessionError(msg)
     report = create_report(db, session.project, FINDINGS_NAME, "")
     session.report_id = report.id
     db.commit()

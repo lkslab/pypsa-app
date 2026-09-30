@@ -81,12 +81,6 @@ def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
     return False, None
 
 
-def _subagent_ref_failed(outcome: dict[str, Any]) -> bool:
-    """Whether a fired subagent-kind outcome counts as failed."""
-    envelope = outcome.get("envelope") or {}
-    return isinstance(envelope.get("error"), str)
-
-
 def _ref_status(monitor: AgentMonitor, *, failed: bool) -> MonitorOutcomeStatus:
     if monitor.state == MonitorState.EXPIRED:
         return "timed_out"
@@ -99,8 +93,8 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     """One ref part for a settled monitor, dispatched on its kind.
 
     A run monitor keeps its unchanged ``run-ref`` shape since the client
-    resolves the run itself. A task or subagent monitor carries its outcome
-    so a chip can render in every settled state.
+    resolves the run itself. A task monitor carries its outcome so a
+    chip can render in every settled state.
     """
     if monitor.kind == MonitorKind.RUN:
         return {
@@ -111,27 +105,13 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     outcome = cast("dict[str, Any]", monitor.outcome or {})
     started_at = monitor.created_at.isoformat()
     finished_at = monitor.settled_at.isoformat() if monitor.settled_at else None
-    if monitor.kind == MonitorKind.TASK:
-        failed, error = _task_failure(outcome)
-        status = _ref_status(monitor, failed=failed)
-        return {
-            "type": "task-ref",
-            "task_id": str(monitor.subject_id),
-            "name": monitor.name,
-            "status": status,
-            "error": error,
-            "started_at": started_at,
-            "finished_at": finished_at,
-        }
-    status = _ref_status(monitor, failed=_subagent_ref_failed(outcome))
-    envelope = outcome.get("envelope")
+    failed, error = _task_failure(outcome)
     return {
-        "type": "subagent-ref",
-        "session_id": outcome.get("child_session_id"),
+        "type": "task-ref",
+        "task_id": str(monitor.subject_id),
         "name": monitor.name,
-        "status": status,
-        "error": (envelope or {}).get("error"),
-        "envelope": envelope,
+        "status": _ref_status(monitor, failed=failed),
+        "error": error,
         "started_at": started_at,
         "finished_at": finished_at,
     }

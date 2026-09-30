@@ -222,17 +222,6 @@ def apply_backend_status(run: Run, status: JobStatusResponse) -> bool:
     if status.git_dirty is not None:
         run.git_dirty = status.git_dirty
 
-    # The earliest run to report a git_sha sets the project's ground truth.
-    # Once pinned it never moves, so guard on the pin being unset. A registered
-    # project's HEAD tracks the user's own commits, so it never writes the pin.
-    if (
-        status.git_sha
-        and run.project is not None
-        and run.project.path is None
-        and run.project.workflow_sha is None
-    ):
-        run.project.workflow_sha = status.git_sha
-
     return fresh_terminal
 
 

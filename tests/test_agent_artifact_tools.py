@@ -211,7 +211,7 @@ async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "PUT /artifacts/specs.yaml failed: internal error"}
 
 
 @respx.mock
@@ -272,7 +272,7 @@ async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "POST /artifacts/specs.yaml/edit failed: internal error"}
 
 
 # --- instructions ------------------------------------------------------------

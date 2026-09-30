@@ -7,7 +7,13 @@ from typing import Any
 import httpx
 from pydantic_ai.models import Model
 
-from agent.events import TurnEvent
+from agent.events import (
+    MAX_CONCURRENT_DELEGATIONS,
+    TREE_REQUEST_BUDGET,
+    StreamEnd,
+    TreeBudget,
+    TurnEvent,
+)
 from agent.executor import Executor, LocalExecutor
 from agent.schemas import ExecConfig, KnowledgeConfig, MonitorContext, ProjectDirInfo
 
@@ -31,12 +37,13 @@ class TurnDeps:
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
-    # The outer turn's event queue. A nested agent run (see subagent.py)
-    # forwards its tool calls here and the loop merges them into the stream;
-    # None when nothing is listening (tool listings, direct tool tests).
-    events: asyncio.Queue[TurnEvent] | None = None
     monitors: MonitorContext | None = None
     halt: str | None = None
+    events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
+    budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))
+    slots: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_DELEGATIONS)
+    )
 
 
 def halt_turn(deps: TurnDeps, reason: str) -> None:

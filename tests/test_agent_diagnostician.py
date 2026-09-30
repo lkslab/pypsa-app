@@ -1,235 +1,299 @@
-"""The diagnostician: reads a failed run, inspects the checkout, fixes and dry-runs.
+"""The diagnostician subagent and its `diagnose_run` wrapper, via `turn_events`."""
 
-`diagnostician_agent.override(model=FunctionModel(...))` scripts the
-inspection against a temp checkout and a recording executor, with the run
-status back-channel stubbed by respx.
-"""
-
-import asyncio
+import json
+from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 import respx
-from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent.deps import TurnDeps
-from agent.diagnostician import (
-    Diagnosis,
-    DiagnosisFailure,
-    diagnostician_agent,
-    run_diagnostician,
-)
+from agent.context import TREE
 from agent.executor import ExecResult
-from agent.nested_agents import SUBAGENTS
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.loop import turn_events
+from agent.schemas import (
+    AppConfig,
+    ExecConfig,
+    ModelConfig,
+    ProjectDirInfo,
+    TurnRequest,
+)
+from agent.subagents import REGISTRY
+from agent.tools import TurnDeps, agent
+from tests.helpers.agent import tool_names
 
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
-RUNS_URL = f"http://app:8000/api/v1/agent/runs/{RUN_ID}"
-LOG_TAIL = "Error in rule build_demand:\n    KeyError: 'load_scale'\n"
+RUN_ID = "run-1"
+RUN_URL = f"http://app:8000/api/v1/agent/runs/{RUN_ID}"
+CAUSE = "the solver time limit is too low"
+FAILED_RUN = {
+    "run_id": RUN_ID,
+    "status": "FAILED",
+    "configfile": "config/run.yaml",
+    "error": "rule solve failed",
+    "failed_jobs": [{"rule": "solve", "exception": "TimeLimit", "traceback": "tb"}],
+}
 
 
 class RecordingExecutor:
+    """Records every exec and writes files to disk, like the local backing."""
+
     def __init__(self) -> None:
-        self.calls: list[dict] = []
+        self.runs: list[tuple[list[str], str]] = []
+        self.writes: list[tuple[str, str]] = []
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
-        target = cwd / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool", stage=None):  # noqa: ASYNC109 matches the Executor protocol
-        self.calls.append({"argv": argv, "cwd": cwd, "job": job})
+    async def run(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+        **kw: Any,
+    ) -> ExecResult:
+        del cwd, timeout, output_cap
+        self.runs.append((argv, kw.get("job", "tool")))
         return ExecResult(
-            stdout="Nothing to be done.",
+            stdout="Job stats: all fine",
             stderr="",
             exit_code=0,
             truncated=False,
             timed_out=False,
         )
 
+    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+        self.writes.append((path, content))
+        (cwd / path).write_text(content, encoding="utf-8")
+
+
+def seen_configfile(messages: list[ModelMessage]) -> str:
+    """The `configfile` the child read from its get_run_status result."""
+    for m in messages:
+        for p in m.parts:
+            if isinstance(p, ToolReturnPart) and p.tool_name == "get_run_status":
+                return str(p.content["configfile"])
+    msg = "the child never read get_run_status"
+    raise AssertionError(msg)
+
+
+class Script:
+    """How the scripted child behaves."""
+
+    child = "fix"  # fix | loop
+
+
+SCRIPT = Script()
+
+
+async def _model(
+    messages: list[ModelMessage], info: AgentInfo
+) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+    names = {t.name for t in info.function_tools}
+    returns = sum(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+    if "dry_run" in names:
+        if SCRIPT.child == "loop":
+            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+        elif returns == 0:
+            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+        elif returns == 1:
+            args = {
+                "path": "config/config.yaml",
+                "old_string": "time_limit: 10",
+                "new_string": "time_limit: 100",
+            }
+            yield {0: DeltaToolCall(name="edit_file", json_args=json.dumps(args))}
+        elif returns == 2:
+            args = {"configfile": seen_configfile(messages)}
+            yield {0: DeltaToolCall(name="dry_run", json_args=json.dumps(args))}
+        else:
+            diagnosis = {
+                "run_id": RUN_ID,
+                "cause": CAUSE,
+                "evidence": [],
+                "fix": {"file": "c.yaml", "key": "t", "new_value": "1", "why": "w"},
+                "dry_run_ok": True,
+                "dry_run_tail": "all fine",
+                "plain_summary": "The solver ran out of time.",
+            }
+            yield {
+                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+            }
+    elif returns == 0:
+        yield {
+            0: DeltaToolCall(
+                name="diagnose_run", json_args=json.dumps({"run_id": RUN_ID})
+            )
+        }
+    else:
+        yield "diagnosed"
+
+
+def _exec_config() -> ExecConfig:
+    return ExecConfig(
+        python="python3",
+        timeout=30,
+        output_cap=4096,
+        default_repo_url="http://repo",
+        dryrun_timeout=300,
+        report_run_timeout=600,
+    )
+
 
 @pytest.fixture
 def workdir(tmp_path: Path) -> Path:
-    root = tmp_path / "projects" / PROJECT_ID
+    root = tmp_path / "project"
     (root / "config").mkdir(parents=True)
-    (root / "config" / "config.yaml").write_text("load:\n  scale: 1.0\n")
+    (root / "config" / "config.yaml").write_text("time_limit: 10\n")
     return root
 
 
-@pytest.fixture
-async def deps(workdir: Path):
+def _request(workdir: Path) -> TurnRequest:
+    return TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="why did my run fail",
+        model=ModelConfig(model="claude-sonnet-4-5", api_key="k", base_url="http://x/"),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=_exec_config(),
+        project=ProjectDirInfo(
+            project_id="p1", workflow_url="http://repo", workdir=str(workdir)
+        ),
+        # diagnose_run is the study skill's tool on dev.
+        skills=["study"],
+    )
+
+
+@pytest.fixture(autouse=True)
+def _reset() -> None:
+    global SCRIPT
+    SCRIPT = Script()
+
+
+async def _run(
+    workdir: Path, executor: RecordingExecutor
+) -> list[tuple[str, dict[str, Any]]]:
+    respx.get(RUN_URL).mock(return_value=httpx.Response(200, json=FAILED_RUN))
+    with agent.override(model=FunctionModel(stream_function=_model)):
+        return [e async for e in turn_events(_request(workdir), executor=executor)]
+
+
+def _results(events: list[tuple[str, dict[str, Any]]], name: str) -> list[dict]:
+    return [d for n, d in events if n == "tool-result" and d["name"] == name]
+
+
+@respx.mock
+async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> None:
+    events = await _run(workdir, RecordingExecutor())
+
+    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
+    assert CAUSE in result["summary"]
+    assert "dry_run_ok" in result["summary"]
+    (end,) = [d for n, d in events if n == "delegation-end"]
+    assert end["status"] == "succeeded"
+    assert end["output"]["dry_run_ok"] is True
+
+
+@respx.mock
+async def test_child_get_run_status_result_carries_failed_jobs(workdir: Path) -> None:
+    events = await _run(workdir, RecordingExecutor())
+
+    (status,) = _results(events, "get_run_status")
+    assert "failed_jobs" in status["summary"]
+    assert status["agent"] == "diagnostician"
+
+
+@respx.mock
+async def test_edit_file_writes_through_the_executor(workdir: Path) -> None:
+    executor = RecordingExecutor()
+    await _run(workdir, executor)
+
+    assert executor.writes == [("config/config.yaml", "time_limit: 100\n")]
+    assert (workdir / "config" / "config.yaml").read_text() == "time_limit: 100\n"
+
+
+@respx.mock
+async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
+    executor = RecordingExecutor()
+    await _run(workdir, executor)
+
+    ((argv, job),) = executor.runs
+    assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
+    assert argv[4:] == ["--configfile", "config/run.yaml"]
+    assert job == "dryrun"
+
+
+@respx.mock
+async def test_child_events_are_tagged_under_the_diagnose_run_call(
+    workdir: Path,
+) -> None:
+    events = await _run(workdir, RecordingExecutor())
+
+    call = next(
+        d for n, d in events if n == "tool-call" and d["name"] == "diagnose_run"
+    )
+    child = [
+        d
+        for n, d in events
+        if n in {"tool-call", "tool-result"} and d.get("agent") == "diagnostician"
+    ]
+    assert {d["name"] for d in child} == {"get_run_status", "edit_file", "dry_run"}
+    assert all(d["parent_id"] == call["id"] for d in child)
+
+
+@respx.mock
+async def test_a_child_that_never_answers_yields_a_failed_delegation(
+    workdir: Path,
+) -> None:
+    SCRIPT.child = "loop"
+    events = await _run(workdir, RecordingExecutor())
+
+    (end,) = [d for n, d in events if n == "delegation-end"]
+    assert end["status"] == "failed"
+    assert end["usage"]["requests"] == 16
+    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
+    assert "failed" in result["summary"]
+
+
+@pytest.mark.parametrize("skills", [(), ("study",)])
+@pytest.mark.parametrize(
+    ("exec_on", "project_on", "workflow", "visible"),
+    [
+        (True, True, "http://repo", True),
+        (False, True, "http://repo", False),
+        (True, True, None, False),
+        (True, False, None, False),
+    ],
+)
+async def test_diagnose_run_gate(
+    skills: tuple[str, ...],
+    *,
+    exec_on: bool,
+    project_on: bool,
+    workflow: str | None,
+    visible: bool,
+    tmp_path: Path,
+) -> None:
+    project = (
+        ProjectDirInfo(project_id="p1", workflow_url=workflow, workdir=str(tmp_path))
+        if project_on
+        else None
+    )
     async with httpx.AsyncClient() as http:
-        yield TurnDeps(
+        deps = TurnDeps(
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            exec_config=ExecConfig(
-                python="python3",
-                timeout=30,
-                output_cap=4096,
-                default_repo_url="x",
-                dryrun_timeout=300,
-                report_run_timeout=600,
-            ),
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID, workdir=str(workdir), stage="post-oracle"
-            ),
-            executor=RecordingExecutor(),
-            events=asyncio.Queue(),
+            exec_config=_exec_config() if exec_on else None,
+            project=project,
+            skills=frozenset(skills),
         )
+        # Only the study skill brings the runs toolset.
+        expected = visible and bool(skills)
+        assert ("diagnose_run" in await tool_names(deps)) is expected
 
 
-def _last_part(messages, tool_name: str, part_type: type):
-    for message in reversed(messages):
-        for part in getattr(message, "parts", []):
-            if isinstance(part, part_type) and part.tool_name == tool_name:
-                return part
-    return None
-
-
-def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
-    tool_name = next(t.name for t in info.output_tools if t.name.endswith(kind))
-    return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=data)])
-
-
-def _call(name: str, **args: object) -> ModelResponse:
-    return ModelResponse(parts=[ToolCallPart(tool_name=name, args=args)])
-
-
-def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
-    assert deps.events is not None
-    events = []
-    while not deps.events.empty():
-        events.append(deps.events.get_nowait())
-    return events
-
-
-@respx.mock
-async def test_reads_the_run_inspects_fixes_and_dry_runs(
-    deps: TurnDeps, workdir: Path
-) -> None:
-    respx.get(RUNS_URL).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "run_id": RUN_ID,
-                "status": "FAILED",
-                "kind": "bundle",
-                "exit_code": 1,
-                "log_tail": LOG_TAIL,
-            },
-        )
-    )
-    calls = {"n": 0}
-    seen: dict[str, object] = {}
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _call("get_run_status")
-        if calls["n"] == 2:
-            seen["status"] = _last_part(
-                messages, "get_run_status", ToolReturnPart
-            ).content
-            return _call("read_file", path="config/config.yaml")
-        if calls["n"] == 3:
-            seen["config"] = _last_part(messages, "read_file", ToolReturnPart).content
-            return _call(
-                "edit_file",
-                path="config/config.yaml",
-                old_string="scale: 1.0",
-                new_string="scale: 1.2",
-            )
-        if calls["n"] == 4:
-            return _call("dry_run", configfile="config/config.yaml")
-        seen["dry"] = _last_part(messages, "dry_run", ToolReturnPart).content
-        return _final(
-            info,
-            "Diagnosis",
-            {
-                "run_id": RUN_ID,
-                "cause": "build_demand: KeyError 'load_scale'",
-                "evidence": ["KeyError: 'load_scale'"],
-                "fix": {
-                    "file": "config/config.yaml",
-                    "key": "load.scale",
-                    "old_value": "1.0",
-                    "new_value": "1.2",
-                    "why": "the load carrier card scales demand under load.scale",
-                },
-                "dry_run_ok": True,
-                "dry_run_tail": "Nothing to be done.",
-                "plain_summary": "The demand step could not find its scaling.",
-            },
-        )
-
-    with diagnostician_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_diagnostician(
-            deps, run_id=RUN_ID, usage=RunUsage(), parent_id="diag-1"
-        )
-
-    assert isinstance(outcome, Diagnosis)
-    assert outcome.fix is not None
-    assert outcome.fix.key == "load.scale"
-    assert seen["status"]["log_tail"] == LOG_TAIL
-    assert "scale: 1.0" in seen["config"]
-    assert (workdir / "config" / "config.yaml").read_text() == "load:\n  scale: 1.2\n"
-    assert seen["dry"]["exit_code"] == 0
-    executor = deps.executor
-    assert isinstance(executor, RecordingExecutor)
-    assert executor.calls[0]["argv"][:4] == ["pixi", "run", "snakemake", "-n"]
-    assert executor.calls[0]["job"] == "dryrun"
-    events = _drain(deps)
-    assert [d["name"] for n, d in events if n == "tool-call"] == [
-        "get_run_status",
-        "read_file",
-        "edit_file",
-        "dry_run",
-    ]
-    assert all(
-        d["agent"] == "diagnostician" and d["parent_id"] == "diag-1" for _, d in events
-    )
-
-
-@respx.mock
-async def test_a_workflow_run_from_the_shell_is_refused(deps: TurnDeps) -> None:
-    """run_shell keeps the foreground-snakemake refusal; dry_run is the way."""
-    calls = {"n": 0}
-    seen: dict[str, object] = {}
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _call("run_shell", command="snakemake --cores 4 all")
-        seen["shell"] = _last_part(messages, "run_shell", ToolReturnPart).content
-        return _final(info, "DiagnosisFailure", {"error": "gave up"})
-
-    with diagnostician_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_diagnostician(deps, run_id=RUN_ID, usage=RunUsage())
-
-    assert isinstance(outcome, DiagnosisFailure)
-    assert "Refusing" in seen["shell"]["error"]
-    assert deps.executor.calls == []  # type: ignore[attr-defined]
-
-
-async def test_a_run_that_never_diagnoses_is_a_failure(deps: TurnDeps) -> None:
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        return _call("read_file", path="config/config.yaml")
-
-    with diagnostician_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_diagnostician(deps, run_id=RUN_ID, usage=RunUsage())
-
-    assert isinstance(outcome, DiagnosisFailure)
-    assert "request_limit" in outcome.error
-
-
-def test_the_diagnostician_is_registered_for_the_context_tab() -> None:
-    spec = SUBAGENTS["diagnostician"]
-
-    assert spec.agent is diagnostician_agent
-    assert spec.source == "src/agent/context/agents/diagnostician.md"
-    assert "never dispatch" in spec.instructions
+def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:
+    assert [spec.name for spec in TREE.subagents()] == ["diagnostician"]
+    assert set(REGISTRY) == {"diagnostician"}

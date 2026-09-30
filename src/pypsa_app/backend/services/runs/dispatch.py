@@ -6,7 +6,7 @@ loads its row itself (see ``tasks/run_flow.py``), so the API never races the
 flow for who creates the row first.
 
 Every backend goes through the same deployment: the flow resolves its own
-``ComputeBackend`` from the row (in-process for local, over HTTP otherwise)
+``ComputeBackend`` from the row (in-process for local, over ssh for ``slurm-ssh``)
 and does the create/monitor/finalize itself, instead of the route talking to
 a compute backend directly. That is why a submission failure is never raised
 here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
@@ -34,7 +34,10 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
-from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.projects.workdir import (
+    WorkflowNotReadyError,
+    has_workflow,
+)
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     is_local_backend,
@@ -154,16 +157,12 @@ def resolve_run_target(
     registry.require_backend(backend.id)
 
     if project.path is not None:
-        if not is_local_backend(backend):
-            raise RunRequestError(
-                422, "registered projects can only run on the local backend"
-            )
         if not has_workflow(project):
             raise RunRequestError(409, f"project directory unavailable: {project.path}")
         return backend, project.path
 
     if project.workflow_url is None or not has_workflow(project):
-        raise RunRequestError(409, "project has no workflow; clone one first")
+        raise WorkflowNotReadyError
     return backend, project.workflow_url
 
 

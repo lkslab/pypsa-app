@@ -155,7 +155,8 @@ export function useAgentTurn(
           name: data.name,
           args: data.args,
           summary: "",
-          ...(data.agent ? { agent: data.agent, parent_id: data.parent_id } : {}),
+          ...(data.agent ? { agent: data.agent } : {}),
+          ...(data.parent_id ? { parent_id: data.parent_id } : {}),
         },
       ]
       dirty = true

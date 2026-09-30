@@ -10,13 +10,16 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import tools, workdir
+from agent import exec_tools, tools, workdir
+from agent.back_channel import workflow_not_ready
+from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -472,11 +475,9 @@ async def test_promote_network_dispatches_and_returns_reference(
 
 
 @respx.mock
-async def test_promote_network_surfaces_error(deps: TurnDeps) -> None:
+async def test_promote_network_422_is_model_retry(deps: TurnDeps) -> None:
     respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "Only .h5, .nc, .xlsx files are accepted"}
-        )
+        return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
     )
 
     result = await workdir.promote_network_impl(deps, "data/foo.txt")
@@ -569,16 +570,46 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
     deps: TurnDeps,
 ) -> None:
     """An unmonitored running run stays reportable, but points at monitor()
-    instead of a bare status the model might be tempted to poll."""
+    instead of a bare status the model might be tempted to poll. The body
+    carries `error: null`, as the app's own run status does."""
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+        return_value=httpx.Response(
+            200, json={"run_id": run_id, "status": "RUNNING", "error": None}
+        )
     )
 
     result = await workdir.get_run_status_impl(deps, run_id)
 
     assert deps.halt is None
     assert result["hint"] == f"call monitor({run_id}) to be woken when it settles"
+
+
+@respx.mock
+async def test_get_run_status_passive_never_halts_or_points_at_monitor(
+    deps: TurnDeps,
+) -> None:
+    """A subagent's read of a monitored running run returns instead of halting,
+    and its hint does not send it to monitor()."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    armed = [
+        ArmedMonitor(
+            id="mon-1",
+            kind="run",
+            subject_id=run_id,
+            name="config.yaml",
+            started_at="2026-01-01T00:00:00",
+        )
+    ]
+    deps.monitors = MonitorContext(armed=list(armed))
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    result = await exec_tools.get_run_status_impl(deps, run_id, passive=True)
+
+    assert deps.halt is None
+    assert "monitor" not in result["hint"]
 
 
 @respx.mock
@@ -611,7 +642,7 @@ async def test_get_run_status_terminal_neither_halts_nor_hints(
 async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found."})
+        return_value=refusal(404, "Run not found.")
     )
 
     result = await workdir.get_run_status_impl(deps, run_id)
@@ -678,9 +709,7 @@ async def test_monitor_omits_timeout_by_default(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
-    respx.post(MONITORS_BACKCHANNEL).mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found."})
-    )
+    respx.post(MONITORS_BACKCHANNEL).mock(return_value=refusal(404, "Run not found."))
 
     result = await workdir.monitor_impl(deps, "unknown-1")
 
@@ -728,7 +757,7 @@ async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -
     )
 
     await workdir.clone_workflow_impl(deps, url="http://repo")
-    result = await workdir.workflow_not_ready(deps)
+    result = await workflow_not_ready(deps)
 
     assert "error" in result
     assert deps.halt == "monitor mon-1 armed on task workflow clone"
@@ -748,9 +777,7 @@ async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
 @respx.mock
 async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "project already has a workflow"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_READY)
     )
 
     result = await workdir.clone_workflow_impl(deps)
@@ -765,7 +792,7 @@ async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
 async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     deps: TurnDeps,
 ) -> None:
-    """A 409 saying a clone is already running defers to workflow_not_ready,
+    """A clone already running defers to workflow_not_ready,
     which halts on the armed clone monitor rather than surfacing a bare
     error the model might retry against."""
     deps.monitors = MonitorContext(
@@ -780,9 +807,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
         ]
     )
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "workflow clone already in progress"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
@@ -803,9 +828,7 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     model should be told to retry its call, not that nothing is ready and
     not left waiting on a monitor that will never fire again."""
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "workflow clone already in progress"}
-        )
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "ready"})
@@ -818,17 +841,24 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
 
 
 @respx.mock
-async def test_clone_workflow_surfaces_error(deps: TurnDeps) -> None:
+async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "workflow must be an http(s) git URL"}
-        )
+        return_value=refusal(409, "a clone is already running")
     )
 
     result = await workdir.clone_workflow_impl(deps, url="bad")
 
-    assert "error" in result
-    assert "status" not in result
+    assert result == {"error": "a clone is already running"}
+
+
+@respx.mock
+async def test_clone_workflow_422_is_model_retry(deps: TurnDeps) -> None:
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=refusal(422, "workflow must be an http(s) git URL")
+    )
+
+    with pytest.raises(ModelRetry, match="http"):
+        await workdir.clone_workflow_impl(deps, url="bad")
 
 
 @respx.mock
@@ -924,7 +954,7 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
         ]
     )
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
@@ -947,7 +977,7 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     deps: TurnDeps,
 ) -> None:
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
@@ -971,7 +1001,7 @@ async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
 ) -> None:
     """`absent` with no monitor armed has nothing to wait on yet."""
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
+        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
     respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
@@ -1040,9 +1070,7 @@ async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> N
 async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "only SELECT/WITH/DESCRIBE/SHOW statements allowed"}
-        )
+        return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
     )
 
     with pytest.raises(ModelRetry, match="only SELECT"):
@@ -1448,6 +1476,8 @@ async def test_instructions_carry_the_failed_clone_reason(deps: TurnDeps) -> Non
     instructions = compose(deps)
 
     assert "fatal: could not read Username" in instructions
+
+
 class WriteRecordingExecutor:
     """Records write_text calls and writes nothing anywhere."""
 

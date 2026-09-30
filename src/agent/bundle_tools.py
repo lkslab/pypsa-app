@@ -6,16 +6,14 @@ Visible to an agent whose context-tree config names the `bundle` toolset
 (the study skill), once the study is past scoping.
 """
 
-from http import HTTPStatus
 from typing import Any
 
-import httpx
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import BackChannelError, error_result, send
+from agent.deps import TurnDeps, halt_turn, json_dict
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -33,21 +31,12 @@ async def _bundle_enabled(
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     """POST the session's bundle for execution, returning the created runs."""
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/bundle/submit",
-            headers=_headers(deps),
-            json={},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not submit the bundle: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(back_channel_error(response))
-    if response.is_success:
-        body = json_dict(response)
-        if body.get("monitor_id") is not None:
-            halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
-        return body
-    return {"error": back_channel_error(response)}
+        body = json_dict(await send(deps, "POST", "/bundle/submit", json={}))
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    if body.get("monitor_id") is not None:
+        halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+    return body
 
 
 @bundle_toolset.tool(prepare=_bundle_enabled)

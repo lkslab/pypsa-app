@@ -1,5 +1,5 @@
-"""Project-directory readiness: the exec/project prepare-gates and the
-"workflow not ready" refusal every project-scoped tool shares.
+"""Project-directory readiness: the exec/project prepare-gates and the path
+guards every project-scoped tool shares.
 
 Split out of `agent.tools` so `agent.plot_tools` and `agent.figure_tools` can
 import these without importing `agent.tools` itself, which would cycle back
@@ -10,24 +10,14 @@ consultant `Agent`). Nothing here imports `agent.tools`.
 import os
 import stat
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import BinaryIO
 
-import httpx
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import workflow_not_ready
+from agent.deps import TurnDeps
 from agent.schemas import ExecConfig, ProjectDirInfo
-
-# The 409 detail the backend raises (projects/workdir.py, workflow_configs.py)
-# when a route needs the workflow checkout and it is not there yet.
-WORKFLOW_NOT_READY_DETAIL = "workflow not ready"
-
-# The fixed name arm_monitor gives the workflow clone's own task monitor
-# (backchannel/workflow.py), so a not-ready site can pick it out of
-# deps.monitors.armed instead of treating any armed task monitor as it.
-WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
 async def exec_enabled(
@@ -122,53 +112,6 @@ def open_verified(resolved: Path) -> BinaryIO:
         msg = "the file changed while being opened"
         raise FileChangedError(msg)
     return os.fdopen(fd, "rb")
-
-
-async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
-    """The shared not-ready result, read live off GET /agent/workflow.
-
-    `failed` names the last clone attempt's error and points back at
-    clone_workflow. `cloning` with an armed clone-task monitor in
-    `deps.monitors` halts the turn, the session resumes once that monitor
-    fires. With no such monitor it just says a clone is already running.
-    `absent` just points at clone_workflow, nothing to wait on yet.
-    """
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workflow", headers=_headers(deps)
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not read the workflow status: {e}"}
-    if not response.is_success:
-        detail = back_channel_error(response)
-        return {"error": f"Could not read the workflow status: {detail}"}
-    body = json_dict(response)
-    status = body["status"]
-    armed = deps.monitors.armed if deps.monitors is not None else []
-    task_monitor = next(
-        (m for m in armed if m.kind == "task" and m.name == WORKFLOW_CLONE_TASK_NAME),
-        None,
-    )
-    if status == "failed":
-        message = (
-            f"workflow clone failed: {body['error']}. Call clone_workflow to retry."
-        )
-    elif status == "ready":
-        # The clone can land between a caller's own 409 (already in
-        # progress) and this follow-up read, so `ready` is reachable here
-        # too: tell the model to retry its call instead of re-cloning.
-        message = "workflow clone just landed, retry the call"
-    elif status == "cloning" and task_monitor is not None:
-        halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
-        message = (
-            f"workflow not ready: monitor {task_monitor.id} on the clone task is "
-            "armed, the session resumes when it lands"
-        )
-    elif status == "cloning":
-        message = "workflow clone in progress, wait for it"
-    else:
-        message = "workflow not ready, call clone_workflow first"
-    return {"error": message}
 
 
 async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:

@@ -19,6 +19,7 @@ from typing import Any
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentRun,
     AgentSession,
     Project,
     utcnow,
@@ -179,6 +180,8 @@ class _PartsAccumulator:
         self.model_messages: list[dict[str, Any]] | None = None
         self.status = "complete"
         self.error: str | None = None
+        # Keyed by event id, only ended delegations persist.
+        self.delegations: dict[str, dict[str, Any]] = {}
 
     def fail(self, message: str) -> None:
         """Settle as an error, keeping the line the chat shows for it."""
@@ -195,6 +198,8 @@ class _PartsAccumulator:
             self.parts.append(_tool_call_part(event.data))
         elif event.event == "tool-result":
             self._take_tool_result(event)
+        elif event.event in ("delegation-start", "delegation-end"):
+            self._take_delegation(event)
         elif event.event in _REF_PARTS:
             self._take_ref_part(event)
         elif event.event == "usage":
@@ -219,6 +224,24 @@ class _PartsAccumulator:
                 # serves it.
                 if "result" in event.data:
                     part["result"] = event.data["result"]
+
+    def _take_delegation(self, event: TurnEvent) -> None:
+        call_id = event.data.get("id", "")
+        if event.event == "delegation-start":
+            self.delegations[call_id] = {
+                "agent": event.data.get("agent", ""),
+                "parent_call_id": event.data.get("parent_id"),
+                "input": event.data.get("input"),
+                "started_at": utcnow(),
+            }
+        elif call_id in self.delegations:
+            self.delegations[call_id] |= {
+                "status": event.data.get("status", "failed"),
+                "output": event.data.get("output"),
+                "error": event.data.get("error"),
+                "usage": event.data.get("usage") or {},
+                "finished_at": utcnow(),
+            }
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
@@ -650,4 +673,27 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         message.model_messages = acc.model_messages
         message.cache_read_tokens = acc.cache_read_tokens
         message.cache_write_tokens = acc.cache_write_tokens
+        for entry in acc.delegations.values():
+            if "finished_at" not in entry:
+                continue
+            usage = entry["usage"]
+            db.add(
+                AgentRun(
+                    session_id=message.session_id,
+                    message_id=message_id,
+                    agent=entry["agent"],
+                    parent_call_id=entry["parent_call_id"],
+                    input=entry["input"],
+                    output=entry["output"],
+                    status=entry["status"],
+                    error=entry["error"],
+                    requests=usage.get("requests", 0),
+                    input_tokens=usage.get("input_tokens", 0),
+                    output_tokens=usage.get("output_tokens", 0),
+                    cache_read_tokens=usage.get("cache_read_tokens", 0),
+                    cache_write_tokens=usage.get("cache_write_tokens", 0),
+                    started_at=entry["started_at"],
+                    finished_at=entry["finished_at"],
+                )
+            )
         db.commit()

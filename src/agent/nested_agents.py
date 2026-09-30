@@ -15,16 +15,13 @@ from pydantic_ai import Agent
 
 from agent.assumptions_planner import PLANNER_INSTRUCTIONS, PlannerDeps, planner_agent
 from agent.deps import TurnDeps
-from agent.diagnostician import (
-    DIAGNOSTICIAN_INSTRUCTIONS,
-    DiagnosticianDeps,
-    diagnostician_agent,
-)
+from agent.diagnostician import DIAGNOSTICIAN, RunInput
 from agent.network_analyst import NETWORK_INSTRUCTIONS, NetworkDeps, network_agent
 from agent.policy_researcher import POLICY_INSTRUCTIONS, PolicyDeps, policy_agent
 from agent.results_analyst import RESULTS_INSTRUCTIONS, ResultsDeps, results_agent
 from agent.runner import RUNNER_INSTRUCTIONS, RunnerDeps, runner_agent
 from agent.scoper import SCOPER_INSTRUCTIONS, ScoperDeps, scoper_agent
+from agent.subagents import SubagentDeps
 
 
 @dataclass(frozen=True)
@@ -63,11 +60,11 @@ SUBAGENTS: dict[str, SubagentSpec] = {
     ),
     "diagnostician": SubagentSpec(
         name="diagnostician",
-        agent=diagnostician_agent,
-        instructions=DIAGNOSTICIAN_INSTRUCTIONS,
+        agent=DIAGNOSTICIAN.agent,
+        instructions=DIAGNOSTICIAN.instructions,
         source="src/agent/context/agents/diagnostician.md",
         tools_source="src/agent/diagnostician.py",
-        stub_deps=lambda deps: DiagnosticianDeps(turn=deps, run_id=""),
+        stub_deps=lambda deps: SubagentDeps(turn=deps, input=RunInput(run_id="")),
     ),
     "results_analyst": SubagentSpec(
         name="results_analyst",

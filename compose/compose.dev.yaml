@@ -5,6 +5,9 @@
 #   PYPSA_APP_IMAGE=ghcr.io/lkslab/pypsa-app:main PREVIEW_NAME=dev PREVIEW_HOST=dev.pypsa.org \
 #   docker compose -p pypsa-dev -f compose/compose.yaml -f compose/compose.test.yaml \
 #     -f compose/compose.preview.yaml -f compose/compose.dev.yaml --env-file <preview.env> up -d
+#
+# Only this stack mounts the infra-owned /etc/pypsa-app/cluster (docs/backends.md), so previews
+# never see a cluster. Place it before the first deploy, with the key owned by uid 1000 mode 0400.
 name: pypsa-app
 
 services:
@@ -14,9 +17,16 @@ services:
     # of refusing to boot. Never set this where the data matters.
     environment:
       DB_RESET_ON_DRIFT: "true"
+      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    volumes:
+    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   prefect-worker:
+    environment:
+      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    volumes:
+    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   agent:

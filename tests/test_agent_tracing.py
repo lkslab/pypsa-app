@@ -21,14 +21,9 @@ from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
     ModelConfig,
-    SubagentBlock,
     TurnRequest,
 )
-from agent.subagent_tools import build_agent
 from agent.tools import agent
-from tests.helpers.subagents import registered_fixture
-
-__all__ = ["registered_fixture"]
 
 
 @pytest.fixture(autouse=True)
@@ -206,54 +201,3 @@ async def test_reset_then_reconfigure_routes_spans_to_the_new_exporter() -> None
     telemetry.configure().force_flush()  # type: ignore[union-attr]
     assert not first.get_finished_spans()
     assert any(s.name == telemetry.TURN_SPAN_NAME for s in second.get_finished_spans())
-
-
-def _subagent_request(call_id: str | None = "call-1") -> TurnRequest:
-    return TurnRequest(
-        session_id=SESSION_ID,
-        message_id=MESSAGE_ID,
-        user_id="u1",
-        subagent=SubagentBlock(
-            name="fixture_scout", input={"question": "peak load?"}, call_id=call_id
-        ),
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-    )
-
-
-async def test_subagent_agent_span_nests_under_the_turn_span_by_config_name(
-    registered_fixture,
-) -> None:
-    exporter = InMemorySpanExporter()
-    telemetry.configure(exporter=exporter)
-    with build_agent(registered_fixture).override(
-        model=TestModel(
-            call_tools=[], custom_output_args={"summary": "s", "confidence": "high"}
-        )
-    ):
-        await _drain(_subagent_request())
-    spans = _finished(exporter)
-    turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
-    agent_span = next(s for s in spans if "fixture_scout" in s.name)
-    assert _has_ancestor(agent_span, turn, spans)
-
-
-async def test_turn_span_carries_subagent_name_and_call_id(
-    registered_fixture,
-) -> None:
-    exporter = InMemorySpanExporter()
-    telemetry.configure(exporter=exporter)
-    with build_agent(registered_fixture).override(
-        model=TestModel(
-            call_tools=[], custom_output_args={"summary": "s", "confidence": "high"}
-        )
-    ):
-        await _drain(_subagent_request(call_id="call-9"))
-    spans = _finished(exporter)
-    turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
-    assert turn.attributes[telemetry.ATTR_SUBAGENT_NAME] == "fixture_scout"
-    assert turn.attributes[telemetry.ATTR_CALL_ID] == "call-9"

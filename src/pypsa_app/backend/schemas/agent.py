@@ -148,39 +148,6 @@ class CustomFigurePart(BaseModel):
     directive: str
 
 
-class SubagentInputPart(BaseModel):
-    """The input a dispatch call handed to a subagent, replayed in the parent turn."""
-
-    type: Literal["subagent-input"]
-    input: dict[str, Any]
-
-
-class SubagentOutputPart(BaseModel):
-    """A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
-    (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``)."""
-
-    type: Literal["output"]
-    envelope: dict[str, Any]
-
-
-class SubagentRefPart(BaseModel):
-    """A dispatched subagent call as the parent session sees it, a link to
-    the child session plus the envelope it resumed with.
-
-    ``session_id`` and ``envelope`` are null when the settled outcome carries
-    neither (an expired watch never learned the child session's outcome).
-    """
-
-    type: Literal["subagent-ref"]
-    session_id: UUID | None
-    name: str
-    status: MonitorOutcomeStatus
-    error: str | None
-    envelope: dict[str, Any] | None
-    started_at: datetime
-    finished_at: datetime | None
-
-
 MessagePart = Annotated[
     TextPart
     | ToolCallPart
@@ -190,10 +157,7 @@ MessagePart = Annotated[
     | ChangeCardPart
     | FigurePart
     | PlotPart
-    | CustomFigurePart
-    | SubagentInputPart
-    | SubagentOutputPart
-    | SubagentRefPart,
+    | CustomFigurePart,
     Field(discriminator="type"),
 ]
 
@@ -215,10 +179,10 @@ MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrup
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run, Prefect task, or subagent."""
+    """One armed or settled watch over a run or Prefect task."""
 
     id: UUID
-    kind: Literal["run", "task", "subagent"]
+    kind: Literal["run", "task"]
     subject_id: UUID
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]
@@ -230,8 +194,6 @@ class MonitorResponse(BaseModel):
     # Set for a run-kind monitor, null for a task-kind one or a run-kind one
     # whose subject no longer exists (the outer join in active_monitors).
     run_status: RunStatus | None = None
-    # Set for a subagent-kind monitor, the dispatched child session's id.
-    child_session_id: UUID | None = None
 
 
 class AgentMonitorArm(BaseModel):
@@ -240,22 +202,6 @@ class AgentMonitorArm(BaseModel):
     subject_id: UUID
     # Seconds. Left unset, a task gets its default deadline and a run none.
     timeout: int | None = Field(default=None, ge=1, le=7200)
-
-
-class SubagentDispatchRequest(BaseModel):
-    """A parent turn's dispatch call, relayed to the back channel to spawn
-    the child session."""
-
-    name: str = Field(min_length=1, max_length=255)
-    input: dict[str, Any]
-    call_id: str | None = Field(default=None, max_length=255)
-
-
-class SubagentDispatchResponse(BaseModel):
-    monitor_id: UUID
-    session_id: UUID
-    name: str
-    status: Literal["dispatched"]
 
 
 class AgentOptionResponse(BaseModel):
@@ -278,10 +224,6 @@ class AgentSessionResponse(BaseModel):
     instructions: str | None = None
     active_agent: str | None = None
     study_type: str | None = None
-    # Set only on a subagent's own child session.
-    subagent_name: str | None = None
-    parent_message_id: UUID | None = None
-    parent_session_id: UUID | None = None
     # The session's Findings report: bound at creation (the report tab open
     # when the chat started), or created by the first finding added.
     report_id: UUID | None = None

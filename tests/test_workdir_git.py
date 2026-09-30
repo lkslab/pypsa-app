@@ -51,7 +51,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
     git("add", ".", cwd=origin)
     git("commit", "-m", "init", cwd=origin)
 
-    proj = Project(id=uuid.uuid4(), name="p")
+    proj = Project(id=uuid.uuid4(), name="p", workflow_sha="a" * 40)
     wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
     git("clone", str(origin), str(wd), cwd=tmp_path)

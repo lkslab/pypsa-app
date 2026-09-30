@@ -89,7 +89,6 @@ Endpoints the agent service calls with a turn token.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `runs.py`: Agent run creation and status.
-- `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
 - `workflow.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
@@ -189,7 +188,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
-- `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
+- `errors.py`: Agent-session errors shared across modules.
 - `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
@@ -213,7 +212,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
 - `skill_state.py`: Which of the assistant's skills are in effect for a session's next turn.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
-- `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
@@ -340,6 +338,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: the consultant's specs.yaml.
 - `assumptions_planner.py`: The assumptions planner: a nested agent that decides what the sign-off chart shows for this study.
+- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
@@ -347,8 +346,10 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
-- `diagnostician.py`: The diagnostician: a nested agent that works out why a run failed.
-- `events.py`: The turn event protocol's shared vocabulary.
+- `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `events.py`: The turn event vocabulary and the node streamer that produces it.
+- `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
@@ -365,14 +366,15 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `project_tools.py`: The project floor: networks, the workflow clone, files.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
-- `run_tools.py`: The consultant's two post-oracle dispatches: diagnose a run, analyse results.
+- `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
+- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
@@ -381,9 +383,8 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `settings.py`: The agent service's own environment configuration.
 - `skillset.py`: The skills the assistant loads itself, and which are in effect for a request.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
-- `subagent.py`: Run a nested agent inside an outer turn's tool call.
-- `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
-- `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
+- `subagent.py`: Run a dev nested agent inside an outer turn's tool call.
+- `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its skills and its instructions.

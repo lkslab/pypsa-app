@@ -280,8 +280,8 @@ imports `agent.loop` (iterating the turn generator directly) and `agent.figure_r
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
 `is_known_agent`, `services/agent/skill_state.py` the skill names and the session route `ToolSpec`,
 all through `agent.contract`, so the session route, the back channel and the skill state share one
-identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
-and the dispatcher tool agree on one nesting bound. Two further sanctioned edges are listed in the
+identity; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`delegate`, and the boot-time `verify_registry` check against the context tree). Two further sanctioned edges are listed in the
 contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
 `agent.knowledge` like citations do, and `services/agent/knowledge_docs.py` reads the agent package
 wholesale (`agent.prompt`, `agent.inventory`, `agent.nested_agents`, ...) so the
@@ -289,11 +289,11 @@ Context tab shows a reader the very card, registry answer, instruction text or t
 turn consumed, without ever fetching the knowledge base. The
 agent package imports runner only through its control, host, image and guest modules
 (`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
-Two subagent mechanisms coexist: `src/agent/subagents.py` is upstream's child-session primitive
-(`SubagentConfig` grants, `POST /agent/subagents`, monitor-driven resumes), whose registry is empty
-by design and which no production agent uses yet; the assistant's own nested agents (`scoper.py`,
-`runner.py`, ...) run in-process through `src/agent/subagent.py`'s `run_nested` and register in
-`src/agent/nested_agents.py` for the Context tab. Both are meant to converge later.
+Two subagent mechanisms coexist: `src/agent/subagents.py` is main's in-process `delegate`
+primitive, whose one user is the diagnostician (`agent/runs_tools.py`'s `diagnose_run`); the
+assistant's other nested agents (`scoper.py`, `runner.py`, ...) run through `src/agent/subagent.py`'s
+`run_nested`, a bridge onto the same delegation events, slots and tree budget, and register in
+`src/agent/nested_agents.py` for the Context tab. Each converges onto `delegate` with its own slice.
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
@@ -322,8 +322,8 @@ with the values only it has (`$placeholder`s: paths, workflow status, the tile, 
 the study's stage blocks, monitor state). An agent's `mode` is `primary` (`bob`, the `default` and
 the only one; its `tools:` names the toolsets it always sees), `nested` (the assistant's own nested agents, below: the body is
 the instructions, `request_limit` the cap, while the typed input and output, the tools and the
-dispatch tool stay in their module, which reads `TREE.nested(name)`) or `subagent` (upstream's
-child-session primitive, none shipped). `src/agent/context.py`'s loader (`load_tree`, the
+dispatch tool stay in their module, which reads `TREE.nested(name)`) or `subagent` (main's
+`delegate` primitive, the diagnostician). `src/agent/context.py`'s loader (`load_tree`, the
 packaged `TREE`) parses and validates the tree at import, so a malformed file refuses to boot
 instead of failing at first use; tests point `load_tree` at fixture trees under
 `tests/fixtures/context/` instead, and read the words a test pins off the tree through
@@ -399,9 +399,10 @@ The Context tab serves `toymodels`, `toymodels/<slug>` and `toymodels/<slug>/mod
 
 Neither agent reads a card, queries a table, debugs a run or draws a figure itself:
 it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
-(`run_nested`) runs every nested agent on the turn's model and usage counter, capped in requests, with
-its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
-streams live and the Context tab lists under the dispatching call; `src/agent/nested_agents.py`
+(`run_nested`) runs every nested agent on the turn's model, tree budget and delegation slots, capped
+in requests, with its tool calls pushed onto the turn's event queue tagged `agent`/`parent_id`
+between `delegation-start` and `delegation-end` (so each run leaves an `agent_runs` row), which the
+Context tab lists under the dispatching call; `src/agent/nested_agents.py`
 registers each one so the tab can also show its instructions (its `agents/<name>.md`, `mode:
 nested`) and tools (`subagents/<name>/...`). The agents:
 `scoper.py` (`scope_question`: data quality, one topic card with its approach, trade-offs and
@@ -414,8 +415,9 @@ answer rests on, and a brief with `carriers_needed` tells it to settle the specs
 key: which technology, dispatching again with it, or none in particular, null), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
 Context bullet needs; dispatched in pre-bundle from the specs' `policy` key, the last scoping
-key, and at scoping only when the user raises a policy), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
-config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
+key, and at scoping only when the user raises a policy), `diagnostician.py` (main's `delegate` subagent behind `runs_tools.py`'s `diagnose_run`:
+`failed_jobs`, inspection, a dry-run-validated config fix, over `exec_tools.py`'s impls; never
+dispatches), `results_analyst.py` (`analyse_results`:
 reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, has the app draw
 each of the four Results charts (or writes one as a `figure.json`) and stores it as a scriptless
 project figure bundle carrying its anchor name, returning the numbers, each chart's `::figure`
@@ -488,12 +490,14 @@ A project's workdir *is* the workflow git checkout: repo content at the root, so
 `results/output.txt` lists as `results/output.txt` with no prefix. Provisioned projects live under
 `{projects_root}/{project_id}`; registered projects (local mode, `Project.path` set) use the user's
 own directory in place. The app is a guest in registered directories: runs execute the working tree
-as-is on the local backend with HEAD recorded per run, git state is never mutated, the only writes
-are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/exclude`, and delete
-only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
-the same project row on re-registration; a checkout without one at a path the app already knows
-was deleted and cloned again, and nothing survives that (the stale project and its contents are
-deleted before the new one is created). App-owned
+as-is on any backend the user may use with HEAD recorded per run, git state is never mutated, and
+the app's only writes are `.pypsa-app/` content, the idempotent `.pypsa-app/` line in
+`.git/info/exclude`, and, after a run on a remote backend, the files that run produced, pulled
+newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in
+`.pypsa-app/project.json`, so a moved directory reattaches to the same project row on
+re-registration; a checkout without one at a path the app already knows was deleted and cloned
+again, and nothing survives that (the stale project and its contents are deleted before the new one
+is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files runner writes, and project-owned figure bundles under `figures/<id>/` (a
 script's output, or an app-drawn chart with an empty `generate.py` and `regenerable: false`), each
@@ -514,7 +518,7 @@ neither derives a project directory from an id.
 Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. Every run, local or
 HPC, is one Prefect flow run — the flow-run id is the run id, so the flow loads its own row
 instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
-finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
+finalize) over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
 runner's own pydantic models: `LocalComputeBackend` wraps runner's `ShellBackend`,
 built from the app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm`
 transport (the same `/dev/kvm` mechanism the agent container uses) in both deployment modes now.
@@ -531,7 +535,7 @@ and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produc
 ## Config
 
 - `compose/.env.local` — tracked dev config for the compose stack: Docker infrastructure vars and local overrides only.
-- `compose/backends.yaml`: the compose stack's compute backends (`slurm-ssh` entries, alongside the reserved `local` sentinel every stack gets for free), mounted at `BACKENDS_FILE` and synced into typed `compute_backends` rows at boot. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
+- `compose/backends.yaml`: the compose stack's compute backends (`slurm-ssh` entries, alongside the reserved `local` sentinel every stack gets for free), mounted at `BACKENDS_FILE` and synced into typed `compute_backends` rows at boot. The persistent dev.pypsa.org stack reads an infra-owned `/etc/pypsa-app/cluster/backends.yaml` through `compose.dev.yaml` instead, so previews never see a cluster. Local mode reads `data_dir/backends.yaml` by default and adds its `local` sentinel ahead of the file's entries. A `slurm-ssh` row's `ComputeBackend` (`services/runs/compute/slurm_ssh.py`) drives the cluster over the system `ssh`/`rsync` binaries, including `collect`, the pull back to the hub.
 - `.env.example` and settings docs are generated by `scripts/generate_settings_docs.py`; regenerate after editing `settings.py`.
 
 ### Creating runs via API

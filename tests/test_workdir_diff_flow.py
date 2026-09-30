@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
@@ -29,7 +30,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import (
     WorkflowRequestError,
@@ -118,7 +118,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409, res.text
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
@@ -603,7 +603,7 @@ def test_run_deviations_404_when_default_absent_at_pin(
     assert res.status_code == 404, res.text
 
 
-# --- full lifecycle: run-first pinning -----------------------------------
+# --- full lifecycle: the pin never moves ----------------------------------
 
 
 @pytest.fixture
@@ -633,9 +633,7 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
 def _submit(client: TestClient, project_id: str) -> str:
     """Pin the project's URL to a fresh local git remote and clone it into the
     workdir directly, standing in for the workflow endpoint this suite
-    doesn't exercise, then submit. ``workflow_sha`` is deliberately left
-    unset, since pinning it is exactly what the run flow's completion is
-    supposed to do, and the lifecycle tests below check that it did.
+    doesn't exercise, then submit.
     """
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
@@ -646,6 +644,7 @@ def _submit(client: TestClient, project_id: str) -> str:
             # `git clone` would refuse it. Use the app's own clone helper.
             workdir_git.clone_repo(origin, clone)
             project.workflow_url = origin
+            project.workflow_sha = workdir_git.head_sha_at(clone)
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})
     assert res.status_code == 201, res.text
@@ -662,23 +661,6 @@ def _poll(client: TestClient, run_id: str, target: str) -> str:
             return status
         time.sleep(0.05)
     return status
-
-
-def test_first_completed_run_pins_workflow_sha(local_app: TestClient) -> None:
-    project_id = create_project_full(local_app)
-    run_id = _submit(local_app, project_id)
-    assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
-
-    clone = project_workdir.project_dir(_project_row(uuid.UUID(project_id)))
-    head_sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=clone,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    project = local_app.get(f"{API}/projects/{project_id}", headers=JSON)
-    assert project.json()["workflow_sha"] == head_sha
 
 
 def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:

@@ -29,6 +29,7 @@ from agent.deps import TurnDeps
 from agent.prompt import agent_text, instruction_blocks
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.skillset import active_skills, loaded_in
+from agent.subagents import REGISTRY, toolset_tool_names
 from tests.helpers.agent import backticked_tool_mentions, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -200,3 +201,14 @@ async def test_every_tool_mention_is_a_tool_the_turn_can_call(
     for stage in ("scoping", "pre-bundle", "post-oracle"):
         visible |= await tool_names(_widest(http, stage, *skills))
     assert mentioned <= visible, mentioned - visible
+
+
+def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
+    """A subagent body naming a primary tool it does not hold is a prompt bug."""
+    primary = set().union(*(toolset_tool_names(t) for t in tools.TOOLSETS.values()))
+    for config in TREE.subagents():
+        toolsets = REGISTRY[config.name].agent.toolsets
+        held = set().union(*(toolset_tool_names(t) for t in toolsets))
+        named = backticked_tool_mentions(config.body) & (primary | held)
+        assert named & held, config.name
+        assert named <= held, (config.name, named - held)

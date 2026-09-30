@@ -4,8 +4,7 @@ skills and its instructions.
 `TOOLSETS` maps every `TOOLSET_NAMES` entry (the names `agents/bob.md`'s
 `tools:` and a skill's `allowed-tools` list) to its toolset. Two are
 filtered views of a shared toolset: `analyse` is the run tools' results
-analyst alone (Bob's own: the diagnostician prepares a fix only the study
-submits), `figure` the scripted chart-of-your-own tools (the playground's,
+analyst alone, `figure` the scripted chart-of-your-own tools (the playground's,
 no static images); a view yields to its full toolset once both are in
 effect. `study` holds the study skill's own tools: `show_assumptions` charts
 the workflow's cost config and needs an exec config and a project, and the
@@ -54,9 +53,15 @@ from agent.project_tools import project_toolset, workspace_enabled
 from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
+from agent.runs_tools import runs_toolset
 from agent.scope_tools import scope_toolset
 from agent.skillset import active_skills
-from agent.subagents import dispatch_toolset
+from agent.subagents import (
+    DELEGATING_TOOL_NAMES,
+    REGISTRY,
+    toolset_tool_names,
+    verify_registry,
+)
 from agent.toymodel_tools import toy_toolset
 from agent.workdir import promote_network_impl
 
@@ -74,8 +79,7 @@ _OWN_FIGURES = frozenset({"create_figure", "regenerate_figure"})
 
 
 async def _analyse_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
-    """Of the run tools, Bob dispatches the results analyst only: the
-    diagnostician edits the checkout for a fix Bob cannot submit."""
+    """Of the run tools, the results analyst alone."""
     return tool_def.name == "analyse_results"
 
 
@@ -97,7 +101,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "check": check_toolset,
     "findings": findings_toolset,
     "project": project_toolset,
-    "dispatch": dispatch_toolset,
+    "runs": runs_toolset,
     "plot": plot_toolset,
     "toy": toy_toolset,
     "figure": figure_toolset.filtered(_own_figures),
@@ -119,16 +123,13 @@ def _underlying(toolset: AbstractToolset[TurnDeps]) -> AbstractToolset[TurnDeps]
     return toolset
 
 
-def _function_toolset_tool_names(toolset: AbstractToolset[TurnDeps]) -> set[str]:
-    """Every tool name a `FunctionToolset`, possibly wrapped, actually holds."""
-    inner = _underlying(toolset)
-    return set(inner.tools) if isinstance(inner, FunctionToolset) else set()
+verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
 
 
 def _every_tool_name() -> set[str]:
     names: set[str] = set()
     for toolset in TOOLSETS.values():
-        names |= _function_toolset_tool_names(toolset)
+        names |= toolset_tool_names(toolset)
     return names
 
 

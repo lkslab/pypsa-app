@@ -112,7 +112,10 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     assert deps.events is not None
     events = []
     while not deps.events.empty():
-        events.append(deps.events.get_nowait())
+        event = deps.events.get_nowait()
+        # The delegation framing is run_nested's own, tested there.
+        if not event[0].startswith("delegation-"):
+            events.append(event)
     return events
 
 

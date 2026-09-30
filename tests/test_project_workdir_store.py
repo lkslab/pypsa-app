@@ -59,7 +59,7 @@ def store_env(app_factory):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(name="p")
+        project = Project(name="p", workflow_sha="a" * 40)
         db.add(project)
         db.commit()
         db.refresh(project)

@@ -13,77 +13,41 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-from opentelemetry.trace import Span, StatusCode
-from pydantic import ValidationError
-from pydantic_ai import Agent, AgentRun
+from opentelemetry.trace import StatusCode
+from pydantic_ai import AgentRun
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
-    FunctionToolCallEvent,
-    FunctionToolResultEvent,
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
-    PartDeltaEvent,
-    PartStartEvent,
     TextPart,
-    TextPartDelta,
     UserPromptPart,
 )
-from pydantic_ai.usage import RunUsage, UsageLimits
+from pydantic_ai.usage import UsageLimits
 
 from agent import telemetry
 from agent.context import TREE, ContextError
 from agent.deps import TurnDeps
-from agent.events import TurnEvent, tool_call_data, tool_result_data
+from agent.events import (
+    StreamEnd,
+    TreeBudgetExceeded,
+    TurnEvent,
+    stream_nodes,
+    usage_event,
+)
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import (
     HistoryEntry,
     RecordedEntry,
-    SubagentBlock,
     TextEntry,
     TurnRequest,
 )
 from agent.skillset import SKILL_NAMES
-from agent.subagent_tools import build_agent
-from agent.subagents import (
-    DEPTH_CAP,
-    SubagentConfig,
-    SubagentDeps,
-    SubagentEnvelope,
-    get_config,
-    render_prompt,
-)
 from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
-
-# Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it). The whole tool result dict rides as the event's data either way,
-# so the model still sees every field regardless of whether the chip fires.
-_REF_EVENTS: dict[str, tuple[str, str]] = {
-    "add_finding": ("findings-updated", "report_id"),
-    "replace_finding": ("findings-updated", "report_id"),
-    "remove_finding": ("findings-updated", "report_id"),
-    "attach_figure": ("figure", "figure_id"),
-    "show_assumptions": ("figure", "figure_id"),
-    "render_plot": ("plot", "kind"),
-    "create_figure": ("custom-figure", "figure_id"),
-    "regenerate_figure": ("custom-figure", "figure_id"),
-    "show_toy_figure": ("custom-figure", "figure_id"),
-    "run_toy_script": ("custom-figure", "figure_id"),
-}
-
-
-def _ref_events(
-    tool_name: str | None, content: Any
-) -> list[tuple[str, dict[str, Any]]]:
-    """The chip events one tool result fires, per `_REF_EVENTS`."""
-    ref = _REF_EVENTS.get(tool_name) if tool_name is not None else None
-    if ref is None or not isinstance(content, dict) or ref[1] not in content:
-        return []
-    return [(ref[0], content)]
 
 
 __all__ = ["TurnEvent", "turn_events", "turn_sse"]
@@ -149,42 +113,6 @@ def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
     return history
 
 
-async def _merge[T](
-    stream: AsyncIterator[T], queue: asyncio.Queue[TurnEvent]
-) -> AsyncIterator[T | TurnEvent]:
-    """Yield the node stream's items and, as they arrive, the queue's events.
-
-    A tool runs inside the stream's `__anext__`, so while it runs the stream
-    is silent; a nested agent inside that tool pushes its own tool events
-    into the queue instead. Racing the two lets those events out live. The
-    queue is drained before every stream item, so a nested call always
-    precedes its parent's `tool-result`, and once more when the stream ends.
-    Only the queue task is ever cancelled: cancelling a pending `__anext__`
-    would abort the tool it is running.
-    """
-    next_task = asyncio.ensure_future(anext(stream))
-    get_task = asyncio.ensure_future(queue.get())
-    try:
-        while True:
-            done, _ = await asyncio.wait(
-                {next_task, get_task}, return_when=asyncio.FIRST_COMPLETED
-            )
-            if get_task in done:
-                yield get_task.result()
-                get_task = asyncio.ensure_future(queue.get())
-            if next_task in done:
-                while not queue.empty():
-                    yield queue.get_nowait()
-                try:
-                    item = next_task.result()
-                except StopAsyncIteration:
-                    return
-                yield item
-                next_task = asyncio.ensure_future(anext(stream))
-    finally:
-        get_task.cancel()
-
-
 def _resolve_active_agent(request: TurnRequest) -> str | None:
     """`request.active_agent`, degraded to the default (`None`) when stale.
 
@@ -215,11 +143,7 @@ def _resolve_active_agent(request: TurnRequest) -> str | None:
 def _turn_deps(
     request: TurnRequest, http: httpx.AsyncClient, executor: Executor | None
 ) -> TurnDeps:
-    """The `TurnDeps` the consultant and subagent branches both build.
-
-    Shared so a new `TurnDeps` field only needs adding here, instead of in
-    both `turn_events` and `_run_subagent`.
-    """
+    """The `TurnDeps` a turn runs with."""
     return TurnDeps(
         app_base_url=request.app.base_url.rstrip("/"),
         turn_token=request.app.turn_token,
@@ -232,191 +156,21 @@ def _turn_deps(
         skills=frozenset(request.skills) & SKILL_NAMES,
         knowledge=request.knowledge,
         monitors=request.monitors,
-        events=asyncio.Queue(),
         executor=executor or LocalExecutor(),
     )
 
 
-def _usage_event(usage: RunUsage) -> TurnEvent:
-    """The `usage` event both branches yield once their run ends."""
-    return (
-        "usage",
-        {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "cache_read_tokens": usage.cache_read_tokens,
-            "cache_write_tokens": usage.cache_write_tokens,
-        },
-    )
+class _StreamClosed(Exception):  # noqa: N818 internal control flow, not an error
+    """The consumer closed the turn stream."""
 
 
-async def _stream_nodes(
-    run: AgentRun[Any, Any], events: asyncio.Queue[TurnEvent] | None = None
-) -> AsyncIterator[TurnEvent]:
-    """Iterate one bound agent run's nodes, yielding its text and tool events.
-
-    Split out of `turn_events` so a `UsageLimitExceeded` raised mid-iteration
-    can be caught around just this call, leaving `run` itself still bound
-    (its `async with` block never unwound) for the history and usage read
-    that follows either way. `events` is the turn's queue a nested agent
-    forwards its calls into (`_merge`); a subagent's own run has none.
-    """
-    async for node in run:
-        if Agent.is_model_request_node(node):
-            async with node.stream(run.ctx) as stream:
-                async for event in stream:
-                    if (
-                        isinstance(event, PartStartEvent)
-                        and isinstance(event.part, TextPart)
-                        and event.part.content
-                    ):
-                        yield ("text-delta", {"delta": event.part.content})
-                    elif isinstance(event, PartDeltaEvent) and isinstance(
-                        event.delta, TextPartDelta
-                    ):
-                        yield ("text-delta", {"delta": event.delta.content_delta})
-        elif Agent.is_call_tools_node(node):
-            async with node.stream(run.ctx) as stream:
-                merged = _merge(stream, events) if events is not None else stream
-                async for item in merged:
-                    if isinstance(item, tuple):
-                        # A nested agent's call, already tagged; never a chip,
-                        # the outer result fires it.
-                        yield item
-                        continue
-                    event = item
-                    if isinstance(event, FunctionToolCallEvent):
-                        yield ("tool-call", tool_call_data(event.part))
-                    elif isinstance(event, FunctionToolResultEvent):
-                        result = event.part
-                        yield ("tool-result", tool_result_data(result))
-                        for chip in _ref_events(result.tool_name, result.content):
-                            yield chip
-
-
-async def _run_subagent(
-    request: TurnRequest,
-    block: SubagentBlock,
-    config: SubagentConfig[Any],
-    state: Any,
-    span: Span,
-    *,
-    executor: Executor | None,
-) -> AsyncIterator[TurnEvent]:
-    """Run a validated subagent call, ending with the envelope and `done`.
-
-    Emits history and usage before any error, mirroring the consultant
-    branch of `turn_events`. The one extra step is the envelope itself,
-    always emitted right after `usage` and before any paired `error` event.
-    """
-    async with httpx.AsyncClient(timeout=30.0) as http:
-        turn = _turn_deps(request, http, executor)
-        try:
-            model = build_model(request.model)
-            turn.model = model
-            history = _to_history(request.history)
-            deps = SubagentDeps(
-                turn=turn, name=block.name, call_id=block.call_id, state=state
-            )
-            budget_exceeded = False
-            async with build_agent(config).iter(
-                request.prompt if request.prompt else render_prompt(state),
-                deps=deps,
-                model=model,
-                message_history=history,
-                usage_limits=UsageLimits(request_limit=config.request_limit),
-            ) as run:
-                try:
-                    async for event in _stream_nodes(run):
-                        yield event
-                except UsageLimitExceeded:
-                    budget_exceeded = True
-                    logger.warning(
-                        "Subagent hit its request budget",
-                        extra={"subagent": config.name, "limit": config.request_limit},
-                    )
-            usage = run.usage
-            yield ("history", {"messages": json.loads(run.new_messages_json())})
-            yield _usage_event(usage)
-            counts = {
-                "requests": usage.requests,
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
-            }
-            result = run.result
-            if budget_exceeded:
-                message = f"request budget of {config.request_limit} exhausted"
-                envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump(mode="json"))
-                yield ("error", {"kind": "budget", "message": message})
-            elif result is None:
-                message = "the subagent run ended without an output"
-                envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump(mode="json"))
-                yield ("error", {"kind": "subagent", "message": message})
-            else:
-                output = result.output
-                envelope = SubagentEnvelope(
-                    output=output if isinstance(output, str) else output.model_dump(),
-                    **counts,
-                )
-                yield ("output", envelope.model_dump(mode="json"))
-        except Exception as e:
-            logger.exception("Subagent run failed", extra={"subagent": config.name})
-            span.record_exception(e)
-            span.set_status(StatusCode.ERROR)
-            message = str(e)[:500]
-            yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
-            yield ("error", {"kind": "subagent", "message": message})
-        yield ("done", {})
-
-
-def _validation_message(e: ValidationError) -> str:
-    """A compact, complete field-by-field refusal for a subagent input.
-
-    `str(e)` carries pydantic's own `input_value=...` dump, `[type=missing,
-    ...]` markers and an `errors.pydantic.dev` URL per error, none of it
-    meant for a model to read; this renders just the field path and message.
-    """
-    return "; ".join(
-        f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-        for err in e.errors()
-    )
-
-
-async def _subagent_turn_events(
-    request: TurnRequest,
-    block: SubagentBlock,
-    span: Span,
-    *,
-    executor: Executor | None,
-) -> AsyncIterator[TurnEvent]:
-    """The subagent branch of `turn_events`.
-
-    Refuses before any run for an unknown name, an over-cap depth, or input
-    that fails validation, emitting just the envelope, `error`, and `done`
-    with no `TurnDeps` or HTTP client. Anything past that hands off to
-    `_run_subagent`.
-    """
-    config = get_config(block.name)
-    if config is None:
-        message = f"unknown subagent '{block.name}'"
-    elif block.depth > DEPTH_CAP:
-        message = f"subagent depth cap of {DEPTH_CAP} exceeded"
-    else:
-        try:
-            state = config.input_model.model_validate(block.input)
-        except ValidationError as e:
-            message = _validation_message(e)
-        else:
-            async for event in _run_subagent(
-                request, block, config, state, span, executor=executor
-            ):
-                yield event
-            return
-    yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
-    yield ("error", {"kind": "subagent", "message": message})
-    yield ("done", {})
+async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
+    """Feed the run's events onto the turn queue, then the end sentinel."""
+    try:
+        async for event in stream_nodes(run, budget=deps.budget):
+            await deps.events.put(event)
+    finally:
+        await deps.events.put(StreamEnd.END)
 
 
 async def turn_events(
@@ -428,23 +182,9 @@ async def turn_events(
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
     an unhandled exception on the stream. `executor` is the seam the HTTP service
     injects a runtime-built executor through; local mode leaves it unset, which
-    defaults to the in-process `LocalExecutor`. A `request.subagent` block
-    replays that dispatch as a turn of its own instead of the consultant's.
+    defaults to the in-process `LocalExecutor`.
     """
     telemetry.configure()
-    if request.subagent is not None:
-        block = request.subagent
-        with telemetry.turn_span(
-            request.session_id,
-            request.message_id,
-            subagent_name=block.name,
-            call_id=block.call_id,
-        ) as span:
-            async for event in _subagent_turn_events(
-                request, block, span, executor=executor
-            ):
-                yield event
-        return
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
             deps = _turn_deps(request, http, executor)
@@ -453,40 +193,64 @@ async def turn_events(
                 deps.model = model
                 history = _to_history(request.history)
                 deps.history_len = len(history)
-                budget_exceeded = False
+                budget_message: str | None = None
                 async with agent.iter(
                     request.prompt,
                     deps=deps,
                     model=model,
                     message_history=history,
-                    usage_limits=UsageLimits(tool_calls_limit=TOOL_CALL_BUDGET),
+                    usage_limits=UsageLimits(
+                        tool_calls_limit=TOOL_CALL_BUDGET,
+                        # the tree budget is the only request cap across delegations
+                        request_limit=None,
+                    ),
                 ) as run:
+                    pump = asyncio.create_task(_pump(run, deps))
                     try:
-                        async for event in _stream_nodes(run, deps.events):
-                            yield event
-                    except UsageLimitExceeded:
-                        budget_exceeded = True
-                        logger.warning(
-                            "Turn hit the tool-call budget",
-                            extra={"limit": TOOL_CALL_BUDGET},
+                        while (item := await deps.events.get()) is not StreamEnd.END:
+                            yield item
+                        await pump
+                    except GeneratorExit:
+                        # pydantic-ai's `iter` awaits its run task while
+                        # unwinding, which a GeneratorExit cannot do; leave
+                        # the block through an ordinary exception instead.
+                        raise _StreamClosed from None
+                    except UsageLimitExceeded as exc:
+                        budget_message = (
+                            str(exc)
+                            if isinstance(exc, TreeBudgetExceeded)
+                            else (
+                                f"Tool-call budget of {TOOL_CALL_BUDGET} "
+                                "exhausted for this turn"
+                            )
                         )
+                        logger.warning(
+                            "Turn hit a request budget",
+                            extra={
+                                "message_id": request.message_id,
+                                "budget": budget_message,
+                            },
+                        )
+                    finally:
+                        # Closing the stream cancels the run and its tool tasks.
+                        pump.cancel()
+                        await asyncio.gather(pump, return_exceptions=True)
                 usage = run.usage
                 # Persisted even on the error-status row a budget exceedance
                 # produces: build_history only replays a complete assistant
                 # row's blob, so the mid-tool-call one here is never replayed.
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
-                yield _usage_event(usage)
-                if budget_exceeded:
+                yield usage_event(usage)
+                if budget_message is not None:
                     yield (
                         "error",
                         {
                             "kind": "budget",
-                            "message": (
-                                f"Tool-call budget of {TOOL_CALL_BUDGET} exhausted "
-                                "for this turn"
-                            ),
+                            "message": budget_message,
                         },
                     )
+            except _StreamClosed:
+                return
             except Exception as e:
                 logger.exception("Turn failed")
                 span.record_exception(e)

@@ -66,6 +66,5 @@ def project_workflow_configs(project: Project) -> list[str]:
     second error for the same condition.
     """
     if not has_workflow(project):
-        msg = "workflow not ready"
-        raise WorkflowNotReadyError(msg)
+        raise WorkflowNotReadyError
     return list_workflow_configs(project_dir(project))

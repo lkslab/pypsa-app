@@ -1,13 +1,11 @@
-"""Nested agent runs: tagged event forwarding, failure paths, and the loop's merge.
+"""Nested agent runs: delegation framing, tagged event forwarding, failure paths.
 
 A throwaway nested agent with one tool runs under `FunctionModel` against a
 `TurnDeps` whose event queue is a real `asyncio.Queue`, so the tests read
-back exactly what the outer loop would stream. `_merge` is exercised on its
-own with hand-built async generators.
+back exactly what the outer loop would stream.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import httpx
@@ -20,7 +18,6 @@ from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
 from agent.events import TurnEvent
-from agent.loop import _merge
 from agent.subagent import run_nested
 
 
@@ -108,8 +105,19 @@ async def test_nested_tool_calls_are_forwarded_tagged_with_agent_and_parent(
     assert outcome == Outcome(answer="found")
     assert deps.events is not None
     events = _drain(deps.events)
-    assert [name for name, _ in events] == ["tool-call", "tool-result"]
-    call, result = events[0][1], events[1][1]
+    assert [name for name, _ in events] == [
+        "delegation-start",
+        "tool-call",
+        "tool-result",
+        "delegation-end",
+    ]
+    start, end = events[0][1], events[3][1]
+    assert start["agent"] == "looker"
+    assert start["parent_id"] == "outer-1"
+    assert end["id"] == start["id"]
+    assert end["status"] == "succeeded"
+    assert end["output"] == {"answer": "found"}
+    call, result = events[1][1], events[2][1]
     assert call == {
         "id": "c1",
         "name": "look",
@@ -136,10 +144,11 @@ async def test_output_tool_calls_are_not_forwarded(deps: TurnDeps) -> None:
 
     assert outcome == Outcome(answer="now")
     assert deps.events is not None
-    assert _drain(deps.events) == []
+    names = [name for name, _ in _drain(deps.events)]
+    assert names == ["delegation-start", "delegation-end"]
 
 
-async def test_runs_without_a_listening_queue() -> None:
+async def test_runs_on_the_default_queue() -> None:
     async with httpx.AsyncClient() as http:
         quiet = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
         with nested_agent.override(model=FunctionModel(_look_then_answer)):
@@ -287,83 +296,3 @@ async def test_plain_text_instead_of_an_output_becomes_a_failure(
 
     assert isinstance(outcome, Failure)
     assert outcome.error
-
-
-# --- _merge --------------------------------------------------------------------
-
-
-async def _items(*values: str) -> AsyncIterator[str]:
-    for value in values:
-        yield value
-
-
-async def test_merge_with_an_idle_queue_yields_the_stream_and_ends() -> None:
-    queue: asyncio.Queue[TurnEvent] = asyncio.Queue()
-
-    merged = [item async for item in _merge(_items("a", "b", "c"), queue)]
-
-    assert merged == ["a", "b", "c"]
-
-
-async def test_merge_drains_queue_items_before_the_stream_item_that_produced_them() -> (
-    None
-):
-    """What a tool pushed while running comes out before the tool's own result."""
-    queue: asyncio.Queue[TurnEvent] = asyncio.Queue()
-
-    async def stream() -> AsyncIterator[str]:
-        yield "call"
-        await queue.put(("tool-call", {"id": "n1"}))
-        await queue.put(("tool-result", {"id": "n1"}))
-        yield "result"
-
-    merged = [item async for item in _merge(stream(), queue)]
-
-    assert merged == [
-        "call",
-        ("tool-call", {"id": "n1"}),
-        ("tool-result", {"id": "n1"}),
-        "result",
-    ]
-
-
-async def test_merge_lets_queue_items_out_while_the_stream_is_silent() -> None:
-    queue: asyncio.Queue[TurnEvent] = asyncio.Queue()
-    release = asyncio.Event()
-    saw_call = asyncio.Event()
-    saw_live = asyncio.Event()
-    seen: list[object] = []
-
-    async def stream() -> AsyncIterator[str]:
-        yield "call"
-        await release.wait()
-        yield "result"
-
-    async def consume() -> None:
-        async for item in _merge(stream(), queue):
-            seen.append(item)
-            if item == "call":
-                saw_call.set()
-            elif isinstance(item, tuple):
-                saw_live.set()
-
-    task = asyncio.create_task(consume())
-    await saw_call.wait()
-    await queue.put(("tool-call", {"id": "live"}))
-    await saw_live.wait()
-    assert seen == ["call", ("tool-call", {"id": "live"})]
-    release.set()
-    await task
-    assert seen == ["call", ("tool-call", {"id": "live"}), "result"]
-
-
-async def test_merge_propagates_a_stream_error() -> None:
-    queue: asyncio.Queue[TurnEvent] = asyncio.Queue()
-
-    async def broken() -> AsyncIterator[str]:
-        yield "one"
-        msg = "boom"
-        raise RuntimeError(msg)
-
-    with pytest.raises(RuntimeError, match="boom"):
-        _ = [item async for item in _merge(broken(), queue)]

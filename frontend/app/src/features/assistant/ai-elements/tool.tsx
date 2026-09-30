@@ -50,10 +50,6 @@ interface ToolCallView {
   dispatches?: string
   /** The calls a subagent made while this call dispatched it. */
   children?: ToolCallView[]
-  /** Overrides the per-tool icon, e.g. the dispatch mark for a subagent call. */
-  icon?: LucideIcon
-  /** When set, the entry is a plain button to that target instead of a foldable one. */
-  onOpen?: () => void
 }
 
 interface ToolsUsedProps {
@@ -82,9 +78,13 @@ function ToolsUsed({ calls, streaming, open, onOpenChange, className }: ToolsUse
       {calls.map((call, i) => (
         <TaskItem key={i}>
           <ToolEntry call={call} />
-          {call.children?.map((child, j) => (
-            <ToolEntry key={j} call={child} nested />
-          ))}
+          {call.children && call.children.length > 0 && (
+            <div data-slot="ai-tool-children" className="flex flex-col">
+              {call.children.map((child, j) => (
+                <ToolEntry key={j} call={child} nested />
+              ))}
+            </div>
+          )}
         </TaskItem>
       ))}
     </Task>
@@ -93,20 +93,7 @@ function ToolsUsed({ calls, streaming, open, onOpenChange, className }: ToolsUse
 
 /** One bullet, icon plus label. Arguments and result are a click away. */
 function ToolEntry({ call, nested = false }: { call: ToolCallView; nested?: boolean }) {
-  const Icon = call.icon ?? toolIcon(call.name)
-
-  if (call.onOpen) {
-    return (
-      <button
-        type="button"
-        onClick={call.onOpen}
-        className="flex w-full items-center gap-2 rounded-[0.375rem] px-1.5 py-0.5 text-left text-xs outline-none hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 truncate font-medium">{call.name}</span>
-      </button>
-    )
-  }
+  const Icon = toolIcon(call.name)
 
   const snippet = argsSnippet(call.args)
 

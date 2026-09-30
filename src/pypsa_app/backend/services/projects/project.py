@@ -75,21 +75,14 @@ class ProjectContents:
     sessions: list[AgentSession]
 
 
-def project_contents(
-    db: Session, project: Project, *, include_subagents: bool = True
-) -> ProjectContents:
+def project_contents(db: Session, project: Project) -> ProjectContents:
     """Everything attached to a project, in one place.
 
     The contents endpoint reports it and the cascade deletes it, so both read
     the same definition of what belongs to a project. Runs and reports come
     back newest first, like networks already do, so the caller's newest-N
-    caps need no re-sorting. ``include_subagents=False`` hides subagent child
-    sessions from the endpoint, while the cascade keeps the default so those
-    rows still get deleted.
+    caps need no re-sorting.
     """
-    sessions_query = select(AgentSession).where(AgentSession.project_id == project.id)
-    if not include_subagents:
-        sessions_query = sessions_query.where(AgentSession.parent_message_id.is_(None))
     return ProjectContents(
         networks=list(
             db.scalars(
@@ -112,7 +105,11 @@ def project_contents(
                 .order_by(Report.created_at.desc())
             ).all()
         ),
-        sessions=list(db.scalars(sessions_query).all()),
+        sessions=list(
+            db.scalars(
+                select(AgentSession).where(AgentSession.project_id == project.id)
+            ).all()
+        ),
     )
 
 

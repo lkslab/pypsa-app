@@ -11,7 +11,6 @@ import { keys } from "@/lib/api/queries"
 import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import type { components } from "@/lib/api/schema"
 import {
   LIST_META,
@@ -47,7 +46,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   useTabStore.setState({ projects: {}, activeProjectId: null })
-  useWorkspaceLayout.setState({ subagentSessions: {} })
   restoreClipboard?.()
   restoreClipboard = undefined
   // The monitor card persists its collapse toggle per session, so a test that
@@ -1098,21 +1096,6 @@ const taskMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   ...over,
 })
 
-const subagentMonitor = (over: Partial<Monitor> = {}): Monitor => ({
-  id: "mon-4",
-  kind: "subagent",
-  subject_id: "sub-1",
-  name: "Investigate solar capacity",
-  state: "armed",
-  started_at: "2026-08-17T09:00:00Z",
-  run_status: null,
-  child_session_id: "child-1",
-  ...over,
-})
-
-const CHILD_SESSION_PATH = "/api/v1/agent/sessions/child-1"
-const CHILD_MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
-
 describe("ChatPane waiting on monitors", () => {
   const withRunMonitor = {
     sessions: [session({ monitors: [runMonitor()] })],
@@ -1398,22 +1381,6 @@ describe("ChatPane waiting on monitors", () => {
     )
   })
 
-  it("picks up a subagent monitor's settle through the same session poll", async () => {
-    http.route(CHILD_MESSAGES_PATH, [], 200)
-    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
-    await screen.findByText("Investigate solar capacity")
-
-    http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-3" }), 200)
-
-    await waitFor(
-      () =>
-        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-3"))).toBe(
-          true,
-        ),
-      { timeout: 4000 },
-    )
-  })
-
   it("polls nothing when a session carries no monitors and nothing is streaming", async () => {
     setup({ sessions: [session({ monitors: [] })] })
     await screen.findByPlaceholderText(/ask/i)
@@ -1459,85 +1426,6 @@ describe("ChatPane waiting on monitors", () => {
 
     vi.useRealTimers()
   })
-})
-
-describe("ChatPane subagent monitor", () => {
-  it("shows the subagent's name and current tool once the stream reports one, no status badge", async () => {
-    http.route(CHILD_SESSION_PATH, { ...session({ id: "child-1" }), live_message_id: "c1" }, 200)
-    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
-    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "list_networks", args: {} }]]
-    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
-
-    await screen.findByText("Investigate solar capacity")
-    expect(await screen.findByText("list_networks")).toBeTruthy()
-    expect(screen.queryByText("Running")).toBeNull()
-    expect(screen.queryByText("Queued")).toBeNull()
-  })
-
-  it("opens the child session in the workspace layout store when clicked", async () => {
-    useTabStore.getState().setActiveProject("p1")
-    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
-    http.route(CHILD_MESSAGES_PATH, [])
-    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
-
-    const row = await screen.findByRole("button", { name: /Investigate solar capacity/ })
-    await userEvent.click(row)
-
-    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
-  })
-
-  it("shows a fired subagent monitor's settled status on the pending card", async () => {
-    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
-    http.route(CHILD_MESSAGES_PATH, [], 200)
-    setup({
-      sessions: [
-        session({
-          monitors: [subagentMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })],
-        }),
-      ],
-    })
-
-    expect(await screen.findByText("Done")).toBeInTheDocument()
-  })
-
-  it("adds a subagent clause to the summary, after runs and tasks", async () => {
-    http.route(CHILD_SESSION_PATH, session({ id: "child-1" }), 200)
-    http.route(CHILD_MESSAGES_PATH, [])
-    setup({
-      sessions: [session({ monitors: [runMonitor(), taskMonitor(), subagentMonitor()] })],
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-    })
-
-    expect(await screen.findByText("Waiting on 1 run and 1 task and 1 subagent")).toBeInTheDocument()
-  })
-
-  it(
-    "gives a subagent row its own child tool-effects ctx instead of reusing the parent's",
-    async () => {
-      // The parent session is bound to a report; the child's own tool calls
-      // must not invalidate that bound report - MonitorSubagentRow builds a
-      // fresh ctx naming the child session and carrying no bound report,
-      // matching what SubagentView hands the same hook for the full child
-      // transcript view.
-      http.route(CHILD_SESSION_PATH, { ...session({ id: "child-1" }), live_message_id: "c1" }, 200)
-      http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
-      ScriptedEventSource.script = [
-        ["tool-call", { id: "t1", name: "save_report", args: {} }],
-        ["tool-result", { id: "t1", name: "save_report", summary: "ok" }],
-      ]
-      const { client } = setup({
-        sessions: [session({ monitors: [subagentMonitor()], report_id: "parent-report" })],
-      })
-      const invalidateSpy = vi.spyOn(client, "invalidateQueries")
-
-      await screen.findByText("Investigate solar capacity")
-      await waitFor(() => expect(invalidateSpy).toHaveBeenCalled())
-
-      const invalidated = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
-      expect(invalidated).toContainEqual(keys.reportRoot())
-      expect(invalidated).not.toContainEqual(keys.report("parent-report"))
-    },
-  )
 })
 
 /**

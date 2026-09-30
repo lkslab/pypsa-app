@@ -252,6 +252,40 @@ def _wait_for_exit(
     return status
 
 
+_MIRROR_SUFFIX_RE = re.compile(r"^-[0-9a-f]{8}$")
+
+
+def test_mirror_is_the_workdir_basename_plus_a_digest(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    backend = make_backend()
+    prefix = f"{tmp_path / 'remote'}/study"
+
+    mirror = backend.mirror(str(tmp_path / "a" / "study"))
+
+    assert mirror.startswith(prefix)
+    assert _MIRROR_SUFFIX_RE.match(mirror.removeprefix(prefix))
+
+
+def test_same_named_workdirs_get_different_mirrors(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    backend = make_backend()
+
+    assert backend.mirror(str(tmp_path / "a" / "study")) != backend.mirror(
+        str(tmp_path / "b" / "study")
+    )
+
+
+def test_one_workdir_maps_to_one_mirror_across_calls_and_instances(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    first, second = make_backend(), make_backend()
+
+    assert first.mirror(str(workdir)) == first.mirror(str(workdir))
+    assert first.mirror(str(workdir)) == second.mirror(str(workdir))
+
+
 def test_create_pushes_the_snakefile_and_runs_pixi_in_the_mirror(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:

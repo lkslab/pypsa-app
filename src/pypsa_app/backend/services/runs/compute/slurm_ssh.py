@@ -2,7 +2,9 @@
 
 Every run's control files are staged locally in the hub workdir's own
 `.pypsa-app/runs/<job_id>/` (`hctl`), then the whole workdir is mirrored to
-`<remote_root>/<workdir basename>` on the cluster's login node (`mirror`) and
+`<remote_root>/<workdir basename>-<digest>` on the cluster's login node
+(`mirror`), the digest a hash of the hub path so same-named checkouts never
+collide, and
 `hctl` is pushed on top of it into the mirror's own control directory
 (`rctl`), all over one `SshSession`. The shared wrapper (`build_wrapper_script`,
 with a heartbeat) runs detached on the login node. `status`/`tail`/`cancel`
@@ -15,6 +17,7 @@ their dereferenced hub copies.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -161,7 +164,8 @@ class SlurmSshComputeBackend:
 
     def mirror(self, workdir: str) -> str:
         """The mirrored copy of `workdir` on the cluster's login node."""
-        return f"{self._spec.remote_root}/{PurePosixPath(workdir).name}"
+        digest = hashlib.sha256(workdir.encode()).hexdigest()[:8]
+        return f"{self._spec.remote_root}/{PurePosixPath(workdir).name}-{digest}"
 
     def _resource_args(self) -> list[str]:
         """`--default-resources slurm_partition=... slurm_account=...` for

@@ -211,7 +211,6 @@ _TURN_OPENER_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/services/agent/turn_open.py",
         "pypsa_app/backend/services/agent/resume.py",
-        "pypsa_app/backend/services/agent/subagents.py",
         # The browser's figure render-failure report lands as an event message
         # (no turn opened), so the next turn's history carries it.
         "pypsa_app/backend/services/agent/figures.py",
@@ -238,11 +237,11 @@ def _agent_message_constructor_calls(path: Path) -> set[str]:
 
 def test_agent_messages_are_created_only_by_turn_openers() -> None:
     """`AgentMessage(...)` is constructed only where a turn is opened, in
-    `turn_open.py` (the shared core, and a posted turn's own prompt row),
-    `resume.py` (a resume turn's event row) and `subagents.py` (a child
-    dispatch's event row). A new construction site anywhere else, or one that
-    regresses back to `session.py` now that `open_interactive_turn` moved out
-    of it, is caught here instead of drifting back silently.
+    `turn_open.py` (the shared core, and a posted turn's own prompt row)
+    and `resume.py` (a resume turn's event row). A new construction site
+    anywhere else, or one that regresses back to `session.py` now that
+    `open_interactive_turn` moved out of it, is caught here instead of
+    drifting back silently.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits

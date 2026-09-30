@@ -1,11 +1,7 @@
 ---
 name: helper
-description: "A subagent with a couple of grants."
+description: "A subagent with its own request limit."
 mode: subagent
-grants:
-  workdir-read:
-    prefixes: [scripts]
-  shell: {}
 request_limit: 10
 ---
 Helper subagent body.
