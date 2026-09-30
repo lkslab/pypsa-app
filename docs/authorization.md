@@ -181,7 +181,7 @@ caller is demoting or removing themselves as the sole remaining owner.
 
 ## Compute backend access
 
-`services/runs/dispatch.py::get_user_backends` is the single source of which
+`services/runs/access.py::get_user_backends` is the single source of which
 `ComputeBackendRow`s a user may run against, and both the listing route
 (`GET /api/v1/runs/backends`) and run creation (`POST /api/v1/runs/`, via
 `resolve_run_target`) call it rather than querying backends directly:
@@ -191,7 +191,9 @@ caller is demoting or removing themselves as the sole remaining owner.
 - A non-admin gets every active backend with an *empty* allowlist (open to
   everyone) plus every active backend whose allowlist names them; a backend with at
   least one allowlist row is restricted to those named users (plus admins).
-- Picking a `backend_id` the caller's `get_user_backends` list doesn't contain 403s
+- Picking a backend (a `backend_id` on the human route, a name on the assistant's
+  back channel, both through `select_backend`) the caller's `get_user_backends` list
+  doesn't contain 403s
   with `"You don't have access to the requested backend"`, whether that's because the
   backend is inactive, doesn't exist, or has a non-empty allowlist that excludes them.
 

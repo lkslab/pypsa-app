@@ -72,7 +72,7 @@ from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.runs_tools import runs_toolset
-from agent.schemas import ArmedMonitor, MonitorContext
+from agent.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
@@ -197,6 +197,20 @@ async def query_network(
     )
 
 
+def _backends_notice(backends: list[BackendInfo]) -> str:
+    """The user's backends as a list, the default one marked."""
+    default = next((b for b in backends if b.default), None)
+    fallback = (
+        TREE.render("backends-default", name=default.name)
+        if default is not None
+        else TREE.render("backends-no-default")
+    )
+    lines = "\n".join(
+        f"- {b.name} ({b.type}{', default' if b.default else ''})" for b in backends
+    )
+    return TREE.render("backends", fallback=fallback, list=lines)
+
+
 @agent.instructions
 def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Tell the model about the session's project working tree.
@@ -206,7 +220,9 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     clone. The code-execution workflow lines (dispatch, promote,
     attach_figure, the figure guide) only apply when the turn also carries
     an exec config. The study agent's own body (`agents/study.md`) carries
-    the .pypsa-app/ artifact-tools clause instead.
+    the .pypsa-app/ artifact-tools clause instead. The backends list shows
+    only when there is a choice, exec on or off, since `run_config` needs
+    no exec.
     """
     deps = ctx.deps
     if deps.project is None:
@@ -221,6 +237,8 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     project_context = TREE.render("project", root=str(root), checkout=checkout)
     empty_clause = TREE.render("empty-directory")
     text = f"{project_context} {empty_clause}"
+    if len(deps.backends) > 1:
+        text = f"{text}\n\n{_backends_notice(deps.backends)}"
     if deps.exec_config is None:
         return f"{text}\n\n{TREE.render('exec-disabled')}"
     return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('figure-guide')}"
@@ -426,14 +444,18 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 
 @core_toolset.tool(prepare=_project_present)
-async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, Any]:
+async def run_config(
+    ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
+) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen workflow config through the app.
 
-    Pick configfile from list_workflow_configs. Returns a run reference
-    immediately while the run executes in the background — never poll it;
-    the session resumes on its own once the run settles.
+    Pick configfile from list_workflow_configs. backend is a name from the
+    backends listed in the context. Left out, the run uses the default.
+    Returns a run reference immediately while the run executes in the
+    background — never poll it; the session resumes on its own once the run
+    settles.
     """
-    return await run_config_impl(ctx.deps, configfile)
+    return await run_config_impl(ctx.deps, configfile, backend)
 
 
 @core_toolset.tool(prepare=_project_present)
@@ -485,15 +507,18 @@ async def snakemake(
     configfile: str | None = None,
     extra_args: list[str] | None = None,
     execute: bool = False,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
+    backend: str | None = None,
 ) -> dict[str, Any]:
     """Dry-run or dispatch a snakemake workflow in the session's project.
 
     With execute False it runs a local dry-run and returns stdout, stderr and
     exit code. With execute True it dispatches the run through the app and
     returns a run reference immediately while the run continues in the background.
+    backend is a name from the backends listed in the context, used only with
+    execute True. Left out, the run uses the default.
     """
     return await snakemake_impl(
-        ctx.deps, targets, configfile, extra_args, execute=execute
+        ctx.deps, targets, configfile, extra_args, execute=execute, backend=backend
     )
 
 

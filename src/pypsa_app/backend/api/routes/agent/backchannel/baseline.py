@@ -26,7 +26,7 @@ from pypsa_app.backend.services.agent.baseline import (
     list_variants,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.runs.dispatch import get_user_backends
+from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 
@@ -83,27 +83,14 @@ async def create_agent_baseline(
 ) -> AgentBaselineResponse:
     """Find or dispatch the session project's baseline run.
 
-    Backend selection mirrors `create_agent_run`: the caller picks one only
-    when more than one is available, `ensure_baseline` then refuses anything
-    but the local backend.
+    Backend selection is `create_agent_run`'s, by name or the default,
+    `ensure_baseline` then refuses anything but the local backend.
     """
     user = context.user
     session = context.turn.session
     project = context.project
 
-    available = get_user_backends(user, db)
-    if not available:
-        raise HTTPException(503, "No execution backends available")
-    if body.backend_id is not None:
-        backend = next((b for b in available if b.id == body.backend_id), None)
-        if backend is None:
-            raise HTTPException(403, "You don't have access to the requested backend")
-    elif len(available) == 1:
-        backend = available[0]
-    else:
-        raise HTTPException(
-            400, "backend_id is required when multiple backends are available"
-        )
+    backend = select_backend(get_user_backends(user, db), name=body.backend)
 
     run, created = await ensure_baseline(
         db,

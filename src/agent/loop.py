@@ -117,6 +117,7 @@ def _turn_deps(
         active_agent=_resolve_active_agent(request),
         knowledge=request.knowledge,
         monitors=request.monitors,
+        backends=request.backends,
         executor=executor or LocalExecutor(),
     )
 

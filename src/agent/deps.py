@@ -15,7 +15,13 @@ from agent.events import (
     TurnEvent,
 )
 from agent.executor import Executor, LocalExecutor
-from agent.schemas import ExecConfig, KnowledgeConfig, MonitorContext, ProjectDirInfo
+from agent.schemas import (
+    BackendInfo,
+    ExecConfig,
+    KnowledgeConfig,
+    MonitorContext,
+    ProjectDirInfo,
+)
 
 
 @dataclass
@@ -31,6 +37,7 @@ class TurnDeps:
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
     monitors: MonitorContext | None = None
+    backends: list[BackendInfo] = field(default_factory=list)
     halt: str | None = None
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))

@@ -79,7 +79,7 @@ class ComputeBackendRow(Base):
 
     A backend with no ``allowlist_users`` rows is open to every active
     member; one or more rows restrict it to admins plus the listed users
-    (see ``services/runs/dispatch.get_user_backends``).
+    (see ``services/runs/access.get_user_backends``).
     """
 
     __tablename__ = "compute_backends"

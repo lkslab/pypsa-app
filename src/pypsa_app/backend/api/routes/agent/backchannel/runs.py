@@ -57,8 +57,8 @@ async def create_agent_run(
         db,
         user=user,
         project=project,
-        backend_id=body.backend_id,
         registry=registry,
+        backend_name=body.backend,
     )
 
     params = RunCreateParams(

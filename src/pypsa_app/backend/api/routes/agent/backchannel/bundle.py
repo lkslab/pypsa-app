@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db
@@ -12,7 +12,10 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     require_editor,
 )
 from pypsa_app.backend.models import MonitorKind
-from pypsa_app.backend.schemas.agent import AgentBundleSubmitResponse
+from pypsa_app.backend.schemas.agent import (
+    AgentBundleSubmitRequest,
+    AgentBundleSubmitResponse,
+)
 from pypsa_app.backend.services.agent.bundle import (
     MANIFEST_NAME,
     read_manifest,
@@ -20,7 +23,7 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.projects.workdir import SESSION_RUNS_DIR
-from pypsa_app.backend.services.runs.dispatch import get_user_backends
+from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
 
 logger = logging.getLogger(__name__)
 
@@ -29,26 +32,22 @@ router = APIRouter()
 
 @router.post("/bundle/submit", status_code=201)
 async def create_agent_bundle_submit(
+    body: AgentBundleSubmitRequest,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch it as a bundle run.
 
-    No request body. The model, variant, and every input are read off the
-    session's own artifacts, never handed in by the caller.
+    The body only names a backend. The model, variant, and every input are
+    read off the session's own artifacts, never handed in by the caller.
+    Backend selection is `create_agent_run`'s, `submit_bundle` then refuses
+    anything but the local backend.
     """
     user = context.user
     session = context.turn.session
     project = context.project
 
-    available = get_user_backends(user, db)
-    if not available:
-        raise HTTPException(503, "No execution backends available")
-    if len(available) > 1:
-        raise HTTPException(
-            400, "backend_id is required when multiple backends are available"
-        )
-    backend = available[0]
+    backend = select_backend(get_user_backends(user, db), name=body.backend)
 
     run, index = await submit_bundle(
         db, user=user, session=session, project=project, backend=backend
