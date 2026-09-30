@@ -4,7 +4,7 @@ Which clusters a deployment can run workflows on, and how. `BACKENDS_FILE` names
 file with a top-level `backends` list; each entry declares one compute backend by `type`.
 This page covers the file format, what boot does with it, and the `slurm-ssh` backend in
 full. See [docs/authorization.md](authorization.md) for who may pick a given backend once
-it exists (`services/runs/dispatch.py::get_user_backends`, the allowlist).
+it exists (`services/runs/access.py::get_user_backends`, the allowlist).
 
 ## File location and boot sync
 

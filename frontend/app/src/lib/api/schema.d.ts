@@ -566,9 +566,8 @@ export interface paths {
          * Create Agent Baseline
          * @description Find or dispatch the session project's baseline run.
          *
-         *     Backend selection mirrors `create_agent_run`: the caller picks one only
-         *     when more than one is available, `ensure_baseline` then refuses anything
-         *     but the local backend.
+         *     Backend selection is `create_agent_run`'s, by name or the default,
+         *     `ensure_baseline` then refuses anything but the local backend.
          */
         post: operations["create_agent_baseline_api_v1_agent_baseline_post"];
         delete?: never;
@@ -613,8 +612,10 @@ export interface paths {
          * Create Agent Bundle Submit
          * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
          *
-         *     No request body. The model, variant, and every input are read off the
-         *     session's own artifacts, never handed in by the caller.
+         *     The body only names a backend. The model, variant, and every input are
+         *     read off the session's own artifacts, never handed in by the caller.
+         *     Backend selection is `create_agent_run`'s, `submit_bundle` then refuses
+         *     anything but the local backend.
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
         delete?: never;
@@ -2646,8 +2647,8 @@ export interface components {
          * @description Ensure the session project's baseline run for a model and variant.
          */
         AgentBaselineRequest: {
-            /** Backend Id */
-            backend_id?: string | null;
+            /** Backend */
+            backend?: string | null;
             /**
              * Model
              * @default pypsa-eur
@@ -2692,6 +2693,14 @@ export interface components {
             model: "pypsa-eur" | "pypsa-earth";
             /** Variants */
             variants: string[];
+        };
+        /**
+         * AgentBundleSubmitRequest
+         * @description Submit the session's bundle, optionally naming the backend.
+         */
+        AgentBundleSubmitRequest: {
+            /** Backend */
+            backend?: string | null;
         };
         /**
          * AgentBundleSubmitResponse
@@ -3020,8 +3029,8 @@ export interface components {
         };
         /** AgentRunCreate */
         AgentRunCreate: {
-            /** Backend Id */
-            backend_id?: string | null;
+            /** Backend */
+            backend?: string | null;
             /** Configfile */
             configfile: string;
             /** Pull */
@@ -6659,7 +6668,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentBundleSubmitRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

@@ -21,47 +21,33 @@ from typing import TYPE_CHECKING
 import httpx
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
-from sqlalchemy import exists, or_, select
 from starlette.concurrency import run_in_threadpool
 
-from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
-from pypsa_app.backend.models import (
-    ComputeBackendRow,
-    Run,
-    RunStatus,
-    User,
-    backend_allowlist,
-)
-from pypsa_app.backend.permissions import is_admin
+from pypsa_app.backend.errors import TaskBackendUnavailableError
+from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.projects.workdir import (
     WorkflowNotReadyError,
     has_workflow,
 )
-from pypsa_app.backend.services.runs.backend_registry import (
-    BackendRegistry,
-    is_local_backend,
+from pypsa_app.backend.services.runs.access import (
+    RunRequestError,
+    get_user_backends,
+    select_backend,
 )
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
+    from pypsa_app.backend.models import Project, User
     from pypsa_app.backend.schemas.run import RunKind
+    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
-
-
-class RunRequestError(DomainError):
-    """A run request was refused before dispatch. Status is per refusal."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 @dataclass(frozen=True)
@@ -77,49 +63,14 @@ class RunCreateParams:
     kind: RunKind = "study"
 
 
-def get_user_backends(user: User, db: Session) -> Sequence[ComputeBackendRow]:
-    """Return active backends available to the user.
-
-    An admin gets every active backend. A member gets every active backend
-    with no allowlist rows at all (open to everyone) plus every active
-    backend with a row naming them: a backend is restricted exactly when it
-    has at least one allowlist row.
-    """
-    if is_admin(user):
-        return db.scalars(
-            select(ComputeBackendRow)
-            .where(ComputeBackendRow.is_active.is_(True))
-            .order_by(ComputeBackendRow.name)
-        ).all()
-
-    is_restricted = exists(
-        select(backend_allowlist.c.backend_id).where(
-            backend_allowlist.c.backend_id == ComputeBackendRow.id
-        )
-    )
-    is_allowlisted_for_user = exists(
-        select(backend_allowlist.c.backend_id).where(
-            backend_allowlist.c.backend_id == ComputeBackendRow.id,
-            backend_allowlist.c.user_id == user.id,
-        )
-    )
-    return db.scalars(
-        select(ComputeBackendRow)
-        .where(
-            ComputeBackendRow.is_active.is_(True),
-            or_(~is_restricted, is_allowlisted_for_user),
-        )
-        .order_by(ComputeBackendRow.name)
-    ).all()
-
-
 def resolve_run_target(
     db: Session,
     *,
     user: User,
     project: Project,
-    backend_id: uuid.UUID | None,
     registry: BackendRegistry,
+    backend_id: uuid.UUID | None = None,
+    backend_name: str | None = None,
 ) -> tuple[ComputeBackendRow, str]:
     """Resolve the backend and workflow string a run executes with.
 
@@ -128,28 +79,11 @@ def resolve_run_target(
     down to the error details. Returns the workflow as ``project.path`` for a
     registered project (its own checkout, run in place) or
     ``project.workflow_url`` for a provisioned one (its cloned workflow).
+    The human route picks a backend by id, the assistant by name.
     """
-    available = get_user_backends(user, db)
-    if not available:
-        raise RunRequestError(503, "No execution backends available")
-
-    if backend_id is not None:
-        backend = next((b for b in available if b.id == backend_id), None)
-        if backend is None:
-            raise RunRequestError(403, "You don't have access to the requested backend")
-    elif len(available) == 1:
-        backend = available[0]
-    else:
-        # The assistant's run tool never sends a backend_id, so more than one
-        # available backend must not always 400. When the local sentinel is
-        # among them it is the unambiguous default, and only a choice among
-        # multiple non-local backends is genuinely ambiguous.
-        local = next((b for b in available if is_local_backend(b)), None)
-        if local is None:
-            raise RunRequestError(
-                400, "backend_id is required when multiple backends are available"
-            )
-        backend = local
+    backend = select_backend(
+        get_user_backends(user, db), backend_id=backend_id, name=backend_name
+    )
 
     # An active row with no registered adapter (e.g. slurm-ssh, #120) still
     # lists and selects, so this must refuse it before any project check or
@@ -272,9 +206,7 @@ async def dispatch_adoption(run_id: uuid.UUID) -> None:
 
 __all__ = [
     "RunCreateParams",
-    "RunRequestError",
     "dispatch_adoption",
     "dispatch_run",
-    "get_user_backends",
     "resolve_run_target",
 ]

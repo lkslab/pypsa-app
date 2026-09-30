@@ -44,12 +44,12 @@ from pypsa_app.backend.services.projects.workdir import (
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.runs.access import get_user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
-    get_user_backends,
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.logs import console_sse, console_text

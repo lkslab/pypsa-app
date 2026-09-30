@@ -167,17 +167,16 @@
    "AgentBaselineRequest": {
     "description": "Ensure the session project's baseline run for a model and variant.",
     "properties": {
-     "backend_id": {
+     "backend": {
       "anyOf": [
        {
-        "format": "uuid",
         "type": "string"
        },
        {
         "type": "null"
        }
       ],
-      "title": "Backend Id"
+      "title": "Backend"
      },
      "model": {
       "default": "pypsa-eur",
@@ -282,6 +281,24 @@
      "variants"
     ],
     "title": "AgentBaselineVariants",
+    "type": "object"
+   },
+   "AgentBundleSubmitRequest": {
+    "description": "Submit the session's bundle, optionally naming the backend.",
+    "properties": {
+     "backend": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend"
+     }
+    },
+    "title": "AgentBundleSubmitRequest",
     "type": "object"
    },
    "AgentBundleSubmitResponse": {
@@ -1103,17 +1120,16 @@
    },
    "AgentRunCreate": {
     "properties": {
-     "backend_id": {
+     "backend": {
       "anyOf": [
        {
-        "format": "uuid",
         "type": "string"
        },
        {
         "type": "null"
        }
       ],
-      "title": "Backend Id"
+      "title": "Backend"
      },
      "configfile": {
       "maxLength": 512,
@@ -9671,7 +9687,7 @@
     ]
    },
    "post": {
-    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection mirrors `create_agent_run`: the caller picks one only\nwhen more than one is available, `ensure_baseline` then refuses anything\nbut the local backend.",
+    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection is `create_agent_run`'s, by name or the default,\n`ensure_baseline` then refuses anything but the local backend.",
     "operationId": "create_agent_baseline_api_v1_agent_baseline_post",
     "parameters": [
      {
@@ -9781,7 +9797,7 @@
   },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nNo request body. The model, variant, and every input are read off the\nsession's own artifacts, never handed in by the caller.",
+    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nThe body only names a backend. The model, variant, and every input are\nread off the session's own artifacts, never handed in by the caller.\nBackend selection is `create_agent_run`'s, `submit_bundle` then refuses\nanything but the local backend.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {
@@ -9794,6 +9810,16 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentBundleSubmitRequest"
+       }
+      }
+     },
+     "required": true
+    },
     "responses": {
      "201": {
       "content": {

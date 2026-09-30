@@ -327,7 +327,8 @@ class AgentRunCreate(BaseModel):
     configfile: str = Field(min_length=1, max_length=512)
     targets: list[str] | None = None
     snakemake_args: list[str] | None = None
-    backend_id: UUID | None = None
+    # A backend name from the caller's own list; omitted picks the default.
+    backend: str | None = None
     pull: list[str] | None = None
 
 
@@ -439,7 +440,7 @@ class AgentBaselineRequest(BaseModel):
 
     model: ModelName = "pypsa-eur"
     variant: str = "config.yaml"
-    backend_id: UUID | None = None
+    backend: str | None = None
 
 
 class AgentBaselineResponse(BaseModel):
@@ -478,6 +479,12 @@ class AgentArtifactCheckResponse(BaseModel):
     report: Verdict
     tracker: Verdict
     passed: bool
+
+
+class AgentBundleSubmitRequest(BaseModel):
+    """Submit the session's bundle, optionally naming the backend."""
+
+    backend: str | None = None
 
 
 class AgentBundleSubmitResponse(BaseModel):

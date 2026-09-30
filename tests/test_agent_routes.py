@@ -2171,9 +2171,7 @@ def test_agent_run_unknown_backend_is_403(
     token, _, _ = _mint_turn_with_project(db, user)
     _add_backend(agent_client.app, db)
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(uuid.uuid4())
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="no-such")
 
     assert r.status_code == 403
     assert r.json()["detail"] == "You don't have access to the requested backend"
@@ -2196,9 +2194,7 @@ def test_agent_run_with_a_restricted_backend_is_403_for_a_non_allowlisted_member
     backend.allowlist_users.append(other)
     db.commit()
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend=backend.name)
 
     assert r.status_code == 403
     assert r.json()["detail"] == "You don't have access to the requested backend"
@@ -2213,9 +2209,7 @@ def test_agent_run_with_an_unrestricted_backend_succeeds_for_a_member(
     backend = _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend=backend.name)
 
     assert r.status_code == 201, r.text
 
@@ -2233,17 +2227,15 @@ def test_agent_run_ambiguous_backend_is_400(
     assert r.status_code == 400
     assert (
         r.json()["detail"]
-        == "backend_id is required when multiple backends are available"
+        == "A backend is required when multiple backends are available"
     )
 
 
 def test_agent_run_picks_the_local_backend_when_ambiguous(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The assistant's run tool never sends backend_id, so an ambiguous
-    choice would 400 every local-mode run stuck behind a configured file
-    backend. When the local sentinel is among the available backends it
-    is picked automatically instead of demanding a backend_id."""
+    """A run naming no backend lands on the local sentinel when it sits
+    beside a configured cluster, instead of demanding a pick."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
     token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
@@ -2259,6 +2251,26 @@ def test_agent_run_picks_the_local_backend_when_ambiguous(
     assert r.status_code == 201, r.text
     run = db.get(Run, uuid.UUID(r.json()["run_id"]))
     assert run.backend.type == BackendType.LOCAL
+
+
+def test_agent_run_naming_a_backend_dispatches_onto_it(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    local_backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
+    db.add(local_backend)
+    db.commit()
+    agent_client.app.state.backend_registry.register(local_backend)
+    cluster = _add_backend(agent_client.app, db, "zecm")
+    _mock_client(monkeypatch)
+
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="zecm")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.backend_id == cluster.id
 
 
 def test_agent_run_without_backends_is_503(
@@ -2290,9 +2302,7 @@ def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
     db.add(backend)
     db.commit()
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="cluster")
 
     assert r.status_code == 503
     assert r.json()["detail"] == "Run backend is not available"

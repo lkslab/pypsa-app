@@ -244,6 +244,7 @@ Project lifecycle: creation, membership, registry, workdir and workflow.
 
 Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
+- `access.py`: Which compute backends a user may run on, and which one a run request picks.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
