@@ -94,7 +94,8 @@ uv run pypsa-app --no-browser --port 8080
 uv run pypsa-app --info          # version, interpreter, and the data/database env vars
 ```
 
-A registered directory is used in place, never copied; a registered network file is read where
+A registered directory is used in place, never copied (a run on a remote backend writes its
+results back into it, never overwriting a newer local file); a registered network file is read where
 it lies and converted into the app's own record, leaving the original untouched. The only
 settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
 server-mode only.

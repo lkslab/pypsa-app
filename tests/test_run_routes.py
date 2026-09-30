@@ -1424,24 +1424,56 @@ def test_registered_project_ignores_a_workflow_and_git_ref_in_the_body(
     assert project.workflow_url is None
 
 
-def test_registered_project_rejects_a_non_local_backend(
+def test_registered_project_runs_on_a_remote_backend(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A path on this machine means nothing to a remote executor."""
+    """The checkout is pushed to the cluster and results pulled back into it."""
     monkeypatch.setattr(
         backend_registry_module,
         "compute_backend_for",
         lambda _row: FakeComputeBackend(),
     )
-    remote_backend(app, db)
-    project = registered_project(db, admin_user(db), tmp_path / "study")
+    backend = remote_backend(app, db)
+    repo = tmp_path / "study"
+    project = registered_project(db, admin_user(db), repo)
 
     res = TestClient(app).post(
-        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
     )
 
-    assert res.status_code == 422
-    assert "local backend" in res.json()["detail"]
+    assert res.status_code == 201, res.text
+    assert res.json()["workflow"] == str(repo)
+    row = db.get(Run, uuid.UUID(res.json()["id"]))
+    assert row is not None
+    assert row.backend_id == backend.id
+
+
+def test_registered_project_still_honours_the_backend_allowlist(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        backend_registry_module,
+        "compute_backend_for",
+        lambda _row: FakeComputeBackend(),
+    )
+    add_local_backend(app, db)
+    backend = remote_backend(app, db)
+    project = registered_project(db, admin_user(db), tmp_path / "study")
+    member = add_user(db)
+    add_member(db, project, member, ProjectRole.EDITOR)
+    add_allowlist_row(db, backend, add_user(db))
+    authenticate_as(app, member)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
+    )
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "You don't have access to the requested backend"
 
 
 def test_registered_project_with_a_vanished_directory_is_409(

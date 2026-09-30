@@ -6,7 +6,7 @@ loads its row itself (see ``tasks/run_flow.py``), so the API never races the
 flow for who creates the row first.
 
 Every backend goes through the same deployment: the flow resolves its own
-``ComputeBackend`` from the row (in-process for local, over HTTP otherwise)
+``ComputeBackend`` from the row (in-process for local, over ssh for ``slurm-ssh``)
 and does the create/monitor/finalize itself, instead of the route talking to
 a compute backend directly. That is why a submission failure is never raised
 here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
@@ -157,10 +157,6 @@ def resolve_run_target(
     registry.require_backend(backend.id)
 
     if project.path is not None:
-        if not is_local_backend(backend):
-            raise RunRequestError(
-                422, "registered projects can only run on the local backend"
-            )
         if not has_workflow(project):
             raise RunRequestError(409, f"project directory unavailable: {project.path}")
         return backend, project.path
