@@ -1,9 +1,4 @@
-"""The `load_skill` tool and the toolset gate a loaded skill widens.
-
-A skill's `allowed-tools` name toolsets that stay hidden until the skill is in
-`TurnDeps.skills`. Every gate in `tools.py` reads `toolsets_in_effect` on each
-model request, so a load widens the very next request.
-"""
+"""The `load_skill` tool and the toolsets in effect for a turn's loaded skills."""
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset

@@ -389,8 +389,7 @@ class AgentSession(Base):
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
-    # Names of the skills loaded in this session. Always reassigned as a new
-    # sorted list, never mutated in place (a plain JSON column does not track that).
+    # Reassign, never mutate in place: a plain JSON column does not track mutation.
     skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # The session's own report, created lazily on first write. Deleting the
     # session leaves the report behind (a report is a project deliverable,

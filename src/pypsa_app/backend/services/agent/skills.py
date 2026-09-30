@@ -31,10 +31,7 @@ def record_loads(session: AgentSession, parts: list[dict[str, Any]]) -> None:
 
 
 def close_study(db: Session, run: Run) -> None:
-    """Drop the study skill from the session that started a bundle run.
-
-    Plain and baseline runs never close a study. Caller commits.
-    """
+    """Drop the study skill from a bundle run's session. Caller commits."""
     if run.kind != "bundle" or run.agent_session_id is None:
         return
     session = db.get(AgentSession, run.agent_session_id)
