@@ -157,6 +157,15 @@ describe("ChatPane", () => {
     setup()
     expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
   })
+
+  it("shows no slash menu when the composer starts with a slash", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/")
+    expect((box as HTMLTextAreaElement).value).toBe("/")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(screen.queryByText(/study/i)).toBeNull()
+  })
 })
 
 const assistantMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({

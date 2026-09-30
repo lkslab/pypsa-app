@@ -455,31 +455,6 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/agent/activate-agent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Agent
-         * @description Switch the session's primary agent, in either direction, and it stays
-         *     active until switched again.
-         *
-         *     The model calls this only after the user has confirmed the switch, so a
-         *     VIEWER's turn token is enough here, same as every other read the
-         *     assistant does on the caller's behalf.
-         */
-        post: operations["activate_agent_api_v1_agent_activate_agent_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -960,29 +935,6 @@ export interface paths {
         head?: never;
         /** Update Session */
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/agent/sessions/{session_id}/activate-agent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Agent
-         * @description Deterministic, app-called activation (e.g. the composer's `/study`
-         *     control), never routed through the model. Switches to any known primary
-         *     agent and stays active until switched again, so re-activating the same
-         *     agent is an idempotent no-op.
-         */
-        post: operations["activate_agent_api_v1_agent_sessions__session_id__activate_agent_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
@@ -2610,21 +2562,6 @@ export interface components {
             updated_at: string;
         };
         /**
-         * AgentActivate
-         * @description Activate a primary agent, validated against the registry
-         *     (`is_known_agent`), never a hardcoded set, so a future agent slots in
-         *     without a schema change.
-         */
-        AgentActivate: {
-            /** Agent */
-            agent: string;
-        };
-        /** AgentActivatedResponse */
-        AgentActivatedResponse: {
-            /** Active Agent */
-            active_agent: string;
-        };
-        /**
          * AgentArtifactCheckResponse
          * @description The report and tracker checks' verdicts at one stage of the harness.
          */
@@ -2924,19 +2861,6 @@ export interface components {
             views: string[];
         };
         /**
-         * AgentOptionResponse
-         * @description One primary agent the user can switch a session to, from
-         *     ``agent.contract.AgentOption``.
-         */
-        AgentOptionResponse: {
-            /** Default */
-            default: boolean;
-            /** Description */
-            description: string;
-            /** Name */
-            name: string;
-        };
-        /**
          * AgentPlotRenderResponse
          * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
          *     can quote back into a chat message or a report.
@@ -3145,10 +3069,6 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
-            /** Active Agent */
-            active_agent?: string | null;
-            /** Agent Options */
-            agent_options?: components["schemas"]["AgentOptionResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -6373,41 +6293,6 @@ export interface operations {
             };
         };
     };
-    activate_agent_api_v1_agent_activate_agent_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentActivate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentActivatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -7285,41 +7170,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AgentSessionUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    activate_agent_api_v1_agent_sessions__session_id__activate_agent_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentActivate"];
             };
         };
         responses: {

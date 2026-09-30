@@ -164,29 +164,6 @@ export function useUpdateAgentSession(sessionId: string) {
   })
 }
 
-/**
- * Deterministic activation of a primary agent on a session, the composer's
- * `/study` control, never routed through the model. Switches to any known
- * primary agent in either direction (e.g. back to the default) and never
- * clears the field, so re-activating the same agent is a no-op.
- */
-export function useActivateAgent(sessionId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (agent: string) =>
-      unwrap(
-        await api.POST("/api/v1/agent/sessions/{session_id}/activate-agent", {
-          params: { path: { session_id: sessionId } },
-          body: { agent },
-        }),
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    },
-    onError: showApiError,
-  })
-}
-
 export function useDeleteAgentSession() {
   const qc = useQueryClient()
   return useMutation({
