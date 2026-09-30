@@ -352,7 +352,11 @@ rows (`services/runs/record.py`); `finalize` is the catch-all for every non-moni
 ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
 (`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
 and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
-(consecutive-failure escalation) lives on `app.state.tick_health`.
+(consecutive-failure escalation) lives on `app.state.tick_health`. Every status change of an
+existing run row goes through `transition()` in `services/runs/status.py`, a guarded conditional
+UPDATE, so exactly one writer wins and fires the completion callback; a row settled by anyone else
+is a command the flow obeys by stopping its job. Only the QUEUED insert in `dispatch.py` writes a
+status elsewhere.
 
 ## Config
 
