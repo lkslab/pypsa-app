@@ -28,9 +28,9 @@ pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
-def app(app_factory):
-    """A migrated database; no HTTP router needed."""
-    return app_factory()
+def db(engine_db: Session) -> Session:
+    """The migrated session, parametrised over sqlite and postgres."""
+    return engine_db
 
 
 # --- Prefect StateType -> coarse RunStatus ----------------------------------
