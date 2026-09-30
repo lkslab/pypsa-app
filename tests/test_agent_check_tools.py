@@ -74,7 +74,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            active_agent="study",
+            skills={"study"},
         )
 
 
@@ -91,8 +91,8 @@ async def test_check_artifacts_exposed_when_study_active(deps: TurnDeps) -> None
     assert "check_artifacts" in await _tool_names(deps)
 
 
-async def test_check_artifacts_hidden_without_active_agent(deps: TurnDeps) -> None:
-    deps.active_agent = None
+async def test_check_artifacts_hidden_without_study_skill(deps: TurnDeps) -> None:
+    deps.skills = set()
 
     names = await _tool_names(deps)
 

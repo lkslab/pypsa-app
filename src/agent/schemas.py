@@ -108,7 +108,7 @@ class TurnRequest(BaseModel):
     prompt: str
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
-    active_agent: str | None = None
+    skills: list[str] = Field(default_factory=list)
     monitors: MonitorContext | None = None
     model: ModelConfig
     app: AppConfig

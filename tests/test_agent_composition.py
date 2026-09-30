@@ -3,8 +3,7 @@
 Moved and adapted from the retired `test_agent_interview.py` (the line
 budget and tool-mention lint, now measured against the tree instead of the
 CONSULTANT/STUDY string constants) and `test_agent_skill_gating.py` (the
-study-toolset visibility matrix, now keyed on `active_agent` instead of a
-skill flag).
+study-toolset visibility matrix, now keyed on the loaded skills).
 """
 
 import re
@@ -26,7 +25,12 @@ from agent.schemas import (
     TurnRequest,
 )
 from agent.subagents import REGISTRY, toolset_tool_names
-from agent.tools import agent, agent_instructions, project_instructions
+from agent.tools import (
+    agent,
+    agent_instructions,
+    project_instructions,
+    skill_instructions,
+)
 from tests.helpers.agent import run_context, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -92,14 +96,14 @@ async def http():
         yield client
 
 
-def _full_request(active_agent: str | None = "study") -> TurnRequest:
+def _full_request(skills: list[str] | None = None) -> TurnRequest:
     """A turn with a project, exec and knowledge all active, widest toolset."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="hello",
-        active_agent=active_agent,
+        skills=skills or [],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -123,7 +127,7 @@ def _full_request(active_agent: str | None = "study") -> TurnRequest:
     )
 
 
-async def _registered_tool_names(active_agent: str | None = "study") -> set[str]:
+async def _registered_tool_names(skills: list[str] | None = None) -> set[str]:
     captured: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -131,7 +135,7 @@ async def _registered_tool_names(active_agent: str | None = "study") -> set[str]
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_full_request(active_agent))]
+        [e async for e in turn_events(_full_request(skills))]
 
     assert captured, "the model was never called"
     return {tool.name for tool in captured[0].function_tools}
@@ -140,7 +144,7 @@ async def _registered_tool_names(active_agent: str | None = "study") -> set[str]
 # --- instructions composition ------------------------------------------------
 
 
-def test_default_agent_instructions_start_with_system_and_list_switch_options(
+def test_default_agent_instructions_start_with_system_and_list_skills(
     http: httpx.AsyncClient,
 ) -> None:
     deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
@@ -148,28 +152,21 @@ def test_default_agent_instructions_start_with_system_and_list_switch_options(
     text = agent_instructions(run_context(deps))
 
     assert text.startswith(TREE.system)
-    assert "Agents the user can switch to:" in text
-    assert "- consultant:" in text
-    assert "- study:" in text
+    assert TREE.render("skill-catalog") in text
+    assert f"- study: {TREE.skill('study').description}" in text
+    assert "Agents the user can switch to" not in text
 
 
-def test_study_agent_instructions_carry_the_study_body_after_the_root(
+def test_skill_instructions_carry_only_loaded_bodies(
     http: httpx.AsyncClient,
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
-        active_agent="study",
-    )
-    study = TREE.agents["study"]
-
-    text = agent_instructions(run_context(deps))
-
-    assert text.startswith(f"{TREE.system}\n{study.body}")
+    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+    assert skill_instructions(run_context(deps)) == ""
+    deps.skills.add("study")
+    assert skill_instructions(run_context(deps)) == TREE.skill("study").body
 
 
-async def test_study_body_precedes_the_project_block_in_a_real_turn(
+async def test_study_body_follows_the_project_block_in_a_real_turn(
     project: ProjectDirInfo,
 ) -> None:
     received: list[list] = []
@@ -183,7 +180,7 @@ async def test_study_body_precedes_the_project_block_in_a_real_turn(
         message_id="m1",
         user_id="u1",
         prompt="hi",
-        active_agent="study",
+        skills=["study"],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -198,16 +195,16 @@ async def test_study_body_precedes_the_project_block_in_a_real_turn(
     instructions = received[0][-1].instructions
     assert instructions is not None
     root_idx = instructions.index(TREE.system)
-    study_idx = instructions.index(TREE.agents["study"].body)
+    study_idx = instructions.index(TREE.skill("study").body.strip())
     project_idx = instructions.index("This session works in")
-    assert root_idx < study_idx < project_idx
+    assert root_idx < project_idx < study_idx
 
 
-async def test_consultant_golden_switch_list_has_one_blank_line() -> None:
-    """Golden text over a real turn. The default consultant carries an empty
+async def test_golden_skill_catalog_has_one_blank_line() -> None:
+    """Golden text over a real turn. The default primary carries an empty
     body (its whole prose lives in SYSTEM.md), so `ContextTree.prompt` must
     collapse to the system prose alone rather than leave a stray blank line
-    before the switch list.
+    before the skill catalog.
     """
     received: list[list] = []
 
@@ -233,7 +230,8 @@ async def test_consultant_golden_switch_list_has_one_blank_line() -> None:
     instructions = received[0][-1].instructions
     assert instructions is not None
     last_sentence = TREE.system.rstrip("\n").splitlines()[-1]
-    assert f"{last_sentence}\n\nAgents the user can switch to:" in instructions
+    catalog_head = TREE.render("skill-catalog")
+    assert f"{last_sentence}\n\n{catalog_head}" in instructions
     assert f"{last_sentence}\n\n\n" not in instructions
 
 
@@ -255,7 +253,7 @@ async def test_study_golden_exec_figure_join_has_one_blank_line(
         message_id="m1",
         user_id="u1",
         prompt="hi",
-        active_agent="study",
+        skills=["study"],
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -280,10 +278,10 @@ async def test_study_golden_exec_figure_join_has_one_blank_line(
 # --- tool visibility ----------------------------------------------------------
 
 
-async def test_study_tools_hidden_for_consultant_and_visible_for_study(
+async def test_study_tools_hidden_until_the_study_skill_is_loaded(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    consultant_deps = TurnDeps(
+    bare_deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
     study_deps = TurnDeps(
@@ -291,21 +289,21 @@ async def test_study_tools_hidden_for_consultant_and_visible_for_study(
         turn_token="tok",
         http=http,
         project=project,
-        active_agent="study",
+        skills={"study"},
     )
 
-    consultant_names = await tool_names(consultant_deps)
+    bare_names = await tool_names(bare_deps)
     study_names = await tool_names(study_deps)
 
-    assert consultant_names & STUDY_TOOLS == set()
+    assert bare_names & STUDY_TOOLS == set()
     assert STUDY_TOOLS <= study_names
 
 
-async def test_always_on_toolsets_visible_for_both_consultant_and_study() -> None:
-    consultant_names = await _registered_tool_names(active_agent=None)
-    study_names = await _registered_tool_names(active_agent="study")
+async def test_always_on_toolsets_visible_with_and_without_the_study_skill() -> None:
+    bare_names = await _registered_tool_names()
+    study_names = await _registered_tool_names(["study"])
 
-    assert ALWAYS_ON_TOOLS <= consultant_names
+    assert ALWAYS_ON_TOOLS <= bare_names
     assert ALWAYS_ON_TOOLS <= study_names
 
 
@@ -398,17 +396,19 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     mentioned = _backticked_tool_mentions(TREE.system)
     for spec in TREE.primaries():
         mentioned |= _backticked_tool_mentions(spec.body)
+    for skill in TREE.skills:
+        mentioned |= _backticked_tool_mentions(skill.body)
     for fragment in TREE.fragments.values():
         mentioned |= _backticked_tool_mentions(fragment)
 
     assert mentioned, "expected at least one backticked tool mention"
-    registered = await _registered_tool_names()
+    registered = await _registered_tool_names(["study"])
     assert mentioned <= registered, mentioned - registered
 
 
 async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
     """A subagent body naming a primary tool it does not hold is a prompt bug."""
-    primary = await _registered_tool_names()
+    primary = await _registered_tool_names(["study"])
     for config in TREE.subagents():
         toolsets = REGISTRY[config.name].agent.toolsets
         held = set().union(*(toolset_tool_names(t) for t in toolsets))

@@ -154,7 +154,6 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         prompt=spec.prompt,
         history=spec.history,
         instructions=spec.instructions,
-        active_agent=spec.active_agent,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),
         app={

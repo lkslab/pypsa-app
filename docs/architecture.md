@@ -333,6 +333,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
+- `skill_tools.py`: The `load_skill` tool and the toolset gate a loaded skill widens.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).

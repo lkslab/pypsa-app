@@ -30,9 +30,9 @@ def test_context_module_and_root_resolve() -> None:
 
 def test_valid_fixture_loads() -> None:
     tree = load_tree(FIXTURES / "valid")
-    assert set(tree.agents) == {"main", "other", "quiet", "helper"}
+    assert set(tree.agents) == {"main", "helper"}
     assert tree.default.name == "main"
-    assert [spec.name for spec in tree.primaries()] == ["main", "other", "quiet"]
+    assert [spec.name for spec in tree.primaries()] == ["main"]
     assert [spec.name for spec in tree.subagents()] == ["helper"]
 
     helper = tree.agents["helper"]
@@ -43,6 +43,7 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].name == "demo"
     assert tree.skills[0].license == "MIT"
     assert tree.skills[0].metadata == {"owner": "test"}
+    assert tree.skills[0].allowed_tools == ("knowledge",)
 
     from agent.context import FRAGMENTS
 
@@ -59,14 +60,12 @@ def test_tree_agents_and_fragments_are_read_only() -> None:
         tree.fragments["halt"] = "x"  # type: ignore[index]
 
 
-def test_primary_default_and_lookup() -> None:
+def test_skill_lookup() -> None:
     tree = load_tree(FIXTURES / "valid")
-    assert tree.primary(None) is tree.default
-    assert tree.primary("other").name == "other"
+    assert tree.skill_names == {"demo"}
+    assert tree.skill("demo") is tree.skills[0]
     with pytest.raises(ContextError):
-        tree.primary("helper")
-    with pytest.raises(ContextError):
-        tree.primary("nope")
+        tree.skill("nope")
 
 
 def test_prompt_primary_is_system_then_body() -> None:
@@ -75,14 +74,18 @@ def test_prompt_primary_is_system_then_body() -> None:
     assert tree.prompt(primary) == f"{tree.system}\n{primary.body}"
 
 
-def test_prompt_primary_with_empty_body_is_system_alone() -> None:
-    """An empty body is a legitimate primary shape (e.g. a default agent
-    whose whole prose lives in SYSTEM.md): `prompt` collapses to the system
-    prose alone instead of leaving a dangling join."""
-    tree = load_tree(FIXTURES / "valid")
-    primary = tree.agents["quiet"]
-    assert primary.body == ""
-    assert tree.prompt(primary) == tree.system
+def test_prompt_primary_with_empty_body_is_system_alone(tmp_path: Path) -> None:
+    """An empty body is a legitimate primary shape: `prompt` collapses to the
+    system prose alone instead of leaving a dangling join."""
+    root = tmp_path / "tree"
+    shutil.copytree(FIXTURES / "valid", root)
+    (root / "agents" / "main.md").write_text(
+        '---\nname: main\ndescription: "Quiet."\nmode: primary\n'
+        "tools: [core]\ndefault: true\n---\n"
+    )
+    tree = load_tree(root)
+    assert tree.default.body == ""
+    assert tree.prompt(tree.default) == tree.system
 
 
 def test_render_substitutes_and_raises_on_missing_value() -> None:
@@ -138,6 +141,8 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
     ("broken-reserved-skill-name", "SKILL.md"),
+    ("broken-second-primary", "exactly one primary"),
+    ("broken-skill-unknown-toolset", "nope"),
     ("broken-skill-missing-file", "SKILL.md"),
     ("broken-missing-fragment", "fragments"),
     ("broken-bad-fragment-placeholder", "no-checkout.md"),
@@ -163,26 +168,27 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 # --- packaged tree -----------------------------------------------------------
 
 
-def test_packaged_tree_consultant_is_default_with_six_tools() -> None:
-    consultant = TREE.agents["consultant"]
-    assert consultant is TREE.default
-    assert consultant.mode == "primary"
-    assert len(consultant.tools) == 6
+def test_packaged_tree_has_one_primary_assistant() -> None:
+    assert TREE.default.name == "assistant"
+    assert TREE.primaries() == [TREE.default]
+    assert TREE.default.tools == (
+        "core",
+        "knowledge",
+        "policy",
+        "plot",
+        "figure",
+        "runs",
+    )
 
 
-def test_packaged_tree_study_has_ten_tools() -> None:
-    study = TREE.agents["study"]
-    assert study.mode == "primary"
-    assert len(study.tools) == 10
-
-
-def test_packaged_tree_study_body_carries_the_pypsa_app_sentence() -> None:
-    study = TREE.agents["study"]
+def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
+    assert TREE.skill_names == {"study"}
+    study = TREE.skill("study")
+    assert study.allowed_tools == ("artifact", "baseline", "bundle", "check")
     assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 
-def test_packaged_tree_has_no_skill_and_only_the_diagnostician() -> None:
-    assert TREE.skills == ()
+def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
     assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 
 
@@ -192,12 +198,12 @@ def test_packaged_tree_agents_are_all_primary_specs() -> None:
 
 
 def test_packaged_line_budget() -> None:
-    """system plus every primary body stays under 250 lines.
+    """system plus every primary and skill body stays under 250 lines.
 
     Moved from test_agent_interview.py's CONSULTANT/STUDY line-count check,
     now measured against the tree instead of the retired string constants.
     """
     total_lines = TREE.system.count("\n") + sum(
-        spec.body.count("\n") for spec in TREE.primaries()
+        spec.body.count("\n") for spec in [*TREE.primaries(), *TREE.skills]
     )
     assert total_lines < 250

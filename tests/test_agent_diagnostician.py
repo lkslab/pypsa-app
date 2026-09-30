@@ -254,7 +254,6 @@ async def test_a_child_that_never_answers_yields_a_failed_delegation(
     assert "failed" in result["summary"]
 
 
-@pytest.mark.parametrize("active", ["consultant", "study"])
 @pytest.mark.parametrize(
     ("exec_on", "project_on", "workflow", "visible"),
     [
@@ -265,7 +264,6 @@ async def test_a_child_that_never_answers_yields_a_failed_delegation(
     ],
 )
 async def test_diagnose_run_gate(
-    active: str,
     *,
     exec_on: bool,
     project_on: bool,
@@ -285,7 +283,6 @@ async def test_diagnose_run_gate(
             http=http,
             exec_config=_exec_config() if exec_on else None,
             project=project,
-            active_agent=active,
         )
         assert ("diagnose_run" in await tool_names(deps)) is visible
 

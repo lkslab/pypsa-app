@@ -387,25 +387,25 @@ def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> N
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "assistant"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "study"}
+    assert r.json() == {"active_agent": "assistant"}
     session = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
-    assert session.active_agent == "study"
+    assert session.active_agent == "assistant"
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "consultant"},
+        json={"agent": "assistant"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "consultant"}
+    assert r.json() == {"active_agent": "assistant"}
 
 
 def test_backchannel_activate_unknown_agent_is_422(
@@ -636,19 +636,19 @@ def test_activate_agent(agent_client, db: Session) -> None:
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "assistant"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
+    assert r.json()["active_agent"] == "assistant"
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "consultant"},
+        json={"agent": "assistant"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "consultant"
+    assert r.json()["active_agent"] == "assistant"
 
 
 def test_activate_agent_on_other_users_session_is_404(
@@ -659,7 +659,7 @@ def test_activate_agent_on_other_users_session_is_404(
 
     r = other_user_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "assistant"},
     )
 
     assert r.status_code == 404
@@ -684,15 +684,15 @@ def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
 
     agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "assistant"},
     )
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
+        json={"agent": "assistant"},
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
+    assert r.json()["active_agent"] == "assistant"
 
 
 def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
@@ -703,8 +703,7 @@ def test_session_response_carries_agent_options(agent_client, db: Session) -> No
 
     assert r.status_code == 200, r.text
     options = {o["name"]: o for o in r.json()["agent_options"]}
-    assert options["consultant"]["default"] is True
-    assert options["study"]["default"] is False
+    assert options["assistant"]["default"] is True
 
 
 def test_create_session_creates_its_dir_eagerly(

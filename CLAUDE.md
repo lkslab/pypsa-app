@@ -279,15 +279,17 @@ the tree (`make knowledge` initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Ac
 unit tests never need it and point at `tests/fixtures/knowledge` instead.
 
 `src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
-constants: a root `SYSTEM.md`, primary agent configs under `agents/<name>.md` (frontmatter plus
-body, `consultant` the always-on default and `study` the interview method for a project session),
-skill capabilities under `skills/<name>/SKILL.md`, and composable text fragments under
+constants: a root `SYSTEM.md`, agent configs under `agents/<name>.md` (frontmatter plus
+body; `assistant` is the one primary), skills under `skills/<name>/SKILL.md` (`study`, the interview
+method for a project session, is one: the model loads it mid-turn with `load_skill`, and its
+`allowed-tools` name the toolsets that load widens), and composable text fragments under
 `fragments/<name>.md` that code renders with the values only it has (paths, workflow urls, monitor
 state). `src/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the
 tree at import, so a malformed file refuses to boot instead of failing at first use; tests point
 `load_tree` at fixture trees under `tests/fixtures/context/` instead. `src/agent/tools.py` composes
 each turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only
-while the turn has not halted and the active agent's own config names its toolset.
+while the turn has not halted and its toolset is named by the primary or a loaded skill
+(`skill_tools.toolsets_in_effect`).
 `src/agent/policy_tools.py`
 exposes the country policy registry (`get_policy_coverage`, `query_policy`) as two model-facing tools,
 coverage checked before any table query, so a study's Policy Context section cites real targets and

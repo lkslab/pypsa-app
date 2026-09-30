@@ -557,24 +557,6 @@ def test_build_turn_request_instructions_forwarded(
     assert request.instructions == "Answer in French."
 
 
-def test_build_turn_request_active_agent_none_by_default(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    _ready_model(db, monkeypatch)
-    request = build_turn_request(db, make_turn_spec())
-    assert request.active_agent is None
-
-
-def test_build_turn_request_active_agent_forwarded(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    _ready_model(db, monkeypatch)
-    request = build_turn_request(db, make_turn_spec(active_agent="study"))
-    assert request.active_agent == "study"
-
-
 def test_build_turn_request_knowledge_root(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -877,43 +859,6 @@ async def test_start_turn_passes_session_instructions_into_payload(
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["instructions"] == "Answer in French."
-
-
-async def test_start_turn_passes_session_active_agent_into_payload(
-    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
-) -> None:
-    test_user, session, msg = seed_streaming_message(db)
-    _ready_model(db, monkeypatch)
-    session.active_agent = "study"
-    db.commit()
-    db.refresh(session)
-
-    captured: dict = {}
-
-    async def fake_stream(payload):
-        captured.update(payload.model_dump(mode="json"))
-        yield TurnEvent("done", {})
-
-    monkeypatch.setattr(turns, "stream_turn", fake_stream)
-    monkeypatch.setattr(
-        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
-    )
-
-    registry.start(
-        make_turn_spec(
-            session_id=session.id,
-            message_id=msg.id,
-            user_id=test_user.id,
-            history=[],
-            prompt="hi",
-            project_id=session.project_id,
-            workdir=Path("/data/x"),
-            active_agent=session.active_agent,
-        )
-    )
-    await asyncio.wait_for(registry._tasks[msg.id], 5)
-
-    assert captured["active_agent"] == "study"
 
 
 async def test_start_turn_passes_monitors_into_payload(
