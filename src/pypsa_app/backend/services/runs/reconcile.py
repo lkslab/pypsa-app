@@ -157,6 +157,7 @@ class _Decision(NamedTuple):
     stop_job: bool = False  # best-effort backend cancel after commit
     release_lease: bool = False  # release the row's stored lease after commit
     probe_adoption: bool = False  # worker looks gone, probe before crashing
+    only_from: RunStatus | None = None  # write only while the row is still this
 
 
 class _AdoptionCandidate(NamedTuple):
@@ -247,6 +248,7 @@ def _reconcile_row(
             REASON_NO_WORKER,
             cancel_flow_run=True,
             release_lease=True,
+            only_from=RunStatus.QUEUED,
         )
     if (
         new_status is RunStatus.RUNNING
@@ -339,7 +341,13 @@ def _apply_updates(ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]) -> _Ap
                 continue
             run_id = row.id
             lease_id = row.concurrency_lease_id
-            won = transition(db, run_id, decision.target, reason=decision.reason)
+            won = transition(
+                db,
+                run_id,
+                decision.target,
+                reason=decision.reason,
+                only_from=decision.only_from,
+            )
             if won is None:
                 continue
             if won.callback is not None:

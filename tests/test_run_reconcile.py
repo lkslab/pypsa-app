@@ -1380,6 +1380,9 @@ async def test_reconcile_no_worker_and_record_lost_never_cancel_the_job(
 ) -> None:
     app_factory(run_max_queue_age=5, run_max_duration=100_000)
     fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+    no_worker_lease, lost_lease = uuid.uuid4(), uuid.uuid4()
     with new_session() as db:
         project, backend = add_project_and_backend(db)
         old = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
@@ -1391,6 +1394,7 @@ async def test_reconcile_no_worker_and_record_lost_never_cancel_the_job(
             backend_id=backend.id,
         )
         no_worker.created_at = old
+        no_worker.concurrency_lease_id = no_worker_lease
         lost = add_run(
             db,
             status=RunStatus.QUEUED,
@@ -1398,15 +1402,70 @@ async def test_reconcile_no_worker_and_record_lost_never_cancel_the_job(
             backend_id=backend.id,
         )  # no flow run at all
         lost.created_at = old
+        lost.concurrency_lease_id = lost_lease
         db.commit()
         no_worker_id, lost_id = no_worker.id, lost.id
 
     await reconcile.reconcile_runs()
 
     assert fake.cancelled == []
+    assert set(released) == {no_worker_lease, lost_lease}
     with new_session() as fresh:
-        assert fresh.get(Run, no_worker_id).status_reason == REASON_NO_WORKER
-        assert fresh.get(Run, lost_id).status_reason == REASON_RECORD_LOST
+        no_worker_row = fresh.get(Run, no_worker_id)
+        lost_row = fresh.get(Run, lost_id)
+        assert no_worker_row.status_reason == REASON_NO_WORKER
+        assert lost_row.status_reason == REASON_RECORD_LOST
+        assert no_worker_row.started_at is None
+        assert lost_row.started_at is None
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(no_worker_id)
+    assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_reconcile_no_worker_loses_to_a_launch_that_started_the_run(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flow's launch commits RUNNING between select and write: the NO_WORKER
+    write loses, the row stays RUNNING, its lease stays held, no callback."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    install_fake_backend(monkeypatch, FakeComputeBackend([]))
+    released: list[uuid.UUID] = []
+    monkeypatch.setattr(reconcile, "release_lease", released.append)
+    lease_id = uuid.uuid4()
+    with new_session() as db:
+        run = add_run(
+            db,
+            run_id=_new_flow_run(),
+            status=RunStatus.QUEUED,
+            callback_url="http://listener.invalid/hook",
+        )
+        run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
+        run.concurrency_lease_id = lease_id
+        db.commit()
+        run_id = run.id
+    real = reconcile._reconcile_row
+
+    def _start_then_decide(*args, **kwargs):
+        with new_session() as other:
+            row = other.get(Run, run_id)
+            row.status = RunStatus.RUNNING
+            other.commit()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reconcile, "_reconcile_row", _start_then_decide)
+
+    callbacks = await reconcile.reconcile_runs()
+
+    assert callbacks == []
+    assert released == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.RUNNING
+        assert row.status_reason is None
+        assert row.concurrency_lease_id == lease_id
+    async with get_client() as client:
+        flow_run = await client.read_flow_run(run_id)
+    assert flow_run.state_type not in (StateType.CANCELLING, StateType.CANCELLED)
 
 
 async def test_reconcile_stop_failure_for_one_id_does_not_drop_the_others(

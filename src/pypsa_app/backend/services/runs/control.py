@@ -22,6 +22,7 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
 from pypsa_app.backend.settings import settings
@@ -116,6 +117,8 @@ def stop_job(run_id: uuid.UUID) -> None:
             backend = backend_registry.compute_backend_for(run.backend)
             workdir = str(project_dir(run.project))
         backend.cancel(str(run_id), workdir)
+    except JobNotFoundError:
+        logger.debug("No job to stop for run %s", run_id)
     except Exception:
         logger.warning("Backend cancel failed for run %s", run_id, exc_info=True)
 

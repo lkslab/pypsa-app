@@ -21,6 +21,7 @@ from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
     apply_backend_status,
     coarse_from_prefect_state,
+    transition,
 )
 from runner.models import JobStatusResponse
 
@@ -213,6 +214,34 @@ def test_exited_from_queued_backfills_started_at(db: Session) -> None:
     row = _reload(run.id)
     assert row.started_at is not None
     assert row.completed_at is not None
+
+
+def test_direct_terminal_transition_leaves_started_at_null(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED)
+
+    won = transition(db, run.id, RunStatus.CANCELLED)
+    db.commit()
+
+    assert won is not None
+    row = _reload(run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.started_at is None
+
+
+def test_only_from_narrows_the_terminal_guard(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    lost = transition(db, run.id, RunStatus.FAILED, only_from=RunStatus.QUEUED)
+    db.commit()
+
+    assert lost is None
+    assert _reload(run.id).status is RunStatus.RUNNING
+
+    won = transition(db, run.id, RunStatus.FAILED, only_from=RunStatus.RUNNING)
+    db.commit()
+
+    assert won is not None
+    assert _reload(run.id).status is RunStatus.FAILED
 
 
 def test_terminal_row_never_regresses_to_non_terminal(db: Session) -> None:

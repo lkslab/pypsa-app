@@ -27,10 +27,10 @@ writes while it runs, for the reconcile poller's dead-worker check.
 
 import logging
 import uuid
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from prefect.client.schemas.objects import StateType
-from sqlalchemy import func, update
+from sqlalchemy import and_, func, update
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
@@ -40,6 +40,9 @@ from pypsa_app.backend.services.runs.callback import (
     pending_callback,
 )
 from runner.models import JobStatusResponse
+
+if TYPE_CHECKING:
+    from sqlalchemy.sql.elements import ColumnElement
 
 logger = logging.getLogger(__name__)
 
@@ -150,21 +153,29 @@ def transition(
     *,
     reason: str | None = None,
     exit_code: int | None = None,
+    only_from: RunStatus | None = None,
+    backfill_started: bool = False,
 ) -> Transitioned | None:
     """Move a run to RUNNING or a terminal status, if the guard still holds.
 
-    RUNNING only from QUEUED, a terminal only from a non-terminal status.
-    None when the guard did not match. Never commits. Reason and exit code are
-    written as given, None included. Refreshes the caller's ``Run`` either way.
+    The guard depends on the target: RUNNING only from QUEUED, a terminal only
+    from a non-terminal status. ``only_from`` narrows it further to one source
+    status. None when the guard did not match. Never commits. Reason and exit
+    code are written as given, None included. Refreshes the caller's ``Run``
+    either way.
+
+    ``started_at`` is stamped when moving to RUNNING. A terminal write leaves
+    it alone unless ``backfill_started`` is set, which only a backend report
+    does: the job genuinely ran, even if no RUNNING tick saw it.
     """
     if to is RunStatus.QUEUED:
         msg = "transition() never moves a run to QUEUED"
         raise ValueError(msg)
     now = utcnow()
-    values: dict[str, object] = {
-        "status": to,
-        "started_at": func.coalesce(Run.started_at, now),
-    }
+    values: dict[str, object] = {"status": to}
+    if to is RunStatus.RUNNING or backfill_started:
+        values["started_at"] = func.coalesce(Run.started_at, now)
+    guard: ColumnElement[bool]
     if to in TERMINAL_STATUSES:
         guard = Run.status.not_in(TERMINAL_STATUSES)
         values |= {
@@ -175,6 +186,8 @@ def transition(
         }
     else:
         guard = Run.status == RunStatus.QUEUED
+    if only_from is not None:
+        guard = and_(guard, Run.status == only_from)
     # Autoflush is off, so push pending changes before the UPDATE.
     db.flush()
     row = db.execute(
@@ -224,7 +237,14 @@ def apply_backend_status(
                 if exit_code is None
                 else REASON_NONZERO_EXIT.format(code=exit_code)
             )
-        won = transition(db, run.id, new_status, reason=reason, exit_code=exit_code)
+        won = transition(
+            db,
+            run.id,
+            new_status,
+            reason=reason,
+            exit_code=exit_code,
+            backfill_started=True,
+        )
         return won.callback if won else None
     db.flush()
     return None

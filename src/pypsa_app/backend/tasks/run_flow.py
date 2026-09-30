@@ -368,6 +368,8 @@ def monitor(
             bump_heartbeat(spec.run_id)
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
+            if stop_deadline is not None and time.monotonic() >= stop_deadline:
+                return status
             time.sleep(MONITOR_INTERVAL)
             continue
 
@@ -400,9 +402,16 @@ def monitor(
 
 
 def _row_settled(run_id: uuid.UUID) -> bool:
-    """True when the row is terminal or gone."""
-    with new_session() as db:
-        status = db.scalar(select(Run.status).where(Run.id == run_id))
+    """True when the row is terminal or gone.
+
+    A failed read means not settled: the caller retries on its next check.
+    """
+    try:
+        with new_session() as db:
+            status = db.scalar(select(Run.status).where(Run.id == run_id))
+    except Exception:
+        logger.warning("Could not read the status of run %s", run_id, exc_info=True)
+        return False
     return status is None or status in TERMINAL_STATUSES
 
 

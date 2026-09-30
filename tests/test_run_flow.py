@@ -666,6 +666,99 @@ def test_monitor_gives_up_waiting_for_exit_after_the_settled_timeout(
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
+def test_monitor_returns_at_the_settled_deadline_despite_transient_errors(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flow, "_SETTLED_EXIT_TIMEOUT", 0.2)
+    monkeypatch.setattr(run_flow, "MONITOR_INTERVAL", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    # After the settled-elsewhere stop, every poll errors transiently.
+    fake = _CancelsThenReports(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
+            *([ComputeError(503, "down")] * 200),
+        ],
+        run.id,
+        [],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)  # returns at the deadline, not after the 120-error cap
+
+    assert fake.cancelled == [str(run.id)]
+    assert fake._position < run_flow._MAX_CONSECUTIVE_MONITOR_ERRORS
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+class _SettlesDuringCreate(FakeComputeBackend):
+    """Cancels the row from a second session while `create` is in flight."""
+
+    def __init__(
+        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+
+    def create(self, job_id: str, spec: object) -> JobStatusResponse:
+        result = super().create(job_id, spec)  # type: ignore[arg-type]
+        with new_session() as other:
+            row = other.get(Run, self._run_id)
+            row.status = RunStatus.CANCELLED
+            row.completed_at = utcnow()
+            other.commit()
+        return result
+
+
+def test_row_settled_while_create_is_in_flight_cancels_the_created_job(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = _SettlesDuringCreate(
+        [JobStatusResponse(job_id="x", state="running")], run.id
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        run_flow, "send_pending", lambda p: p is not None and calls.append(p.payload)
+    )
+
+    _execute(run)
+
+    assert len(fake.created) == 1
+    # Repeat cancels are idempotent by design, so only the job matters.
+    assert set(fake.cancelled) == {str(run.id)}
+    assert calls == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+def test_row_settled_reads_failing_count_as_not_settled(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _boom() -> None:
+        msg = "db blip"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "new_session", _boom)
+    run_id = uuid.uuid4()
+
+    assert run_flow._row_settled(run_id) is False
+    assert any(
+        r.levelname == "WARNING" and r.exc_info and str(run_id) in r.getMessage()
+        for r in caplog.records
+    )
+
+
 def test_fresh_terminal_fires_the_callback_exactly_once(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
