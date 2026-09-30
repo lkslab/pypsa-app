@@ -22,7 +22,7 @@ from prefect.exceptions import ObjectNotFound
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services.projects import git as workdir_git
@@ -58,6 +58,16 @@ class WorkflowRequestError(DomainError):
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)
+
+
+class WorkflowReadyError(DomainError):
+    """A clone was requested for a project whose workflow is already ready."""
+
+    status_code = 409
+    code = ErrorCode.WORKFLOW_READY
+
+    def __init__(self) -> None:
+        super().__init__("project already has a workflow")
 
 
 def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
@@ -139,27 +149,18 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
     """The project's workflow status, from disk first, else the latest
     tagged flow run.
 
-    `ready` once the checkout exists on disk *and* either its sha is recorded
-    on the row or the project is registered (`project.path` set). The sha is
-    the last thing a clone writes (`clone_workflow`), so a `.git` dir with no
-    sha yet is still mid-clone for a provisioned project (`git init` lands
-    before the fetch does), and gating on the sha too keeps that window
-    observable as `cloning` instead of a premature `ready`. A registered
-    project never runs `clone_workflow` at all: registration records
-    `workflow_sha` from whatever HEAD it found, which is `None` for an
-    unborn HEAD, so gating that case on the sha would strand it at `absent`
-    forever with no clone to retry. Otherwise the newest flow run tagged
-    both `workflow-clone` and this project's own tag decides it. Scheduled
-    or running maps to `cloning`, a failed or revoked run to `failed` with
-    its error, a completed run whose own result reports an error to `failed`
-    with that message, a completed run reporting success to `absent` (disk
-    disagrees, so a later clone will re-populate), and no matching run at
-    all to `absent`. Prefect being unreachable also reports `absent`, logged
+    `ready` once `has_workflow` holds, so a mid-clone provisioned checkout
+    (`git init` landed, sha not yet recorded) reads as `cloning` instead.
+    Otherwise the newest flow run tagged both `workflow-clone` and this
+    project's own tag decides it. Scheduled or running maps to `cloning`, a
+    failed or revoked run to `failed` with its error, a completed run whose
+    own result reports an error to `failed` with that message, a completed
+    run reporting success to `absent` (disk disagrees, so a later clone will
+    re-populate), and no matching run at all to `absent`. Prefect being
+    unreachable also reports `absent`, logged
     at debug rather than surfaced to the caller.
     """
-    if project_workdir.has_workflow(project) and (
-        project.path is not None or project.workflow_sha is not None
-    ):
+    if project_workdir.has_workflow(project):
         # An unborn HEAD (a registered project's bare `git init` dir) or a
         # checkout damaged on disk after the row was written both raise
         # here; either way there's no branch to report.
@@ -296,10 +297,10 @@ async def prepare_workflow_clone(
     call through, so the status check and both 409 refusals live in one
     place. A registered project (`project.path` set) refuses outright, since
     it runs its own checkout in place and never gets an app-managed clone.
-    `already has a workflow`/`already in progress` are string-matched by
-    `agent.tools.clone_workflow_impl`, so their wording must not drift. The
-    caller still submits `clone_workflow_flow` itself through `queue_task`
-    (tagged `WORKFLOW_CLONE_TAG`/`project_tag`): pulling `tasks.flows` in
+    A ready workflow and a clone in progress refuse with a code the agent
+    branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`). The caller still
+    submits `clone_workflow_flow` itself through `queue_task` (tagged
+    `WORKFLOW_CLONE_TAG`/`project_tag`): pulling `tasks.flows` in
     here would import `services.networks`/`services.runs` transitively,
     which `services.projects` is not allowed to depend on.
     """
@@ -307,7 +308,8 @@ async def prepare_workflow_clone(
         raise WorkflowRequestError(409, "registered projects use their own checkout")
     info = await workflow_status(project)
     if info.status == "ready":
-        raise WorkflowRequestError(409, "project already has a workflow")
+        raise WorkflowReadyError
     if info.status == "cloning":
-        raise WorkflowRequestError(409, "workflow clone already in progress")
+        msg = "workflow clone already running"
+        raise project_workdir.WorkflowNotReadyError(msg)
     return resolve_workflow_selection(workflow, ref)

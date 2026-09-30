@@ -34,7 +34,10 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
-from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.projects.workdir import (
+    WorkflowNotReadyError,
+    has_workflow,
+)
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     is_local_backend,
@@ -163,7 +166,7 @@ def resolve_run_target(
         return backend, project.path
 
     if project.workflow_url is None or not has_workflow(project):
-        raise RunRequestError(409, "project has no workflow; clone one first")
+        raise WorkflowNotReadyError
     return backend, project.workflow_url
 
 

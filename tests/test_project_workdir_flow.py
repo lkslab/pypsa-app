@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
@@ -98,6 +99,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     with new_session() as session:
         project = session.get(Project, uuid.UUID(project_id))
         project.workflow_url = workflow_url
+        project.workflow_sha = "a" * 40
         session.commit()
     mark_checkout(provisioned_dir(project_id))
 
@@ -120,7 +122,7 @@ def test_unpinned_project_without_a_workspace_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_pinned_project_without_a_clone_on_disk_is_409(
@@ -138,7 +140,7 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; clone one first"
+    assert res.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
 
 
 def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
@@ -325,6 +327,9 @@ def _materialize_workspace(project_id: str) -> None:
     root = provisioned_dir(project_id)
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+    with new_session() as db:
+        db.get(Project, uuid.UUID(project_id)).workflow_sha = "a" * 40
+        db.commit()
 
 
 def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:

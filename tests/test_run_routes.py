@@ -427,7 +427,7 @@ def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
     real git repository — the flow's own git operations on this empty ``.git``
     are exactly what makes the FAILED-fast tests below fail fast.
     """
-    project = Project(name="p", workflow_url=workflow_url)
+    project = Project(name="p", workflow_url=workflow_url, workflow_sha="a" * 40)
     db.add(project)
     db.commit()
     mark_checkout(project_dir(project))

@@ -28,7 +28,7 @@ def install_exception_handlers(app: FastAPI) -> None:
             logger.warning("Domain error: %s", exc.detail, exc_info=exc)
         else:
             logger.info("Domain error: %s", exc.detail)
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        return JSONResponse(status_code=exc.status_code, content=exc.body())
 
     @app.exception_handler(Exception)
     async def global_exception_handler(

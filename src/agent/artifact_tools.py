@@ -11,87 +11,45 @@ work in server mode with code execution off. Gated solely through
 `tools.TOOLSETS`' `_visible` filter, not a prepare hook of its own.
 """
 
-from http import HTTPStatus
 from typing import Any
 
-import httpx
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, json_dict
-from agent.deps import headers as _headers
+from agent.back_channel import back_channel
+from agent.deps import TurnDeps
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 
-def _back_channel_error(response: httpx.Response) -> str:
-    """Pull the server's detail string off a non-2xx back-channel response."""
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text or f"request failed with status {response.status_code}"
-    if isinstance(body, dict):
-        return str(body.get("detail", body))
-    return str(body)
-
-
-async def read_artifact_impl(deps: TurnDeps, name: str) -> str:
+async def read_artifact_impl(deps: TurnDeps, name: str) -> dict[str, Any]:
     """Read a session artifact's current content through the back-channel."""
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/{name}",
-            headers=_headers(deps),
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not read {name!r}: {e}"
-        raise ModelRetry(msg) from e
-    if response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
-        raise ModelRetry(_back_channel_error(response))
-    if not response.is_success:
-        return _back_channel_error(response)
-    return str(response.json()["content"])
+    return await back_channel(deps, "GET", f"/artifacts/{name}")
 
 
 async def write_artifact_impl(
     deps: TurnDeps, name: str, content: str
 ) -> dict[str, Any]:
     """Write a session artifact's content and run its referee check."""
-    try:
-        response = await deps.http.put(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/{name}",
-            headers=_headers(deps),
-            json={"content": content},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not write {name!r}: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(
+        deps, "PUT", f"/artifacts/{name}", json={"content": content}
+    )
 
 
 async def edit_artifact_impl(
     deps: TurnDeps, name: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
     """Replace the unique occurrence of old_string in a session artifact."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/artifacts/{name}/edit",
-            headers=_headers(deps),
-            json={"old_string": old_string, "new_string": new_string},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not edit {name!r}: {e}"}
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_back_channel_error(response))
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await back_channel(
+        deps,
+        "POST",
+        f"/artifacts/{name}/edit",
+        json={"old_string": old_string, "new_string": new_string},
+    )
 
 
 @artifact_toolset.tool
-async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
+async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> dict[str, Any]:
     """Read a tracked artifact: report.md, tracker.yaml or bundle.yaml.
 
     report.md and tracker.yaml scaffold themselves on first read. bundle.yaml

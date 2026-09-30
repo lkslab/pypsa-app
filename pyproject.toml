@@ -253,7 +253,7 @@ type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
 # The sanctioned backend->agent edges. agent.contract is the one eager import
-# surface (session.py, subagents.py, client.py), client.py's local-mode
+# surface (session.py, subagents.py, client.py, and errors.py for ErrorCode), client.py's local-mode
 # transport also takes agent.loop lazily (and agent.figure_run/agent.cell_run/
 # agent.executor to drive the shared script/cell runners in-process, and
 # agent.title to drive the session title generator in-process), and
@@ -269,6 +269,7 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.session -> agent.contract",
     "pypsa_app.backend.services.agent.subagents -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
+    "pypsa_app.backend.errors -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
     "pypsa_app.backend.referee.citations -> agent.registry",
 ]

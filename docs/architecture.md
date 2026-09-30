@@ -305,6 +305,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
@@ -313,6 +314,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
@@ -323,7 +325,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `main.py`: Agent service FastAPI app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.

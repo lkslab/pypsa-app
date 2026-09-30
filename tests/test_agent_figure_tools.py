@@ -21,6 +21,7 @@ from agent.figure_tools import (
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
+from tests.helpers.back_channel import refusal
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 PROJECT_FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/project-figures"
@@ -157,7 +158,7 @@ async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> 
     path = _project_path(deps)
     (path / "chart.txt").write_bytes(b"not an image")
     respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "unsupported figure type"})
+        return_value=refusal(422, "unsupported figure type")
     )
 
     with pytest.raises(ModelRetry, match="unsupported figure type"):
@@ -226,9 +227,7 @@ async def test_create_figure_failing_script_is_retryable_and_never_posts(
 @respx.mock
 async def test_create_figure_422_is_model_retry_with_findings(deps: TurnDeps) -> None:
     findings = "option.series: at least one series is required"
-    respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": findings})
-    )
+    respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(return_value=refusal(422, findings))
 
     with pytest.raises(ModelRetry, match="at least one series"):
         await create_figure_impl(deps, _WRITE_SPEC_SCRIPT, "Bad chart")
@@ -340,7 +339,7 @@ async def test_regenerate_figure_422_is_model_retry_with_findings(
         )
     )
     respx.put(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
-        return_value=httpx.Response(422, json={"detail": findings})
+        return_value=refusal(422, findings)
     )
 
     with pytest.raises(ModelRetry, match="at least one series"):

@@ -19,6 +19,7 @@ from agent import bundle_tools, tools
 from agent.deps import TurnDeps
 from agent.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 BUNDLE_SUBMIT_BACKCHANNEL = "http://app:8000/api/v1/agent/bundle/submit"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -110,9 +111,7 @@ async def test_submit_bundle_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml: [FAIL] kind-not-executable"}
-        )
+        return_value=refusal(422, "bundle.yaml: [FAIL] kind-not-executable")
     )
 
     with pytest.raises(ModelRetry, match="kind-not-executable"):
@@ -122,12 +121,12 @@ async def test_submit_bundle_422_raises_model_retry_with_detail(
 @respx.mock
 async def test_submit_bundle_surfaces_500_as_error(deps: TurnDeps) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(500, json={"detail": "internal error"})
+        return_value=refusal(500, "internal error")
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
-    assert result == {"error": "internal error"}
+    assert result == {"error": "POST /bundle/submit failed: internal error"}
 
 
 @respx.mock

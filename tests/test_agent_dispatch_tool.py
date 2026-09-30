@@ -14,6 +14,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from agent.loop import turn_events
 from agent.schemas import AppConfig, ModelConfig, TurnRequest
+from tests.helpers.back_channel import refusal
 from tests.helpers.subagents import fixture_config, registered_fixture
 
 __all__ = ["registered_fixture"]
@@ -142,9 +143,7 @@ async def test_dispatch_posts_input_and_call_id_then_halts(registered_fixture) -
 async def test_dispatch_conflict_returns_error_without_halting(
     registered_fixture,
 ) -> None:
-    respx.post(DISPATCH_URL).mock(
-        return_value=httpx.Response(409, json={"detail": "already dispatched"})
-    )
+    respx.post(DISPATCH_URL).mock(return_value=refusal(409, "already dispatched"))
     received_info: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
