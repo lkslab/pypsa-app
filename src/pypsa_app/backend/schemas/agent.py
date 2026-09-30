@@ -327,7 +327,7 @@ class AgentRunCreate(BaseModel):
     configfile: str = Field(min_length=1, max_length=512)
     targets: list[str] | None = None
     snakemake_args: list[str] | None = None
-    # A backend name from the caller's own list; omitted picks the default.
+    # A name from the caller's own backends, omitted picks the default.
     backend: str | None = None
     pull: list[str] | None = None
 

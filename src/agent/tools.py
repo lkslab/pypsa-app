@@ -450,7 +450,7 @@ async def run_config(
     """Dispatch a one-off run of a chosen workflow config through the app.
 
     Pick configfile from list_workflow_configs. backend is a name from the
-    backends listed in the context, left out the run uses the default.
+    backends listed in the context. Left out, the run uses the default.
     Returns a run reference immediately while the run executes in the
     background — never poll it; the session resumes on its own once the run
     settles.
@@ -515,7 +515,7 @@ async def snakemake(
     exit code. With execute True it dispatches the run through the app and
     returns a run reference immediately while the run continues in the background.
     backend is a name from the backends listed in the context, used only with
-    execute True; left out the run uses the default.
+    execute True. Left out, the run uses the default.
     """
     return await snakemake_impl(
         ctx.deps, targets, configfile, extra_args, execute=execute, backend=backend
