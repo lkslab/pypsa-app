@@ -444,14 +444,18 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 
 @core_toolset.tool(prepare=_project_present)
-async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, Any]:
+async def run_config(
+    ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
+) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen workflow config through the app.
 
-    Pick configfile from list_workflow_configs. Returns a run reference
-    immediately while the run executes in the background — never poll it;
-    the session resumes on its own once the run settles.
+    Pick configfile from list_workflow_configs. backend is a name from the
+    backends listed in the context, left out the run uses the default.
+    Returns a run reference immediately while the run executes in the
+    background — never poll it; the session resumes on its own once the run
+    settles.
     """
-    return await run_config_impl(ctx.deps, configfile)
+    return await run_config_impl(ctx.deps, configfile, backend)
 
 
 @core_toolset.tool(prepare=_project_present)
@@ -503,15 +507,18 @@ async def snakemake(
     configfile: str | None = None,
     extra_args: list[str] | None = None,
     execute: bool = False,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
+    backend: str | None = None,
 ) -> dict[str, Any]:
     """Dry-run or dispatch a snakemake workflow in the session's project.
 
     With execute False it runs a local dry-run and returns stdout, stderr and
     exit code. With execute True it dispatches the run through the app and
     returns a run reference immediately while the run continues in the background.
+    backend is a name from the backends listed in the context, used only with
+    execute True; left out the run uses the default.
     """
     return await snakemake_impl(
-        ctx.deps, targets, configfile, extra_args, execute=execute
+        ctx.deps, targets, configfile, extra_args, execute=execute, backend=backend
     )
 
 

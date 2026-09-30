@@ -536,7 +536,7 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         "configfile": "config.yaml",
         "targets": ["all"],
         "snakemake_args": ["-p"],
-        "backend_id": None,
+        "backend": None,
     }
     assert result == {
         "run_id": run_id,

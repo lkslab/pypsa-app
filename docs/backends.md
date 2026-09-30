@@ -130,6 +130,17 @@ reports the resolved run runtime this process is configured for (`RUN_RUNTIME`, 
 `unsafe-process` in local mode), not a probe of any backend -- a lying config fails the run
 itself, not this check.
 
+## Choosing a backend from chat
+
+The assistant picks a backend by its `name`. Each turn lists the backends the user may run
+on in the project instructions whenever there is more than one, the default marked, and the
+`run_config` and `snakemake` (with `execute=True`) tools take one of those names as
+`backend`. The app resolves it against the user's own list, so an unknown or restricted
+name is refused with the same 403 as the human route. Left out, a run lands on the only
+backend, else the local sentinel; with several non-local backends and no sentinel the run
+is refused until one is named. Baselines and bundles resolve the same way but still run on
+the local backend only.
+
 ## Local mode
 
 Local mode reads `data_dir/backends.yaml`, parsed and synced exactly like server mode and

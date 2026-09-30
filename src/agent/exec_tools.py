@@ -59,6 +59,7 @@ async def _dispatch_run(
     configfile: str | None,
     targets: list[str] | None = None,
     extra_args: list[str] | None = None,
+    backend: str | None = None,
 ) -> dict[str, Any]:
     """POST a run dispatch through the app's back channel."""
     try:
@@ -70,7 +71,7 @@ async def _dispatch_run(
                 "configfile": configfile,
                 "targets": targets,
                 "snakemake_args": extra_args,
-                "backend_id": None,
+                "backend": backend,
             },
         )
     except BackChannelError as e:
@@ -87,8 +88,12 @@ async def snakemake_impl(
     extra_args: list[str] | None = None,
     *,
     execute: bool = False,
+    backend: str | None = None,
 ) -> dict[str, Any]:
-    """Dry-run snakemake locally, or dispatch a real run through the app."""
+    """Dry-run snakemake locally, or dispatch a real run through the app.
+
+    A dry run always executes locally, so it ignores ``backend``.
+    """
     if not execute:
         exec_config, root = await _require_project_dir(deps)
         # -n is prepended so a dry-run call can never become a real run.
@@ -107,7 +112,11 @@ async def snakemake_impl(
             job="dryrun",
         )
     return await _dispatch_run(
-        deps, configfile=configfile, targets=targets, extra_args=extra_args
+        deps,
+        configfile=configfile,
+        targets=targets,
+        extra_args=extra_args,
+        backend=backend,
     )
 
 
@@ -145,9 +154,11 @@ async def get_run_status_impl(
     return body
 
 
-async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
+async def run_config_impl(
+    deps: TurnDeps, configfile: str, backend: str | None = None
+) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen config through the app, run-and-view only."""
-    return await _dispatch_run(deps, configfile=configfile)
+    return await _dispatch_run(deps, configfile=configfile, backend=backend)
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
