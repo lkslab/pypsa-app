@@ -360,7 +360,11 @@ def _apply_updates(
                     )
                 )
         db.commit()
-        callbacks = [cb for run in due_callback if (cb := pending_callback(run))]
+        callbacks = [
+            cb
+            for run in due_callback
+            if (cb := pending_callback(run.id, run.status, run.callback_url))
+        ]
         return callbacks, to_cancel, to_probe
     finally:
         db.close()
@@ -440,7 +444,11 @@ def _force_worker_lost(
                 row.completed_at = utcnow()
             row.concurrency_lease_id = None
         db.commit()
-        callbacks = [cb for row in rows if (cb := pending_callback(row))]
+        callbacks = [
+            cb
+            for row in rows
+            if (cb := pending_callback(row.id, row.status, row.callback_url))
+        ]
         crashed_ids = [row.id for row in rows]
     finally:
         db.close()

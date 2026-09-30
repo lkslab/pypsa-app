@@ -11,7 +11,9 @@ import uuid
 
 import pytest
 from prefect.client.schemas.objects import StateType
+from sqlalchemy.orm import Session
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
@@ -23,6 +25,13 @@ from pypsa_app.backend.services.runs.status import (
 from runner.models import JobStatusResponse
 
 pytestmark = pytest.mark.prefect
+
+
+@pytest.fixture
+def app(app_factory):
+    """A migrated database; no HTTP router needed."""
+    return app_factory()
+
 
 # --- Prefect StateType -> coarse RunStatus ----------------------------------
 
@@ -77,175 +86,246 @@ def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
 
 # --- apply_backend_status ---------------------------------------------------
 
-
-def _run(status: RunStatus) -> Run:
-    """A bare, session-less Run row, apply_backend_status only mutates attributes."""
-    return Run(id=uuid.uuid4(), workflow="w", status=status)
+CALLBACK_URL = "https://example.invalid/hook"
 
 
-def test_apply_backend_status_queued() -> None:
-    run = _run(RunStatus.QUEUED)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="queued")
+def _run(db: Session, status: RunStatus, **kwargs: object) -> Run:
+    """A committed Run row (with its project) on the test database."""
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", workflow_sha="sha1")
+    db.add(project)
+    db.commit()
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="w",
+        status=status,
+        **kwargs,
     )
+    db.add(run)
+    db.commit()
+    return run
 
-    assert run.status is RunStatus.QUEUED
-    assert fresh_terminal is False
+
+def _reload(run_id: uuid.UUID) -> Run:
+    """The row as another session sees it, committed state only."""
+    with new_session() as other:
+        row = other.get(Run, run_id)
+        assert row is not None
+        other.expunge(row)
+        return row
 
 
-def test_apply_backend_status_running_sets_started_at_once() -> None:
-    run = _run(RunStatus.QUEUED)
+def _cancel_elsewhere(run_id: uuid.UUID, reason: str) -> None:
+    with new_session() as other:
+        row = other.get(Run, run_id)
+        assert row is not None
+        row.status = RunStatus.CANCELLED
+        row.status_reason = reason
+        other.commit()
 
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="running")
+
+def test_queued_report_writes_nothing(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED)
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="queued")
     )
+    db.commit()
 
-    assert run.status is RunStatus.RUNNING
-    assert fresh_terminal is False
-    assert run.started_at is not None
-    first_started_at = run.started_at
-
-    apply_backend_status(run, JobStatusResponse(job_id="x", state="running"))
-
-    assert run.started_at == first_started_at
+    assert pending is None
+    row = _reload(run.id)
+    assert row.status is RunStatus.QUEUED
+    assert row.started_at is None
 
 
-def test_apply_backend_status_exited_zero_is_completed() -> None:
-    run = _run(RunStatus.RUNNING)
+def test_running_report_moves_queued_and_sets_started_at_once(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED, callback_url=CALLBACK_URL)
 
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="running")
     )
+    db.commit()
 
-    assert run.status is RunStatus.COMPLETED
-    assert fresh_terminal is True
-    assert run.exit_code == 0
-    assert run.completed_at is not None
+    assert pending is None
+    row = _reload(run.id)
+    assert row.status is RunStatus.RUNNING
+    assert row.started_at is not None
+    first = row.started_at
 
+    apply_backend_status(db, run, JobStatusResponse(job_id="x", state="running"))
+    db.commit()
 
-def test_apply_backend_status_exited_nonzero_is_failed() -> None:
-    run = _run(RunStatus.RUNNING)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=3)
-    )
-
-    assert run.status is RunStatus.FAILED
-    assert fresh_terminal is True
-    assert run.exit_code == 3
-    assert run.status_reason == REASON_NONZERO_EXIT.format(code=3)
-    assert run.completed_at is not None
+    assert _reload(run.id).started_at == first
 
 
-def test_apply_backend_status_exited_none_is_failed_process_died() -> None:
-    run = _run(RunStatus.RUNNING)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
-    )
-
-    assert run.status is RunStatus.FAILED
-    assert fresh_terminal is True
-    assert run.status_reason == REASON_PROCESS_DIED
-    assert run.completed_at is not None
-
-
-def test_apply_backend_status_exited_from_queued_backfills_started_at() -> None:
-    """A run that exits before ever being observed ``running`` (a fast failure,
-    or an already-exited status at submit) still gets a ``started_at``, not
-    just a ``completed_at``."""
-    run = _run(RunStatus.QUEUED)
-    assert run.started_at is None
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=1)
-    )
-
-    assert fresh_terminal is True
-    assert run.started_at is not None
-    assert run.completed_at is not None
-
-
-def test_apply_backend_status_a_terminal_row_never_regresses_to_non_terminal() -> None:
-    """A stale report arriving after the row settled must not resurrect it."""
-    run = _run(RunStatus.CRASHED)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="running")
-    )
-
-    assert run.status is RunStatus.CRASHED
-    assert fresh_terminal is False
-
-
-def test_apply_backend_status_cancelled_never_overwritten_by_exited() -> None:
-    """A cancelled remote job SIGTERM-killed before it echoes its exit code
-    reports ``exited`` with no exit code on the backend's next poll. That
-    must not flip the row's settled CANCELLED outcome to FAILED."""
-    run = _run(RunStatus.CANCELLED)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
-    )
-
-    assert run.status is RunStatus.CANCELLED
-    assert fresh_terminal is False
-
-
-def test_apply_backend_status_running_never_regresses_to_queued() -> None:
-    """The reconcile poller can already have advanced the row to RUNNING off
-    the wrapper flow's own Prefect state while the remote job itself is still
-    queued. A backend report of ``queued`` must not walk that back."""
-    run = _run(RunStatus.RUNNING)
-
-    fresh_terminal = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="queued")
-    )
-
-    assert run.status is RunStatus.RUNNING
-    assert fresh_terminal is False
-
-
-def test_apply_backend_status_fresh_terminal_true_exactly_once() -> None:
-    run = _run(RunStatus.RUNNING)
-
-    first = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
-    )
-    second = apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
-    )
-
-    assert first is True
-    assert second is False
-
-
-def test_apply_backend_status_copies_git_sha_and_dirty() -> None:
-    run = _run(RunStatus.RUNNING)
+def test_exited_zero_is_completed(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING, concurrency_lease_id=uuid.uuid4())
 
     apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
+    )
+    db.commit()
+
+    row = _reload(run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.exit_code == 0
+    assert row.status_reason is None
+    assert row.completed_at is not None
+    assert row.concurrency_lease_id is None
+
+
+def test_exited_nonzero_is_failed_with_reason(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=2)
+    )
+    db.commit()
+
+    row = _reload(run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 2
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=2)
+
+
+def test_exited_without_code_is_failed_process_died(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
+    )
+    db.commit()
+
+    row = _reload(run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code is None
+    assert row.status_reason == REASON_PROCESS_DIED
+
+
+def test_exited_from_queued_backfills_started_at(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED)
+
+    apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
+    )
+    db.commit()
+
+    row = _reload(run.id)
+    assert row.started_at is not None
+    assert row.completed_at is not None
+
+
+def test_terminal_row_never_regresses_to_non_terminal(db: Session) -> None:
+    """A stale report arriving after the row settled must not resurrect it."""
+    run = _run(db, RunStatus.CRASHED)
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="running")
+    )
+    db.commit()
+
+    assert pending is None
+    assert _reload(run.id).status is RunStatus.CRASHED
+
+
+def test_running_never_regresses_to_queued(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="queued")
+    )
+    db.commit()
+
+    assert pending is None
+    assert _reload(run.id).status is RunStatus.RUNNING
+
+
+def test_running_report_loses_to_a_concurrent_cancel(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED, callback_url=CALLBACK_URL)
+    _cancel_elsewhere(run.id, "cancelled by user")
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="running")
+    )
+    db.commit()
+
+    assert pending is None
+    row = _reload(run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert run.status is RunStatus.CANCELLED
+
+
+def test_exited_report_loses_to_a_concurrent_cancel(db: Session) -> None:
+    """A cancelled job dying under SIGTERM reports ``exited`` with no code.
+    That must not flip the settled CANCELLED outcome to FAILED."""
+    run = _run(db, RunStatus.QUEUED, callback_url=CALLBACK_URL)
+    _cancel_elsewhere(run.id, "cancelled by user")
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=None)
+    )
+    db.commit()
+
+    assert pending is None
+    row = _reload(run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.status_reason == "cancelled by user"
+    assert run.status is RunStatus.CANCELLED
+    assert run.status_reason == "cancelled by user"
+
+
+def test_terminal_callback_carries_written_status_and_fires_once(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING, callback_url=CALLBACK_URL)
+    report = JobStatusResponse(job_id="x", state="exited", exit_code=0)
+
+    first = apply_backend_status(db, run, report)
+    db.commit()
+    second = apply_backend_status(db, run, report)
+    db.commit()
+
+    assert first is not None
+    assert first.url == CALLBACK_URL
+    assert first.payload == {"run_id": str(run.id), "status": RunStatus.COMPLETED.value}
+    assert second is None
+
+
+def test_terminal_without_callback_url_returns_none(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    pending = apply_backend_status(
+        db, run, JobStatusResponse(job_id="x", state="exited", exit_code=0)
+    )
+
+    assert pending is None
+
+
+def test_git_sha_and_dirty_are_copied(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    apply_backend_status(
+        db,
         run,
         JobStatusResponse(
-            job_id="x",
-            state="running",
-            git_sha="abc123",
-            git_dirty=True,
+            job_id="x", state="running", git_sha="abc123", git_dirty=True
         ),
     )
+    db.commit()
 
-    assert run.git_sha == "abc123"
-    assert run.git_dirty is True
+    row = _reload(run.id)
+    assert row.git_sha == "abc123"
+    assert row.git_dirty is True
 
 
-def test_apply_backend_status_never_moves_the_project_pin() -> None:
-    project = Project(id=uuid.uuid4(), name="p", path=None, workflow_sha="sha1")
-    run = _run(RunStatus.RUNNING)
-    run.project = project
+def test_never_moves_the_project_pin(db: Session) -> None:
+    run = _run(db, RunStatus.RUNNING)
 
     apply_backend_status(
-        run, JobStatusResponse(job_id="x", state="running", git_sha="sha2")
+        db, run, JobStatusResponse(job_id="x", state="running", git_sha="sha2")
     )
+    db.commit()
 
-    assert run.git_sha == "sha2"
-    assert project.workflow_sha == "sha1"
+    assert _reload(run.id).git_sha == "sha2"
+    with new_session() as other:
+        project = other.get(Project, run.project_id)
+        assert project is not None
+        assert project.workflow_sha == "sha1"

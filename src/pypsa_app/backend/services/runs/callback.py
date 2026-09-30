@@ -2,9 +2,9 @@
 
 One entry point: ``pending_callback`` plus ``send_async`` (async) or
 ``send_pending`` (blocking), for a caller that wants to send after its DB
-session has closed. The callback is captured from the run while the session
-is still open, and sent once it is not, so a slow or unreachable listener
-never pins a pooled connection.
+session has closed. The callback is built from values (id, written status,
+url) while the session is still open, and sent once it is not, so a slow or
+unreachable listener never pins a pooled connection.
 
 Both send functions swallow delivery failures and log them. A callback is a
 courtesy to a third party: the run's status is already recorded, and an
@@ -12,11 +12,12 @@ unreachable listener must not turn a finished run into a failed one.
 """
 
 import logging
+import uuid
 from typing import Any, NamedTuple
 
 import httpx
 
-from pypsa_app.backend.models import Run
+from pypsa_app.backend.models import RunStatus
 
 logger = logging.getLogger(__name__)
 
@@ -24,15 +25,10 @@ _TIMEOUT = 5.0
 
 
 class PendingCallback(NamedTuple):
-    """A callback captured from a Run, safe to send after its session closes."""
+    """A callback built from a status write, safe to send after the session closes."""
 
     url: str
     payload: dict[str, Any]
-
-
-def _build_payload(run: Run) -> dict[str, Any]:
-    """The body every run callback sends."""
-    return {"run_id": str(run.id), "status": run.status.value}
 
 
 def _log_failure(url: str, payload: dict[str, Any], exc: Exception) -> None:
@@ -52,11 +48,15 @@ def _post(url: str, payload: dict[str, Any]) -> None:
         _log_failure(url, payload, exc)
 
 
-def pending_callback(run: Run) -> PendingCallback | None:
-    """Capture a run's callback for later, or None if it has no url."""
-    if not run.callback_url:
+def pending_callback(
+    run_id: uuid.UUID, status: RunStatus, callback_url: str | None
+) -> PendingCallback | None:
+    """Capture a callback for the status just written, or None without a url."""
+    if not callback_url:
         return None
-    return PendingCallback(str(run.callback_url), _build_payload(run))
+    return PendingCallback(
+        str(callback_url), {"run_id": str(run_id), "status": status.value}
+    )
 
 
 def send_pending(pending: PendingCallback | None) -> None:

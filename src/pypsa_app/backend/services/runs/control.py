@@ -162,7 +162,7 @@ def cancel_run(
     if run.completed_at is None:
         run.completed_at = utcnow()
     db.commit()
-    return pending_callback(run)
+    return pending_callback(run.id, run.status, run.callback_url)
 
 
 def delete_run(db: Session, run: Run, registry: BackendRegistry) -> None:

@@ -295,10 +295,8 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
             raise RunNotFoundError(msg)
         already_terminal = run.status in TERMINAL_STATUSES
         if not already_terminal:
-            fresh_terminal = apply_backend_status(run, status)
+            pending = apply_backend_status(db, run, status)
             db.commit()
-            if fresh_terminal:
-                pending = pending_callback(run)
         else:
             db.commit()
     if not already_terminal:
@@ -402,10 +400,8 @@ def monitor(
             # callback exactly once" on a fresh transition — finalize's own
             # guard is what keeps a later forced terminal from colliding
             # with whatever this tick already settled and notified.
-            fresh_terminal = apply_backend_status(run, status)
+            pending = apply_backend_status(db, run, status)
             db.commit()
-            if fresh_terminal:
-                pending = pending_callback(run)
         send_pending(pending)
 
         if status.state == "exited":
@@ -610,7 +606,7 @@ def finalize(
             )
         db.commit()
         if fresh_terminal:
-            pending = pending_callback(run)
+            pending = pending_callback(run.id, run.status, run.callback_url)
     if pending:
         send_pending(pending)
 
