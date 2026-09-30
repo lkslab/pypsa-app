@@ -251,8 +251,7 @@ def cancel_run(
 ) -> MessageResponse:
     """Cancel a running run. Keeps the record visible.
 
-    ``control.cancel_run`` settles the row first. The job stop and the
-    callback run after the response, so it never waits on a cluster.
+    Settles the row first. The job stop and callback run after the response.
     """
     run = auth.model
     outcome = control.cancel_run(db, run)

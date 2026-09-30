@@ -14740,7 +14740,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\n``control.cancel_run`` settles the row first. The job stop and the\ncallback run after the response, so it never waits on a cluster.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nSettles the row first. The job stop and callback run after the response.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

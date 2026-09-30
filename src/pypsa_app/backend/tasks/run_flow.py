@@ -7,14 +7,13 @@ seam (``services/runs/compute/``): ``prepare`` validates the workdir, ``launch``
 creates the job, ``monitor`` polls its status and tails its console/events
 streams onto ``run_jobs`` rows (``services/runs/record.py``) and the app-side
 console log (``services/runs/storage.py``). Every status write goes through
-the guarded ``transition`` (``services/runs/status.py``), so exactly one
-writer wins and its callback fires once. ``finalize`` is the catch-all for
-every other way the flow ends - a forced crash, a preparation failure, a
-submit-time exception, Prefect's own cancellation.
+the guarded ``transition`` (``services/runs/status.py``), so one writer wins
+and its callback fires once. ``finalize`` is the catch-all for every other way
+the flow ends, such as a forced crash, a preparation failure, a submit-time
+exception or Prefect's own cancellation.
 
-The row is the command: a row settled by anyone else (a cancel, the
-reconciler) means the job must stop, so the flow cancels it and lets the
-final drain land instead of writing over the settled row.
+A row settled by anyone else (a cancel, the reconciler) means the job must
+stop, so the flow cancels it instead of writing over the row.
 """
 
 from __future__ import annotations
@@ -104,9 +103,7 @@ TAIL_LIMIT = 65536
 # poll a lost job forever.
 _MAX_CONSECUTIVE_MONITOR_ERRORS = 120
 
-# How long `monitor` waits for a job to report `exited` after the settled row
-# made it ask for a stop. Matches runner's `_CANCEL_TIMEOUT` and slurm's
-# `_CANCEL_POLL_TIMEOUT`.
+# How long `monitor` waits for `exited` after asking a settled row's job to stop.
 _SETTLED_EXIT_TIMEOUT = 5.0
 
 # The run row is inserted and committed by the API request that submitted this
@@ -132,8 +129,7 @@ class _BackendUnreachableError(RuntimeError):
 
 
 class _SettledElsewhereError(RuntimeError):
-    """The row was settled by another writer (a cancel, the reconciler) before
-    this flow launched, or while it waited for its slots or recorded its job."""
+    """Another writer settled the row before or during launch."""
 
 
 @dataclass(frozen=True)
@@ -274,10 +270,8 @@ def prepare(spec: RunSpec) -> None:
 def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
-    A row already terminal when `create()` returns must not be resurrected
-    into RUNNING: this raises `_SettledElsewhereError` and the caller's
-    in-lease `finally` cancels the job it just created. A job that simply
-    finished instantly is a fresh terminal transition, recorded normally.
+    Raises `_SettledElsewhereError` for a row already terminal when `create()`
+    returns, so the caller's `finally` cancels the job just created.
     """
     status = backend.create(str(spec.run_id), _job_create(spec))
     with new_session() as db:
@@ -329,9 +323,7 @@ def monitor(
     """Poll the job to completion, tailing its console and events streams.
 
     A row found terminal at the top of a tick was settled by someone else, so
-    the job is asked to stop once and given `_SETTLED_EXIT_TIMEOUT` to report
-    `exited`; the final drain still lands. Past that this returns the last
-    status rather than polling forever.
+    the job is asked to stop once and given `_SETTLED_EXIT_TIMEOUT` to exit.
 
     The offsets are where each backend-side stream is read from: 0 for a
     fresh launch, and for an adopted run the app-side log's size (console)
@@ -385,9 +377,8 @@ def monitor(
             if run is None:
                 msg = f"run {spec.run_id} vanished mid-monitor"
                 raise RunNotFoundError(msg)
-            # Monitor's own terminal write is always followed by a return, so
-            # a terminal row at load was written by someone else (or by
-            # launch, for a job that exited at once, which needs no stop).
+            # Monitor returns right after its own terminal write, so a terminal
+            # row here was settled elsewhere (or by launch, for an instant exit).
             settled_elsewhere = (
                 run.status in TERMINAL_STATUSES and status.state != "exited"
             )
@@ -409,7 +400,7 @@ def monitor(
 
 
 def _row_settled(run_id: uuid.UUID) -> bool:
-    """True when the row is terminal or gone, i.e. someone else settled it."""
+    """True when the row is terminal or gone."""
     with new_session() as db:
         status = db.scalar(select(Run.status).where(Run.id == run_id))
     return status is None or status in TERMINAL_STATUSES
@@ -420,9 +411,9 @@ def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UU
 
     A fresh run always acquires new slots, heartbeating on every wait so a
     run stuck behind its project's active run, or with no free VM slot,
-    stays QUEUED and alive - `RUN_MAX_QUEUE_AGE` only punishes that once no
-    worker is left to eventually pick it up (`services/runs/reconcile.py`). A
-    row settled meanwhile ends the wait with `_SettledElsewhereError`.
+    stays QUEUED and alive (`RUN_MAX_QUEUE_AGE` only punishes that once no
+    worker is left, see `services/runs/reconcile.py`). A row settled meanwhile
+    raises `_SettledElsewhereError`.
     Adoption instead tries the id already stored on the row, renewing it so
     the resumed monitor gets a full `LEASE_SECONDS` to work with; only when
     that id is missing or the stored lease is gone does it fall back to
@@ -563,16 +554,14 @@ def finalize(
     """Pull the run's outputs back and force the terminal snapshot.
 
     The catch-all terminal-and-callback site for every path that does not
-    reach one on its own. The write is a guarded `transition`: when the row
-    already settled (the flow's own monitor write, a cancel, the reconciler)
-    it loses and changes nothing, and only the winner's callback fires.
-    Returns the row's settled status, None if the row vanished.
+    reach one on its own. The write is a guarded `transition`, so a row already
+    settled loses and only the winner's callback fires. Returns the row's
+    settled status, None if it vanished.
 
-    `backend.collect` runs on every path, first. A backend whose runs already
-    execute at the hub answers with an empty result and no call, and one that
-    pulls remote outputs back must do so whether the row already settled or
-    not. Its `skipped_paths` and a pull failure's reason are written either
-    way, a failure's detail appended to the settled reason with `"; "`.
+    `backend.collect` runs first on every path, since a remote backend must
+    pull whether or not the row already settled. Its `skipped_paths` and a pull
+    failure's reason are written either way, appended to the settled reason
+    with `"; "`.
     """
     try:
         collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
@@ -613,22 +602,16 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
 
     Cancellation arrives as a BaseException Prefect raises inside the flow;
     it never reaches an `except Exception`, so CANCELLED is the default and
-    the paths below that know better overwrite it. `finalize`'s guarded write
-    is what actually protects a row someone else settled.
+    the paths below that know better overwrite it.
 
-    Two locals carry the bookkeeping. `may_still_be_running` is True from the
-    start for adoption and from right before `launch` for a fresh run, until
-    monitor returns or the job is confirmed gone or given up on; the cancel
-    inside `_held_slots`'s span lands before the project's lease is released,
-    since both `ComputeBackend.cancel` implementations block until the job is
-    terminal. `monitor_started` is True once the held-slots block is entered.
+    `may_still_be_running` is True for adoption from the start and for a fresh
+    run right before `launch`, until the job is gone. The cancel runs inside
+    `_held_slots`, before the project's lease is released, since
+    `ComputeBackend.cancel` blocks until the job is terminal.
 
-    Raises `WorkflowFailedError` when the row settles FAILED or CRASHED, so the
-    flow run's state and the row's status tell the same story. An adoption
-    failure before monitor starts propagates its own original exception
-    untouched, with no cancel and no terminal write, leaving the row for the
-    next reconcile pass - except a row settled elsewhere, where the job lives
-    and must be stopped.
+    Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
+    adoption failure before the held-slots block propagates untouched, with no
+    cancel and no terminal write, unless the row was settled elsewhere.
     """
     status = RunStatus.CANCELLED
     exit_code: int | None = None
@@ -673,8 +656,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
                     launch(spec, backend)
                     job_status = monitor(spec, backend)
             except (JobNotFoundError, _BackendUnreachableError):
-                # Confirmed gone, or given up on as unreachable: nothing
-                # left to try stopping.
+                # Gone or unreachable, so there is nothing left to stop.
                 may_still_be_running = False
                 raise
             else:
@@ -708,13 +690,10 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         )
         raise
     finally:
-        # An adoption failure before the held-slots block was entered never
-        # re-confirmed the job's liveness, so it must not cancel a job the
-        # reconciler's probe just proved alive, nor force the row terminal:
-        # the exception propagates bare and the stale heartbeat brings the
-        # next reconcile pass back. A settled row is the exception, the job
-        # lives and must stop. A fresh run settled before launch created
-        # nothing, so there is nothing to cancel or pull.
+        # Such an adoption failure must not cancel a job the reconciler just
+        # proved alive nor settle the row, so the stale heartbeat brings the
+        # next reconcile pass back. A fresh run settled before launch created
+        # nothing to cancel or pull.
         crash_bare = adoption and not monitor_started and not settled_elsewhere
         nothing_created = (
             settled_elsewhere and not adoption and not may_still_be_running

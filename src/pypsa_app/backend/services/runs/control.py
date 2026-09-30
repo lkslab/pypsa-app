@@ -1,13 +1,8 @@
 """Cancel and delete for a run: settle the row, then stop the job.
 
-``cancel_run`` settles the row CANCELLED first, through the guarded
-``transition``, and makes no backend or Prefect call, so the response never
-waits on a cluster. The flow's own monitor then does the actual stop and
-keeps the log tail and the cluster pull. ``stop_cancelled_run`` is the
-best-effort follow-up the cancel route schedules after the response: a job
-stop, plus a Prefect cancel only for a run that was still QUEUED (so a flow
-that never started is never picked up). ``delete_run`` cancels through
-Prefect and removes the backend job and the app-side storage.
+``cancel_run`` only settles the row, so the response never waits on a cluster.
+``stop_cancelled_run`` is the best-effort follow-up scheduled after the
+response, with a Prefect cancel only for a run that was still QUEUED.
 """
 
 from __future__ import annotations
@@ -105,9 +100,8 @@ def _skip_local_backend_in_server_mode(run: Run) -> bool:
 def stop_job(run_id: uuid.UUID) -> None:
     """Ask the run's compute backend to stop its job. Best-effort, never raises.
 
-    Quiet when the row, its project or its backend row is gone, or when the
-    backend is the local sentinel in server mode (see
-    `_skip_local_backend_in_server_mode`).
+    A no-op when the row, project or backend row is gone, or for the local
+    sentinel in server mode.
     """
     try:
         with new_session() as db:
@@ -127,7 +121,7 @@ def stop_job(run_id: uuid.UUID) -> None:
 
 
 def stop_cancelled_run(run_id: uuid.UUID, *, prefect_cancel: bool) -> None:
-    """Background follow-up to a won cancel: stop the job, then the flow if asked."""
+    """Stop the job after a won cancel, and the flow run if asked."""
     stop_job(run_id)
     if prefect_cancel:
         _best_effort_prefect_cancel(run_id)
@@ -156,11 +150,7 @@ class CancelOutcome(NamedTuple):
 
 
 def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
-    """Settle a run CANCELLED. None when it lost: the row was already terminal.
-
-    Makes no backend or Prefect call. The caller sends the callback and runs
-    ``stop_cancelled_run`` after its response.
-    """
+    """Settle a run CANCELLED. None when the row was already terminal."""
     was_queued = run.status is RunStatus.QUEUED
     won = transition(db, run.id, RunStatus.CANCELLED)
     db.commit()

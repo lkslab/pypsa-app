@@ -149,7 +149,7 @@ def _fresh_heartbeat(run: Run, now: datetime) -> bool:
 
 
 class _Decision(NamedTuple):
-    """What one row's reconcile pass decided. Pure: nothing is written yet."""
+    """What one row's reconcile pass decided. Nothing is written yet."""
 
     target: RunStatus | None  # terminal when set, None means leave the row
     reason: str | None = None
@@ -196,7 +196,7 @@ def _reconcile_row(
     Four forced-terminal rules apply in order, first match wins.
 
     1. Prefect reporting RUNNING with a stale heartbeat means the worker looks
-       gone: ``probe_adoption`` - the probe step decides between
+       gone: ``probe_adoption``, and the probe step decides between
        re-adoption and CRASHED ``REASON_WORKER_LOST``. Its guard reads the
        Prefect-derived status, not the row's, so it also covers a QUEUED row
        whose flow is RUNNING (waiting on its project's lock or a VM slot) but
@@ -207,24 +207,21 @@ def _reconcile_row(
        heartbeat) becomes FAILED, ``REASON_NO_WORKER``. No job exists, so
        only the lease is released.
     3. RUNNING with a ``started_at`` past ``run_max_duration`` becomes FAILED,
-       ``REASON_TIMED_OUT``, and its job is stopped. The live flow still
-       holds and renews the lease, and releases it once the job has stopped.
-       Skipped while ``started_at`` is unset, an HPC wrapper whose job is
-       still PENDING on the cluster.
+       ``REASON_TIMED_OUT``, and its job is stopped. The live flow keeps
+       the lease and releases it. Skipped while ``started_at`` is unset, an
+       HPC wrapper whose job is still PENDING on the cluster.
     4. A flow run missing past the submit-visibility lag with a stale
        heartbeat: on a RUNNING row the worker looks gone, so
        ``probe_adoption`` again; on a QUEUED row it becomes CRASHED,
-       ``REASON_RECORD_LOST``, with no cancellation and no probe - nothing
-       ever launched a job to probe. A fresh heartbeat instead reads as
+       ``REASON_RECORD_LOST``, with no cancellation and no probe, since
+       nothing launched a job. A fresh heartbeat instead reads as
        whatever the row's own status already is (``_coarse_status``), never
        reaching this rule at all.
 
-    After the forced rules, only a terminal status Prefect itself reports
-    moves a row: its job is stopped (the flow is gone, its job may not be) and
-    its lease released. Prefect's RUNNING (or CANCELLING, also mapped to
-    RUNNING) never promotes a QUEUED row: a run waiting on its project's lock
-    or a VM slot has a genuinely running flow, but the row stays QUEUED until
-    its own ``launch`` writes RUNNING. Anything else leaves the row alone.
+    After the forced rules, only a terminal status Prefect reports moves a row,
+    stopping its job and releasing its lease. Prefect's RUNNING (or CANCELLING)
+    never promotes a QUEUED row, since one waiting on a lock or VM slot has a
+    running flow. Only its own ``launch`` writes RUNNING.
     """
     now = utcnow()
     new_status = _coarse_status(run, flow_run)
@@ -308,18 +305,13 @@ class _Applied(NamedTuple):
 def _apply_updates(ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]) -> _Applied:
     """Write the reconciled rows, run off the event loop by the caller.
 
-    Re-selects the rows fresh rather than trusting the caller's earlier read,
-    then writes each decision through ``transition``, whose guard means a row
-    a flow or a route settled since is left alone: no write, no callback, no
-    stop. Only a won write keeps its callback, cancel, stop and lease release.
-    The lease id is read before the write, since a terminal ``transition``
-    clears it.
+    Re-selects the rows fresh and writes each decision through ``transition``.
+    A row settled since the caller's read loses the guard and gets no callback,
+    stop or release. The lease id is read before the write, which clears it.
 
-    ``worker_alive`` is computed once, up front, from this same re-selected
-    batch before any row in it is written. A RUNNING row this same pass is
-    about to CRASH for a stale heartbeat still counts as not alive for a
-    QUEUED row's own check, since it was never actually alive by the time
-    this pass started.
+    ``worker_alive`` is computed once from this batch before any row is
+    written, so a RUNNING row about to CRASH for a stale heartbeat does not
+    count as alive for a QUEUED row's check.
     """
     db = new_session()
     try:
@@ -415,10 +407,9 @@ def _force_worker_lost(
 ) -> tuple[list[PendingCallback], list[uuid.UUID], list[uuid.UUID]]:
     """Crash the dead-probe rows through ``transition``.
 
-    The guard leaves a row the flow (or a route) settled between the probe and
-    this write alone, with no duplicate callback. Returns the callbacks, the
-    crashed ids (to cancel and stop) and their stored lease ids (read before
-    the write, which clears them), for the caller to act on after the commit.
+    A row settled between the probe and this write loses the guard. Returns
+    the callbacks, the crashed ids and their lease ids (read before the write
+    clears them) for the caller to act on after the commit.
     """
     db = new_session()
     try:
@@ -450,10 +441,7 @@ async def _after_commit(
     to_stop: list[uuid.UUID],
     to_release: list[uuid.UUID],
 ) -> None:
-    """Prefect cancels, then job stops, then lease releases, each isolated.
-
-    One failure is logged at WARNING and never drops the rest.
-    """
+    """Cancel flow runs, stop jobs, release leases. One failure never drops the rest."""
     for run_id in to_cancel:
         try:
             await cancel_prefect_run(run_id)
@@ -492,12 +480,9 @@ async def reconcile_runs() -> list[PendingCallback]:
     Returns the callbacks the caller sends once this has returned, so a slow
     or unreachable listener never pins a pooled connection.
 
-    Every write goes through ``transition``, so a row settled meanwhile is
-    left alone. After the commit, a won forced-terminal row gets its Prefect
-    flow run cancelled (for the forced rules that ask for it), its job stopped
-    and its lease released, per the decision. Each step is best-effort and
-    isolated per id, so one failure never drops the callbacks already written,
-    nor stops the rest of the ids from being handled.
+    After the commit, a won forced-terminal row gets its flow run cancelled,
+    job stopped and lease released, per its decision. Each step is best-effort
+    and isolated per id.
 
     Worker-lost rows are not crashed on sight: the probe step asks each one's
     compute backend whether the job is still there. A live job's stored lease

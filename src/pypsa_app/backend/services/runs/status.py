@@ -13,11 +13,10 @@ The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
 member below.
 
-``transition`` is the one writer of an existing row's status: a single guarded
-conditional UPDATE, so exactly one writer wins and exactly one callback fires.
-``apply_backend_status`` is a thin mapper from the backend's
-``JobStatusResponse`` onto it, used by the run flow (``tasks/run_flow.py``) at
-launch and on each monitor tick. Job counts
+``transition`` is the one writer of an existing row's status: a guarded
+conditional UPDATE, so one writer wins and one callback fires.
+``apply_backend_status`` maps the backend's ``JobStatusResponse`` onto it, used
+by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
 (``services/runs/record.py``), projected off the same events tail the flow
 already drains, so there is no separate progress-application entry point here.
@@ -154,11 +153,9 @@ def transition(
 ) -> Transitioned | None:
     """Move a run to RUNNING or a terminal status, if the guard still holds.
 
-    One conditional UPDATE decides the winner: RUNNING only from QUEUED, a
-    terminal only from a non-terminal status. Returns None when the guard did
-    not match (another writer got there first). Never commits. Reason and exit
-    code are written as given, None included, so a settled row never keeps a
-    stale reason. The caller's ``Run`` instance is refreshed either way.
+    RUNNING only from QUEUED, a terminal only from a non-terminal status.
+    None when the guard did not match. Never commits. Reason and exit code are
+    written as given, None included. Refreshes the caller's ``Run`` either way.
     """
     if to is RunStatus.QUEUED:
         msg = "transition() never moves a run to QUEUED"
@@ -178,8 +175,7 @@ def transition(
         }
     else:
         guard = Run.status == RunStatus.QUEUED
-    # Sessions here run with autoflush off, so push the caller's pending
-    # changes (heartbeat, events, git sha) before the statement.
+    # Autoflush is off, so push pending changes before the UPDATE.
     db.flush()
     row = db.execute(
         update(Run)
@@ -202,10 +198,8 @@ def apply_backend_status(
     """Apply a backend ``JobStatusResponse`` onto a Run row.
 
     Copies the git fields onto ``run`` and writes any status move through
-    ``transition``. Leaves committing to the caller (``tasks/run_flow.py``, at
-    launch and on each monitor tick). A ``queued`` report never writes, so
-    RUNNING never moves back. Returns the callback when this call won a
-    terminal move, so it fires exactly once.
+    ``transition``. The caller commits. A ``queued`` report never writes.
+    Returns the callback when this call won a terminal move.
     """
     new_status = _coarse_from_backend_state(status)
     if new_status is None:

@@ -2,9 +2,8 @@
 
 One entry point: ``pending_callback`` plus ``send_async`` (async) or
 ``send_pending`` (blocking), for a caller that wants to send after its DB
-session has closed. The callback is built from values (id, written status,
-url) while the session is still open, and sent once it is not, so a slow or
-unreachable listener never pins a pooled connection.
+session has closed, so a slow or unreachable listener never pins a pooled
+connection.
 
 Both send functions swallow delivery failures and log them. A callback is a
 courtesy to a third party: the run's status is already recorded, and an
