@@ -20,6 +20,8 @@ from pypsa_app.backend.models import (
     AgentModel,
     AgentRun,
     AgentSession,
+    BackendType,
+    ComputeBackendRow,
     Network,
     Project,
     ProjectMember,
@@ -486,6 +488,64 @@ def test_build_turn_request_networks_lists_present_records_and_skips_missing(
     assert [n.model_dump() for n in request.project.networks] == [
         {"id": str(present.id), "name": "Present", "record_path": str(present_dir)}
     ]
+
+
+def _add_backend_row(
+    db: Session, name: str, type_: BackendType = BackendType.SLURM_SSH
+) -> ComputeBackendRow:
+    backend = ComputeBackendRow(name=name, type=type_, is_active=True)
+    db.add(backend)
+    db.commit()
+    return backend
+
+
+def test_build_turn_request_backends_flag_the_local_sentinel_default(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+    admin = admin_user(db)
+    _add_backend_row(db, "local", BackendType.LOCAL)
+    _add_backend_row(db, "zecm")
+
+    request = build_turn_request(db, make_turn_spec(user_id=admin.id))
+
+    assert [b.model_dump() for b in request.backends] == [
+        {"name": "local", "type": "local", "default": True},
+        {"name": "zecm", "type": "slurm-ssh", "default": False},
+    ]
+
+
+def test_build_turn_request_backends_omit_one_allowlisted_to_someone_else(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+    member = add_user(db)
+    other = add_user(db)
+    _add_backend_row(db, "local", BackendType.LOCAL)
+    restricted = _add_backend_row(db, "zecm")
+    restricted.allowlist_users.append(other)
+    db.commit()
+
+    request = build_turn_request(db, make_turn_spec(user_id=member.id))
+
+    assert [b.name for b in request.backends] == ["local"]
+
+
+def test_build_turn_request_backends_without_a_sentinel_flag_none(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+    admin = admin_user(db)
+    _add_backend_row(db, "one")
+    _add_backend_row(db, "two")
+
+    request = build_turn_request(db, make_turn_spec(user_id=admin.id))
+
+    assert [b.name for b in request.backends] == ["one", "two"]
+    assert not any(b.default for b in request.backends)
 
 
 def test_build_turn_request_model_resolution(

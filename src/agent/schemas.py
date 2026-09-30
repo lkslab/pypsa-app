@@ -72,6 +72,17 @@ class ProjectDirInfo(BaseModel):
         return [Path(n.record_path) for n in self.networks]
 
 
+class BackendInfo(BaseModel):
+    """A compute backend the user may run on, as the model sees it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    type: str
+    # The backend a run lands on when the run tool names none.
+    default: bool
+
+
 class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -115,3 +126,4 @@ class TurnRequest(BaseModel):
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
+    backends: list[BackendInfo] = Field(default_factory=list)
