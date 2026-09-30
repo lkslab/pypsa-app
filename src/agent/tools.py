@@ -222,7 +222,9 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 def skill_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The body of every loaded skill, in tree order."""
     return "\n\n".join(
-        skill.body for skill in TREE.skills if skill.name in ctx.deps.skills
+        skill.body.rstrip("\n")
+        for skill in TREE.skills
+        if skill.name in ctx.deps.skills
     )
 
 

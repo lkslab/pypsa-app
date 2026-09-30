@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import httpx
@@ -365,6 +366,45 @@ async def test_root_instructions_reach_every_request() -> None:
         assert "PyPSA study consultant" in messages[-1].instructions
         assert "Skills you load yourself with `load_skill`" in messages[-1].instructions
         assert "- study:" in messages[-1].instructions
+
+
+@respx.mock
+async def test_first_request_orders_system_opening_body_then_catalog() -> None:
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    instructions = received[0][-1].instructions
+    assert instructions is not None
+    body = TREE.default.body.strip()
+    assert body
+    opening = instructions.index(TREE.system.strip().splitlines()[0])
+    body_idx = instructions.index(body)
+    catalog_idx = instructions.index(TREE.render("skill-catalog"))
+    assert opening < body_idx < catalog_idx
+
+
+@respx.mock
+async def test_primary_body_names_only_registered_tools() -> None:
+    infos: list[AgentInfo] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        infos.append(info)
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    mentioned = set(re.findall(r"`([a-z][a-z0-9_]*)`", TREE.default.body))
+    assert "load_skill" in mentioned
+    registered = {t.name for t in infos[0].function_tools}
+    named = mentioned - {skill.name for skill in TREE.skills}
+    assert named <= registered, named - registered
 
 
 @respx.mock

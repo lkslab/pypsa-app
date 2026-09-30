@@ -163,7 +163,9 @@ def test_skill_instructions_carry_only_loaded_bodies(
     deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
     assert skill_instructions(run_context(deps)) == ""
     deps.skills.add("study")
-    assert skill_instructions(run_context(deps)) == TREE.skill("study").body
+    assert skill_instructions(run_context(deps)) == TREE.skill("study").body.rstrip(
+        "\n"
+    )
 
 
 async def test_study_body_follows_the_project_block_in_a_real_turn(
@@ -201,10 +203,8 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
 
 
 async def test_golden_skill_catalog_has_one_blank_line() -> None:
-    """Golden text over a real turn. The default primary carries an empty
-    body (its whole prose lives in SYSTEM.md), so `ContextTree.prompt` must
-    collapse to the system prose alone rather than leave a stray blank line
-    before the skill catalog.
+    """Golden text over a real turn: the primary's body and the skill catalog
+    read as two paragraphs, with exactly one blank line between them.
     """
     received: list[list] = []
 
@@ -229,7 +229,7 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
 
     instructions = received[0][-1].instructions
     assert instructions is not None
-    last_sentence = TREE.system.rstrip("\n").splitlines()[-1]
+    last_sentence = TREE.default.body.rstrip("\n").splitlines()[-1]
     catalog_head = TREE.render("skill-catalog")
     assert f"{last_sentence}\n\n{catalog_head}" in instructions
     assert f"{last_sentence}\n\n\n" not in instructions
@@ -403,7 +403,8 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
 
     assert mentioned, "expected at least one backticked tool mention"
     registered = await _registered_tool_names(["study"])
-    assert mentioned <= registered, mentioned - registered
+    skill_names = {skill.name for skill in TREE.skills}
+    assert mentioned - skill_names <= registered, mentioned - skill_names - registered
 
 
 async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
