@@ -1,10 +1,11 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
 Drives the assistant black-box over HTTP in the integration suite. It never
-inspects the `tools` a request carries, just the four tool functions the
-agent registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`),
-picked from a directive in the last user message. A tool result always ends
-a turn in plain text, so exactly one tool call happens per turn.
+inspects the `tools` a request carries, just the five tool functions the
+agent registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
+`run_config`), picked from a directive in the last user message. A tool
+result always ends a turn in plain text, so exactly one tool call happens per
+turn.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
@@ -46,7 +47,8 @@ def parse_directive(text: str) -> ToolCall | None:
     `!shell <command>` -> `run_shell`. `!python` (script on the following
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
     `snakemake` with `execute: false`. `!workflow <url>` -> `clone_workflow`.
-    Anything else is not a directive.
+    `!run <configfile> [<backend>]` -> `run_config`, `backend` left out when
+    not given. Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
     first_line = first_line.strip()
@@ -68,6 +70,13 @@ def parse_directive(text: str) -> ToolCall | None:
                 "extra_args": extra_args,
             },
         )
+
+    if first_line.startswith("!run "):
+        configfile, *backend = first_line.removeprefix("!run ").split(maxsplit=1)
+        arguments: dict[str, object] = {"configfile": configfile}
+        if backend:
+            arguments["backend"] = backend[0]
+        return ToolCall(name="run_config", arguments=arguments)
 
     if first_line.startswith("!workflow "):
         url = first_line.removeprefix("!workflow ")

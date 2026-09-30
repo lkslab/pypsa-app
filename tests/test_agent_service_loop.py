@@ -817,10 +817,83 @@ async def test_run_config_emits_no_run_created() -> None:
         "configfile": "config.yaml",
         "targets": None,
         "snakemake_args": None,
-        "backend_id": None,
+        "backend": None,
     }
     names = [n for n, _ in events]
     assert "run-created" not in names
+
+
+_RUN_CREATED = {
+    "run_id": "8a3a2e6e-0000-0000-0000-000000000000",
+    "status": "queued",
+    "name": "config.yaml",
+    "monitor_id": "mon-1",
+}
+
+
+@respx.mock
+async def test_run_config_posts_the_named_backend() -> None:
+    route = respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(201, json=_RUN_CREATED)
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml", "backend": "zecm"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request())]
+
+    assert json.loads(route.calls[0].request.content)["backend"] == "zecm"
+
+
+@respx.mock
+async def test_snakemake_execute_posts_the_named_backend() -> None:
+    route = respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(201, json=_RUN_CREATED)
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps(
+                {"configfile": "config.yaml", "execute": True, "backend": "zecm"}
+            )
+            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request())]
+
+    assert json.loads(route.calls[0].request.content)["backend"] == "zecm"
+
+
+@respx.mock
+async def test_run_config_backend_refusal_is_an_error_result_without_a_halt() -> None:
+    detail = "You don't have access to the requested backend"
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(403, json={"detail": detail})
+    )
+    tools_on_retry: list[list[str]] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml", "backend": "nope"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            tools_on_retry.append([t.name for t in info.function_tools])
+            yield "That backend is not available."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    result = next(d for n, d in events if n == "tool-result")
+    assert detail in result["summary"]
+    # A halted turn strips every tool from the model's next request.
+    assert "run_config" in tools_on_retry[0]
 
 
 @respx.mock

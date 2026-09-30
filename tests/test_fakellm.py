@@ -47,6 +47,20 @@ def test_parse_directive_dryrun() -> None:
     }
 
 
+def test_parse_directive_run_with_a_backend() -> None:
+    call = parse_directive("!run config/config.yaml slurm")
+    assert call is not None
+    assert call.name == "run_config"
+    assert call.arguments == {"configfile": "config/config.yaml", "backend": "slurm"}
+
+
+def test_parse_directive_run_without_a_backend_leaves_it_out() -> None:
+    call = parse_directive("!run config/config.yaml")
+    assert call is not None
+    assert call.name == "run_config"
+    assert call.arguments == {"configfile": "config/config.yaml"}
+
+
 def test_parse_directive_workflow() -> None:
     call = parse_directive("!workflow http://gitserver/missing.git")
     assert call is not None

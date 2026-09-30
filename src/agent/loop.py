@@ -104,6 +104,7 @@ def _turn_deps(
         skills=_loaded_skills(request),
         knowledge=request.knowledge,
         monitors=request.monitors,
+        backends=request.backends,
         executor=executor or LocalExecutor(),
     )
 

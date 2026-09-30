@@ -18,6 +18,7 @@ from agent.deps import TurnDeps
 from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
+    BackendInfo,
     ExecConfig,
     KnowledgeConfig,
     ModelConfig,
@@ -366,6 +367,82 @@ def test_exec_on_appends_the_workflow_guidance_and_figure_guide(
     assert TREE.render("exec-workflow") in text
     assert TREE.render("figure-guide") in text
     assert TREE.render("exec-disabled") not in text
+
+
+_LOCAL = BackendInfo(name="local", type="local", default=True)
+_ZECM = BackendInfo(name="zecm", type="slurm-ssh", default=False)
+
+
+def test_backends_fragment_lists_each_backend_and_marks_the_default(
+    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        exec_config=exec_config,
+        backends=[_LOCAL, _ZECM],
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert "- local (local, default)\n- zecm (slurm-ssh)" in text
+    assert TREE.render("backends-default", name="local") in text
+
+
+def test_backends_fragment_without_a_default_says_to_always_pass_one(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        backends=[
+            BackendInfo(name="one", type="slurm-ssh", default=False),
+            BackendInfo(name="two", type="slurm-ssh", default=False),
+        ],
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert TREE.render("backends-no-default") in text
+    assert "- one (slurm-ssh)\n- two (slurm-ssh)" in text
+
+
+def test_backends_fragment_renders_with_exec_off(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        backends=[_LOCAL, _ZECM],
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert "- zecm (slurm-ssh)" in text
+    assert TREE.render("exec-disabled") in text
+
+
+@pytest.mark.parametrize("backends", [[], [_LOCAL]])
+def test_backends_fragment_absent_without_a_choice(
+    backends: list[BackendInfo], project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        backends=backends,
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert "compute backends" not in text
 
 
 def test_no_project_yields_no_project_instructions(http: httpx.AsyncClient) -> None:

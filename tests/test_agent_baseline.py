@@ -523,6 +523,63 @@ def test_post_baseline_on_an_hpc_backend_is_422(
     assert r.status_code == 422, r.text
 
 
+def test_post_baseline_beside_a_cluster_lands_on_local(
+    client: TestClient, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    """No name with the local sentinel beside a cluster picks local, not a 400."""
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    token, _project = _mint_turn_with_registered_project(db, user, repo)
+    local = _add_backend(db)
+    _add_backend(db, name="zecm", local=False)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/baseline",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert db.get(Run, uuid.UUID(r.json()["run_id"])).backend_id == local.id
+
+
+def test_post_baseline_naming_a_cluster_is_the_local_only_refusal(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    token, _project = _mint_turn_with_registered_project(db, user, repo)
+    _add_backend(db)
+    _add_backend(db, name="zecm", local=False)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/baseline",
+        json={"backend": "zecm"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+    assert "local backend" in r.json()["detail"]
+
+
+def test_post_baseline_naming_an_unknown_backend_is_403(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    token, _project = _mint_turn_with_registered_project(db, user, repo)
+    _add_backend(db)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/baseline",
+        json={"backend": "no-such"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 403
+    assert r.json()["detail"] == "You don't have access to the requested backend"
+
+
 # --- monitor arming on reuse --------------------------------------------------
 
 

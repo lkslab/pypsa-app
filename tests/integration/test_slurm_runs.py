@@ -17,9 +17,13 @@ from tests.integration.conftest import (
     POLL_INTERVAL,
     RUN_TIMEOUT,
     TERMINAL,
+    TOOL_TIMEOUT,
+    create_session,
     ensure_workflow,
     poll_run,
+    run_turn,
     submit_run,
+    tool_result,
 )
 
 # `slurm_backend_id` is a conftest fixture, resolved by pytest through its
@@ -179,3 +183,25 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
     third_run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
     third_status = poll_run(api, third_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert third_status == "COMPLETED", third_status
+
+
+def test_a_chat_dispatched_run_naming_slurm_completes_on_it(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """The assistant's `run_config` names the backend, the app resolves it."""
+    ensure_workflow(api, project)
+    session = create_session(api, project["id"])
+
+    turn = run_turn(
+        api, session["id"], "!run config/config.yaml slurm", timeout=TOOL_TIMEOUT
+    )
+    assert turn.status == "complete", turn
+    assert [c["name"] for c in turn.tool_calls] == ["run_config"], turn.tool_calls
+    result = tool_result(turn)
+    assert "run_id" in result, result
+
+    status = poll_run(api, result["run_id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+    assert status == "COMPLETED", status
+    run = api.get(f"/api/v1/runs/{result['run_id']}")
+    assert run.status_code == 200, run.text
+    assert run.json()["backend"]["id"] == slurm_backend_id, run.json()
