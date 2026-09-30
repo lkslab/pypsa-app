@@ -26,7 +26,6 @@ from pypsa_app.backend.api.deps import (
     get_backend_registry,
     get_db,
     get_report_run_registry,
-    load_run,
     require_project,
 )
 from pypsa_app.backend.api.utils.streaming import (
@@ -59,7 +58,9 @@ from pypsa_app.backend.services.figure_bundles import (
     list_bundles,
     read_bundle,
 )
-from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.promote import (
+    promote_project_network as promote_into_project,
+)
 from pypsa_app.backend.services.networks.queries import network_response
 from pypsa_app.backend.services.projects.project import (
     create_project,
@@ -77,7 +78,6 @@ from pypsa_app.backend.services.projects.workdir import (
     list_workdir,
     project_figure_file_path,
     project_figure_json_path,
-    promote_network,
     resolve_workdir_file,
     write_workdir_file,
 )
@@ -402,12 +402,5 @@ def promote_project_network(
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkResponse:
     """Promote a produced network file into a project network, linking its run."""
-    run = None
-    if body.run_id is not None:
-        run = load_run(db, body.run_id)
-        if run is None or run.project_id != auth.model.id:
-            raise HTTPException(422, "run does not belong to this project")
-    network = promote_network(db, auth.model, body.path, run)
-    commit_imported_network(db, network)
-    db.refresh(network)
+    network = promote_into_project(db, auth.model, body.path, body.run_id)
     return network_response(network, auth.access)

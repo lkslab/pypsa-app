@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, load_run
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
@@ -23,9 +23,8 @@ from pypsa_app.backend.schemas.agent import (
     AgentNetworkQueryResponse,
 )
 from pypsa_app.backend.schemas.project import PromoteRequest
-from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.promote import promote_project_network
 from pypsa_app.backend.services.networks.sql import query_record
-from pypsa_app.backend.services.projects.workdir import promote_network
 
 logger = logging.getLogger(__name__)
 
@@ -83,15 +82,7 @@ def promote_agent_network(
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentNetworkPromotedResponse:
     """Promote a produced network file in the session's project into a network."""
-    project = context.project
-    run = None
-    if body.run_id is not None:
-        run = load_run(db, body.run_id)
-        if run is None or run.project_id != project.id:
-            raise HTTPException(422, "run does not belong to this project")
-    network = promote_network(db, project, body.path, run)
-    commit_imported_network(db, network)
-    db.refresh(network)
+    network = promote_project_network(db, context.project, body.path, body.run_id)
     logger.info(
         "Agent network promoted",
         extra={

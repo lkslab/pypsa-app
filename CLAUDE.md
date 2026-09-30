@@ -261,9 +261,9 @@ eager import surface, plus lazy edges and sanctioned referee exceptions: `refere
 imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
 loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
-shared figure-script runner with a `LocalExecutor`); `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`, `delegate`,
-and the boot-time `verify_registry` check against the context tree). The
-agent package imports runner only through its control, host, image and guest modules
+shared figure-script runner with a `LocalExecutor`); `agent/subagents.py` holds the in-process
+subagent primitive (`define`, `register`, `delegate`, and the boot-time `verify_registry` check
+against the context tree). The agent package imports runner only through its control, host, image and guest modules
 (`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
 `agent/runs_tools.py`'s `diagnose_run` is the only model-facing wrapper over a subagent (the
 diagnostician).

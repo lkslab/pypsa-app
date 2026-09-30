@@ -56,6 +56,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
@@ -2421,6 +2422,64 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.project_id == project.id
     assert network.source_run_id == run.id
     assert body["ref"] == f':network{{id="{network.id}"}}'
+
+
+def _promote_with_run(
+    agent_client: TestClient, db: Session, nc_file: Path, kind: str
+) -> AgentSession:
+    """Promote a network from a run of `kind` in a session that has loaded study."""
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    session.skills = ["study"]
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        kind=kind,
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc", "run_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    db.expire_all()
+    return db.get(AgentSession, session.id)
+
+
+def test_agent_promote_of_a_bundle_run_closes_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "bundle")
+
+    assert session.skills == []
+    open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="next",
+    )
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
+def test_agent_promote_of_a_plain_run_keeps_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "study")
+
+    assert session.skills == ["study"]
 
 
 # --- owner-facing artifact routes -------------------------------------------

@@ -188,6 +188,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
+- `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
@@ -207,6 +208,7 @@ Network import, registration, loading and the read-only query door.
 - `importer.py`: Converting a source file into a record and filing the row for it.
 - `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record.
+- `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `registration.py`: Registering a network file that already lives on the user's own disk.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
