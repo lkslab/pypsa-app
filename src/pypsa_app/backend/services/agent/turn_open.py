@@ -7,12 +7,16 @@ session alone (history, monitor context, project fields). It
 only flushes, never commits -- each caller owns its own commit, alongside
 whatever else that opener's transaction needs. ``open_interactive_turn``
 layers the ordinary chat route's own pre-checks and first-message titling on
-top of it and commits.
+top of it and commits. ``start_turn`` runs either opener between reserving the
+turn's event buffer and spawning its task.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import asyncio
+import uuid
+from collections.abc import Callable
+from typing import TYPE_CHECKING, overload
 
 from sqlalchemy.exc import IntegrityError
 
@@ -36,6 +40,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
+    from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 
 class TurnInProgressError(DomainError):
@@ -51,10 +56,15 @@ class AssistantUnavailableError(DomainError):
 
 
 def open_spec(
-    db: Session, session: AgentSession, prompt_row: AgentMessage, *, prompt: str
+    db: Session,
+    session: AgentSession,
+    prompt_row: AgentMessage,
+    *,
+    prompt: str,
+    message_id: uuid.UUID,
 ) -> TurnSpec:
-    """Insert ``prompt_row`` and a fresh streaming assistant row, and build the
-    ``TurnSpec`` that pair opens.
+    """Insert ``prompt_row`` and a fresh streaming assistant row under
+    ``message_id``, and build the ``TurnSpec`` that pair opens.
 
     Flushes only -- the caller commits, alongside whatever else its own
     transaction needs (an armed monitor, a titled session, a second message
@@ -68,6 +78,7 @@ def open_spec(
     outcome, there is no separate resume turn coming for it.
     """
     assistant_row = AgentMessage(
+        id=message_id,
         session_id=session.id,
         role="assistant",
         parts={},
@@ -100,23 +111,11 @@ def open_spec(
     )
 
 
-def abandon_turn(spec: TurnSpec) -> None:
-    """Settle a freshly opened turn's assistant row to ``interrupted`` after
-    ``turns.start`` itself raised before ever spawning the background task.
-
-    Opens its own session, since callers run this off the event loop
-    (``run_in_threadpool``). No-op when the row is already gone or has moved
-    past ``streaming`` -- a race with the turn's own persist step, however
-    unlikely for a start-time failure, must never clobber a real outcome.
-    """
-    with new_session() as db:
-        settle_message(db, spec.message_id, MessageStatus.INTERRUPTED)
-        db.commit()
-
-
-def open_interactive_turn(db: Session, session: AgentSession, content: str) -> TurnSpec:
+def open_interactive_turn(
+    db: Session, session: AgentSession, content: str, message_id: uuid.UUID
+) -> TurnSpec:
     """The sync block of posting a chat message: validate, persist, and hand
-    back the spec ``TurnRegistry.start`` needs.
+    back the spec ``TurnRegistry.start`` needs. ``start_turn``'s open step.
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
@@ -137,15 +136,68 @@ def open_interactive_turn(db: Session, session: AgentSession, content: str) -> T
         role="user",
         parts={"version": 1, "parts": [{"type": "text", "text": content}]},
     )
-    spec = open_spec(db, session, prompt_row, prompt=content)
+    spec = open_spec(db, session, prompt_row, prompt=content, message_id=message_id)
     db.commit()
     return spec
+
+
+OpenFn = Callable[[uuid.UUID], TurnSpec | None]
+
+
+def _settle_cancelled(message_id: uuid.UUID) -> None:
+    with new_session() as db:
+        settle_message(db, message_id, MessageStatus.CANCELLED)
+        db.commit()
+
+
+async def _start(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
+    message_id = uuid.uuid4()
+    registry.reserve(message_id)
+    try:
+        spec = await asyncio.to_thread(open_fn, message_id)
+    except Exception:
+        await registry.release(message_id)
+        raise
+    if spec is None:
+        await registry.release(message_id)
+        return None
+    if registry.cancel_requested(message_id):
+        # A lost guard means the row went with its session, nothing to settle.
+        await asyncio.to_thread(_settle_cancelled, message_id)
+        await registry.release(message_id)
+        return message_id
+    # No await between the cancel check and the spawn, so no cancel slips in.
+    registry.start(spec)
+    return message_id
+
+
+@overload
+async def start_turn(
+    registry: TurnRegistry, open_fn: Callable[[uuid.UUID], TurnSpec]
+) -> uuid.UUID: ...
+@overload
+async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None: ...
+async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
+    """Open a turn and spawn it, the one way every turn starts.
+
+    The buffer is reserved before ``open_fn`` commits the streaming row, so
+    ``/events`` on a live row always finds something to tail. ``open_fn``
+    runs in a worker thread, inserts the pair under the id it is handed and
+    commits, or returns None when there is nothing to open. A failure there
+    drops the reservation and propagates, for the caller's own handling. A
+    cancel that arrived meanwhile settles the row to cancelled and spawns
+    nothing. Returns the assistant message id, None when nothing opened.
+
+    Shielded, so a caller cancelled mid-open (a dropped request, a stopping
+    tick) cannot strand a committed streaming row without its task.
+    """
+    return await asyncio.shield(_start(registry, open_fn))
 
 
 __all__ = [
     "AssistantUnavailableError",
     "TurnInProgressError",
-    "abandon_turn",
     "open_interactive_turn",
     "open_spec",
+    "start_turn",
 ]

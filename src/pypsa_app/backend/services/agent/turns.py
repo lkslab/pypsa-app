@@ -94,16 +94,42 @@ class TurnRegistry:
     A process-wide singleton lives on ``app.state.turns``, reached from routes
     through ``api/deps.get_turn_registry``. Two instances never see each
     other's turns, which is the point: a test builds its own.
+
+    A turn's buffer is reserved before its streaming row commits
+    (``turn_open.start_turn``), so a live row always has a buffer to tail. A
+    cancel landing while a turn is reserved but not yet started is recorded
+    and read back before spawning.
     """
 
     def __init__(self) -> None:
         self._buffers: dict[uuid.UUID, TurnBuffer] = {}
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        # Reserved but not started yet, each with whether a cancel arrived.
+        self._reserved: dict[uuid.UUID, bool] = {}
 
     def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
         return self._buffers.get(message_id)
 
+    def reserve(self, message_id: uuid.UUID) -> None:
+        """Hold an empty buffer for a turn whose row is about to commit."""
+        self._buffers[message_id] = TurnBuffer()
+        self._reserved[message_id] = False
+
+    async def release(self, message_id: uuid.UUID) -> None:
+        """Drop a reservation that never started, ending its subscribers with done."""
+        self._reserved.pop(message_id, None)
+        buffer = self._buffers.pop(message_id, None)
+        if buffer is not None:
+            await buffer.append(TurnEvent("done", {}))
+            await buffer.close()
+
+    def cancel_requested(self, message_id: uuid.UUID) -> bool:
+        return self._reserved.get(message_id, False)
+
     def cancel(self, message_id: uuid.UUID) -> bool:
+        if message_id in self._reserved:
+            self._reserved[message_id] = True
+            return True
         task = self._tasks.get(message_id)
         if task is None or task.done():
             return False
@@ -111,9 +137,10 @@ class TurnRegistry:
         return True
 
     def start(self, spec: TurnSpec) -> None:
-        """Spawn the background task streaming one turn from the agent service."""
-        buffer = TurnBuffer()
-        self._buffers[spec.message_id] = buffer
+        """Spawn the background task streaming one turn from the agent service,
+        into its reserved buffer or a fresh one."""
+        self._reserved.pop(spec.message_id, None)
+        buffer = self._buffers.setdefault(spec.message_id, TurnBuffer())
         task = asyncio.get_running_loop().create_task(_run_turn(spec, buffer, self))
         self._tasks[spec.message_id] = task
 

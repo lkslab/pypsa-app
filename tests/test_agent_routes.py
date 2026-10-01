@@ -1670,29 +1670,27 @@ def test_second_message_while_streaming_conflicts(
     assert r.status_code == 409
 
 
-def test_events_for_finished_turn_replays_done(
-    agent_client, app: FastAPI, db: Session, monkeypatch
-) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
+def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
+    finished = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="complete"
     )
-    message_id = r.json()["message_id"]
+    db.add(finished)
+    db.commit()
+
     with agent_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={message_id}"
+        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert "event: done" in body
+    assert body == "event: done\ndata: {}\n\n"
 
 
-def test_events_for_orphaned_streaming_message_self_heals(
+def test_events_for_streaming_row_without_buffer_ends_and_leaves_the_row(
     agent_client, db: Session
 ) -> None:
-    """No buffer and no start_turn means the process restarted mid-turn: the row
-    would otherwise stay "streaming" forever and a resuming client would re-arm
-    the same dead id on every load."""
+    """A streaming row with no buffer is a restart orphan the boot heal owns,
+    so the stream just ends and the row is not touched."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     orphan = AgentMessage(
@@ -1700,24 +1698,22 @@ def test_events_for_orphaned_streaming_message_self_heals(
     )
     db.add(orphan)
     db.commit()
-    db.refresh(orphan)
 
     with agent_client.stream(
         "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert "event: done" in body
+    assert body == "event: done\ndata: {}\n\n"
 
     db.refresh(orphan)
-    assert orphan.status == "interrupted"
-    assert orphan.completed_at is not None
+    assert orphan.status == "streaming"
+    assert orphan.completed_at is None
 
 
-def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
+def test_a_stranger_cannot_reach_someone_else_s_orphan(
     agent_client, other_user_client, db: Session
 ) -> None:
-    """A stranger 404s outright and never touches the orphaned row, which
-    stays for its owner to heal."""
+    """A stranger 404s outright and never touches the orphaned row."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
@@ -2479,6 +2475,7 @@ def test_agent_promote_of_a_bundle_run_closes_the_study(
         session,
         AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
         prompt="next",
+        message_id=uuid.uuid4(),
     )
     db.expire_all()
     assert db.get(AgentSession, session.id).skills == []

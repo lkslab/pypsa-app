@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select
 
@@ -36,7 +37,11 @@ from pypsa_app.backend.services.agent.monitors import (
     reset_delivered,
     unclaim_delivery,
 )
-from pypsa_app.backend.services.agent.turn_open import TurnInProgressError, open_spec
+from pypsa_app.backend.services.agent.turn_open import (
+    TurnInProgressError,
+    open_spec,
+    start_turn,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -91,19 +96,9 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     }
 
 
-class _Prepared(NamedTuple):
-    """A successfully built delivery: the spec for ``TurnRegistry.start`` plus
-    the event message's own id (not one of ``spec``'s fields), needed only to
-    delete the pair if ``start`` itself then fails.
-    """
-
-    spec: TurnSpec
-    event_message_id: uuid.UUID
-
-
-def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
-    """Build the event message and turn-opening spec for one delivery, run in
-    a thread.
+def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | None:
+    """Build the event message and turn-opening spec for one delivery,
+    ``start_turn``'s open step, run in a thread.
 
     Once the core succeeds, stamps ``delivered_message_id`` on every claimed
     monitor to the event row's own id, in the same commit that persists it --
@@ -117,7 +112,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     core only flushes, never commits, so either failure leaves nothing
     committed here to clean up beyond un-claiming the monitors. A failure
     before the core is even reached propagates instead, for
-    ``start_resume_turn``'s own catch to un-claim with no pair to clean up.
+    ``start_resume_turn``'s own catch to un-claim.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
@@ -141,7 +136,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             parts={"version": 1, "parts": parts},
         )
         try:
-            spec = open_spec(db, session, event_row, prompt=text)
+            spec = open_spec(db, session, event_row, prompt=text, message_id=message_id)
         except TurnInProgressError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
@@ -158,24 +153,23 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             db.commit()
             return None
 
-        event_message_id = event_row.id
         for monitor in ordered:
-            monitor.delivered_message_id = event_message_id
+            monitor.delivered_message_id = event_row.id
         db.commit()
-        return _Prepared(spec=spec, event_message_id=event_message_id)
+        return spec
 
 
 async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
-    """Carry ``delivery`` into its session on the loop, contained so it
-    cannot kill reconcile.
+    """Carry ``delivery`` into its session through ``start_turn``, contained
+    so it cannot kill reconcile.
 
-    A ``_prepare_delivery`` failure before it ever commits needs only its
-    monitors un-claimed here; one after its commit, or a ``turns.start``
-    failure past that point, needs its event/assistant pair deleted too, so
-    a retry never finds a stale pair to duplicate on top of.
+    A ``_prepare_delivery`` failure propagates before anything committed, so
+    un-claiming its monitors is all the cleanup there is. Past the commit the
+    only step left is spawning the task, and a failure there means the
+    process is dying, which the boot heals cover.
     """
     try:
-        prepared = await asyncio.to_thread(_prepare_delivery, delivery)
+        await start_turn(turns, partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",
@@ -183,19 +177,3 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
             exc_info=True,
         )
         await asyncio.to_thread(unclaim_delivery, delivery.monitor_ids)
-        return
-    if prepared is None:
-        return
-    try:
-        turns.start(prepared.spec)
-    except Exception:
-        logger.warning(
-            "Delivery turn start failed for session %s",
-            delivery.session_id,
-            exc_info=True,
-        )
-        await asyncio.to_thread(
-            unclaim_delivery,
-            delivery.monitor_ids,
-            [prepared.event_message_id, prepared.spec.message_id],
-        )

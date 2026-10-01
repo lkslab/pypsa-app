@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -550,24 +550,11 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     )
 
 
-def unclaim_delivery(
-    monitor_ids: list[uuid.UUID], message_ids: list[uuid.UUID] | None = None
-) -> None:
-    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, one
-    transaction so a tick between calls never observes a half state.
-
-    ``start_resume_turn`` makes this call after ``turns.start`` itself fails,
-    the one failure mode ``_prepare_delivery`` cannot absorb on its own since
-    it already returned by then. ``message_ids`` (the event and assistant
-    rows ``_prepare_delivery`` committed) are deleted in the same transaction
-    as the ``delivered_at`` reset: leaving that pair behind, or merely
-    interrupting the assistant row, would have a retry re-claim and then
-    append a second, duplicate pair on top of it.
-    """
+def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
+    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, for
+    ``start_resume_turn`` when its delivery failed before committing."""
     with new_session() as db:
         reset_delivered(db, monitor_ids)
-        if message_ids:
-            db.execute(delete(AgentMessage).where(AgentMessage.id.in_(message_ids)))
         db.commit()
 
 
