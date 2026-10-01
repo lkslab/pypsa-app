@@ -1737,3 +1737,59 @@ async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
     assert orphan.completed_at is not None
     deliveries = monitors_module.claim_deliveries()
     assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
+
+
+# --- heal_half_claimed_monitors ---------------------------------------------
+
+
+async def test_heal_half_claimed_monitors_releases_only_the_stranded(
+    app: FastAPI, db: Session
+) -> None:
+    """A crash between the claim and the delivery's commit leaves a monitor
+    claimed but undelivered. The heal makes it claimable again and leaves
+    delivered and never-claimed monitors alone."""
+    user = add_user(db)
+    project = add_project(db, user)
+
+    def fired(session: AgentSession) -> AgentMonitor:
+        run = add_run(db, project=project, status=RunStatus.COMPLETED)
+        return monitors_module.arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.RUN,
+            subject_id=run.id,
+            name=run.workflow,
+            message="watching",
+        )
+
+    stranded_session = add_session(db, user, project)
+    stranded = fired(stranded_session)
+    delivered_session = add_session(db, user, project)
+    delivered = fired(delivered_session)
+    await monitors_module.evaluate_monitors()
+    assert len(monitors_module.claim_deliveries()) == 2
+    event = add_message(db, delivered_session, role="event", status="complete")
+    db.refresh(delivered)
+    delivered.delivered_message_id = event.id
+    db.commit()
+    unclaimed_session = add_session(db, user, project)
+    unclaimed = fired(unclaimed_session)
+    # Listed pending, yet nothing will ever claim it again.
+    assert monitors_module.claim_deliveries() == []
+
+    released = monitors_module.heal_half_claimed_monitors()
+
+    assert released == 1
+    db.refresh(delivered)
+    assert delivered.delivered_at is not None
+    assert delivered.delivered_message_id == event.id
+    db.refresh(unclaimed)
+    assert unclaimed.delivered_at is None
+    pending = monitors_module.active_monitors(db, [stranded_session.id])
+    assert [m.id for m in pending[stranded_session.id]] == [stranded.id]
+    await monitors_module.evaluate_monitors()
+    claimable = {
+        d.session_id: d.monitor_ids for d in monitors_module.claim_deliveries()
+    }
+    assert claimable[stranded_session.id] == [stranded.id]
+    assert delivered_session.id not in claimable

@@ -558,6 +558,30 @@ def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
         db.commit()
 
 
+def heal_half_claimed_monitors() -> int:
+    """Release every monitor claimed but never delivered, run once at startup.
+
+    ``claim_deliveries`` stamps ``delivered_at`` and ``_prepare_delivery``'s
+    commit then stamps ``delivered_message_id``. A crash between the two
+    strands the monitor pending forever, since nothing claims it again. At
+    startup no delivery is in flight, so every such row is provably stranded.
+    Returns the count released.
+
+    Sound only for a single API process, like ``heal_orphaned_streaming``.
+    """
+    with new_session() as db:
+        result = db.execute(
+            update(AgentMonitor)
+            .where(
+                AgentMonitor.delivered_at.is_not(None),
+                AgentMonitor.delivered_message_id.is_(None),
+            )
+            .values(delivered_at=None)
+        )
+        db.commit()
+        return cast("CursorResult[Any]", result).rowcount
+
+
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
     """A cheap pre-filter: whether ``session_id`` has any streaming row.
 
