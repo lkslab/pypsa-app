@@ -249,7 +249,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
-- `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
+- `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `limits.py`: The Prefect global concurrency limits that queue runs.

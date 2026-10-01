@@ -14588,7 +14588,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nSettles the row first. The job stop and callback run after the response.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

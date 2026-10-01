@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import pytest
 from prefect.exceptions import TerminationSignal
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
@@ -34,8 +35,8 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs import limits as limits_module
-from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
@@ -49,6 +50,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
     REASON_SUBMIT_FAILED,
+    REASON_TIMED_OUT,
 )
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
@@ -363,7 +365,7 @@ def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
     with pytest.raises(ComputeError):
         _execute(run)
 
-    assert fake.cancelled == [str(run.id)]
+    assert set(fake.cancelled) == {str(run.id)}
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
@@ -395,7 +397,7 @@ def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
         _execute(run)
 
     assert len(fake.created) == 1
-    assert fake.cancelled == [str(run.id)]
+    assert set(fake.cancelled) == {str(run.id)}
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
@@ -429,7 +431,8 @@ def test_row_already_cancelled_before_launch_returns_without_callback(
     _execute(run)
 
     assert calls == []
-    assert fake.cancelled == [str(run.id)]
+    assert fake.created == []
+    assert fake.cancelled == []
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
@@ -471,10 +474,12 @@ def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
     fake = _RouteCancelsAfterFirstTick(
         [
             JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ],
         run.id,
     )
+    fake._console = ["tail-after-cancel\n"]
     install_fake_backend(monkeypatch, fake)
     calls: list[str] = []
     monkeypatch.setattr(
@@ -486,10 +491,272 @@ def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
     _execute(run)
 
     assert calls == []
+    assert fake.cancelled == [str(run.id)]
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.status_reason == "cancelled by route"
+    assert "tail-after-cancel\n" in storage.read_console_tail(run.id, 1 << 20)
+
+
+class _CancelsThenReports(FakeComputeBackend):
+    """Settles the row through the cancel service on the first `status` call."""
+
+    def __init__(
+        self,
+        statuses: list[JobStatusResponse | Exception],
+        run_id: uuid.UUID,
+        callbacks: list,
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+        self._callbacks = callbacks
+        self._done = False
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        if not self._done:
+            self._done = True
+            with new_session() as other:
+                outcome = control.cancel_run(other, other.get(Run, self._run_id))
+            self._callbacks.append(outcome.callback)
+        return super().status(job_id, workdir)
+
+
+def test_cancel_racing_a_monitor_failed_leaves_the_row_cancelled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    cancel_callbacks: list = []
+    fake = _CancelsThenReports(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=143),
+        ],
+        run.id,
+        cancel_callbacks,
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow, "send_pending", lambda p: p is not None and calls.append(p.payload)
+    )
+
+    _execute(run)  # would raise WorkflowFailedError had the flow ended FAILED
+
+    assert calls == []
+    assert [c.payload["status"] for c in cancel_callbacks] == ["CANCELLED"]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert row.status_reason is None
+    assert row.exit_code is None
+
+
+def test_lease_wait_ends_when_the_row_is_cancelled_mid_wait(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    holder = limits_module.acquire_run_slots(project.id, vm=False, on_wait=lambda: None)
+
+    real_bump = run_flow.bump_heartbeat
+    bumps: list[uuid.UUID] = []
+
+    def _bump_then_cancel(run_id: uuid.UUID) -> None:
+        real_bump(run_id)
+        bumps.append(run_id)
+        if len(bumps) == 3:  # flow start, then two waits
+            with new_session() as other:
+                control.cancel_run(other, other.get(Run, run_id))
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _bump_then_cancel)
+
+    _execute(run)
+
+    assert fake.created == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+    # The other run's lock is untouched.
+    assert limits_module.renew_lease(holder) is True
+    limits_module.release_lease(holder)
+
+
+def test_duration_timeout_written_by_another_writer_stops_the_job_and_keeps_its_reason(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+
+    class _TimesOut(FakeComputeBackend):
+        done = False
+
+        def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+            if not self.done:
+                self.done = True
+                with new_session() as other:
+                    row = other.get(Run, run.id)
+                    row.status = RunStatus.FAILED
+                    row.status_reason = REASON_TIMED_OUT
+                    other.commit()
+            return super().status(job_id, workdir)
+
+    fake = _TimesOut(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=143),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow, "send_pending", lambda p: p is not None and calls.append(p.payload)
+    )
+
+    # The row settled FAILED, so the flow run ends failed with it.
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    assert fake.cancelled == [str(run.id)]
+    assert calls == []
+    assert fake.collected
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_TIMED_OUT
+
+
+def test_monitor_gives_up_waiting_for_exit_after_the_settled_timeout(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flow, "_SETTLED_EXIT_TIMEOUT", 0.2)
+    monkeypatch.setattr(run_flow, "MONITOR_INTERVAL", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    # Never reports `exited`, even after the stop.
+    fake = _CancelsThenReports(
+        [JobStatusResponse(job_id="x", state="running")], run.id, []
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+def test_monitor_returns_at_the_settled_deadline_despite_transient_errors(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_flow, "_SETTLED_EXIT_TIMEOUT", 0.2)
+    monkeypatch.setattr(run_flow, "MONITOR_INTERVAL", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    # After the settled-elsewhere stop, every poll errors transiently.
+    fake = _CancelsThenReports(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
+            *([ComputeError(503, "down")] * 200),
+        ],
+        run.id,
+        [],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)  # returns at the deadline, not after the 120-error cap
+
+    assert fake.cancelled == [str(run.id)]
+    assert fake._position < run_flow._MAX_CONSECUTIVE_MONITOR_ERRORS
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+class _SettlesDuringCreate(FakeComputeBackend):
+    """Cancels the row from a second session while `create` is in flight."""
+
+    def __init__(
+        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+
+    def create(self, job_id: str, spec: object) -> JobStatusResponse:
+        result = super().create(job_id, spec)  # type: ignore[arg-type]
+        with new_session() as other:
+            row = other.get(Run, self._run_id)
+            row.status = RunStatus.CANCELLED
+            row.completed_at = utcnow()
+            other.commit()
+        return result
+
+
+def test_row_settled_while_create_is_in_flight_cancels_the_created_job(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = _SettlesDuringCreate(
+        [JobStatusResponse(job_id="x", state="running")], run.id
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        run_flow, "send_pending", lambda p: p is not None and calls.append(p.payload)
+    )
+
+    _execute(run)
+
+    assert len(fake.created) == 1
+    # Repeat cancels are idempotent by design, so only the job matters.
+    assert set(fake.cancelled) == {str(run.id)}
+    assert calls == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+def test_row_settled_reads_failing_count_as_not_settled(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _boom() -> None:
+        msg = "db blip"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "new_session", _boom)
+    run_id = uuid.uuid4()
+
+    assert run_flow._row_settled(run_id) is False
+    assert any(
+        r.levelname == "WARNING" and r.exc_info and str(run_id) in r.getMessage()
+        for r in caplog.records
+    )
 
 
 def test_fresh_terminal_fires_the_callback_exactly_once(
@@ -564,20 +831,30 @@ def test_collect_results_skipped_paths_land_on_the_row(
 def test_collect_compute_error_lands_in_status_reason_leaving_status_untouched(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A row already settled before `launch` (a route cancel) must keep its
-    settled status even though `finalize`'s catch-all still runs `collect`
-    on it. Only `status_reason` picks up the pull failure, joined onto the
+    """A row settled mid-flight (a route cancel) must keep its settled
+    status even though `finalize`'s catch-all still runs `collect` on it.
+    Only `status_reason` picks up the pull failure, joined onto the
     existing reason.
     """
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    run.status = RunStatus.CANCELLED
-    run.status_reason = "already settled"
-    db.commit()
-    fake = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="queued")],
+
+    class _SettlesMidFlight(FakeComputeBackend):
+        def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+            with new_session() as other:
+                row = other.get(Run, run.id)
+                row.status = RunStatus.CANCELLED
+                row.status_reason = "already settled"
+                other.commit()
+            return super().status(job_id, workdir)
+
+    fake = _SettlesMidFlight(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
         collect_result=ComputeError(502, "backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
@@ -650,7 +927,7 @@ def test_prefect_cancellation_cancels_the_job_and_marks_row_cancelled(
     finally:
         signal.signal(signal.SIGTERM, previous)
 
-    assert fake.cancelled == [str(run.id)]
+    assert set(fake.cancelled) == {str(run.id)}
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
@@ -943,6 +1220,35 @@ def test_adoption_fires_the_callback_exactly_once(
     _adopt(run)
 
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+
+
+def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In server mode the API skips the local sentinel's stop, so the flow's
+    monitor is the only thing that ends the job."""
+    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    backend_row.type = BackendType.LOCAL
+    db.commit()
+    run = _running_run(db, project, backend_row)
+    fake = _CancelsThenReports(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=143),
+        ],
+        run.id,
+        [],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    assert fake.cancelled == [str(run.id)]
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
 def test_adoption_pre_monitor_failure_crashes_without_cancel_or_terminal_write(
@@ -1247,7 +1553,8 @@ def test_best_effort_cancel_runs_before_the_lease_is_released(
     finally:
         signal.signal(signal.SIGTERM, previous)
 
-    assert call_order == ["cancel", "release_lease"]
+    # The in-lease cancel lands first; the outer one after is a harmless repeat.
+    assert call_order[:2] == ["cancel", "release_lease"]
 
 
 def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
