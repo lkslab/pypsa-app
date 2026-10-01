@@ -86,11 +86,13 @@ function stairsPath(from: number, to: number, top: boolean): string {
   return `${d}V${ye + far * 2}H${x0 - far}Z`
 }
 
-/** The treads and risers alone from nose `from` to past nose `to`, open, for a stroke. */
+/** The treads and risers alone from the nose below `from` to past nose `to`, open, for a stroke.
+ * Starting a nose early redraws the riser the overlay's fill half covers. */
 function stairsLine(from: number, to: number): string {
-  const [x0, y0] = noseAt(from)
+  const start = Math.max(0, from - 1)
+  const [x0, y0] = noseAt(start)
   let d = `M${x0},${y0}`
-  for (let j = from + 1; j <= to; j++) {
+  for (let j = start + 1; j <= to; j++) {
     const [x, y] = noseAt(j)
     d += `H${x}V${y}`
   }
