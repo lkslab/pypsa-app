@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
     AgentSession,
+    MessageStatus,
     Project,
     utcnow,
 )
@@ -36,6 +37,7 @@ from pypsa_app.backend.services.agent.session import (
     first_exchange,
 )
 from pypsa_app.backend.services.agent.skills import record_loads
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
@@ -146,7 +148,7 @@ class _PartsAccumulator:
         self.cache_read_tokens: int | None = None
         self.cache_write_tokens: int | None = None
         self.model_messages: list[dict[str, Any]] | None = None
-        self.status = "complete"
+        self.status: MessageStatus = MessageStatus.COMPLETE
         # Keyed by event id, only ended delegations persist.
         self.delegations: dict[str, dict[str, Any]] = {}
 
@@ -174,7 +176,7 @@ class _PartsAccumulator:
         elif event.event == "history":
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
-            self.status = "error"
+            self.status = MessageStatus.ERROR
 
     def _take_tool_call(self, event: TurnEvent) -> None:
         part: dict[str, Any] = {
@@ -249,19 +251,19 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
         # concurrent cancel() call can no longer re-cancel us mid-cleanup.
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
         cancelled = True
-        acc.status = "cancelled"
+        acc.status = MessageStatus.CANCELLED
         await buffer.append(
             TurnEvent("error", {"kind": "cancelled", "message": "Turn cancelled"})
         )
     except TimeoutError:
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
-        acc.status = "error"
+        acc.status = MessageStatus.ERROR
         await buffer.append(
             TurnEvent("error", {"kind": "timeout", "message": "Turn timed out"})
         )
     except AgentServiceError as e:
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
-        acc.status = "error"
+        acc.status = MessageStatus.ERROR
         await buffer.append(
             TurnEvent("error", {"kind": "service", "message": e.detail})
         )
@@ -270,7 +272,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
         logger.exception(
             "Agent turn failed", extra={"message_id": str(spec.message_id)}
         )
-        acc.status = "error"
+        acc.status = MessageStatus.ERROR
         message = f"{type(e).__name__}: {e}"[:500]
         await buffer.append(
             TurnEvent("error", {"kind": "internal", "message": message})
@@ -286,7 +288,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
             # carry the card.
             await _emit_snapshot(spec.session_id, spec.message_id, acc, buffer)
             try:
-                _persist(spec.message_id, acc)
+                _persist(spec, acc)
             except Exception:
                 logger.exception(
                     "Failed to persist agent turn",
@@ -314,7 +316,7 @@ async def _title_then_close(
     try:
         if (
             request is not None
-            and acc.status == "complete"
+            and acc.status is MessageStatus.COMPLETE
             and any(p["type"] == "text" and p["text"] for p in acc.parts)
         ):
             await _title_turn(
@@ -556,29 +558,43 @@ async def _title_turn(
         )
 
 
-def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
+def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
+    """Settle the turn's row with everything it produced, through the guard.
+
+    A lost guard means another writer already settled the row (a Stop during
+    start, a boot heal). Nothing is written then, not even the delegations,
+    and a WARNING makes the supposedly impossible race visible.
+    """
     with new_session() as db:
-        message = db.get(AgentMessage, message_id)
-        if message is None:
+        won = settle_message(
+            db,
+            spec.message_id,
+            acc.status,
+            parts={"version": 1, "parts": acc.parts},
+            input_tokens=acc.input_tokens,
+            output_tokens=acc.output_tokens,
+            cache_read_tokens=acc.cache_read_tokens,
+            cache_write_tokens=acc.cache_write_tokens,
+            model_messages=acc.model_messages,
+        )
+        if not won:
+            logger.warning(
+                "Agent turn lost its final write",
+                extra={"message_id": str(spec.message_id)},
+            )
             return
-        message.parts = {"version": 1, "parts": acc.parts}
-        message.status = acc.status
-        message.completed_at = utcnow()
-        message.input_tokens = acc.input_tokens
-        message.output_tokens = acc.output_tokens
-        message.model_messages = acc.model_messages
-        message.cache_read_tokens = acc.cache_read_tokens
-        message.cache_write_tokens = acc.cache_write_tokens
-        if acc.status == "complete":
-            record_loads(message.session, acc.parts)
+        if acc.status is MessageStatus.COMPLETE:
+            session = db.get(AgentSession, spec.session_id)
+            if session is not None:
+                record_loads(session, acc.parts)
         for entry in acc.delegations.values():
             if "finished_at" not in entry:
                 continue
             usage = entry["usage"]
             db.add(
                 AgentRun(
-                    session_id=message.session_id,
-                    message_id=message_id,
+                    session_id=spec.session_id,
+                    message_id=spec.message_id,
                     agent=entry["agent"],
                     parent_call_id=entry["parent_call_id"],
                     input=entry["input"],

@@ -26,6 +26,7 @@ from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    MessageStatus,
     ProjectRole,
     User,
     utcnow,
@@ -368,7 +369,7 @@ def stream_events(
 
     buffer = turns.get_buffer(message)
     if buffer is None and row.status == "streaming":
-        row.status = "interrupted"
+        row.status = MessageStatus.INTERRUPTED
         row.completed_at = utcnow()
         db.commit()
 

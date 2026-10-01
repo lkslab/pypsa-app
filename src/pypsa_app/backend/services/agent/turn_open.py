@@ -18,11 +18,17 @@ from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, utcnow
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    MessageStatus,
+    utcnow,
+)
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.services.projects.workdir import project_dir
 
@@ -62,7 +68,10 @@ def open_spec(
     outcome, there is no separate resume turn coming for it.
     """
     assistant_row = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status=MessageStatus.STREAMING,
     )
     db.add_all([prompt_row, assistant_row])
     session.updated_at = utcnow()
@@ -101,11 +110,7 @@ def abandon_turn(spec: TurnSpec) -> None:
     unlikely for a start-time failure, must never clobber a real outcome.
     """
     with new_session() as db:
-        message = db.get(AgentMessage, spec.message_id)
-        if message is None or message.status != "streaming":
-            return
-        message.status = "interrupted"
-        message.completed_at = utcnow()
+        settle_message(db, spec.message_id, MessageStatus.INTERRUPTED)
         db.commit()
 
 

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
+from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
@@ -127,8 +127,6 @@ class AgentMessageParts(BaseModel):
 
 # "event" is a system-injected turn (e.g. a resume payload), fed to the model as user.
 MessageRole = Literal["user", "assistant", "event"]
-# "interrupted" is a turn stranded mid-stream by a process restart, settled on recovery.
-MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrupted"]
 
 
 class MonitorResponse(BaseModel):

@@ -51,7 +51,7 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
+from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.report_runs import (
     ReportRunRegistry,

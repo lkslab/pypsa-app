@@ -13,12 +13,10 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 if TYPE_CHECKING:
     import uuid
-
-    from sqlalchemy.engine import CursorResult
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
@@ -32,7 +30,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     MonitorKind,
     MonitorState,
-    utcnow,
 )
 from pypsa_app.backend.services.agent.monitors import (
     outcome_text,
@@ -42,29 +39,6 @@ from pypsa_app.backend.services.agent.monitors import (
 from pypsa_app.backend.services.agent.turn_open import TurnInProgressError, open_spec
 
 logger = logging.getLogger(__name__)
-
-
-def heal_orphaned_streaming() -> int:
-    """Settle every streaming message to interrupted, run once at startup.
-
-    A hard process death skips a turn's persist step, stranding its row at
-    status "streaming" with its in-memory buffer gone. ``claim_deliveries``
-    then skips that session for good, since a streaming row reads as a turn
-    still live in it. At startup no turn is live yet, so every streaming row
-    is provably orphaned and safe to settle. Returns the count healed.
-
-    Sound only for a single API process, with more than one worker a sibling
-    may be genuinely streaming, so liveness must move off the in-memory
-    buffer first.
-    """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMessage)
-            .where(AgentMessage.status == "streaming")
-            .values(status="interrupted", completed_at=utcnow())
-        )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
 
 
 def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:

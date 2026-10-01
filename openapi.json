@@ -639,15 +639,7 @@
       "type": "string"
      },
      "status": {
-      "enum": [
-       "complete",
-       "streaming",
-       "error",
-       "cancelled",
-       "interrupted"
-      ],
-      "title": "Status",
-      "type": "string"
+      "$ref": "#/components/schemas/MessageStatus"
      }
     },
     "required": [
@@ -3884,6 +3876,18 @@
     ],
     "title": "MessageResponse",
     "type": "object"
+   },
+   "MessageStatus": {
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na process restart, settled at boot.",
+    "enum": [
+     "complete",
+     "streaming",
+     "error",
+     "cancelled",
+     "interrupted"
+    ],
+    "title": "MessageStatus",
+    "type": "string"
    },
    "MonitorResponse": {
     "description": "One armed or settled watch over a run or Prefect task.",

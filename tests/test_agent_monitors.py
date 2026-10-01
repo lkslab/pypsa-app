@@ -44,6 +44,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
+from pypsa_app.backend.services.agent import status as status_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -1804,7 +1805,7 @@ async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
 
     assert monitors_module.claim_deliveries() == []
 
-    healed = resume_module.heal_orphaned_streaming()
+    healed = status_module.heal_orphaned_streaming()
 
     assert healed == 1
     db.refresh(orphan)

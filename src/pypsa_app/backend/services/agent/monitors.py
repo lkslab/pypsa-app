@@ -40,6 +40,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    MessageStatus,
     MonitorKind,
     MonitorState,
     Run,
@@ -584,7 +585,7 @@ def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
             select(AgentMessage.id)
             .where(
                 AgentMessage.session_id == session_id,
-                AgentMessage.status == "streaming",
+                AgentMessage.status == MessageStatus.STREAMING,
             )
             .limit(1)
         )

@@ -2221,11 +2221,7 @@ export interface paths {
          * Cancel Run
          * @description Cancel a running run. Keeps the record visible.
          *
-         *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
-         *     flow is what actually tears down execution either way — the flow's own
-         *     ``finally`` does the process killing (local) or the remote cancel (HPC).
-         *     ``control.cancel_run`` settles the row and hands back its callback,
-         *     sent here once the response itself has gone out.
+         *     Settles the row first. The job stop and callback run after the response.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2771,11 +2767,7 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "assistant" | "event";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+            status: components["schemas"]["MessageStatus"];
         };
         /** AgentModelEntry */
         AgentModelEntry: {
@@ -3967,6 +3959,16 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * MessageStatus
+         * @description An ``AgentMessage``'s status, stored as a plain string.
+         *
+         *     STREAMING is the only open status. Every move off it goes through
+         *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
+         *     a process restart, settled at boot.
+         * @enum {string}
+         */
+        MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
          * MonitorResponse
          * @description One armed or settled watch over a run or Prefect task.

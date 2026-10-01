@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, FieldSpec, apply_filter_to_query
-from pypsa_app.backend.models import AgentMessage, AgentSession, Feedback, User
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Feedback,
+    MessageStatus,
+    User,
+)
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.feedback import (
     FeedbackAdminResponse,
@@ -133,7 +139,7 @@ def rate_message(
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
         raise FeedbackError(404, "Message not found")
-    if message.role != "assistant" or message.status != "complete":
+    if message.role != "assistant" or message.status != MessageStatus.COMPLETE:
         raise FeedbackError(422, "Only a complete assistant message can be rated")
 
     snapshot = build_snapshot(session, message)
