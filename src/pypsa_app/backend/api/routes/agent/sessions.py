@@ -346,9 +346,8 @@ def stream_events(
 ) -> StreamingResponse:
     """SSE for one turn. Replays the buffer, or a bare done without one.
 
-    A live row always has a buffer, reserved before the row commits. No buffer
-    means the turn finished, or was orphaned by a restart and is healed at
-    boot, so a bare done is the answer either way and the row is left alone.
+    A live row always has a buffer, reserved before the row commits, so no
+    buffer means a finished turn or a restart orphan the boot heal settles.
     """
     _own_session(db, user, session_id)
     row = db.get(AgentMessage, message)

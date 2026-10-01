@@ -95,10 +95,8 @@ class TurnRegistry:
     through ``api/deps.get_turn_registry``. Two instances never see each
     other's turns, which is the point: a test builds its own.
 
-    A turn's buffer is reserved before its streaming row commits
-    (``turn_open.start_turn``), so a live row always has a buffer to tail. A
-    cancel landing while a turn is reserved but not yet started is recorded
-    and read back before spawning.
+    ``turn_open.start_turn`` reserves a buffer before the streaming row
+    commits. A cancel landing before the spawn is recorded on the reservation.
     """
 
     def __init__(self) -> None:
@@ -588,9 +586,8 @@ async def _title_turn(
 def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
     """Settle the turn's row with everything it produced, through the guard.
 
-    A lost guard means another writer already settled the row (a Stop during
-    start, a boot heal). Nothing is written then, not even the delegations,
-    and a WARNING makes the supposedly impossible race visible.
+    On a lost guard nothing is written, delegations included, and a WARNING
+    makes the race visible.
     """
     with new_session() as db:
         won = settle_message(

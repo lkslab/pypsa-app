@@ -163,10 +163,8 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
     """Carry ``delivery`` into its session through ``start_turn``, contained
     so it cannot kill reconcile.
 
-    A ``_prepare_delivery`` failure propagates before anything committed, so
-    un-claiming its monitors is all the cleanup there is. Past the commit the
-    only step left is spawning the task, and a failure there means the
-    process is dying, which the boot heals cover.
+    A raised failure happened before anything committed, so un-claiming the
+    monitors is all the cleanup there is.
     """
     try:
         await start_turn(turns, partial(_prepare_delivery, delivery))

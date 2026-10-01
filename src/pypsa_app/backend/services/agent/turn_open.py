@@ -180,16 +180,13 @@ async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | Non
 async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
     """Open a turn and spawn it, the one way every turn starts.
 
-    The buffer is reserved before ``open_fn`` commits the streaming row, so
-    ``/events`` on a live row always finds something to tail. ``open_fn``
-    runs in a worker thread, inserts the pair under the id it is handed and
-    commits, or returns None when there is nothing to open. A failure there
-    drops the reservation and propagates, for the caller's own handling. A
-    cancel that arrived meanwhile settles the row to cancelled and spawns
-    nothing. Returns the assistant message id, None when nothing opened.
+    The buffer is reserved before ``open_fn`` commits the streaming row, so a
+    live row always has a buffer to tail. ``open_fn`` runs in a worker thread
+    and returns None when there is nothing to open. A cancel that arrived
+    during the open settles the row to cancelled and spawns nothing. Returns
+    the assistant message id, None when nothing opened.
 
-    Shielded, so a caller cancelled mid-open (a dropped request, a stopping
-    tick) cannot strand a committed streaming row without its task.
+    Shielded, so a cancelled caller cannot strand a committed row without its task.
     """
     return await asyncio.shield(_start(registry, open_fn))
 

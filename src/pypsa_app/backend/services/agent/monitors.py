@@ -561,11 +561,10 @@ def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
 def heal_half_claimed_monitors() -> int:
     """Release every monitor claimed but never delivered, run once at startup.
 
-    ``claim_deliveries`` stamps ``delivered_at`` and ``_prepare_delivery``'s
-    commit then stamps ``delivered_message_id``. A crash between the two
-    strands the monitor pending forever, since nothing claims it again. At
-    startup no delivery is in flight, so every such row is provably stranded.
-    Returns the count released.
+    A crash between ``claim_deliveries`` and ``_prepare_delivery``'s commit
+    leaves ``delivered_at`` set without ``delivered_message_id``, and nothing
+    claims it again. At startup no delivery is in flight, so every such row is
+    stranded. Returns the count released.
 
     Sound only for a single API process, like ``heal_orphaned_streaming``.
     """

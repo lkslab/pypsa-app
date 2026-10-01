@@ -2,14 +2,11 @@
 
 ``settle_message`` is a guarded conditional UPDATE that only wins from
 ``streaming``, so a late writer (a turn finishing after a Stop settled it, a
-second terminal path) can never rewrite a settled row. Mirrors the runs
-``transition()`` minus its callback, since settling a message fires no side
-effect. The streaming insert at turn open (``turn_open.open_spec``) is the
-only other status write.
+second terminal path) can never rewrite a settled row. The streaming insert
+in ``turn_open.open_spec`` is the only other status write.
 
-``heal_orphaned_streaming`` is the boot-time bulk form of the same guard.
-Like the in-memory turn registry it relies on, it is sound only for a single
-API process.
+``heal_orphaned_streaming`` is the boot-time bulk form, sound only for a
+single API process.
 """
 
 from __future__ import annotations
