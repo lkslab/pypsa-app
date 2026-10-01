@@ -237,11 +237,105 @@ def test_energy_balance_stacks_supply_above_and_withdrawal_below() -> None:
     ]
     assert figure["datasets"]["balance"]["columns"] == [
         "snapshot",
-        "onwind",
-        "solar",
-        "load",
+        "supply:onwind",
+        "supply:solar",
+        "withdrawal:load",
     ]
+    assert [s["encode"]["y"] for s in option["series"]] == [
+        "supply:onwind",
+        "supply:solar",
+        "withdrawal:load",
+    ]
+    assert option["legend"]["data"] == ["onwind", "solar", "load"]
     assert figure["height"] == 460
+
+
+def test_energy_balance_grids_are_pixel_rects_that_survive_a_legend_lift() -> None:
+    """The report grows the card for a wrapped legend and lifts the lower
+    grid's `bottom` by the same amount: pixel rects keep their height under
+    that, a percentage split would hand the lift to the lower grid."""
+    figure = ft.draw(
+        "energy_balance",
+        {
+            "snapshots": ["a", "b"],
+            "supply": {"onwind": [1, 2]},
+            "withdrawal": {"load": [1, 2]},
+        },
+    )
+
+    top, low = figure["option"]["grid"]
+    assert isinstance(top["top"], int)
+    assert isinstance(top["height"], int)
+    assert isinstance(low["top"], int)
+    assert isinstance(low["bottom"], int)
+    assert "bottom" not in top
+    assert "%" not in str(top)
+    assert "%" not in str(low)
+    assert low["top"] > top["top"] + top["height"]
+    # The lower grid's own height, and the room the slider and legend keep.
+    assert figure["height"] - low["top"] - low["bottom"] == top["height"]
+    assert low["bottom"] > figure["option"]["dataZoom"][0]["bottom"]
+
+
+def test_energy_balance_leaves_slivers_out_of_the_chart_and_legend() -> None:
+    drawn = ft.draw_with_notes(
+        "energy_balance",
+        {
+            "snapshots": ["a", "b"],
+            "supply": {"onwind": [100, 100], "solar": [50, 50], "CCGT": [0, 0.1]},
+            "withdrawal": {"load": [150, 150], "DAC": [0, 0]},
+        },
+    )
+
+    option = drawn.figure["option"]
+    assert [s["name"] for s in option["series"]] == ["onwind", "solar", "load"]
+    assert option["legend"]["data"] == ["onwind", "solar", "load"]
+    assert drawn.figure["datasets"]["balance"]["columns"] == [
+        "snapshot",
+        "supply:onwind",
+        "supply:solar",
+        "withdrawal:load",
+    ]
+    assert drawn.notes == [
+        "left out under 0.5% of supply: CCGT",
+        "left out under 0.5% of withdrawal: DAC",
+    ]
+
+
+def test_energy_balance_draws_a_storage_carrier_on_both_sides() -> None:
+    figure = ft.draw(
+        "energy_balance",
+        {
+            "snapshots": ["a", "b"],
+            "supply": {"onwind": [3, 3], "PHS": [1, 0]},
+            "withdrawal": {"load": [3, 2], "PHS": [0, 1]},
+        },
+    )
+
+    option = figure["option"]
+    columns = figure["datasets"]["balance"]["columns"]
+    assert columns == [
+        "snapshot",
+        "supply:onwind",
+        "supply:PHS",
+        "withdrawal:load",
+        "withdrawal:PHS",
+    ]
+    assert len(set(columns)) == len(columns)
+    phs = [s for s in option["series"] if s["name"] == "PHS"]
+    assert [(s["stack"], s["encode"]["y"]) for s in phs] == [
+        ("supply", "supply:PHS"),
+        ("withdrawal", "withdrawal:PHS"),
+    ]
+    assert option["legend"]["data"] == ["onwind", "PHS", "load"]
+
+
+def test_energy_balance_refuses_an_all_zero_supply() -> None:
+    with pytest.raises(ft.FigureTemplateError, match="every supply area is zero"):
+        ft.draw(
+            "energy_balance",
+            {"snapshots": ["a", "b"], "supply": {"onwind": [0, 0]}},
+        )
 
 
 def test_energy_balance_without_withdrawal_is_one_grid() -> None:
@@ -1254,6 +1348,7 @@ def test_time_series_note_flat_series_and_few_points_and_draw_keeps_the_figure()
     }
     assert ft.GUIDANCE["time_series"].startswith(ft.TIME_SERIES_GUIDANCE)
     assert ft.GUIDANCE["grouped_bars"].startswith(ft.BARS_GUIDANCE)
+    assert ft.GUIDANCE["energy_balance"].startswith(ft.ENERGY_BALANCE_GUIDANCE)
     coloured = {k: g for k, g in ft.GUIDANCE.items() if k != "sankey"}
     assert all(g.rstrip().endswith("or none.") for g in coloured.values())
     assert ft.GUIDANCE["sankey"] == ft.SANKEY_GUIDANCE

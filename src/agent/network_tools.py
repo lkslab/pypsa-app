@@ -46,16 +46,20 @@ async def plot_network(
     gist ready for `add_finding`, headline_numbers, gaps and a
     plain_summary. The charts show in the chat as they are drawn; tell the
     user the numbers plainly with their units and file the significant
-    ones in Findings in the same turn. Dispatch only on the user's own ask
-    for charts (an accepted offer counts); a question about what the
-    project holds is answered from the network list.
+    ones in Findings in the same turn. Dispatch on the user's own ask for
+    charts (an accepted offer counts) and on any ask for a network's
+    numbers: its dispatch, its energy or cost by carrier, its total cost
+    (capex plus opex; a stored network holds no objective), whether a
+    result looks sensible; a question about what the project holds is
+    answered from the network list.
 
     Args:
         network_ids: The networks' ids, from the project's network list, the
             reference first.
-        request: One chart the user asked for instead of the basic set, in
-            words (a cost split, prices over a week, a comparison of one
-            quantity); the analyst draws that one alone.
+        request: One chart or answer the user asked for instead of the basic
+            set, in words (a cost split or the total cost, energy by
+            carrier, prices over a week, a sanity check of the result, a
+            comparison of one quantity); the analyst draws that one alone.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}

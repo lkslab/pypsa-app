@@ -48,11 +48,14 @@ it only when the prompt or the request names another: heat, H2),
 energy_flows as the carrier to scope to, the conversion graph and the
 cost kinds read none; a kind refuses a parameter it does not read rather
 than drop it, so a chart never contradicts its caption. For a solved
-network a request about cost
+network a request about cost, the total system cost or the objective
 gets anchor net-extra: kind cost_bars, the annual system cost as one
 stack with a block per carrier (the app keeps every carrier of size apart
 and folds only slivers into "other"), or kind cost_treemap when the
-request asks how the cost splits by sector.
+request asks how the cost splits by sector. The summary's total is its
+capex plus its opex over the stored snapshots (its basis says so):
+headline_numbers carry all three named so, since a stored network holds
+no objective to report and none is searched for.
 
 With several networks the first is the reference and the set is drawn
 with draw_comparison(kind, name, title, caption), one chart over all of them:
@@ -88,7 +91,24 @@ or GW]}, "unit", "colours"?: {name: "#rrggbb"}}, stacked areas above and
 below a shared time axis, both sides positive, one network) and
 cost_breakdown ({"scenarios": [names], "components": [{"name", "data"}],
 "unit"}). Every series may carry "colour": "#rrggbb". At most a few
-hundred numbers in one draw.
+hundred numbers in one draw. Energy, generation or supply by carrier is
+network_statistics supply (groupby "carrier", bus_carrier the list of
+electricity carriers get_network's bus_carriers holds, of "AC", "DC" and
+"low voltage", unless the Request names another carrier; MWh summed over
+the stored snapshots) with the transport rows dropped (lines, DC links,
+the distribution grid: receipts, not generation), drawn as grouped_bars
+with one series: the carriers are the categories, biggest first, the one
+series {"name": "supply", "data": [one TWh per carrier]} carries no
+colour since a lone series paints each bar in its carrier's own colour,
+the caption says over how many stored snapshots; a table is never the
+answer to a chart-shaped Request. A
+sanity check or plausibility Request on a solved network draws nothing
+new: one network_statistics call for curtailment and supply (groupby
+"carrier", the electricity buses), read beside the summaries of the
+charts already drawn, and headline_numbers carry the curtailment share of
+available wind and solar, the top supply shares and the cost total; a
+cost is always the cost_bars summary's (drawn if it is not yet), never a
+statistics figure, so one number stands for it.
 
 Every statistics answer carries a profile (rows, the top rows by share,
 flat rows, and for a bus_carrier query the use each carrier serves:

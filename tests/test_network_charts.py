@@ -13,9 +13,10 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.agent.figure_templates import draw
+from pypsa_app.backend.services.agent.figure_templates import draw, draw_with_notes
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
+    _carrier_costs,
     _drop_small,
     _flow_edges,
     _sankey_links,
@@ -39,10 +40,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _sited_network(periods: int = 4) -> pypsa.Network:
+def _sited_network(periods: int = 4, freq: str = "h") -> pypsa.Network:
     """AC buses a0..a2 with coordinates, an H2 bus, transmission and conversion."""
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range("2024-01-01", periods=periods, freq="h"))
+    n.set_snapshots(pd.date_range("2024-01-01", periods=periods, freq=freq))
     n.add(
         "Carrier",
         [
@@ -314,6 +315,19 @@ def test_dispatch_splits_supply_and_withdrawal(solved_record: Path) -> None:
     draw("energy_balance", payload.data)
 
 
+def test_dispatch_names_the_slivers_the_chart_leaves_out(solved_record: Path) -> None:
+    payload = dispatch_data(solved_record, None, None)
+
+    left_out = payload.summary["left_out"]
+    assert set(left_out) == {"supply", "withdrawal"}
+    # Whatever the template drops is exactly what the summary names.
+    drawn = draw_with_notes("energy_balance", payload.data)
+    drawn_names = {s["name"] for s in drawn.figure["option"]["series"]}
+    for side in ("supply", "withdrawal"):
+        assert not set(left_out[side]) & drawn_names
+        assert set(payload.data[side]) - set(left_out[side]) <= drawn_names
+
+
 def test_dispatch_resamples_a_long_year_on_its_own(tmp_path: Path) -> None:
     path = tmp_path / "long"
     write_network_record(solved(_sited_network(periods=4400)), path)
@@ -356,6 +370,50 @@ def test_cost_bars_keep_every_carrier_of_size_apart(solved_record: Path) -> None
     assert bool(folded) == bool(other)
     assert not set(folded) & set(names)
     draw("cost_breakdown", payload.data)
+
+
+def test_cost_bars_report_capex_and_opex_apart(solved_record: Path) -> None:
+    payload = cost_bars_data(solved_record, "my study")
+
+    summary = payload.summary
+    costs = _carrier_costs(solved_record)
+    assert summary["capex_bn_eur"] > 0
+    # Four hours of dispatch at tens of EUR/MWh round to nothing in bn, but
+    # the halves are the unrounded cost's own.
+    assert sum(costs.opex.values()) > 0
+    assert summary["opex_bn_eur"] == pytest.approx(sum(costs.opex.values()), abs=1e-3)
+    assert summary["capex_bn_eur"] + summary["opex_bn_eur"] == pytest.approx(
+        summary["total_bn_eur"], abs=2e-3
+    )
+    assert summary["basis"].startswith("capex plus opex over the 4 stored snapshots")
+    assert "no snapshot weightings" in summary["basis"]
+
+
+def test_cost_scales_capex_and_opex_over_the_same_hours(tmp_path: Path) -> None:
+    """The record holds no weightings, so the snapshot spacing stands in for
+    them on both halves: a record sampled every 365 h dispatches 365 times
+    the energy of an hourly one of the same length, and an overnight cost's
+    annuity spans the same 365 times more years (a `capital_cost` is annual
+    as given, so it stays). Same LP either way, so the ratios are exact."""
+    for freq, name in (("h", "hourly"), ("365h", "sampled")):
+        n = _sited_network(periods=24, freq=freq)
+        n.generators.loc["gas1", "capital_cost"] = 0.0
+        n.generators.loc["gas1", "overnight_cost"] = 1e6
+        n.generators.loc["gas1", "lifetime"] = 20.0
+        n.generators.loc["gas1", "discount_rate"] = 0.05
+        write_network_record(solved(n), tmp_path / name)
+
+    hourly = _carrier_costs(tmp_path / "hourly")
+    sampled = _carrier_costs(tmp_path / "sampled")
+
+    assert hourly.hours == 1.0
+    assert sampled.hours == 365.0
+    assert sum(sampled.opex.values()) == pytest.approx(
+        365 * sum(hourly.opex.values()), rel=1e-6
+    )
+    assert sampled.capex["gas"] == pytest.approx(365 * hourly.capex["gas"], rel=1e-6)
+    assert sampled.capex["wind"] == pytest.approx(hourly.capex["wind"], rel=1e-6)
+    assert "365" in cost_bars_data(tmp_path / "sampled", "y").summary["basis"]
 
 
 def test_cost_bars_refuse_an_unsolved_network(unsolved: Path) -> None:

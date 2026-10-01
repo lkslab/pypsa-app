@@ -49,6 +49,30 @@ describe("layoutBottomLegends", () => {
     expect(bar.bottom).toBeUndefined()
   })
 
+  it("keeps a two-grid energy balance both its grids when the legend wraps", () => {
+    // The template's shape: pixel rects, the lower grid anchored to the
+    // bottom. The lift moves the lower grid's bottom up by the legend's
+    // height and the caller grows the canvas by the same amount, so both
+    // grids keep their height. A percentage split would hand the whole
+    // lift to the lower grid.
+    const height = 460
+    const option: Record<string, unknown> = {
+      legend: { ...HOUSE, data: names(46) },
+      grid: [
+        { top: 24, height: 172 },
+        { top: 224, bottom: 64 },
+      ],
+      dataZoom: [{ type: "slider", bottom: 12 }],
+      series: names(46).map((name) => ({ type: "line", name })),
+    }
+    const extra = layoutBottomLegends(option, (n) => n, 400)
+    expect(extra).toBeGreaterThan(100)
+    const [top, low] = option.grid as { top: number; height?: number; bottom?: number }[]
+    const grown = height + extra
+    expect(top.height).toBe(172)
+    expect(grown - low.top - (low.bottom as number)).toBe(height - 224 - 64)
+  })
+
   it("takes the names from the series when the legend lists none, and uses display names", () => {
     const option: Record<string, unknown> = {
       legend: {},

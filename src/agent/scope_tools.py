@@ -44,8 +44,11 @@ async def scope_question(  # noqa: PLR0913 the dispatch's full framing, keyword-
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
 
-    Call it once per question. Call it again only when the brief said
-    carriers_needed and the user names a technology, or for a follow-up the
+    Call it once per question about how the model treats a topic, never for
+    a network already in the project: its numbers, and whether they look
+    right, come from plot_network and the brief it returns. Call it again
+    only when the brief said carriers_needed and the user names a
+    technology, or for a follow-up the
     brief does not answer; pass the brief's topic id as topic_id and
     follow_up true both times, so the scoper opens only the carriers named
     and skips the rest.

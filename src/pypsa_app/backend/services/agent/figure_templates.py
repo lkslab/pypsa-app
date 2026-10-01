@@ -35,7 +35,7 @@ from pypsa_app.backend.services.figure_spec import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
     import pandas as pd
 
@@ -871,13 +871,58 @@ def _balance_colours(data: EnergyBalanceData) -> dict[str, str]:
     return colours
 
 
-def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
+# An area under this share of its own stack's total (supply against the
+# supply total, withdrawal against the withdrawal total) is left out of the
+# chart and its legend, never folded: a line of noise reads as nothing.
+MIN_AREA_SHARE = 0.005
+# Room between the two grids for the shared time axis labels.
+_BALANCE_GAP = 28
+_BALANCE_TOP = 24
+_BALANCE_HEIGHT = 460
+
+ENERGY_BALANCE_GUIDANCE = """\
+Energy balance guidance. Supply stacks above the time axis, withdrawal
+below it, both given positive; a carrier that does both (a store, a
+battery, a pumped-hydro plant) sits in both dicts under one name and the
+legend lists it once. An area under 0.5% of its own side's total is left
+out of the chart and the legend, and the notes say which: name them in a
+bullet when it matters, never redraw to force them in. Pass what the
+question is about, not every carrier the network holds.
+"""
+
+
+def kept_areas(
+    areas: Mapping[str, Sequence[float | None]],
+) -> tuple[list[str], list[str]]:
+    """The names of `areas` at or above `MIN_AREA_SHARE` of their summed total,
+    in the given order, and those under it; all of them under it when the
+    side sums to nothing at all."""
+    totals = {name: sum(v or 0.0 for v in values) for name, values in areas.items()}
+    whole = sum(abs(t) for t in totals.values())
+    if whole <= 0:
+        return [], list(areas)
+    cutoff = MIN_AREA_SHARE * whole
+    kept = [name for name, total in totals.items() if abs(total) >= cutoff]
+    return kept, [name for name in areas if name not in kept]
+
+
+def _left_out_note(side: str, names: list[str]) -> str:
+    return f"left out under {MIN_AREA_SHARE:.1%} of {side}: {', '.join(names)}"
+
+
+def energy_balance(data: EnergyBalanceData) -> Drawn:
     """Supply stacked above a shared time axis, withdrawal stacked below it.
 
     Two grids: the top holds the supply stack, the bottom the withdrawal
     stack on an inverted axis so it hangs from the shared axis, whose labels
     sit in the gap between them. One crosshair spans both, one slider zooms
-    both. The bottom grid is dropped when there is no withdrawal. An area
+    both. Both grids are sized in pixels, never as a share of the canvas: a
+    client that grows the card for a wrapped legend lifts the lower grid's
+    `bottom` by the same amount, which keeps a pixel rect and would squash a
+    percentage one. The bottom grid is dropped when there is no withdrawal.
+    An area under `MIN_AREA_SHARE` of its own side's total is left out, with
+    a note naming it. A name on both sides is one carrier drawn twice, so
+    the dataset keeps a column per side and the legend one entry. An area
     named in `colours` takes that colour; the rest are carriers the client
     colours.
     """
@@ -893,9 +938,21 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
             msg = f"{name!r} has {len(values)} values for {count} snapshots"
             raise FigureTemplateError(msg)
     colours = _balance_colours(data)
-    supply = list(data.supply)
-    withdrawal = list(data.withdrawal)
-    columns = ["snapshot", *supply, *withdrawal]
+    supply, dropped_supply = kept_areas(data.supply)
+    withdrawal, dropped_withdrawal = kept_areas(data.withdrawal)
+    if not supply:
+        msg = "every supply area is zero; nothing to stack"
+        raise FigureTemplateError(msg)
+    notes: list[str] = []
+    if dropped_supply:
+        notes.append(_left_out_note("supply", dropped_supply))
+    if dropped_withdrawal:
+        notes.append(_left_out_note("withdrawal", dropped_withdrawal))
+    columns = [
+        "snapshot",
+        *(f"supply:{c}" for c in supply),
+        *(f"withdrawal:{c}" for c in withdrawal),
+    ]
     rows = [
         [
             data.snapshots[i],
@@ -917,7 +974,7 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
             "showSymbol": False,
             "emphasis": {"focus": "series"},
             "datasetId": "balance",
-            "encode": {"x": "snapshot", "y": name},
+            "encode": {"x": "snapshot", "y": f"{stack}:{name}"},
         }
         if name in colours:
             item["itemStyle"] = {"color": colours[name]}
@@ -929,13 +986,14 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
     series = [area(c, "supply", 0) for c in supply] + [
         area(c, "withdrawal", 1) for c in withdrawal
     ]
+    legend_names = [*supply, *(c for c in withdrawal if c not in supply)]
     time_axis = _time_axis()
     value_axis = _value_axis(data.unit)
     slider_bottom = 12
     slider_height = 22
     option: dict[str, Any] = {
         "dataset": [{"id": "balance"}],
-        "legend": {**_LEGEND, "data": [*supply, *withdrawal]},
+        "legend": {**_LEGEND, "data": legend_names},
         "tooltip": {
             "trigger": "axis",
             "axisPointer": {"type": "cross", "animation": False},
@@ -955,18 +1013,20 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
     }
     grid_bottom = slider_bottom + slider_height + 30
     if two:
+        height = _BALANCE_HEIGHT
+        grid_height = (height - _BALANCE_TOP - grid_bottom - _BALANCE_GAP) // 2
         option["grid"] = [
             {
                 "left": _AXIS_NAME_MARGIN,
                 "right": 24,
-                "top": 24,
-                "bottom": "54%",
+                "top": _BALANCE_TOP,
+                "height": grid_height,
                 "containLabel": True,
             },
             {
                 "left": _AXIS_NAME_MARGIN,
                 "right": 24,
-                "top": "54%",
+                "top": _BALANCE_TOP + grid_height + _BALANCE_GAP,
                 "bottom": grid_bottom,
                 "containLabel": True,
             },
@@ -989,13 +1049,13 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
                 "name": f"Withdrawal ({data.unit})",
             },
         ]
-        height = 460
     else:
         option["grid"] = {**_GRID, "left": _AXIS_NAME_MARGIN, "bottom": grid_bottom}
         option["xAxis"] = time_axis
         option["yAxis"] = value_axis
         height = 360
-    return _finish(option, {"balance": _dataset(columns, rows)}, height=height)
+    figure = _finish(option, {"balance": _dataset(columns, rows)}, height=height)
+    return Drawn(figure, notes)
 
 
 # ── sankey ────────────────────────────────────────────────────────────────
@@ -3586,7 +3646,7 @@ GUIDANCE: dict[str, str] = {
     "stacked_bars": BARS_GUIDANCE + "\n" + COLOUR_GUIDANCE,
     "cost_breakdown": COLOUR_GUIDANCE,
     "duration_curves": COLOUR_GUIDANCE,
-    "energy_balance": COLOUR_GUIDANCE,
+    "energy_balance": ENERGY_BALANCE_GUIDANCE + "\n" + COLOUR_GUIDANCE,
 }
 
 _MODELS: dict[str, type[BaseModel]] = {

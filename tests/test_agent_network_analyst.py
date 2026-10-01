@@ -480,6 +480,19 @@ def test_the_instructions_name_every_kind_and_anchor() -> None:
         assert anchor in NETWORK_INSTRUCTIONS
 
 
+def test_the_instructions_answer_cost_energy_and_sanity_from_the_network() -> None:
+    request = " ".join(NETWORK_INSTRUCTIONS.split())
+    # The total is capex plus opex; nothing searches for an objective.
+    assert "capex plus its opex over the stored snapshots" in request
+    assert "holds no objective to report" in request
+    # Energy by carrier is the one-series bar chart, not a table.
+    assert "drawn as grouped_bars with one series" in request
+    assert "a table is never the answer to a chart-shaped Request" in request
+    # A sanity check reads the network's own statistics and draws nothing.
+    assert "call for curtailment and supply" in request
+    assert "a cost is always the cost_bars summary's" in request
+
+
 def test_the_instructions_keep_time_off_bars_and_give_colour_meaning() -> None:
     request = NETWORK_INSTRUCTIONS
     assert "is never a bar chart" in request

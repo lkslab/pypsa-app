@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.agent.figure_templates import kept_areas
 from pypsa_app.backend.services.figure_spec import MAX_SERIES
 from pypsa_app.backend.services.record import (
     RESULT_OUTPUTS,
@@ -997,6 +998,8 @@ def dispatch_data(
     snapshots = [ts.isoformat() for ts in frame.columns]
     totals = supply_df.sum(axis=1)
     share = (totals / totals.sum() * 100).round(1) if totals.sum() > 0 else totals
+    _, left_out_supply = kept_areas(supply)
+    _, left_out_withdrawal = kept_areas(withdrawal)
     summary = {
         "bus_carrier": group[0] if len(group) == 1 else ELECTRICITY,
         "unit": "GW",
@@ -1005,6 +1008,9 @@ def dispatch_data(
         "supply_share_pct": {
             str(c): float(v) for c, v in _top(share.to_dict()).items()
         },
+        # What the chart leaves out as slivers (`MIN_AREA_SHARE` of a side),
+        # so the analyst can say so without reading the template's notes.
+        "left_out": {"supply": left_out_supply, "withdrawal": left_out_withdrawal},
     }
     data = {
         "snapshots": snapshots,
@@ -1098,59 +1104,104 @@ def _member_opex(sql: RecordSQL, hours: float) -> pd.Series:
     return sql.query(query, {"hours": hours}).set_index("name")["opex"]
 
 
-def _carrier_costs(
-    record_path: Path,
-) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
-    """Annual cost in bn EUR per carrier, and each carrier's weight per sector.
+@dataclass(frozen=True)
+class CarrierCosts:
+    """A solved network's cost per carrier in bn EUR, capex and opex apart.
 
-    A carrier's sector weights are the absolute cost of its members on each
-    sector's buses, so `_heaviest` names the sector it mostly serves.
+    Both halves span the same horizon, the stored snapshots at `hours` each
+    (the record carries no snapshot weightings, so the spacing stands in):
+    the capex annuity is scaled over `snapshots * hours / 8760` years and the
+    opex sums dispatch times marginal cost times `hours`. `sectors` weights
+    each carrier by the absolute cost of its members on each sector's buses,
+    so `_heaviest` names the sector it mostly serves.
     """
+
+    cost: dict[str, float]
+    capex: dict[str, float]
+    opex: dict[str, float]
+    sectors: dict[str, dict[str, float]]
+    snapshots: int
+    hours: float
+
+    @property
+    def total(self) -> float:
+        """The annual system cost: every carrier's cost above zero, summed."""
+        return sum(v for v in self.cost.values() if v > 0)
+
+    @property
+    def basis(self) -> str:
+        """What the numbers stand on, for the summary."""
+        return (
+            f"capex plus opex over the {self.snapshots} stored snapshots at "
+            f"{_round(self.hours)} h each; the record carries no snapshot "
+            "weightings and no objective"
+        )
+
+
+def _carrier_costs(record_path: Path) -> CarrierCosts:
+    """The network's cost per carrier, capex and opex apart (`CarrierCosts`)."""
     with record_sql(record_path) as sql:
         _require_results(sql)
         carrier_of_bus = _carrier_of_bus(sql)
         hours = _snapshot_hours(sql)
-        members = _member_capex(sql, sql.snapshot_count / HOURS_PER_YEAR)
+        snapshots = sql.snapshot_count
+        nyears = snapshots * hours / HOURS_PER_YEAR
+        members = _member_capex(sql, nyears)
         opex = _member_opex(sql, hours)
-    members["opex"] = members["name"].map(opex).fillna(0.0)
-    members["cost"] = (members["capex"].fillna(0.0) + members["opex"]) / _BN
+    members["opex"] = members["name"].map(opex).fillna(0.0) / _BN
+    members["capex"] = members["capex"].fillna(0.0) / _BN
+    members["cost"] = members["capex"] + members["opex"]
     members["bus_carrier"] = members["bus"].map(carrier_of_bus)
     members = members[members["carrier"].map(_is_name)]
-    by_carrier: dict[str, float] = {}
+    cost: dict[str, float] = {}
+    capex: dict[str, float] = {}
+    opex_by: dict[str, float] = {}
     sector_weight: dict[str, dict[str, float]] = {}
     for row in members.itertuples(index=False):
         value = float(row.cost)
         if not math.isfinite(value) or abs(value) < _EPS:
             continue
         carrier = str(row.carrier)
-        by_carrier[carrier] = by_carrier.get(carrier, 0.0) + value
+        cost[carrier] = cost.get(carrier, 0.0) + value
+        capex[carrier] = capex.get(carrier, 0.0) + float(row.capex)
+        opex_by[carrier] = opex_by.get(carrier, 0.0) + float(row.opex)
         bus_carrier = row.bus_carrier if _is_name(row.bus_carrier) else ""
         if sector := sector_of(_fold_electricity(str(bus_carrier))):
             weights = sector_weight.setdefault(carrier, {})
             weights[sector] = weights.get(sector, 0.0) + abs(value)
-    if not by_carrier:
+    if not cost:
         msg = "the network carries no cost"
         raise ChartDataError(msg)
-    return by_carrier, sector_weight
+    return CarrierCosts(cost, capex, opex_by, sector_weight, snapshots, hours)
+
+
+def _cost_totals(costs: CarrierCosts) -> dict[str, Any]:
+    """The summary's total and its two halves, with what they stand on."""
+    return {
+        "total_bn_eur": _round(costs.total),
+        "capex_bn_eur": _round(sum(costs.capex.values())),
+        "opex_bn_eur": _round(sum(costs.opex.values())),
+        "basis": costs.basis,
+    }
 
 
 def cost_treemap_data(record_path: Path) -> ChartPayload:
     """Annual system cost by carrier, sectored by the bus carrier each serves."""
-    by_carrier, sector_weight = _carrier_costs(record_path)
+    costs = _carrier_costs(record_path)
     items = [
         {
             "name": carrier,
-            "sector": _heaviest(sector_weight[carrier])
-            if carrier in sector_weight
+            "sector": _heaviest(costs.sectors[carrier])
+            if carrier in costs.sectors
             else None,
             "value": _round(value),
         }
-        for carrier, value in sorted(by_carrier.items(), key=lambda kv: -abs(kv[1]))
+        for carrier, value in sorted(costs.cost.items(), key=lambda kv: -abs(kv[1]))
     ]
     summary = {
         "unit": "bn EUR/a",
-        "total_bn_eur": _round(sum(v for v in by_carrier.values() if v > 0)),
-        "top_costs_bn_eur": {c: _round(v) for c, v in _top(by_carrier).items()},
+        **_cost_totals(costs),
+        "top_costs_bn_eur": {c: _round(v) for c, v in _top(costs.cost).items()},
     }
     return ChartPayload(
         data={"items": items, "unit": "bn EUR/a", "colour_by": "sector"},
@@ -1177,7 +1228,8 @@ def cost_bars_data(record_path: Path, label: str) -> ChartPayload:
     any past the figure's series cap) fold into "other". The summary names
     what the fold-up holds, so the analyst can say so.
     """
-    by_carrier, _ = _carrier_costs(record_path)
+    costs = _carrier_costs(record_path)
+    by_carrier = costs.cost
     ordered = sorted(by_carrier.items(), key=lambda kv: -abs(kv[1]))
     total = sum(abs(v) for _, v in ordered)
     cutoff = _COST_FOLD_SHARE * total
@@ -1190,7 +1242,7 @@ def cost_bars_data(record_path: Path, label: str) -> ChartPayload:
         )
     summary = {
         "unit": "bn EUR/a",
-        "total_bn_eur": _round(sum(v for v in by_carrier.values() if v > 0)),
+        **_cost_totals(costs),
         "top_costs_bn_eur": {c: _round(v) for c, v in _top(by_carrier).items()},
         "other_carriers": [c for c, _ in folded],
     }
@@ -1303,7 +1355,7 @@ def cost_compare_data(members: Sequence[Member]) -> ChartPayload:
     costs: list[dict[str, float]] = []
     for path, label in members:
         try:
-            by_carrier, _ = _carrier_costs(path)
+            by_carrier = _carrier_costs(path).cost
         except ChartDataError as exc:
             msg = f"{label}: {exc.detail}"
             raise ChartDataError(msg) from exc

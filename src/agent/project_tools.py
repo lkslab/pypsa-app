@@ -134,9 +134,11 @@ async def query_network(
 ) -> dict[str, Any]:
     """Run a read-only SQL SELECT against a network's record.
 
-    Call this before quoting any number from a network in prose: it is the
-    same record the report page itself draws from. network is the network's
-    id from list_networks.
+    For one number the charts' summaries do not carry, read from the same
+    record the report page itself draws from. The record holds no objective,
+    solver status or snapshot weightings: a total cost comes from
+    plot_network (capex plus opex), never from a search of the schema.
+    network is the network's id from list_networks.
     """
     return await query_network_impl(ctx.deps, network, sql)
 

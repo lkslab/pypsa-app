@@ -125,7 +125,14 @@ scenario and horizon series. Rules worth knowing before changing one:
 - `energy_balance` is the ECharts "area-rainfall" shape: two grids, supply
   stacked on grid 0, withdrawal stacked and `inverse` on grid 1, top x axis
   labels in the gap, linked axis pointer, slider plus inside dataZoom on both,
-  time axis with a day/hour formatter. At most 4000 snapshots.
+  time axis with a day/hour formatter. At most 4000 snapshots. Both grids are
+  pixel rects (`top`/`height` above, `top`/`bottom` below), never a
+  percentage split: the report grows the card for a wrapped legend and lifts
+  the lower grid's `bottom` by that height, which a percentage rect would
+  hand to the lower grid until it vanished. An area under `MIN_AREA_SHARE`
+  (0.5%) of its own side's total is left out of the chart and the legend,
+  named in the notes; a carrier on both sides (storage) keeps a dataset
+  column per side (`supply:PHS`, `withdrawal:PHS`) and one legend entry.
 - `sankey` checks the graph is a DAG and owns the layout ECharts would
   otherwise improvise. Each node gets an explicit column (`depth`): the longest
   path from a source, sinks in the last column, except the leak sinks

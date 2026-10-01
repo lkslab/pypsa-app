@@ -118,6 +118,20 @@ def test_bob_offers_network_plots_instead_of_drawing_them_unasked() -> None:
     assert "never charted" in method
 
 
+def test_bob_sends_a_networks_numbers_through_the_analyst() -> None:
+    """Cost, energy by carrier and a sanity check are `plot_network` requests;
+    a stored network has no objective to hunt for and SQL is the exception."""
+    method = " ".join(BOB_METHOD.split())
+    assert "every ask for a network's numbers goes through it too" in method
+    assert "the total is capex plus opex" in method
+    assert "stored network holds no objective" in method
+    assert "`query_network` is for one number no brief carries" in method
+    assert "never a schema search" in method
+    system = " ".join(KNOWLEDGE_RULES.split())
+    assert "A network in the project is no model question" in system
+    assert "never from a card" in system
+
+
 def test_bob_treats_the_users_networks_as_one_set_to_compare() -> None:
     method = " ".join(BOB_METHOD.split())
     assert "name them and ask which" not in method
