@@ -51,7 +51,7 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). A leading `~` expands on the app host, alongside `${VAR}`. |
 | `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. Must be an absolute path writable by `user`, and a relative or `~` path fails the file load: the app shell-quotes it in every command it sends to the login node, so a `~` would never expand. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. Placed after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. |
-| `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.yaml` wins. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
+| `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `pull_exclude` | no (default `[]`) | Extra rsync filter patterns excluded from a run's pull-back, on top of the fixed excludes below. |
 
 ### `${VAR}` environment references
@@ -75,7 +75,7 @@ even though the key itself is correct.
 
 The cluster account carries the Snakemake profile that makes Snakemake submit to Slurm.
 At `create`, before anything is pushed, the app looks the profile up over ssh and reads
-its `config.yaml`. The profile must carry:
+its `config.v8+.yaml` or `config.yaml`. The profile must carry:
 
 - `executor: slurm`
 - `jobs`
@@ -107,7 +107,7 @@ launches Snakemake, makes the environment ready first:
 
 1. **pixi.** The binary lives at `<remote_root>/.pixi/bin/pixi`, pinned to the same version
    as the app's Docker image. When it is missing or reports a different version, it is
-   downloaded from the pixi GitHub release (`curl | tar`, one stream, no thread pool) for
+   downloaded from the pixi GitHub release (`curl` to a temp file, then `tar`, no thread pool) for
    the node's architecture (`x86_64` or `aarch64`), so a version bump in the app replaces
    it on the next run.
 2. **Lockfile.** The workflow must ship a `pixi.lock`; the backend installs from the

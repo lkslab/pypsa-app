@@ -23,7 +23,7 @@ import pytest
 
 from pypsa_app.backend.process.command import CommandResult
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.compute import ComputeError, slurm_ssh
 from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
@@ -850,15 +850,74 @@ def test_profile_resources_reach_the_env_install_srun(
         assert arg in srun_line
 
 
+def _system_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, partition: str
+) -> None:
+    root = tmp_path / "etc-xdg"
+    write_slurm_profile(root, partition=partition)
+    monkeypatch.setattr(slurm_ssh, "SYSTEM_PROFILE_ROOT", f"{root}/snakemake")
+
+
 def test_user_profile_wins_over_the_system_one(
-    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     write_slurm_profile(tmp_path / "xdg", partition="user-part")
-    backend = make_backend()
+    _system_root(monkeypatch, tmp_path, "system-part")
 
-    resources = backend._resolve_profile("unused")
+    resources = make_backend()._resolve_profile()
 
     assert resources.partition == "user-part"
+
+
+def test_system_profile_is_used_when_the_user_one_is_absent(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
+    _system_root(monkeypatch, tmp_path, "system-part")
+
+    resources = make_backend()._resolve_profile()
+
+    assert resources.partition == "system-part"
+
+
+def test_v8_profile_file_is_read(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    write_slurm_profile(
+        tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
+    )
+
+    assert make_backend()._resolve_profile().partition == "v8-part"
+
+
+def test_v8_profile_file_wins_over_config_yaml(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    write_slurm_profile(tmp_path / "xdg", partition="old-part")
+    write_slurm_profile(
+        tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
+    )
+
+    assert make_backend()._resolve_profile().partition == "v8-part"
+
+
+def test_malformed_profile_refuses_422_naming_the_profile(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    path = write_slurm_profile(tmp_path / "xdg")
+    path.write_text("a: [\n")
+
+    with pytest.raises(ComputeError) as exc:
+        make_backend()._resolve_profile()
+
+    assert exc.value.status_code == 422
+    assert "'slurm'" in exc.value.detail
+    assert "cluster" in exc.value.detail
+    assert str(path) in exc.value.detail
 
 
 def test_run_sh_uses_the_profile_and_the_derived_pixi(

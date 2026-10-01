@@ -182,8 +182,9 @@ def write_slurm_profile(
     name: str = "slurm",
     partition: str | None = None,
     account: str | None = None,
+    filename: str = "config.yaml",
 ) -> Path:
-    """Write `<config_home>/snakemake/<name>/config.yaml` and return the file."""
+    """Write `<config_home>/snakemake/<name>/<filename>` and return the file."""
     resources = []
     if partition is not None:
         resources.append(f"slurm_partition={partition}")
@@ -193,7 +194,7 @@ def write_slurm_profile(
     if resources:
         lines.append("default-resources:")
         lines.extend(f"  - {item}" for item in resources)
-    path = config_home / "snakemake" / name / "config.yaml"
+    path = config_home / "snakemake" / name / filename
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
     return path

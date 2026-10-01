@@ -44,6 +44,7 @@ from pypsa_app.backend.services.runs.compute import (
     require_valid_workdir,
 )
 from pypsa_app.backend.services.runs.compute.slurm_env import (
+    ProfileParseError,
     ProfileResources,
     build_env_setup,
     env_install_srun_args,
@@ -119,6 +120,10 @@ _HEARTBEAT_POLL_TIMEOUT = 30.0
 _CANCEL_POLL_INTERVAL = 0.5
 _CANCEL_POLL_TIMEOUT = 5.0
 _PROFILE_MISSING_EXIT = 3
+# Where Snakemake looks after the user's config dir; tests point it elsewhere.
+SYSTEM_PROFILE_ROOT = "/etc/xdg/snakemake"
+# Snakemake >= 8 reads the v8+ file in preference to `config.yaml`.
+_PROFILE_FILES = ("config.v8+.yaml", "config.yaml")
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
 # rsync's own `-vv` report of a path `--update` left alone because the
@@ -195,17 +200,18 @@ class SlurmSshComputeBackend:
         """Where the bootstrapped pixi lives on the cluster."""
         return pixi_binary_path(self._spec.remote_root)
 
-    def _resolve_profile(self, mirror: str) -> ProfileResources:  # noqa: ARG002 part of the setup seam, the lookup is per account
+    def _resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
 
-        A missing profile is a 422.
+        A missing or unparsable profile is a 422.
         """
         name = shlex.quote(self._spec.profile)
+        files = " ".join(shlex.quote(f) for f in _PROFILE_FILES)
         command = (
             'for d in "${XDG_CONFIG_HOME:-$HOME/.config}"/snakemake/'
-            f"{name} /etc/xdg/snakemake/{name}; do "
-            'if [ -f "$d/config.yaml" ]; then '
-            'echo "$d/config.yaml"; cat "$d/config.yaml"; exit 0; fi; '
+            f"{name} {shlex.quote(SYSTEM_PROFILE_ROOT)}/{name}; do "
+            f'for f in {files}; do if [ -f "$d/$f" ]; then '
+            'echo "$d/$f"; cat "$d/$f"; exit 0; fi; done; '
             "done; exit 3"
         )
         result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
@@ -221,8 +227,15 @@ class SlurmSshComputeBackend:
         if not result.ok:
             msg = result.stderr.strip() or "slurm profile probe failed"
             raise ComputeError(500, msg)
-        _path, _, content = result.stdout.partition("\n")
-        return parse_profile_resources(content)
+        path, _, content = result.stdout.partition("\n")
+        try:
+            return parse_profile_resources(content)
+        except ProfileParseError as exc:
+            msg = (
+                f"Snakemake profile {self._spec.profile!r} on {self._spec.host}"
+                f" is not a valid YAML mapping: fix {path}"
+            )
+            raise ComputeError(422, msg) from exc
 
     def _cleanup_failed_launch(self, rctl: PurePosixPath, hctl: Path) -> None:
         """Best-effort teardown of a `create` that never reached a live heartbeat.
@@ -297,7 +310,7 @@ class SlurmSshComputeBackend:
             return self.status(job_id, workdir)
 
         self._check_no_live_siblings(workdir, job_id)
-        resources = self._resolve_profile(mirror)
+        resources = self._resolve_profile()
 
         sha_result = run_git(["rev-parse", "HEAD"], cwd=Path(workdir), check=False)
         status_result = run_git(

@@ -22,6 +22,7 @@ from pypsa_app.backend.services.runs.compute.slurm_env import (
     REASON_ENV_INSTALL_FAILED,
     REASON_NO_LOCKFILE,
     REASON_PIXI_BOOTSTRAP_FAILED,
+    ProfileParseError,
     ProfileResources,
     build_env_setup,
     env_install_srun_args,
@@ -264,8 +265,9 @@ def test_parse_expressions_are_ignored() -> None:
 
 
 @pytest.mark.parametrize("text", ["a: [", "- just\n- a list\n", ""])
-def test_parse_invalid_documents(text: str) -> None:
-    assert parse_profile_resources(text) == ProfileResources(None, None)
+def test_parse_invalid_documents_raise(text: str) -> None:
+    with pytest.raises(ProfileParseError):
+        parse_profile_resources(text)
 
 
 def test_srun_args() -> None:

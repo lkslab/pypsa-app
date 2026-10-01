@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 
 import yaml
 
-from runner.control import APP_DIR
+from runner.control import APP_DIR, REASON_FILE
 
 ENV_MARKER_FILE = "env-lock.sha256"
 
@@ -42,6 +42,10 @@ REASON_ENV_INSTALL_FAILED = (
 _RESOURCE_KEYS = {"slurm_partition": "partition", "slurm_account": "account"}
 _BARE_WORD = re.compile(r"[A-Za-z0-9_.-]+")
 _QUOTED = re.compile(r"""(['"])(.*)\1""", re.DOTALL)
+
+
+class ProfileParseError(ValueError):
+    """A Snakemake profile that is not a YAML mapping."""
 
 
 @dataclass(frozen=True)
@@ -78,13 +82,16 @@ def parse_profile_resources(text: str) -> ProfileResources:
     """Read the partition and account from a Snakemake profile's YAML.
 
     Only bare words and quoted literals count, anything else yields None.
+    Raises `ProfileParseError` when the text is not a YAML mapping.
     """
     try:
         doc = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return ProfileResources(None, None)
+    except yaml.YAMLError as exc:
+        msg = "not valid YAML"
+        raise ProfileParseError(msg) from exc
     if not isinstance(doc, dict):
-        return ProfileResources(None, None)
+        msg = "not a YAML mapping"
+        raise ProfileParseError(msg)
     raw = doc.get("default-resources", doc.get("default_resources"))
     pairs: dict[str, object] = {}
     if isinstance(raw, dict):
@@ -113,7 +120,7 @@ def env_install_srun_args(resources: ProfileResources) -> list[str]:
 
 def _fail(reason: str) -> str:
     """Return one bash line writing `reason` to the reason file and failing."""
-    return f"printf '%s\\n' {shlex.quote(reason)} > \"$CTL/reason\"; return 1"
+    return f"printf '%s\\n' {shlex.quote(reason)} > \"$CTL/{REASON_FILE}\"; return 1"
 
 
 def build_env_setup(
@@ -139,8 +146,11 @@ def build_env_setup(
     installing = shlex.quote(
         MSG_PIXI_INSTALL.format(version=pixi_version, path=pixi_path)
     )
-    install_failed = _fail(REASON_ENV_INSTALL_FAILED).replace(
-        "{code}", "'\"$INSTALL_EXIT\"'"
+    reason_format = shlex.quote(REASON_ENV_INSTALL_FAILED.replace("%", "%%"))
+    reason_format = reason_format.replace("{code}", "%s")
+    install_failed = (
+        f'printf \'%s\\n\' "$(printf {reason_format} "$INSTALL_EXIT")"'
+        f' > "$CTL/{REASON_FILE}"; return 1'
     )
     srun = " ".join(shlex.quote(a) for a in srun_args)
     return f"""\
