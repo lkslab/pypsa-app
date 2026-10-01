@@ -241,7 +241,7 @@ describe("ChatPane markdown", () => {
 })
 
 describe("ChatPane turn header", () => {
-  it("names the assistant above its turn and leaves the user turn bare", async () => {
+  it("heads the assistant turn with the logo alone and leaves the user turn bare", async () => {
     setup({
       messages: [
         userMessage("Compare my networks"),
@@ -254,9 +254,12 @@ describe("ChatPane turn header", () => {
     expect(await screen.findByText("Two networks.")).toBeTruthy()
 
     const turns = Array.from(document.querySelectorAll('[data-slot="ai-message"]'))
-    const labelled = turns.filter((t) => t.textContent?.includes("Assistant"))
-    expect(labelled.length).toBe(1)
-    expect(labelled[0].getAttribute("data-from")).toBe("assistant")
+    expect(turns.some((t) => t.textContent?.includes("Assistant"))).toBe(false)
+    const user = turns.find((t) => t.getAttribute("data-from") === "user")!
+    const assistant = turns.find((t) => t.getAttribute("data-from") === "assistant")!
+    expect(assistant.querySelector('[data-slot="logo-bars"]')).not.toBeNull()
+    expect(user.querySelector('[data-slot="logo-bars"]')).toBeNull()
+    expect(user.querySelector('[data-slot="ai-message-content"]')).toHaveClass("bg-primary/10")
   })
 })
 

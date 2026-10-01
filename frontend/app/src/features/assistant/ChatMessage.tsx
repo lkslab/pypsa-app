@@ -11,6 +11,7 @@ import {
   Unplug,
 } from "lucide-react"
 import { memo, useEffect, useRef, useState } from "react"
+import { Logo } from "./ai-elements/logo"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
@@ -78,8 +79,7 @@ export const ChatMessage = memo(function ChatMessage({
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-          <span className="text-xs font-medium">Assistant</span>
+          <Logo className="size-5 shrink-0" />
         </div>
         {(view.parts as ExtendedPart[]).map((part, i) => {
           if (part.type === "tool-call" || part.type === "tool-approval") return null
