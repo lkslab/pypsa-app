@@ -13,29 +13,19 @@ two that hand a run's outputs to the app, `promote_network` and
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
 while the turn has not halted and Bob's config or a skill in effect
-(`agent.skillset`) names its toolset; per-tool `prepare` hooks (stage,
-project, exec, knowledge) stay on top of it. The skills themselves are
-pydantic-ai deferred capabilities (`agent.context.skill_capabilities`), so
-the model loads one with `load_capability` and its tools show from the next
-step on. The instructions are `agent.prompt.compose`, re-read on every
-request, so a skill loaded mid-turn widens that same turn.
+(`agent.skill_tools.toolsets_in_effect`) names its toolset; per-tool
+`prepare` hooks (stage, project, exec, knowledge) stay on top of it. The
+model loads a skill with `load_skill` (`agent.skill_tools`, behind a
+halt-only gate) and its tools show from the next step on. The instructions
+are `agent.prompt.compose`, re-read on every request, so a skill loaded
+mid-turn widens that same turn.
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.capabilities import (
-    AbstractCapability,
-    CapabilityOrdering,
-    Instrumentation,
-)
-from pydantic_ai.capabilities._deferred_capability_loader import (
-    DeferredCapabilityLoader,
-)
-from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
@@ -43,7 +33,7 @@ from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE, skill_capabilities
+from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
 from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.findings_tools import findings_toolset
@@ -55,7 +45,7 @@ from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.runs_tools import runs_toolset
 from agent.scope_tools import scope_toolset
-from agent.skillset import active_skills
+from agent.skill_tools import skill_toolset, toolsets_in_effect
 from agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
@@ -134,25 +124,20 @@ def _every_tool_name() -> set[str]:
 
 
 if LOAD_TOOL_NAME in _every_tool_name():
-    msg = f"a tool is named {LOAD_TOOL_NAME!r}, pydantic-ai's reserved load-tool name"
+    msg = f"a toolset tool is named {LOAD_TOOL_NAME!r}, the skill loader's name"
     raise RuntimeError(msg)
 
 # Two views of one toolset on the same agent would offer a tool twice.
-for _spec in TREE.primaries():
-    _inner = [id(_underlying(TOOLSETS[name])) for name in _spec.tools]
-    if len(_inner) != len(set(_inner)):
-        msg = f"agent {_spec.name!r} lists two views of one toolset: {_spec.tools}"
-        raise RuntimeError(msg)
+_inner = [id(_underlying(TOOLSETS[name])) for name in TREE.default.tools]
+if len(_inner) != len(set(_inner)):
+    msg = f"agent {TREE.default.name!r} lists two views of one toolset"
+    raise RuntimeError(msg)
 
 
-def toolsets_in_effect(
-    deps: TurnDeps, messages: Sequence[ModelMessage] = ()
-) -> set[str]:
-    """The toolset names a request offers: Bob's own and those of every skill
-    in effect, a filtered view dropped once its full toolset is among them."""
-    names = set(TREE.primary(deps.active_agent).tools)
-    for skill in active_skills(deps, messages):
-        names |= set(TREE.skill(skill).tools)
+def offered_toolsets(deps: TurnDeps) -> set[str]:
+    """The toolsets in effect, a filtered view dropped once its full toolset
+    is among them."""
+    names = toolsets_in_effect(deps)
     full = {id(TOOLSETS[name]) for name in names}
     return {
         name
@@ -169,54 +154,37 @@ def _visible(
 ) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
     """The gate every `TOOLSETS` entry is wrapped in.
 
-    True once a turn has not halted and `name` is among the toolsets in
-    effect (`toolsets_in_effect`).
+    True while the turn has not halted and `name` is among the toolsets in
+    effect: the primary's own plus those of every loaded skill.
     """
 
     async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
         del tool_def
-        return ctx.deps.halt is None and name in toolsets_in_effect(
-            ctx.deps, ctx.messages
-        )
+        return ctx.deps.halt is None and name in offered_toolsets(ctx.deps)
 
     return visible
 
 
 async def _not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+    """The halt-only gate the skill loader is wrapped in."""
     del tool_def
     return ctx.deps.halt is None
-
-
-@dataclass
-class _HaltGate(AbstractCapability[TurnDeps]):
-    """Every tool is off once a halt fired, `load_capability` included: the
-    skills' loader wraps the toolsets from outside, so this gate wraps it."""
-
-    def get_ordering(self) -> CapabilityOrdering | None:
-        return CapabilityOrdering(
-            position="outermost",
-            wraps=[DeferredCapabilityLoader],
-            wrapped_by=[Instrumentation],
-        )
-
-    def get_wrapper_toolset(
-        self, toolset: AbstractToolset[TurnDeps]
-    ) -> AbstractToolset[TurnDeps] | None:
-        return toolset.filtered(_not_halted)
 
 
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=None,
-    toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
-    capabilities=[_HaltGate(), *skill_capabilities(TREE)],
+    toolsets=[
+        *(ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()),
+        skill_toolset.filtered(_not_halted),
+    ],
 )
 
 
 @agent.instructions
 def instructions(ctx: RunContext[TurnDeps]) -> str:
     """The turn's whole instruction text, block by block (`agent.prompt`)."""
-    return compose(ctx.deps, ctx.messages)
+    return compose(ctx.deps)
 
 
 async def _exec_enabled(

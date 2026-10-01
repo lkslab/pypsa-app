@@ -44,7 +44,7 @@ async def http():
         yield client
 
 
-BOB_FLOOR = {"list_networks", "load_capability"}
+BOB_FLOOR = {"list_networks", "load_skill"}
 BOB_DISPATCHES = {"scope_question", "research_policy"}
 BOB_PROJECT_TOOLS = {
     "list_workflow_configs",
@@ -176,13 +176,13 @@ async def test_study_tools_hidden_in_bobs_turn(
 async def test_study_tools_present_when_study_active(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    """active_agent='study' exposes every study tool alongside the always-on ones."""
+    """the study skill exposes every study tool alongside the always-on ones."""
     deps = TurnDeps(
         app_base_url="http://app:8000",
         turn_token="tok",
         http=http,
         project=project,
-        skills=frozenset({"study"}),
+        skills={"study"},
     )
 
     names = await tool_names(deps)

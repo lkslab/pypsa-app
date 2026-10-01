@@ -27,7 +27,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.usage import UsageLimits
 
 from agent import telemetry
-from agent.context import TREE, ContextError
+from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.events import (
     StreamEnd,
@@ -44,7 +44,6 @@ from agent.schemas import (
     TextEntry,
     TurnRequest,
 )
-from agent.skillset import SKILL_NAMES
 from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
@@ -113,31 +112,18 @@ def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
     return history
 
 
-def _resolve_active_agent(request: TurnRequest) -> str | None:
-    """`request.active_agent`, degraded to the default (`None`) when stale.
-
-    `tools.py` resolves the active agent through `TREE.primary` on every tool
-    visibility check and instructions build, which raises `ContextError` for a
-    name the tree no longer carries. Left unchecked, a session pinned to an
-    agent removed from a later context tree would only surface that as a
-    misleading provider error mid-composition. Checked once here instead, so
-    the turn falls back to the default agent and `TREE.primary` keeps raising
-    for every other caller.
-    """
-    if request.active_agent is None:
-        return None
-    try:
-        TREE.primary(request.active_agent)
-    except ContextError:
+def _loaded_skills(request: TurnRequest) -> set[str]:
+    """The request's skills the tree still carries, warning on each dropped one."""
+    skills = set()
+    for name in request.skills:
+        if name in TREE.skill_names:
+            skills.add(name)
+            continue
         logger.warning(
-            "Unknown active agent, falling back to the default",
-            extra={
-                "session_id": request.session_id,
-                "active_agent": request.active_agent,
-            },
+            "Unknown skill, dropped",
+            extra={"session_id": request.session_id, "skill": name},
         )
-        return None
-    return request.active_agent
+    return skills
 
 
 def _turn_deps(
@@ -151,11 +137,11 @@ def _turn_deps(
         exec_config=request.exec,
         project=request.project,
         instructions=request.instructions,
-        active_agent=_resolve_active_agent(request),
         study_type=request.study_type,
-        skills=frozenset(request.skills) & SKILL_NAMES,
+        skills=_loaded_skills(request),
         knowledge=request.knowledge,
         monitors=request.monitors,
+        backends=request.backends,
         executor=executor or LocalExecutor(),
     )
 
@@ -192,7 +178,6 @@ async def turn_events(
                 model = build_model(request.model)
                 deps.model = model
                 history = _to_history(request.history)
-                deps.history_len = len(history)
                 budget_message: str | None = None
                 async with agent.iter(
                     request.prompt,

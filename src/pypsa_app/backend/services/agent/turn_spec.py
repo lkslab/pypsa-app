@@ -7,7 +7,7 @@ adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
-``history``, or anything reaching ``pypsa_app.backend.tasks``,
+``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
 from here directly, and a lazy-import workaround for that edge is exactly what
 the module split away from ``turns.py`` removes.
@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import AgentSession, Network
+from pypsa_app.backend.models import AgentSession, Network, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
+from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -86,7 +87,6 @@ class TurnSpec:
     workdir: Path
     model: str | None
     instructions: str | None
-    active_agent: str | None
     # The landing tile the chat was opened from, fixed for the session's life.
     study_type: str | None
     monitors: dict[str, Any]
@@ -196,6 +196,19 @@ def _skills(db: Session, spec: TurnSpec) -> list[str]:
     return session_skills(db, session)
 
 
+def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
+    """The backends the user may run on, the one a nameless run picks flagged."""
+    user = db.get(User, user_id)
+    if user is None:
+        return []
+    available = get_user_backends(user, db)
+    fallback = default_backend(available)
+    return [
+        {"name": b.name, "type": str(b.type), "default": b is fallback}
+        for b in available
+    ]
+
+
 def build_turn_request(
     db: Session, spec: TurnSpec, *, workflow: WorkflowStatusInfo | None = None
 ) -> TurnRequest:
@@ -205,10 +218,10 @@ def build_turn_request(
     ``spec.user_id``/``spec.message_id``, this app's own base URL, the exec
     config, the project block (``_project_block``: the clone's status as
     ``workflow`` reports it, the study stage, the landing networks and
-    specs), and the knowledge root -- every field a ``TurnSpec`` itself has
-    no business carrying. ``workflow`` is read by the async caller, since a
-    clone still landing is known only to Prefect's client; None reads as
-    absent.
+    specs), the user's backends, and the knowledge root -- every field a
+    ``TurnSpec`` itself has no business carrying. ``workflow`` is read by
+    the async caller, since a clone still landing is known only to Prefect's
+    client; None reads as absent.
     """
     return TurnRequest(
         session_id=str(spec.session_id),
@@ -217,7 +230,6 @@ def build_turn_request(
         prompt=spec.prompt,
         history=spec.history,
         instructions=spec.instructions,
-        active_agent=spec.active_agent,
         skills=_skills(db, spec),
         study_type=spec.study_type,
         monitors=spec.monitors,
@@ -229,6 +241,7 @@ def build_turn_request(
         exec=exec_payload(),
         project=_project_block(db, spec, workflow),
         knowledge={"root": str(settings.knowledge_path)},
+        backends=backends_payload(db, spec.user_id),
     )
 
 
@@ -236,6 +249,7 @@ __all__ = [
     "LOCAL_APP_URL_ENV",
     "TurnRequest",
     "TurnSpec",
+    "backends_payload",
     "build_turn_request",
     "exec_payload",
     "project_networks_payload",

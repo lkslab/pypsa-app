@@ -59,6 +59,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
@@ -85,7 +86,6 @@ from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token, verify_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from runner.models import JobStatusResponse
-from tests.helpers.agent import skill_load
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -240,45 +240,6 @@ def test_backchannel_finding_joins_the_sessions_project(
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
-
-
-def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> None:
-    """The model-called route switches the same column the session endpoint
-    does; Bob, the tree's one primary agent, is stored as null."""
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "bob"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "bob"}
-    session = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
-    ).one()
-    assert session.active_agent is None
-    assert [m for m in session.messages if m.role == "event"] == []
-
-
-def test_backchannel_activate_unknown_agent_is_422(
-    agent_client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "nope"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Unknown agent: 'nope'"
 
 
 def test_backchannel_member_removed_from_project_is_404_on_networks(
@@ -490,77 +451,32 @@ def test_update_other_users_session_is_404(
     assert r.status_code == 404
 
 
-def test_activate_agent(agent_client, db: Session) -> None:
-    """Upstream's deterministic switch; the tree ships Bob alone, so the one
-    legal target is him, and no hand-off row is written."""
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "bob"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] is None
-    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
-    assert [m["role"] for m in messages.json()] == []
-
-
-def test_activate_agent_on_other_users_session_is_404(
-    agent_client, other_user_client, db: Session
+def test_new_session_has_no_skills_and_no_switching_fields(
+    agent_client, db: Session
 ) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "bob"},
-    )
-
-    assert r.status_code == 404
-
-
-def test_activate_unknown_agent_is_422(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "nope"},
-    )
-
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Unknown agent: 'nope'"
-
-
-def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "bob"},
-    )
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "bob"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] is None
-
-
-def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
 
     assert r.status_code == 200, r.text
-    assert [(o["name"], o["default"]) for o in r.json()["agent_options"]] == [
-        ("bob", True)
-    ]
+    assert "agent_options" not in r.json()
+    assert "active_agent" not in r.json()
+    row = db.get(AgentSession, uuid.UUID(session_id))
+    assert row is not None
+    assert row.skills == []
+
+
+def test_activate_routes_are_gone(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "assistant"},
+    )
+
+    assert r.status_code in (404, 405)
 
 
 def test_create_session_creates_its_dir_eagerly(
@@ -1852,29 +1768,27 @@ def test_second_message_while_streaming_conflicts(
     assert r.status_code == 409
 
 
-def test_events_for_finished_turn_replays_done(
-    agent_client, app: FastAPI, db: Session, monkeypatch
-) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
+def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "a"}
+    finished = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="complete"
     )
-    message_id = r.json()["message_id"]
+    db.add(finished)
+    db.commit()
+
     with agent_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={message_id}"
+        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert "event: done" in body
+    assert body == "event: done\ndata: {}\n\n"
 
 
-def test_events_for_orphaned_streaming_message_self_heals(
+def test_events_for_streaming_row_without_buffer_ends_and_leaves_the_row(
     agent_client, db: Session
 ) -> None:
-    """No buffer and no start_turn means the process restarted mid-turn: the row
-    would otherwise stay "streaming" forever and a resuming client would re-arm
-    the same dead id on every load."""
+    """A streaming row with no buffer is a restart orphan the boot heal owns,
+    so the stream just ends and the row is not touched."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     orphan = AgentMessage(
@@ -1882,24 +1796,22 @@ def test_events_for_orphaned_streaming_message_self_heals(
     )
     db.add(orphan)
     db.commit()
-    db.refresh(orphan)
 
     with agent_client.stream(
         "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert "event: done" in body
+    assert body == "event: done\ndata: {}\n\n"
 
     db.refresh(orphan)
-    assert orphan.status == "interrupted"
-    assert orphan.completed_at is not None
+    assert orphan.status == "streaming"
+    assert orphan.completed_at is None
 
 
-def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
+def test_a_stranger_cannot_reach_someone_else_s_orphan(
     agent_client, other_user_client, db: Session
 ) -> None:
-    """A stranger 404s outright and never touches the orphaned row, which
-    stays for its owner to heal."""
+    """A stranger 404s outright and never touches the orphaned row."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
@@ -2259,9 +2171,7 @@ def test_agent_run_unknown_backend_is_403(
     token, _, _ = _mint_turn_with_project(db, user)
     _add_backend(agent_client.app, db)
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(uuid.uuid4())
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="no-such")
 
     assert r.status_code == 403
     assert r.json()["detail"] == "You don't have access to the requested backend"
@@ -2284,9 +2194,7 @@ def test_agent_run_with_a_restricted_backend_is_403_for_a_non_allowlisted_member
     backend.allowlist_users.append(other)
     db.commit()
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend=backend.name)
 
     assert r.status_code == 403
     assert r.json()["detail"] == "You don't have access to the requested backend"
@@ -2301,9 +2209,7 @@ def test_agent_run_with_an_unrestricted_backend_succeeds_for_a_member(
     backend = _add_backend(agent_client.app, db)
     _mock_client(monkeypatch)
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend=backend.name)
 
     assert r.status_code == 201, r.text
 
@@ -2321,17 +2227,15 @@ def test_agent_run_ambiguous_backend_is_400(
     assert r.status_code == 400
     assert (
         r.json()["detail"]
-        == "backend_id is required when multiple backends are available"
+        == "A backend is required when multiple backends are available"
     )
 
 
 def test_agent_run_picks_the_local_backend_when_ambiguous(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The assistant's run tool never sends backend_id, so an ambiguous
-    choice would 400 every local-mode run stuck behind a configured file
-    backend. When the local sentinel is among the available backends it
-    is picked automatically instead of demanding a backend_id."""
+    """A run naming no backend lands on the local sentinel when it sits
+    beside a configured cluster, instead of demanding a pick."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
     token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
@@ -2347,6 +2251,26 @@ def test_agent_run_picks_the_local_backend_when_ambiguous(
     assert r.status_code == 201, r.text
     run = db.get(Run, uuid.UUID(r.json()["run_id"]))
     assert run.backend.type == BackendType.LOCAL
+
+
+def test_agent_run_naming_a_backend_dispatches_onto_it(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    local_backend = ComputeBackendRow(name="local", type=BackendType.LOCAL)
+    db.add(local_backend)
+    db.commit()
+    agent_client.app.state.backend_registry.register(local_backend)
+    cluster = _add_backend(agent_client.app, db, "zecm")
+    _mock_client(monkeypatch)
+
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="zecm")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.backend_id == cluster.id
 
 
 def test_agent_run_without_backends_is_503(
@@ -2378,9 +2302,7 @@ def test_agent_run_on_a_backend_with_no_registered_adapter_is_503(
     db.add(backend)
     db.commit()
 
-    r = _submit_run(
-        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
-    )
+    r = _submit_run(agent_client, token, configfile="a.yaml", backend="cluster")
 
     assert r.status_code == 503
     assert r.json()["detail"] == "Run backend is not available"
@@ -2692,6 +2614,65 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.project_id == project.id
     assert network.source_run_id == run.id
     assert body["ref"] == f':network{{id="{network.id}"}}'
+
+
+def _promote_with_run(
+    agent_client: TestClient, db: Session, nc_file: Path, kind: str
+) -> AgentSession:
+    """Promote a network from a run of `kind` in a session that has loaded study."""
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    session.skills = ["study"]
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        kind=kind,
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc", "run_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    db.expire_all()
+    return db.get(AgentSession, session.id)
+
+
+def test_agent_promote_of_a_bundle_run_closes_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "bundle")
+
+    assert session.skills == []
+    open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="next",
+        message_id=uuid.uuid4(),
+    )
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
+def test_agent_promote_of_a_plain_run_keeps_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "study")
+
+    assert session.skills == ["study"]
 
 
 # --- owner-facing artifact routes -------------------------------------------
@@ -3246,7 +3227,7 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     assert tools.status_code == 200
     names = {t["name"] for t in tools.json()}
     assert {
-        "load_capability",
+        "load_skill",
         "list_networks",
         "scope_question",
         "research_policy",
@@ -3287,11 +3268,10 @@ def test_a_strangers_knowledge_document_is_404(
 
 
 def _activate_study(db: Session, session_id: str) -> None:
-    """Store a turn that loaded the study skill, so the study's toolsets and
+    """Record the study skill as loaded, so the study's toolsets and
     instructions are in effect for the session."""
-    load = skill_load("study")
-    load.session_id = uuid.UUID(session_id)
-    db.add(load)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    session.skills = ["study"]
     db.commit()
 
 
@@ -3967,4 +3947,3 @@ def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     )
     assert r.status_code == 201, r.text
     assert r.json()["study_type"] == "playground"
-    assert r.json()["active_agent"] is None

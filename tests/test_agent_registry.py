@@ -1,4 +1,4 @@
-"""Registry loader, contracted against a mini policy registry fixture.
+"""Registry loader, contracted against a mini policy fixture.
 
 The loader is a pure seam, a root directory in and rows out. The fixture
 tree under tests/fixtures/knowledge/policy carries the real
@@ -17,16 +17,11 @@ from agent.registry import (
     expand_technology,
     query,
     record_ids,
-    registry_dir,
     resolve_technology,
     technologies_present,
 )
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-
-def test_registry_dir_is_policy(tmp_path: Path) -> None:
-    assert registry_dir(tmp_path) == tmp_path / "policy"
 
 
 # --- resolve_technology -------------------------------------------------

@@ -36,7 +36,7 @@ async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:
     Read off one request of the assistant agent against a stand-in model
     that answers at once, so the list is exactly what a model is handed:
     every toolset gated by the deps (`agent.tools._visible`) and the skills'
-    `load_capability` tool. No provider is called.
+    `load_skill` tool. No provider is called.
     """
     model = TestModel(call_tools=[], custom_output_text="ok")
     await agent.run("list the tools", deps=deps, model=model)

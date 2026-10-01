@@ -171,6 +171,7 @@ markers = [
     "prefect_serve: drives the real serve loop instead of the eager test seam",
     "eval: runs a real model, needs EVAL_MODEL_URL",
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
+    "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
     "slurm: needs the Slurm fixture container in the test stack",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
@@ -193,10 +194,10 @@ exclude_also = [
 # The import-direction rules CLAUDE.md states in prose, made mechanical.
 # Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
 # behind this) parses every .py under these three packages, including the
-# knowledge submodule's standalone QA scripts under
-# src/pypsa_app/knowledge/cookbooks/**/_qa/. None of them import fastapi,
-# pypsa_app.backend.api, agent or runner, so no contract below needs to
-# carve them out.
+# knowledge submodule's standalone scripts under
+# src/pypsa_app/knowledge/{toymodels,policy/tools,archive}/**. None of them
+# import fastapi, pypsa_app.backend.api, agent or runner, so no contract below
+# needs to carve them out.
 root_packages = ["pypsa_app", "agent", "runner"]
 include_external_packages = true
 
@@ -255,7 +256,7 @@ type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
 # The sanctioned backend->agent edges. agent.contract is the one eager import
-# surface (session.py, turn_spec.py, client.py, and errors.py for ErrorCode), client.py's local-mode
+# surface (skills.py, turn_spec.py, client.py, and errors.py for ErrorCode), client.py's local-mode
 # transport also takes agent.loop lazily (and agent.figure_run/agent.cell_run/
 # agent.executor to drive the shared script/cell runners in-process, and
 # agent.title to drive the session title generator in-process), and
@@ -271,6 +272,7 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.session -> agent.contract",
     "pypsa_app.backend.services.agent.skill_state -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
+    "pypsa_app.backend.services.agent.skills -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
     "pypsa_app.backend.errors -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
@@ -288,8 +290,6 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.prompt",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.registry",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.schemas",
-    # The session response lists the primary agents on offer.
-    "pypsa_app.backend.schemas.agent -> agent.contract",
 ]
 
 [[tool.importlinter.contracts]]
@@ -337,6 +337,7 @@ ignore_imports = [
     "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.uploads",
     "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.guest_stat",
     "pypsa_app.backend.services.networks.queries -> pypsa_app.backend.services.projects.workdir",
+    "pypsa_app.backend.services.networks.promote -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.control -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.reconcile -> pypsa_app.backend.services.projects.workdir",
@@ -346,13 +347,15 @@ ignore_imports = [
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.metrics",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.time",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.sources",
-    # TYPE_CHECKING-only: projects.project hints its return type against
-    # BackendRegistry without importing it at runtime.
+    # TYPE_CHECKING-only: projects.project hints against BackendRegistry and
+    # ReportRunRegistry without importing either at runtime. The latter
+    # reaches runs.access through the turn payload's backends list.
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.backend_registry",
     # Re-registering a path an earlier project was cloned to deletes that
     # project first, the same cascade projects.project runs, which needs a
     # backend registry to cancel its runs.
     "pypsa_app.backend.services.projects.registry -> pypsa_app.backend.services.runs.backend_registry",
+    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.report_runs",
     # backend.models is shared ORM infrastructure below all five packages.
     # Run's failed_job property imports runs.record lazily (see its
     # docstring) to avoid a cycle the other way, which still makes every

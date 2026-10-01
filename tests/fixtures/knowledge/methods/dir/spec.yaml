@@ -4,9 +4,9 @@ family: diagnostic
 what: >-
   Divides curtailed energy by available energy per carrier over the full
   horizon.
-when_to_use: The user asks how much renewable output is spilled.
+when_to_use:
+- how much renewable output is spilled
 models:
 - model: pypsa-eur
-  statistic: curtailment
-  groupby:
-  - carrier
+  invalidates: [solve_network]
+  budget: {jobs: 0, class: minutes}

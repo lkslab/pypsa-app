@@ -1,18 +1,12 @@
 id: beta
 title: Hydrogen network build-out
-question: How much hydrogen pipeline capacity does the model build?
+question: How does the hydrogen network grow when pipelines are allowed?
 when_to_use:
-- The user asks about hydrogen pipelines or pipeline retrofits.
+- hydrogen pipeline expansion
 models:
 - model: pypsa-earth
-  approach: >-
-    Only the pipeline retrofit assumptions are written up.
-  trade_offs: []
+  approach: Hydrogen pipelines appear only with H2 network expansion enabled.
+  trade_offs:
+  - pipeline retrofit assumptions dominate the result
   limitations:
-  - No executable carrier card exists yet.
-  methods: []
-  defaults: []
-  plots: []
-  version_anchor:
-    ref: 1a2b3c4d
-    date: "2026-01-01"
+  - only the retrofit assumptions are written up

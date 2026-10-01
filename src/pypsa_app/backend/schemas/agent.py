@@ -10,10 +10,8 @@ from pydantic import (
     Field,
     computed_field,
     field_validator,
-    model_validator,
 )
 
-from agent.contract import agent_options
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
@@ -204,17 +202,6 @@ class AgentMonitorArm(BaseModel):
     timeout: int | None = Field(default=None, ge=1, le=7200)
 
 
-class AgentOptionResponse(BaseModel):
-    """One primary agent the user can switch a session to, from
-    ``agent.contract.AgentOption``."""
-
-    name: str
-    description: str
-    default: bool
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
@@ -222,7 +209,6 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
-    active_agent: str | None = None
     study_type: str | None = None
     # The session's Findings report: bound at creation (the report tab open
     # when the chat started), or created by the first finding added.
@@ -239,20 +225,8 @@ class AgentSessionResponse(BaseModel):
     # the immediate ``TurnStartedResponse.message_id`` from its own post --
     # the messages list itself is history only.
     live_message_id: UUID | None = None
-    # Every primary agent the caller may switch this session to, from
-    # ``contract.agent_options()``; what the composer's slash menu offers.
-    # Filled on validation, so an ORM row and a hand-built response agree.
-    agent_options: list[AgentOptionResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
-
-    @model_validator(mode="after")
-    def _fill_agent_options(self) -> "AgentSessionResponse":
-        if not self.agent_options:
-            self.agent_options = [
-                AgentOptionResponse.model_validate(option) for option in agent_options()
-            ]
-        return self
 
 
 class AgentSessionCreate(BaseModel):
@@ -285,19 +259,6 @@ class AgentSessionUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     instructions: str | None = Field(default=None, max_length=64_000)
-
-
-class AgentActivate(BaseModel):
-    """Activate a primary agent, validated against the registry
-    (`is_known_agent`), never a hardcoded set, so a future agent slots in
-    without a schema change.
-    """
-
-    agent: str = Field(min_length=1, max_length=64)
-
-
-class AgentActivatedResponse(BaseModel):
-    active_agent: str
 
 
 class AgentSessionAdminResponse(BaseModel):
@@ -352,7 +313,8 @@ class AgentRunCreate(BaseModel):
     configfile: str = Field(min_length=1, max_length=512)
     targets: list[str] | None = None
     snakemake_args: list[str] | None = None
-    backend_id: UUID | None = None
+    # A name from the caller's own backends, omitted picks the default.
+    backend: str | None = None
     pull: list[str] | None = None
 
 
@@ -803,6 +765,12 @@ class AgentArtifactCheckResponse(BaseModel):
     run_prefixes: list[str]
     specs: Verdict
     passed: bool
+
+
+class AgentBundleSubmitRequest(BaseModel):
+    """Submit the session's bundle, optionally naming the backend."""
+
+    backend: str | None = None
 
 
 class AgentBundleSubmitResponse(BaseModel):

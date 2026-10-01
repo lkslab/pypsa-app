@@ -143,6 +143,9 @@ jobs:
       # sqlite job also proves the suite passes with no database server.
       # Unset on the private repo, where tokenless Codecov uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # The knowledge submodule is checked out above, so a tree that fails to
+      # load must fail the real-tree test instead of skipping it.
+      REQUIRE_KNOWLEDGE_TESTS: "1"
 
     steps:
     - name: Checkout repository

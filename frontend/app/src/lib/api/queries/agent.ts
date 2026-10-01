@@ -255,29 +255,6 @@ export function useUpdateAgentSession(sessionId: string) {
   })
 }
 
-/**
- * Deterministic agent switch on a session, the composer's `/bob`, `/study`
- * and `/playground` controls, never routed through the model. The server
- * validates the move against its switch table (409 for one it forbids), and
- * the refreshed session carries the next `agent_options`.
- */
-export function useActivateAgent(sessionId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (agent: string) =>
-      unwrap(
-        await api.POST("/api/v1/agent/sessions/{session_id}/activate-agent", {
-          params: { path: { session_id: sessionId } },
-          body: { agent },
-        }),
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    },
-    onError: showApiError,
-  })
-}
-
 export function useDeleteAgentSession() {
   const qc = useQueryClient()
   return useMutation({

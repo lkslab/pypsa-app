@@ -1,17 +1,19 @@
 """The instruction text a turn hands the model, composed from the context tree.
 
-Every block is a pure function of the turn's `TurnDeps` and the run's
-messages so far, rendered from `agent.context.TREE` (Bob's `SYSTEM.md` root
-plus his `agents/bob.md` body, and the fragments below it), so the live
-agent (`agent.tools`) and the Context tab (`services/agent/knowledge_docs.py`)
+Every block is a pure function of the turn's `TurnDeps`, rendered from
+`agent.context.TREE` (Bob's `SYSTEM.md` root plus his `agents/bob.md` body,
+and the fragments below it), so the live agent (`agent.tools`) and the
+Context tab (`services/agent/knowledge_docs.py`)
 render the very same words through `instruction_blocks`. There is one agent
 and no mode: which block a request carries follows the turn's state and the
-skills in effect (`agent.skillset`):
+skills in effect (`TurnDeps.skills`):
 
-- the agent's prompt, always;
-- the project sentence (`project_instructions_text`), with a project;
+- the agent's prompt, then the skill catalog, always;
+- the project sentence (`project_instructions_text`), with a project, and
+  the user's backends when there is a choice;
 - the landing block (`landing_text`: networks, specs, a State line), with a
   project;
+- the body of every skill in effect, in tree order;
 - once the study skill is in effect, its manner, the core and the block for
   the study's stage (`study_text`), the chat block without a project;
 - once the playground skill is, the toy index
@@ -23,17 +25,20 @@ Instructions are re-read on every model request, so a skill loaded mid-turn
 adds its blocks to the very next request.
 """
 
-from collections.abc import Sequence
 from pathlib import Path
-
-from pydantic_ai.messages import ModelMessage
 
 from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.project_dir import project_dir_path
-from agent.schemas import ProjectDirInfo, ProjectNetwork, Stage, WorkflowStatus
-from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL, active_skills
+from agent.schemas import (
+    BackendInfo,
+    ProjectDirInfo,
+    ProjectNetwork,
+    Stage,
+    WorkflowStatus,
+)
+from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL
 from agent.study_types import study_type_text
 from agent.toymodel_tools import toy_index_text
 
@@ -49,9 +54,35 @@ def _block(fragment: str, **values: str) -> str:
     return TREE.render(fragment, **values) + "\n"
 
 
-def agent_text(active_agent: str | None = None) -> str:
+def agent_text() -> str:
     """The agent's root prose plus its own body."""
-    return TREE.prompt(TREE.primary(active_agent))
+    return TREE.prompt(TREE.default)
+
+
+def skill_catalog_text() -> str:
+    """Every skill the model may load, listed on every request, loaded or not."""
+    lines = [TREE.render("skill-catalog")]
+    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
+    return "\n".join(lines)
+
+
+def skill_bodies(skills: set[str]) -> list[str]:
+    """The body of every skill in effect, in tree order."""
+    return [skill.body for skill in TREE.skills if skill.name in skills]
+
+
+def backends_text(backends: list[BackendInfo]) -> str:
+    """The user's backends as a list, the default one marked."""
+    default = next((b for b in backends if b.default), None)
+    fallback = (
+        TREE.render("backends-default", name=default.name)
+        if default is not None
+        else TREE.render("backends-no-default")
+    )
+    lines = "\n".join(
+        f"- {b.name} ({b.type}{', default' if b.default else ''})" for b in backends
+    )
+    return TREE.render("backends", fallback=fallback, list=lines)
 
 
 def project_instructions_text(
@@ -173,14 +204,12 @@ def monitor_notice(deps: TurnDeps) -> str:
     return "\n".join(lines)
 
 
-def instruction_blocks(
-    deps: TurnDeps, messages: Sequence[ModelMessage] = ()
-) -> list[str]:
+def instruction_blocks(deps: TurnDeps) -> list[str]:
     """Every block this turn's model request carries, in order, empty ones
     dropped. See the module docstring for which block shows when."""
-    skills = active_skills(deps, messages)
+    skills = deps.skills
     project = deps.project
-    blocks = [agent_text(deps.active_agent)]
+    blocks = [agent_text(), skill_catalog_text()]
     if project is not None:
         blocks.append(
             project_instructions_text(
@@ -190,7 +219,10 @@ def instruction_blocks(
                 project.workflow_error,
             )
         )
+        if len(deps.backends) > 1:
+            blocks.append(backends_text(deps.backends))
         blocks.append(landing_text(project))
+    blocks += skill_bodies(skills)
     if STUDY_SKILL in skills:
         blocks.append(chat_text() if project is None else study_text(project.stage))
     if PLAYGROUND_SKILL in skills:
@@ -201,8 +233,6 @@ def instruction_blocks(
     return [block for block in blocks if block.strip()]
 
 
-def compose(deps: TurnDeps, messages: Sequence[ModelMessage] = ()) -> str:
+def compose(deps: TurnDeps) -> str:
     """The blocks joined by one blank line, the text a request carries."""
-    return "\n\n".join(
-        block.strip("\n") for block in instruction_blocks(deps, messages)
-    )
+    return "\n\n".join(block.strip("\n") for block in instruction_blocks(deps))

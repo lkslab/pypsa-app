@@ -23,7 +23,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
   switch (name) {
     case "snakemake":
     case "run_config":
-    case "ensure_baseline":
     case "submit_bundle":
       return [
         keys.runs(),
@@ -58,7 +57,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
         keys.adminNetworks(),
         ...(projectId ? [keys.projectContents(projectId)] : []),
       ]
-    case "activate_agent":
     case "monitor":
       return [keys.agentSession(sessionId)]
     default:

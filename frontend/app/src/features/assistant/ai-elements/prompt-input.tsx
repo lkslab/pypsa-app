@@ -19,17 +19,6 @@ interface PromptInputProps {
   chipSlot?: ReactNode
   /** Rendered in the toolbar's right cluster, before the send/stop button. */
   modelSlot?: ReactNode
-  /**
-   * Rendered above the composer (e.g. a slash-command menu). This component
-   * only supplies a `relative` anchor, the caller positions its own content.
-   */
-  menuSlot?: ReactNode
-  /**
-   * Fires before the Enter-to-submit handling below, guarded by the same IME
-   * check. Call `preventDefault()` here to suppress that submit (e.g. a
-   * slash menu handling Enter/arrow keys itself).
-   */
-  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
 }
 
 /**
@@ -50,8 +39,6 @@ function PromptInput({
   autoFocus,
   chipSlot,
   modelSlot,
-  menuSlot,
-  onKeyDown,
 }: PromptInputProps) {
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && value.trim().length > 0
@@ -77,14 +64,12 @@ function PromptInput({
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // IME candidate selection also fires Enter, so let composition finish first.
     if (event.nativeEvent.isComposing) return
-    onKeyDown?.(event)
     if (event.key !== "Enter" || event.shiftKey || event.defaultPrevented) return
     submit(event)
   }
 
   return (
     <div className={cn("relative", className)}>
-      {menuSlot}
       <form
         data-slot="ai-prompt-input"
         onSubmit={submit}

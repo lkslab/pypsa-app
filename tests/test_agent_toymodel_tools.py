@@ -197,7 +197,7 @@ async def test_the_playground_agent_shows_reading_tools_without_a_project(
         "open_toy_model",
         "read_toy_code",
     } <= names
-    assert {"list_networks", "load_capability"} <= names
+    assert {"list_networks", "load_skill"} <= names
     assert "add_finding" not in names
     # A chart needs a project to file the bundle in, a rerun the exec config.
     assert "show_toy_figure" not in names

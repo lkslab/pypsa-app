@@ -44,12 +44,12 @@ from pypsa_app.backend.services.projects.workdir import (
     resolve_workdir_file,
 )
 from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.runs.access import get_user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
-    get_user_backends,
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.logs import console_sse, console_text
@@ -248,20 +248,21 @@ def cancel_run(
     background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Cancel a running run. Keeps the record visible.
 
-    Every run, local or HPC, executes as a Prefect flow now, so stopping that
-    flow is what actually tears down execution either way — the flow's own
-    ``finally`` does the process killing (local) or the remote cancel (HPC).
-    ``control.cancel_run`` settles the row and hands back its callback,
-    sent here once the response itself has gone out.
+    Settles the row first. The job stop and callback run after the response.
     """
     run = auth.model
-    pending = control.cancel_run(db, run, registry)
-    if pending is not None:
-        background_tasks.add_task(send_pending, pending)
+    outcome = control.cancel_run(db, run)
+    if outcome is not None:
+        background_tasks.add_task(
+            control.stop_cancelled_run,
+            run.id,
+            prefect_cancel=outcome.prefect_cancel,
+        )
+        if outcome.callback is not None:
+            background_tasks.add_task(send_pending, outcome.callback)
 
     logger.info(
         "Run cancelled",

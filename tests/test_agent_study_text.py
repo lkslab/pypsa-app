@@ -13,6 +13,7 @@ import re
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from agent.context import TREE
 from agent.loop import turn_events
 from agent.prompt import agent_text, study_text
 from agent.schemas import (
@@ -24,7 +25,6 @@ from agent.schemas import (
     Stage,
     TurnRequest,
 )
-from agent.skillset import SKILL_NAMES
 from agent.tools import agent
 from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_STAGES
 
@@ -40,7 +40,7 @@ _TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
 
 def _backticked_tool_mentions(text: str) -> set[str]:
     """Backticked identifiers but the skills' own names (`study`)."""
-    return set(_TOOL_MENTION_RE.findall(text)) - SKILL_NAMES
+    return set(_TOOL_MENTION_RE.findall(text)) - TREE.skill_names
 
 
 def _full_request(stage: Stage) -> TurnRequest:

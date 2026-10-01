@@ -1,11 +1,12 @@
 """The study's end: a passed submission imports its solved networks and
 closes the study.
 
-The study is a skill Bob loads (`agent.skillset`); it ends itself here
-rather than on the model's say-so: once a submission settles with every
-scenario passed and a solved network, each network is promoted into the
-project (a `Network` row with `source_run_id`), which is what closes the
-study skill for the turns that follow (`services/agent/skill_state.py`), so
+The study is a skill Bob loads (`load_skill`); it ends itself here rather
+than on the model's say-so: once a submission settles with every scenario
+passed and a solved network, each network is promoted into the project (a
+`Network` row with `source_run_id`) and the session's recorded load is
+dropped, which is what closes the study skill for the turns that follow
+(`services/agent/skill_state.py`), so
 the resume turn reads the landing's results rather than the study's method.
 Anything short of that (a failed verdict, a scenario whose only network is
 `prepared`, a promotion that fails) leaves the study open so its
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.projects.workdir import promote_network
 
@@ -88,6 +90,7 @@ def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | No
             return PROMOTE_FAILED_LINE.format(path=path)
         names.append(f"{result.name}: {network.name or path} ({network.id})")
 
+    close_study(db, run)
     db.commit()
     logger.info(
         "Study closed, its networks imported",

@@ -12,6 +12,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.context import TREE
 from agent.diagnostician import DIAGNOSTICIAN
 from agent.executor import ExecResult
 from agent.loop import error_text, turn_events, turn_sse
@@ -65,12 +66,13 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
-    active_agent: str | None = "study",
+    skill: str | None = "study",
+    skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
     study_type: str | None = None,
 ) -> TurnRequest:
-    """A turn with the study skill in effect by default; `active_agent=None`
-    is Bob's plain turn."""
+    """A turn with the study skill in effect by default; `skill=None` is
+    Bob's plain turn, `skills` names the set outright."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
@@ -78,10 +80,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
-        # "study" is the study skill in effect on Bob; any other name is an
-        # agent the turn asks for (the unknown one degrades to Bob).
-        active_agent=None if active_agent == "study" else active_agent,
-        skills=["study"] if active_agent == "study" else [],
+        skills=skills if skills is not None else ([skill] if skill else []),
         study_type=study_type,
         monitors=monitors,
         model=ModelConfig(
@@ -96,7 +95,8 @@ def _request(
 def _exec_request(
     project: ProjectDirInfo | None = None,
     stage: Stage = "post-oracle",
-    active_agent: str | None = "study",
+    skill: str | None = "study",
+    skills: list[str] | None = None,
 ) -> TurnRequest:
     """A study turn with exec and a project; post-oracle, where the exec
     tools show."""
@@ -105,10 +105,7 @@ def _exec_request(
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
-        # "study" is the study skill in effect on Bob; any other name is an
-        # agent the turn asks for (the unknown one degrades to Bob).
-        active_agent=None if active_agent == "study" else active_agent,
-        skills=["study"] if active_agent == "study" else [],
+        skills=skills if skills is not None else ([skill] if skill else []),
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -427,12 +424,7 @@ async def test_study_instructions_reach_the_model_request_at_the_projects_stage(
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [
-            e
-            async for e in turn_events(
-                _exec_request(stage="scoping", active_agent="study")
-            )
-        ]
+        [e async for e in turn_events(_exec_request(stage="scoping", skill="study"))]
 
     assert received
     instructions = received[0][-1].instructions
@@ -451,12 +443,7 @@ async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [
-            e
-            async for e in turn_events(
-                _exec_request(stage="pre-bundle", active_agent="study")
-            )
-        ]
+        [e async for e in turn_events(_exec_request(stage="pre-bundle", skill="study"))]
 
     instructions = received[0][-1].instructions
     assert STUDY_STAGES["pre-bundle"].strip() in instructions
@@ -474,7 +461,7 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
         received.append(list(messages))
         yield "ok"
 
-    request = _exec_request(active_agent=None)
+    request = _exec_request(skill=None)
     request.instructions = "Answer in German."
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(request)]
@@ -492,21 +479,23 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
 
 
 @respx.mock
-async def test_unknown_active_agent_degrades_to_the_default(
+async def test_unknown_skill_is_dropped_with_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A stale `active_agent` runs as the default agent instead of erroring."""
+    """A stale skill name runs as if the request had no skills."""
     received: list[list] = []
+    infos: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
+        infos.append(info)
         yield "ok"
 
     with (
         caplog.at_level(logging.WARNING, logger="agent.loop"),
         agent.override(model=FunctionModel(stream_function=stream_model)),
     ):
-        events = [e async for e in turn_events(_request(active_agent="ghost"))]
+        events = [e async for e in turn_events(_request(skills=["gone"]))]
 
     assert received
     instructions = received[0][-1].instructions
@@ -517,7 +506,126 @@ async def test_unknown_active_agent_degrades_to_the_default(
     assert events[-1] == ("done", {})
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == "s1"
-    assert record.active_agent == "ghost"
+    assert record.skill == "gone"
+
+
+STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_specs"}
+
+
+def _tool_names(info: AgentInfo) -> set[str]:
+    return {t.name for t in info.function_tools}
+
+
+@respx.mock
+async def test_load_skill_widens_the_next_request_in_the_same_run() -> None:
+    infos: list[AgentInfo] = []
+    instructions: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        infos.append(info)
+        instructions.append(messages[-1].instructions or "")
+        if len(messages) == 1:
+            args = json.dumps({"skill": "study"})
+            yield {0: DeltaToolCall(name="load_skill", json_args=args)}
+        else:
+            yield "Loaded."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(skill=None))]
+
+    assert len(infos) == 2
+    assert "load_skill" in _tool_names(infos[0])
+    assert not STUDY_TOOLS & _tool_names(infos[0])
+    assert STUDY_TOOLS <= _tool_names(infos[1])
+    body = TREE.skill("study").body.strip()
+    assert body not in instructions[0]
+    assert body in instructions[1]
+    line = f"- study: {TREE.skill('study').description}"
+    assert line in instructions[0]
+    assert line in instructions[1]
+
+
+@respx.mock
+async def test_request_skills_offer_study_tools_without_a_load_call() -> None:
+    infos: list[AgentInfo] = []
+    instructions: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        infos.append(info)
+        instructions.append(messages[-1].instructions or "")
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(skills=["study"]))]
+
+    assert STUDY_TOOLS <= _tool_names(infos[0])
+    assert TREE.skill("study").body.strip() in instructions[0]
+
+
+@respx.mock
+async def test_load_skill_unknown_name_retries_and_keeps_tools() -> None:
+    infos: list[AgentInfo] = []
+    retries: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        infos.append(info)
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="load_skill", json_args='{"skill": "nope"}')}
+        else:
+            retries.append(str(messages[-1].parts[0].content))
+            yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(skill=None))]
+
+    assert "No skill named 'nope'. Known skills: playground, study." in retries[0]
+    assert not STUDY_TOOLS & _tool_names(infos[1])
+    assert "load_skill" in _tool_names(infos[1])
+
+
+@respx.mock
+async def test_load_skill_twice_is_a_noop() -> None:
+    results: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) < 4:
+            yield {0: DeltaToolCall(name="load_skill", json_args='{"skill": "study"}')}
+        else:
+            results.append(str(messages[-1].parts[0].content))
+            yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(skill=None))]
+
+    assert "'already': True" in results[0]
+
+
+@respx.mock
+async def test_clone_workflow_does_not_halt_the_turn() -> None:
+    """A clone in flight leaves tools on and tells the model nothing to end on."""
+    respx.post("http://app:8000/api/v1/agent/workflow").mock(
+        return_value=httpx.Response(
+            202, json={"monitor_id": "mon-1", "task_id": "t1", "status": "cloning"}
+        )
+    )
+    infos: list[AgentInfo] = []
+    instructions: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        infos.append(info)
+        instructions.append(messages[-1].instructions or "")
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="clone_workflow", json_args="{}")}
+        else:
+            yield "Cloning."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request())]
+
+    assert len(infos) == 2
+    assert len(infos[1].function_tools) > 0
+    assert "end your reply" not in instructions[1]
+    assert "Tools are off" not in instructions[1]
 
 
 @respx.mock
@@ -666,7 +774,7 @@ async def test_submit_bundle_emits_no_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(active_agent="study"))]
+        events = [e async for e in turn_events(_exec_request(skills=["study"]))]
 
     result = next(d for n, d in events if n == "tool-result")
     assert run_id in result["summary"]
@@ -944,7 +1052,7 @@ async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
     respx.get("http://app:8000/api/v1/agent/artifacts/specs.yaml").mock(
         return_value=httpx.Response(404, json={"detail": "no"})
     )
-    request = _exec_request(_diagnose_project(tmp_path), active_agent=None)
+    request = _exec_request(_diagnose_project(tmp_path), skill=None)
     request.prompt = (
         "Run r1 finished with status completed.\n"
         "Imported networks: study (n1)\n\n"

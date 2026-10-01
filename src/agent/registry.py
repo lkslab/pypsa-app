@@ -18,6 +18,8 @@ from functools import cache
 from pathlib import Path
 from typing import Literal, cast
 
+from agent import knowledge
+
 Table = Literal["targets", "assets", "subsidies", "regulation"]
 TABLES: tuple[Table, ...] = ("assets", "targets", "subsidies", "regulation")
 
@@ -49,8 +51,7 @@ _SCEN_RANK = {
 _TARGET_GROUP_KEYS = ("country", "technology", "metric", "unit", "basis")
 _COUNTRY_CODE_LEN = 2
 
-# Aggregate taxonomy tokens that name a whole family: a query for one of
-# them also matches every token of the named taxonomy group.
+# A query for one of these tokens also matches every token of its taxonomy group.
 _FAMILY_GROUPS = {"renewables": "renewable", "fossil": "fossil", "storage": "storage"}
 
 
@@ -59,11 +60,6 @@ class RegistryError(Exception):
 
     The message is client-facing and never carries a filesystem path.
     """
-
-
-def registry_dir(root: Path) -> Path:
-    """The policy registry's tables directory under a knowledge root."""
-    return root / "policy"
 
 
 def resolve_technology(root: Path, token: str) -> str | None:
@@ -303,7 +299,7 @@ def _active_in_year(
 
 
 def _load(root: Path, name: str) -> tuple[dict[str, str], ...]:
-    path = registry_dir(root) / f"{name}.csv"
+    path = knowledge.policy_dir(root) / f"{name}.csv"
     try:
         mtime = path.stat().st_mtime
     except OSError as exc:

@@ -69,7 +69,7 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             # The study skill in effect: these are the study's tools.
-            skills=frozenset({"study"}),
+            skills={"study"},
             exec_config=exec_config,
             project=project,
             executor=LocalExecutor(),

@@ -30,6 +30,7 @@ signal.
 from __future__ import annotations
 
 import shlex
+import textwrap
 
 from runner.caching import (
     OUTPUT_CACHE_ENV,
@@ -50,7 +51,7 @@ PLUGIN_NAME = "pypsa-app"
 PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
 
 
-def build_wrapper_script(
+def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     *,
     pixi_path: str,
     control_dir: str,
@@ -59,6 +60,7 @@ def build_wrapper_script(
     job_id: str,
     cache_dir: str | None = None,
     heartbeat_interval: int | None = None,
+    setup_script: str | None = None,
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
@@ -84,6 +86,12 @@ def build_wrapper_script(
     is saved to a shell variable first, so neither's own (always successful)
     exit status can ever overwrite it, and both happen before the exit-code
     file is written (still the script's last write).
+
+    `setup_script` is an optional bash fragment run as a function in the
+    workdir before any `pixi` invocation, output going to the console log. On
+    failure it writes its reason to `$CTL/reason` and `return`s non-zero, so
+    the wrapper still stops the heartbeat and writes the exit-code file. It
+    must never call `exit`, which would skip both.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)
@@ -99,6 +107,21 @@ def build_wrapper_script(
             "HEARTBEAT_PID=$!\n"
         )
         heartbeat_kill = 'kill "$HEARTBEAT_PID" 2>/dev/null || true\n'
+
+    setup_block = ""
+    if setup_script is not None:
+        setup_block = (
+            "pypsa_app_setup() {\n"
+            f"{textwrap.indent(setup_script.rstrip(chr(10)), '    ')}\n"
+            "}\n"
+            f'pypsa_app_setup >> "$CTL/{CONSOLE_LOG}" 2>&1\n'
+            "SETUP_EXIT=$?\n"
+            'if [ "$SETUP_EXIT" -ne 0 ]; then\n'
+            f"{textwrap.indent(heartbeat_kill, '    ')}"
+            f'    echo "$SETUP_EXIT" > "$CTL/{EXIT_FILE}"\n'
+            '    exit "$SETUP_EXIT"\n'
+            "fi\n"
+        )
 
     cache_setup = ""
     cache_flags_part = ""
@@ -136,7 +159,7 @@ def build_wrapper_script(
 CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
 {heartbeat_setup}export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
-{cache_setup}LOGGER_ARGS=()
+{setup_block}{cache_setup}LOGGER_ARGS=()
 if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
     LOGGER_ARGS=(
         --logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"

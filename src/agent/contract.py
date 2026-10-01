@@ -11,9 +11,7 @@ pyproject.toml enforces this, and this module is what makes it true.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from agent.context import TREE
+from agent.context import LOAD_TOOL_NAME, TREE
 from agent.errors import ErrorCode
 from agent.inventory import ToolSpec
 from agent.schemas import TurnRequest
@@ -22,36 +20,18 @@ from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
 from agent.study_types import is_known_study_type
 
 __all__ = [
+    "LOAD_TOOL_NAME",
     "PLAYGROUND_SKILL",
     "PLAYGROUND_TILE",
     "STUDY_SKILL",
-    "AgentOption",
     "ErrorCode",
     "ToolSpec",
     "TurnRequest",
-    "agent_options",
-    "is_known_agent",
     "is_known_study_type",
+    "skill_names",
 ]
 
 
-@dataclass(frozen=True)
-class AgentOption:
-    """One primary agent the user can switch a session to."""
-
-    name: str
-    description: str
-    default: bool
-
-
-def is_known_agent(name: str) -> bool:
-    """Whether `name` names a primary agent in the packaged context tree."""
-    return any(spec.name == name for spec in TREE.primaries())
-
-
-def agent_options() -> list[AgentOption]:
-    """Every primary agent, in file-name order."""
-    return [
-        AgentOption(name=spec.name, description=spec.description, default=spec.default)
-        for spec in TREE.primaries()
-    ]
+def skill_names() -> frozenset[str]:
+    """The name of every skill in the packaged context tree."""
+    return TREE.skill_names

@@ -91,35 +91,6 @@
     "title": "AdminProjectResponse",
     "type": "object"
    },
-   "AgentActivate": {
-    "description": "Activate a primary agent, validated against the registry\n(`is_known_agent`), never a hardcoded set, so a future agent slots in\nwithout a schema change.",
-    "properties": {
-     "agent": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Agent",
-      "type": "string"
-     }
-    },
-    "required": [
-     "agent"
-    ],
-    "title": "AgentActivate",
-    "type": "object"
-   },
-   "AgentActivatedResponse": {
-    "properties": {
-     "active_agent": {
-      "title": "Active Agent",
-      "type": "string"
-     }
-    },
-    "required": [
-     "active_agent"
-    ],
-    "title": "AgentActivatedResponse",
-    "type": "object"
-   },
    "AgentArtifactCheckResponse": {
     "description": "The specs check's verdict at one stage of the harness.",
     "properties": {
@@ -2071,30 +2042,6 @@
     "title": "AgentNetworkStatisticsResponse",
     "type": "object"
    },
-   "AgentOptionResponse": {
-    "description": "One primary agent the user can switch a session to, from\n``agent.contract.AgentOption``.",
-    "properties": {
-     "default": {
-      "title": "Default",
-      "type": "boolean"
-     },
-     "description": {
-      "title": "Description",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "description",
-     "default"
-    ],
-    "title": "AgentOptionResponse",
-    "type": "object"
-   },
    "AgentOverlayFile": {
     "description": "One file a submission stitches onto the checkout: a method payload's\nrule or script, or the bundle's own code, rule or data change.",
     "properties": {
@@ -2179,17 +2126,16 @@
    },
    "AgentRunCreate": {
     "properties": {
-     "backend_id": {
+     "backend": {
       "anyOf": [
        {
-        "format": "uuid",
         "type": "string"
        },
        {
         "type": "null"
        }
       ],
-      "title": "Backend Id"
+      "title": "Backend"
      },
      "configfile": {
       "maxLength": 512,
@@ -2665,24 +2611,6 @@
    },
    "AgentSessionResponse": {
     "properties": {
-     "active_agent": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Active Agent"
-     },
-     "agent_options": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOptionResponse"
-      },
-      "title": "Agent Options",
-      "type": "array"
-     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -11171,59 +11099,6 @@
     ]
    }
   },
-  "/api/v1/agent/activate-agent": {
-   "post": {
-    "description": "Switch the session's primary agent, in either direction, and it stays\nactive until switched again.\n\nThe model calls this only after the user has confirmed the switch, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf.",
-    "operationId": "activate_agent_api_v1_agent_activate_agent_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentActivatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Agent",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/artifacts/check": {
    "get": {
     "description": "Run the specs check at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefixes`` is only looked up for stage\n``post-oracle``: the run ids of the session's newest settled bundle\nsubmission, empty when none has settled.",
@@ -13153,60 +13028,6 @@
     ]
    }
   },
-  "/api/v1/agent/sessions/{session_id}/activate-agent": {
-   "post": {
-    "description": "Deterministic, app-called activation of a primary agent, never routed\nthrough the model. Switches to any known primary agent and stays active\nuntil switched again, so re-activating the same agent is an idempotent\nno-op. The packaged tree carries Bob alone; the study and the playground\nare skills he loads himself.",
-    "operationId": "activate_agent_api_v1_agent_sessions__session_id__activate_agent_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Agent",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
     "description": "Run the specs check at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
@@ -13422,7 +13243,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever.",
+    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the boot heal settles.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -13728,7 +13549,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -14079,7 +13900,7 @@
   },
   "/api/v1/agent/workflow-configs": {
    "get": {
-    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, never the knowledge base's shipped baseline\nfixtures, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
+    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
     "operationId": "get_agent_workflow_configs_api_v1_agent_workflow_configs_get",
     "parameters": [
      {
@@ -17444,7 +17265,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nSettles the row first. The job stop and callback run after the response.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

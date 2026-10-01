@@ -21,7 +21,6 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_subagents,
     session_tools,
 )
-from tests.helpers.agent import skill_load
 from tests.helpers.prompts import (
     BOB_INSTRUCTIONS,
     CHAT,
@@ -39,8 +38,8 @@ def _fixture_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _with(*skills: str, **fields: object) -> AgentSession:
-    """A session whose history loaded `skills`, in memory."""
-    return AgentSession(messages=[skill_load(skill) for skill in skills], **fields)
+    """A session that loaded `skills`, in memory."""
+    return AgentSession(skills=list(skills), **fields)
 
 
 def _doc(path: str, **filters: object):
@@ -64,7 +63,7 @@ def test_topic_index_lists_every_card_with_its_models() -> None:
 
     rows = yaml.safe_load(doc.content)
     assert [row["id"] for row in rows] == ["alpha", "beta"]
-    assert rows[0]["models"] == ["pypsa-eur"]
+    assert rows[0]["models"] == ["pypsa-eur", "pypsa-earth"]
     assert doc.title == "Topics"
     assert doc.source == "topics"
 
@@ -74,7 +73,7 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
 
     rows = yaml.safe_load(doc.content)
     assert [(row["book"], row["id"]) for row in rows] == [
-        ("demand", "load"),
+        ("demand", "electricity-load"),
         ("generation_conversion", "hydro"),
         ("generation_conversion", "wind"),
     ]
@@ -91,7 +90,11 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
             "carriers/generation_conversion/wind.yaml",
         ),
         ("carriers/wind", "id", "carriers/generation_conversion/wind.yaml"),
-        ("carriers/demand/load", "id", "carriers/demand/load.yaml"),
+        (
+            "carriers/demand/electricity-load",
+            "id",
+            "carriers/demand/electricity-load.yaml",
+        ),
         # The pre-rename shelf: stored sessions replay their calls as this path.
         (
             "recipes/generation_conversion/wind",
@@ -244,7 +247,7 @@ def test_tools_with_the_playground_add_the_toy_tools_to_bobs() -> None:
 
     assert names == {
         "list_networks",
-        "load_capability",
+        "load_skill",
         "scope_question",
         "research_policy",
         "list_toy_models",
@@ -260,7 +263,7 @@ def test_tools_outside_the_study_are_bobs() -> None:
     # dispatches show beside the floor.
     assert names == {
         "list_networks",
-        "load_capability",
+        "load_skill",
         "scope_question",
         "research_policy",
     }

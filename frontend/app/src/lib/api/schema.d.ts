@@ -455,31 +455,6 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/agent/activate-agent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Agent
-         * @description Switch the session's primary agent, in either direction, and it stays
-         *     active until switched again.
-         *
-         *     The model calls this only after the user has confirmed the switch, so a
-         *     VIEWER's turn token is enough here, same as every other read the
-         *     assistant does on the caller's behalf.
-         */
-        post: operations["activate_agent_api_v1_agent_activate_agent_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -1169,30 +1144,6 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/activate-agent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Agent
-         * @description Deterministic, app-called activation of a primary agent, never routed
-         *     through the model. Switches to any known primary agent and stays active
-         *     until switched again, so re-activating the same agent is an idempotent
-         *     no-op. The packaged tree carries Bob alone; the study and the playground
-         *     are skills he loads himself.
-         */
-        post: operations["activate_agent_api_v1_agent_sessions__session_id__activate_agent_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
         parameters: {
             query?: never;
@@ -1292,13 +1243,10 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description SSE for one turn. Replays the buffer, or a bare done for finished turns.
+         * @description SSE for one turn. Replays the buffer, or a bare done without one.
          *
-         *     A missing buffer with a message still marked "streaming" means the turn was
-         *     orphaned, most likely by a process restart mid-turn: nothing will ever fill
-         *     the buffer or move the row past "streaming" again. Self-heal it to
-         *     "interrupted" here so a client that resumes on load gets a terminal status
-         *     instead of re-arming the same stuck id forever.
+         *     A live row always has a buffer, reserved before the row commits, so no
+         *     buffer means a finished turn or a restart orphan the boot heal settles.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -1397,7 +1345,7 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. turns.start needs the running event loop, and a sync
+         * @description Async on purpose. start_turn needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
          *     behind the refusals and the new message pair happens in
          *     `open_interactive_turn`, off the loop.
@@ -1506,8 +1454,7 @@ export interface paths {
          * Get Agent Workflow Configs
          * @description The session project's own config files, to pick one to run.
          *
-         *     Reads the clone itself, never the knowledge base's shipped baseline
-         *     fixtures, so a real project's configs (e.g.
+         *     Reads the clone itself, so a real project's configs (e.g.
          *     `config/test/config.validator.yaml`) show up here.
          */
         get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
@@ -2587,11 +2534,7 @@ export interface paths {
          * Cancel Run
          * @description Cancel a running run. Keeps the record visible.
          *
-         *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
-         *     flow is what actually tears down execution either way — the flow's own
-         *     ``finally`` does the process killing (local) or the remote cancel (HPC).
-         *     ``control.cancel_run`` settles the row and hands back its callback,
-         *     sent here once the response itself has gone out.
+         *     Settles the row first. The job stop and callback run after the response.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2927,21 +2870,6 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-        };
-        /**
-         * AgentActivate
-         * @description Activate a primary agent, validated against the registry
-         *     (`is_known_agent`), never a hardcoded set, so a future agent slots in
-         *     without a schema change.
-         */
-        AgentActivate: {
-            /** Agent */
-            agent: string;
-        };
-        /** AgentActivatedResponse */
-        AgentActivatedResponse: {
-            /** Active Agent */
-            active_agent: string;
         };
         /**
          * AgentArtifactCheckResponse
@@ -3713,19 +3641,6 @@ export interface components {
             };
         };
         /**
-         * AgentOptionResponse
-         * @description One primary agent the user can switch a session to, from
-         *     ``agent.contract.AgentOption``.
-         */
-        AgentOptionResponse: {
-            /** Default */
-            default: boolean;
-            /** Description */
-            description: string;
-            /** Name */
-            name: string;
-        };
-        /**
          * AgentOverlayFile
          * @description One file a submission stitches onto the checkout: a method payload's
          *     rule or script, or the bundle's own code, rule or data change.
@@ -3771,8 +3686,8 @@ export interface components {
         };
         /** AgentRunCreate */
         AgentRunCreate: {
-            /** Backend Id */
-            backend_id?: string | null;
+            /** Backend */
+            backend?: string | null;
             /** Configfile */
             configfile: string;
             /** Pull */
@@ -3933,10 +3848,6 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
-            /** Active Agent */
-            active_agent?: string | null;
-            /** Agent Options */
-            agent_options?: components["schemas"]["AgentOptionResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -7426,41 +7337,6 @@ export interface operations {
             };
         };
     };
-    activate_agent_api_v1_agent_activate_agent_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentActivate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentActivatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -8699,41 +8575,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AgentSessionUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    activate_agent_api_v1_agent_sessions__session_id__activate_agent_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentActivate"];
             };
         };
         responses: {

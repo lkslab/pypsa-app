@@ -219,7 +219,9 @@ async def get_topic_card(ctx: RunContext[RunnerDeps], topic_id: str) -> dict[str
 
 
 @runner_agent.tool(prepare=_cards_enabled)
-async def list_carriers(ctx: RunContext[RunnerDeps]) -> dict[str, list[dict[str, str]]]:
+async def list_carriers(
+    ctx: RunContext[RunnerDeps],
+) -> dict[CarrierBook, list[dict[str, str]]]:
     """List the carrier cards with a section for the study's model, by book,
     when a lever the brief names has no card in the specs' carriers key."""
     return await list_carriers_impl(ctx.deps.turn, ctx.deps.model)

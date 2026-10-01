@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 if TYPE_CHECKING:
     import uuid
-
-    from sqlalchemy.engine import CursorResult
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
@@ -32,39 +31,19 @@ from pypsa_app.backend.models import (
     AgentSession,
     MonitorKind,
     MonitorState,
-    utcnow,
 )
 from pypsa_app.backend.services.agent.monitors import (
     outcome_text,
     reset_delivered,
     unclaim_delivery,
 )
-from pypsa_app.backend.services.agent.turn_open import TurnInProgressError, open_spec
+from pypsa_app.backend.services.agent.turn_open import (
+    TurnInProgressError,
+    open_spec,
+    start_turn,
+)
 
 logger = logging.getLogger(__name__)
-
-
-def heal_orphaned_streaming() -> int:
-    """Settle every streaming message to interrupted, run once at startup.
-
-    A hard process death skips a turn's persist step, stranding its row at
-    status "streaming" with its in-memory buffer gone. ``claim_deliveries``
-    then skips that session for good, since a streaming row reads as a turn
-    still live in it. At startup no turn is live yet, so every streaming row
-    is provably orphaned and safe to settle. Returns the count healed.
-
-    Sound only for a single API process, with more than one worker a sibling
-    may be genuinely streaming, so liveness must move off the in-memory
-    buffer first.
-    """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMessage)
-            .where(AgentMessage.status == "streaming")
-            .values(status="interrupted", completed_at=utcnow())
-        )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
 
 
 def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
@@ -117,19 +96,9 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     }
 
 
-class _Prepared(NamedTuple):
-    """A successfully built delivery: the spec for ``TurnRegistry.start`` plus
-    the event message's own id (not one of ``spec``'s fields), needed only to
-    delete the pair if ``start`` itself then fails.
-    """
-
-    spec: TurnSpec
-    event_message_id: uuid.UUID
-
-
-def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
-    """Build the event message and turn-opening spec for one delivery, run in
-    a thread.
+def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | None:
+    """Build the event message and turn-opening spec for one delivery,
+    ``start_turn``'s open step, run in a thread.
 
     Once the core succeeds, stamps ``delivered_message_id`` on every claimed
     monitor to the event row's own id, in the same commit that persists it --
@@ -143,7 +112,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     core only flushes, never commits, so either failure leaves nothing
     committed here to clean up beyond un-claiming the monitors. A failure
     before the core is even reached propagates instead, for
-    ``start_resume_turn``'s own catch to un-claim with no pair to clean up.
+    ``start_resume_turn``'s own catch to un-claim.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
@@ -167,7 +136,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             parts={"version": 1, "parts": parts},
         )
         try:
-            spec = open_spec(db, session, event_row, prompt=text)
+            spec = open_spec(db, session, event_row, prompt=text, message_id=message_id)
         except TurnInProgressError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
@@ -184,24 +153,21 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             db.commit()
             return None
 
-        event_message_id = event_row.id
         for monitor in ordered:
-            monitor.delivered_message_id = event_message_id
+            monitor.delivered_message_id = event_row.id
         db.commit()
-        return _Prepared(spec=spec, event_message_id=event_message_id)
+        return spec
 
 
 async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
-    """Carry ``delivery`` into its session on the loop, contained so it
-    cannot kill reconcile.
+    """Carry ``delivery`` into its session through ``start_turn``, contained
+    so it cannot kill reconcile.
 
-    A ``_prepare_delivery`` failure before it ever commits needs only its
-    monitors un-claimed here; one after its commit, or a ``turns.start``
-    failure past that point, needs its event/assistant pair deleted too, so
-    a retry never finds a stale pair to duplicate on top of.
+    A raised failure happened before anything committed, so un-claiming the
+    monitors is all the cleanup there is.
     """
     try:
-        prepared = await asyncio.to_thread(_prepare_delivery, delivery)
+        await start_turn(turns, partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",
@@ -209,19 +175,3 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
             exc_info=True,
         )
         await asyncio.to_thread(unclaim_delivery, delivery.monitor_ids)
-        return
-    if prepared is None:
-        return
-    try:
-        turns.start(prepared.spec)
-    except Exception:
-        logger.warning(
-            "Delivery turn start failed for session %s",
-            delivery.session_id,
-            exc_info=True,
-        )
-        await asyncio.to_thread(
-            unclaim_delivery,
-            delivery.monitor_ids,
-            [prepared.event_message_id, prepared.spec.message_id],
-        )

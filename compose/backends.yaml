@@ -12,8 +12,6 @@ backends: []
 #   key_path: /etc/pypsa-app/cluster/id_ed25519
 #   known_hosts: /etc/pypsa-app/cluster/known_hosts
 #   remote_root: /scratch/pypsa-app
-#   pixi_path: pixi
+#   profile: slurm
 #   snakemake_args: ["--rerun-incomplete"]
-#   partition: standard
-#   account: my-account
 #   pull_exclude: ["resources/**"]

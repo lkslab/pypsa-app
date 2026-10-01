@@ -420,7 +420,7 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         "configfile": "config.yaml",
         "targets": ["all"],
         "snakemake_args": ["-p"],
-        "backend_id": None,
+        "backend": None,
     }
     assert result == {
         "run_id": run_id,
@@ -1317,7 +1317,7 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
 
     assert names & EXEC_TOOLS == set()
     assert "clone_workflow" not in names
-    assert {"list_networks", "load_capability"} <= names
+    assert {"list_networks", "load_skill"} <= names
     assert "add_finding" not in names
 
 

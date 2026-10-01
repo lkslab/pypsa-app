@@ -11,14 +11,8 @@ past this module.
 from pathlib import Path
 from typing import Any
 
-from agent.knowledge import (
-    CARRIER_BOOKS,
-    KnowledgeError,
-    is_checkout,
-    load_carrier,
-    load_method,
-    model_section,
-)
+from agent import knowledge
+from agent.knowledge import CARRIER_BOOKS, KnowledgeError
 from pypsa_app.backend.referee.bundle import Justification, ModelName
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -31,7 +25,7 @@ SPECS_BOOK = "specs"
 def knowledge_available(knowledge_root: Path | None) -> bool:
     """A fetched checkout, distinguishable from `None` or a not-yet-fetched
     root without shelling out to git ourselves."""
-    return knowledge_root is not None and is_checkout(knowledge_root)
+    return knowledge.is_available(knowledge_root)
 
 
 def check_anchor(
@@ -68,7 +62,7 @@ def resolve_carrier_section(
     verdict: Verdict,
     workflow_sha: str | None = None,
 ) -> dict[str, Any] | None:
-    """find_carrier, a thin wrapper over load_carrier + model_section, plus the
+    """find_carrier, a thin wrapper over load_carrier + Carrier.section, plus the
     boundary-ladder half of zygon's citation_check (the kind-rung matrix half
     is already enforced bundle-wide by bundle.py's kind-rung-mismatch check).
     """
@@ -82,8 +76,8 @@ def resolve_carrier_section(
         )
         return None
     try:
-        card = load_carrier(knowledge_root, jb.card, jb.book)
-        section = model_section(card, model)
+        card = knowledge.load_carrier(knowledge_root, jb.card, jb.book)
+        section = card.section(model).model_dump(mode="json")
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
@@ -113,7 +107,7 @@ def resolve_method_section(
     verdict: Verdict,
     workflow_sha: str | None = None,
 ) -> dict[str, Any] | None:
-    """A method citation, resolved via load_method + model_section."""
+    """A method citation, resolved via load_method + Method.section."""
     if jb.book != METHODS_BOOK:
         verdict.fail(
             "book-not-citable",
@@ -122,8 +116,8 @@ def resolve_method_section(
         )
         return None
     try:
-        method = load_method(knowledge_root, jb.card)
-        section = model_section(method, model)
+        method = knowledge.load_method(knowledge_root, jb.card)
+        section = method.section(model).model_dump(mode="json")
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None

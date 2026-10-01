@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from sqlalchemy import func, select
 
-from pypsa_app.backend.models import AgentMessage, Network
+from pypsa_app.backend.models import AgentMessage, MessageStatus, Network
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.record import has_results
 
@@ -137,7 +137,7 @@ def last_reply_at(db: Session, session_id: uuid.UUID) -> datetime | None:
         .where(
             AgentMessage.session_id == session_id,
             AgentMessage.role == "assistant",
-            AgentMessage.status != "streaming",
+            AgentMessage.status != MessageStatus.STREAMING,
         )
         .order_by(ended.desc())
         .limit(1)

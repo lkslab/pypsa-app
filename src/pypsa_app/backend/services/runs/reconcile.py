@@ -40,13 +40,14 @@ if TYPE_CHECKING:
 
     from prefect.client.schemas.objects import FlowRun
 
+    from pypsa_app.backend.services.runs.callback import PendingCallback
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus, utcnow
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.callback import PendingCallback, pending_callback
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
-from pypsa_app.backend.services.runs.control import cancel_prefect_run
+from pypsa_app.backend.services.runs.control import cancel_prefect_run, stop_job
 from pypsa_app.backend.services.runs.dispatch import dispatch_adoption
 from pypsa_app.backend.services.runs.limits import release_lease, renew_lease
 from pypsa_app.backend.services.runs.status import (
@@ -57,6 +58,7 @@ from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
     bump_heartbeat,
     coarse_from_prefect_state,
+    transition,
 )
 from pypsa_app.backend.settings import settings
 
@@ -74,11 +76,6 @@ _SUBMIT_VISIBILITY_LAG = timedelta(seconds=60)
 # itself truncated by whatever the server's default happens to be.
 _FLOW_RUN_QUERY_BATCH = 200
 
-# Rank of the two non-terminal coarse statuses. A terminal status always
-# outranks both, unconditionally; between the two, this is what makes a
-# transition "forward" versus a regression.
-_RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
-
 # How long a RUNNING row can go without a heartbeat before its worker is
 # presumed dead. Prefect itself has no idea: a SIGKILLed worker leaves its
 # flow run RUNNING forever (Prefect 3 runners heartbeat nothing back by
@@ -86,13 +83,6 @@ _RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
 # Comfortably above the run flow's own bump interval (its MONITOR_INTERVAL,
 # ~2s) so a couple of missed ticks are not a false alarm.
 _HEARTBEAT_STALE = timedelta(seconds=120)
-
-
-def _advances(old: RunStatus, new: RunStatus) -> bool:
-    """True when moving ``old`` to ``new`` is forward, never a regression."""
-    if new in TERMINAL_STATUSES:
-        return True
-    return _RANK[new] > _RANK[old]
 
 
 def _coarse_status(run: Run, flow_run: FlowRun | None) -> RunStatus | None:
@@ -158,12 +148,16 @@ def _fresh_heartbeat(run: Run, now: datetime) -> bool:
     return run.heartbeat_at is not None and now - run.heartbeat_at <= _HEARTBEAT_STALE
 
 
-class _Outcome(NamedTuple):
-    """What one row's reconcile pass decided."""
+class _Decision(NamedTuple):
+    """What one row's reconcile pass decided. Nothing is written yet."""
 
-    fresh_terminal: bool  # fire the callback
-    cancel_flow_run: bool  # ask Prefect to cancel the still-live flow run
-    probe_adoption: bool = False  # worker looks gone, probe the job before crashing
+    target: RunStatus | None  # terminal when set, None means leave the row
+    reason: str | None = None
+    cancel_flow_run: bool = False  # ask Prefect to cancel the flow run
+    stop_job: bool = False  # best-effort backend cancel after commit
+    release_lease: bool = False  # release the row's stored lease after commit
+    probe_adoption: bool = False  # worker looks gone, probe before crashing
+    only_from: RunStatus | None = None  # write only while the row is still this
 
 
 class _AdoptionCandidate(NamedTuple):
@@ -197,15 +191,13 @@ def _worker_alive(rows: Sequence[Run]) -> bool:
 
 def _reconcile_row(
     run: Run, flow_run: FlowRun | None, *, worker_alive: bool
-) -> _Outcome:
-    """Apply one row's forward-only transition, forcing a stuck run terminal.
+) -> _Decision:
+    """Decide one row's move, forcing a stuck run terminal. Writes nothing.
 
-    Four forced-terminal rules apply in order before the forward-only check,
-    first match wins, setting ``status``, ``status_reason`` and
-    ``completed_at`` together.
+    Four forced-terminal rules apply in order, first match wins.
 
     1. Prefect reporting RUNNING with a stale heartbeat means the worker looks
-       gone: no write, ``probe_adoption`` — the probe step decides between
+       gone: ``probe_adoption``, and the probe step decides between
        re-adoption and CRASHED ``REASON_WORKER_LOST``. Its guard reads the
        Prefect-derived status, not the row's, so it also covers a QUEUED row
        whose flow is RUNNING (waiting on its project's lock or a VM slot) but
@@ -213,37 +205,37 @@ def _reconcile_row(
        crashed, not timed out.
     2. QUEUED past ``run_max_queue_age`` with no run in this pass's own batch
        heartbeating (``worker_alive``, which already counts this row's own
-       heartbeat) becomes FAILED, ``REASON_NO_WORKER``.
+       heartbeat) becomes FAILED, ``REASON_NO_WORKER``. No job exists, so
+       only the lease is released.
     3. RUNNING with a ``started_at`` past ``run_max_duration`` becomes FAILED,
-       ``REASON_TIMED_OUT``. Skipped while ``started_at`` is unset, an HPC
-       wrapper whose job is still PENDING on the cluster.
+       ``REASON_TIMED_OUT``, and its job is stopped. The live flow keeps
+       the lease and releases it. Skipped while ``started_at`` is unset, an
+       HPC wrapper whose job is still PENDING on the cluster.
     4. A flow run missing past the submit-visibility lag with a stale
        heartbeat: on a RUNNING row the worker looks gone, so
        ``probe_adoption`` again; on a QUEUED row it becomes CRASHED,
-       ``REASON_RECORD_LOST``, with no cancellation and no probe — nothing
-       ever launched a job to probe. A fresh heartbeat instead reads as
+       ``REASON_RECORD_LOST``, with no cancellation and no probe, since
+       nothing launched a job. A fresh heartbeat instead reads as
        whatever the row's own status already is (``_coarse_status``), never
        reaching this rule at all.
 
-    After the forced rules, a forward step blocks Prefect's own RUNNING (or
-    CANCELLING, also mapped to RUNNING) from ever promoting a QUEUED row: a
-    run waiting on its project's lock or a VM slot has a Prefect flow that is
-    genuinely running, but the row itself stays QUEUED until its own
-    ``launch`` writes RUNNING. Only a terminal mapped status (forced above,
-    or Prefect itself reporting one) moves a QUEUED row.
-
-    Anything else keeps its status as Prefect reported it, or as blocked by
-    the forward-only check, with no reason and no cancellation.
+    After the forced rules, only a terminal status Prefect reports moves a row,
+    stopping its job and releasing its lease. Prefect's RUNNING (or CANCELLING)
+    never promotes a QUEUED row, since one waiting on a lock or VM slot has a
+    running flow. Only its own ``launch`` writes RUNNING.
     """
     now = utcnow()
     new_status = _coarse_status(run, flow_run)
-    reason: str | None = None
-    cancel = False
 
-    if new_status is RunStatus.RUNNING and _heartbeat_stale(run, flow_run):
-        return _Outcome(
-            fresh_terminal=False, cancel_flow_run=False, probe_adoption=True
-        )
+    worker_gone = (
+        new_status is RunStatus.RUNNING and _heartbeat_stale(run, flow_run)
+    ) or (
+        flow_run is None
+        and new_status is RunStatus.CRASHED
+        and run.status is RunStatus.RUNNING
+    )
+    if worker_gone:
+        return _Decision(None, probe_adoption=True)
     if (
         run.status is RunStatus.QUEUED
         and new_status is RunStatus.QUEUED
@@ -251,37 +243,29 @@ def _reconcile_row(
         and now - run.created_at > timedelta(seconds=settings.run_max_queue_age)
         and not worker_alive
     ):
-        new_status = RunStatus.FAILED
-        reason = REASON_NO_WORKER
-        cancel = True
-    elif (
+        return _Decision(
+            RunStatus.FAILED,
+            REASON_NO_WORKER,
+            cancel_flow_run=True,
+            release_lease=True,
+            only_from=RunStatus.QUEUED,
+        )
+    if (
         new_status is RunStatus.RUNNING
         and run.started_at is not None
         and now - run.started_at > timedelta(seconds=settings.run_max_duration)
     ):
-        new_status = RunStatus.FAILED
-        reason = REASON_TIMED_OUT
-        cancel = True
-    elif flow_run is None and new_status is RunStatus.CRASHED:
-        if run.status is RunStatus.RUNNING:
-            return _Outcome(
-                fresh_terminal=False, cancel_flow_run=False, probe_adoption=True
-            )
-        reason = REASON_RECORD_LOST
-
-    if new_status is RunStatus.RUNNING and run.status is RunStatus.QUEUED:
-        new_status = RunStatus.QUEUED
-
-    if new_status is None or not _advances(run.status, new_status):
-        return _Outcome(fresh_terminal=False, cancel_flow_run=False)
-
-    run.status = new_status
-    if reason is not None:
-        run.status_reason = reason
-    fresh_terminal = new_status in TERMINAL_STATUSES
-    if fresh_terminal and run.completed_at is None:
-        run.completed_at = utcnow()
-    return _Outcome(fresh_terminal=fresh_terminal, cancel_flow_run=cancel)
+        return _Decision(
+            RunStatus.FAILED,
+            REASON_TIMED_OUT,
+            cancel_flow_run=True,
+            stop_job=True,
+        )
+    if new_status is None or new_status not in TERMINAL_STATUSES:
+        return _Decision(None)
+    if flow_run is None:
+        return _Decision(new_status, REASON_RECORD_LOST, release_lease=True)
+    return _Decision(new_status, stop_job=True, release_lease=True)
 
 
 def _select_non_terminal_ids() -> list[uuid.UUID]:
@@ -310,26 +294,26 @@ async def _read_flow_runs(ids: list[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
     return by_id
 
 
-def _apply_updates(
-    ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]
-) -> tuple[list[PendingCallback], list[uuid.UUID], list[_AdoptionCandidate]]:
+class _Applied(NamedTuple):
+    """What ``_apply_updates`` hands back for the post-commit steps."""
+
+    callbacks: list[PendingCallback]
+    to_cancel: list[uuid.UUID]  # Prefect flow runs to cancel
+    to_stop: list[uuid.UUID]  # jobs to stop
+    to_release: list[uuid.UUID]  # stored leases to release
+    to_probe: list[_AdoptionCandidate]
+
+
+def _apply_updates(ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]) -> _Applied:
     """Write the reconciled rows, run off the event loop by the caller.
 
-    Re-selects the rows fresh rather than trusting the caller's earlier read:
-    a row a flow itself settled between that select and this write must be
-    excluded here (the ``notin_`` below), or this would clobber it and fire a
-    second, duplicate callback on top of the flow's own.
+    Re-selects the rows fresh and writes each decision through ``transition``.
+    A row settled since the caller's read loses the guard and gets no callback,
+    stop or release. The lease id is read before the write, which clears it.
 
-    ``worker_alive`` is computed once, up front, from this same re-selected
-    batch before any row in it is mutated. A RUNNING row this same pass is
-    about to CRASH for a stale heartbeat still counts as not alive for a
-    QUEUED row's own check, since it was never actually alive by the time
-    this pass started.
-
-    Returns the callbacks alongside the ids whose flow run a forced rule
-    wants cancelled, so the caller can ask Prefect after this write has
-    committed, and the adoption candidates whose worker looks gone, for the
-    probe step that runs after it.
+    ``worker_alive`` is computed once from this batch before any row is
+    written, so a RUNNING row about to CRASH for a stale heartbeat does not
+    count as alive for a QUEUED row's check.
     """
     db = new_session()
     try:
@@ -337,17 +321,11 @@ def _apply_updates(
             select(Run).where(Run.id.in_(ids), Run.status.notin_(TERMINAL_STATUSES))
         ).all()
         worker_alive = _worker_alive(rows)
-        due_callback: list[Run] = []
-        to_cancel: list[uuid.UUID] = []
-        to_probe: list[_AdoptionCandidate] = []
+        out = _Applied([], [], [], [], [])
         for row in rows:
-            outcome = _reconcile_row(row, by_id.get(row.id), worker_alive=worker_alive)
-            if outcome.fresh_terminal:
-                due_callback.append(row)
-            if outcome.cancel_flow_run:
-                to_cancel.append(row.id)
-            if outcome.probe_adoption:
-                to_probe.append(
+            decision = _reconcile_row(row, by_id.get(row.id), worker_alive=worker_alive)
+            if decision.probe_adoption:
+                out.to_probe.append(
                     _AdoptionCandidate(
                         run_id=row.id,
                         workdir=(
@@ -359,9 +337,29 @@ def _apply_updates(
                         lease_id=row.concurrency_lease_id,
                     )
                 )
+            if decision.target is None:
+                continue
+            run_id = row.id
+            lease_id = row.concurrency_lease_id
+            won = transition(
+                db,
+                run_id,
+                decision.target,
+                reason=decision.reason,
+                only_from=decision.only_from,
+            )
+            if won is None:
+                continue
+            if won.callback is not None:
+                out.callbacks.append(won.callback)
+            if decision.cancel_flow_run:
+                out.to_cancel.append(run_id)
+            if decision.stop_job:
+                out.to_stop.append(run_id)
+            if decision.release_lease and lease_id is not None:
+                out.to_release.append(lease_id)
         db.commit()
-        callbacks = [cb for run in due_callback if (cb := pending_callback(run))]
-        return callbacks, to_cancel, to_probe
+        return out
     finally:
         db.close()
 
@@ -414,39 +412,71 @@ def _probe_candidates(
 
 def _force_worker_lost(
     run_ids: list[uuid.UUID],
-) -> tuple[list[PendingCallback], list[uuid.UUID]]:
-    """Crash the dead-probe rows, re-selecting each fresh first.
+) -> tuple[list[PendingCallback], list[uuid.UUID], list[uuid.UUID]]:
+    """Crash the dead-probe rows through ``transition``.
 
-    The same non-terminal re-check as ``_apply_updates``: a row the flow (or a
-    route) settled between the probe and this write is left alone rather than
-    clobbered with a duplicate callback. A row's stored ``concurrency_lease_id``
-    is cleared in this same write, and released (best-effort) after the
-    commit — a proven-dead job holds no slots worth keeping.
+    A row settled between the probe and this write loses the guard. Returns
+    the callbacks, the crashed ids and their lease ids (read before the write
+    clears them) for the caller to act on after the commit.
     """
     db = new_session()
     try:
         rows = db.scalars(
             select(Run).where(Run.id.in_(run_ids), Run.status.notin_(TERMINAL_STATUSES))
         ).all()
-        lease_ids = [
-            row.concurrency_lease_id
-            for row in rows
-            if row.concurrency_lease_id is not None
-        ]
+        callbacks: list[PendingCallback] = []
+        crashed_ids: list[uuid.UUID] = []
+        lease_ids: list[uuid.UUID] = []
         for row in rows:
-            row.status = RunStatus.CRASHED
-            row.status_reason = REASON_WORKER_LOST
-            if row.completed_at is None:
-                row.completed_at = utcnow()
-            row.concurrency_lease_id = None
+            run_id = row.id
+            lease_id = row.concurrency_lease_id
+            won = transition(db, run_id, RunStatus.CRASHED, reason=REASON_WORKER_LOST)
+            if won is None:
+                continue
+            crashed_ids.append(run_id)
+            if won.callback is not None:
+                callbacks.append(won.callback)
+            if lease_id is not None:
+                lease_ids.append(lease_id)
         db.commit()
-        callbacks = [cb for row in rows if (cb := pending_callback(row))]
-        crashed_ids = [row.id for row in rows]
     finally:
         db.close()
-    for lease_id in lease_ids:
-        release_lease(lease_id)
-    return callbacks, crashed_ids
+    return callbacks, crashed_ids, lease_ids
+
+
+async def _after_commit(
+    to_cancel: list[uuid.UUID],
+    to_stop: list[uuid.UUID],
+    to_release: list[uuid.UUID],
+) -> None:
+    """Cancel flow runs, stop jobs, release leases. One failure never drops the rest."""
+    for run_id in to_cancel:
+        try:
+            await cancel_prefect_run(run_id)
+        except Exception:
+            logger.warning(
+                "Failed to cancel flow run for forced-terminal run %s",
+                run_id,
+                exc_info=True,
+            )
+    for run_id in to_stop:
+        try:
+            await asyncio.to_thread(stop_job, run_id)
+        except Exception:
+            logger.warning(
+                "Failed to stop job for forced-terminal run %s",
+                run_id,
+                exc_info=True,
+            )
+    for lease_id in to_release:
+        try:
+            await asyncio.to_thread(release_lease, lease_id)
+        except Exception:
+            logger.warning(
+                "Failed to release lease %s for a forced-terminal run",
+                lease_id,
+                exc_info=True,
+            )
 
 
 async def reconcile_runs() -> list[PendingCallback]:
@@ -458,11 +488,9 @@ async def reconcile_runs() -> list[PendingCallback]:
     Returns the callbacks the caller sends once this has returned, so a slow
     or unreachable listener never pins a pooled connection.
 
-    A forced-terminal row's flow run still needs asking Prefect to cancel it
-    afterwards. That is what makes the flows' own ``finally`` paths actually
-    kill the snakemake process group (local) or cancel the remote job (HPC).
-    Best-effort and isolated per id, one unreachable Prefect never drops the
-    callbacks already written, nor stops the rest of the ids from being asked.
+    After the commit, a won forced-terminal row gets its flow run cancelled,
+    job stopped and lease released, per its decision. Each step is best-effort
+    and isolated per id.
 
     Worker-lost rows are not crashed on sight: the probe step asks each one's
     compute backend whether the job is still there. A live job's stored lease
@@ -475,40 +503,25 @@ async def reconcile_runs() -> list[PendingCallback]:
     heartbeat bumped (so the stale rule stays quiet for a full window; if the
     adoption flow itself dies, the heartbeat goes stale again and the next
     pass retries — self-healing, no in-process dedupe state). A dead job is
-    forced CRASHED in a second write pass, releasing its stored lease. A
-    dispatch failure only logs: the row stays for the next pass.
+    forced CRASHED in a second write pass, which stops its job and releases its
+    stored lease. A dispatch failure only logs: the row stays for the next pass.
     """
     ids = await asyncio.to_thread(_select_non_terminal_ids)
     if not ids:
         return []
     by_id = await _read_flow_runs(ids)
-    callbacks, to_cancel, to_probe = await asyncio.to_thread(_apply_updates, ids, by_id)
-    for run_id in to_cancel:
-        try:
-            await cancel_prefect_run(run_id)
-        except Exception:
-            logger.warning(
-                "Failed to cancel flow run for forced-terminal run %s",
-                run_id,
-                exc_info=True,
-            )
+    applied = await asyncio.to_thread(_apply_updates, ids, by_id)
+    callbacks = applied.callbacks
+    await _after_commit(applied.to_cancel, applied.to_stop, applied.to_release)
 
-    if to_probe:
-        adoptable, dead = await asyncio.to_thread(_probe_candidates, to_probe)
+    if applied.to_probe:
+        adoptable, dead = await asyncio.to_thread(_probe_candidates, applied.to_probe)
         if dead:
-            dead_callbacks, dead_cancels = await asyncio.to_thread(
+            dead_callbacks, crashed, lease_ids = await asyncio.to_thread(
                 _force_worker_lost, dead
             )
             callbacks.extend(dead_callbacks)
-            for run_id in dead_cancels:
-                try:
-                    await cancel_prefect_run(run_id)
-                except Exception:
-                    logger.warning(
-                        "Failed to cancel flow run for forced-terminal run %s",
-                        run_id,
-                        exc_info=True,
-                    )
+            await _after_commit(crashed, crashed, lease_ids)
         for candidate in adoptable:
             if candidate.lease_id is not None:
                 try:

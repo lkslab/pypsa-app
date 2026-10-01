@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
     AgentSession,
+    MessageStatus,
     Project,
     utcnow,
 )
@@ -35,6 +36,8 @@ from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
 )
+from pypsa_app.backend.services.agent.skills import record_loads
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
@@ -95,16 +98,40 @@ class TurnRegistry:
     A process-wide singleton lives on ``app.state.turns``, reached from routes
     through ``api/deps.get_turn_registry``. Two instances never see each
     other's turns, which is the point: a test builds its own.
+
+    ``turn_open.start_turn`` reserves a buffer before the streaming row
+    commits. A cancel landing before the spawn is recorded on the reservation.
     """
 
     def __init__(self) -> None:
         self._buffers: dict[uuid.UUID, TurnBuffer] = {}
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        # Reserved but not started yet, each with whether a cancel arrived.
+        self._reserved: dict[uuid.UUID, bool] = {}
 
     def get_buffer(self, message_id: uuid.UUID) -> TurnBuffer | None:
         return self._buffers.get(message_id)
 
+    def reserve(self, message_id: uuid.UUID) -> None:
+        """Hold an empty buffer for a turn whose row is about to commit."""
+        self._buffers[message_id] = TurnBuffer()
+        self._reserved[message_id] = False
+
+    async def release(self, message_id: uuid.UUID) -> None:
+        """Drop a reservation that never started, ending its subscribers with done."""
+        self._reserved.pop(message_id, None)
+        buffer = self._buffers.pop(message_id, None)
+        if buffer is not None:
+            await buffer.append(TurnEvent("done", {}))
+            await buffer.close()
+
+    def cancel_requested(self, message_id: uuid.UUID) -> bool:
+        return self._reserved.get(message_id, False)
+
     def cancel(self, message_id: uuid.UUID) -> bool:
+        if message_id in self._reserved:
+            self._reserved[message_id] = True
+            return True
         task = self._tasks.get(message_id)
         if task is None or task.done():
             return False
@@ -112,9 +139,10 @@ class TurnRegistry:
         return True
 
     def start(self, spec: TurnSpec) -> None:
-        """Spawn the background task streaming one turn from the agent service."""
-        buffer = TurnBuffer()
-        self._buffers[spec.message_id] = buffer
+        """Spawn the background task streaming one turn from the agent service,
+        into its reserved buffer or a fresh one."""
+        self._reserved.pop(spec.message_id, None)
+        buffer = self._buffers.setdefault(spec.message_id, TurnBuffer())
         task = asyncio.get_running_loop().create_task(_run_turn(spec, buffer, self))
         self._tasks[spec.message_id] = task
 
@@ -178,14 +206,14 @@ class _PartsAccumulator:
         self.cache_read_tokens: int | None = None
         self.cache_write_tokens: int | None = None
         self.model_messages: list[dict[str, Any]] | None = None
-        self.status = "complete"
+        self.status: MessageStatus = MessageStatus.COMPLETE
         self.error: str | None = None
         # Keyed by event id, only ended delegations persist.
         self.delegations: dict[str, dict[str, Any]] = {}
 
     def fail(self, message: str) -> None:
         """Settle as an error, keeping the line the chat shows for it."""
-        self.status = "error"
+        self.status = MessageStatus.ERROR
         self.error = message
 
     def take(self, event: TurnEvent) -> None:
@@ -322,7 +350,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
         # concurrent cancel() call can no longer re-cancel us mid-cleanup.
         registry._tasks.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
         cancelled = True
-        acc.status = "cancelled"
+        acc.status = MessageStatus.CANCELLED
         await buffer.append(
             TurnEvent("error", {"kind": "cancelled", "message": "Turn cancelled"})
         )
@@ -359,7 +387,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
             # carry the card.
             await _emit_snapshot(spec.session_id, spec.message_id, acc, buffer)
             try:
-                _persist(spec.message_id, acc)
+                _persist(spec, acc)
             except Exception:
                 logger.exception(
                     "Failed to persist agent turn",
@@ -387,7 +415,7 @@ async def _titling_snapshot(
     """
     if (
         request is None
-        or acc.status != "complete"
+        or acc.status is not MessageStatus.COMPLETE
         or not any(p["type"] == "text" and p["text"] for p in acc.parts)
     ):
         return None
@@ -658,29 +686,45 @@ async def _title_turn(
         )
 
 
-def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
+def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
+    """Settle the turn's row with everything it produced, through the guard.
+
+    On a lost guard nothing is written, delegations included, and a WARNING
+    makes the race visible.
+    """
     with new_session() as db:
-        message = db.get(AgentMessage, message_id)
-        if message is None:
-            return
-        message.parts = {"version": 1, "parts": acc.parts}
+        parts: dict[str, Any] = {"version": 1, "parts": acc.parts}
         if acc.error is not None:
-            message.parts["error"] = acc.error
-        message.status = acc.status
-        message.completed_at = utcnow()
-        message.input_tokens = acc.input_tokens
-        message.output_tokens = acc.output_tokens
-        message.model_messages = acc.model_messages
-        message.cache_read_tokens = acc.cache_read_tokens
-        message.cache_write_tokens = acc.cache_write_tokens
+            parts["error"] = acc.error
+        won = settle_message(
+            db,
+            spec.message_id,
+            acc.status,
+            parts=parts,
+            input_tokens=acc.input_tokens,
+            output_tokens=acc.output_tokens,
+            cache_read_tokens=acc.cache_read_tokens,
+            cache_write_tokens=acc.cache_write_tokens,
+            model_messages=acc.model_messages,
+        )
+        if not won:
+            logger.warning(
+                "Agent turn lost its final write",
+                extra={"message_id": str(spec.message_id)},
+            )
+            return
+        if acc.status is MessageStatus.COMPLETE:
+            session = db.get(AgentSession, spec.session_id)
+            if session is not None:
+                record_loads(session, acc.parts)
         for entry in acc.delegations.values():
             if "finished_at" not in entry:
                 continue
             usage = entry["usage"]
             db.add(
                 AgentRun(
-                    session_id=message.session_id,
-                    message_id=message_id,
+                    session_id=spec.session_id,
+                    message_id=spec.message_id,
                     agent=entry["agent"],
                     parent_call_id=entry["parent_call_id"],
                     input=entry["input"],

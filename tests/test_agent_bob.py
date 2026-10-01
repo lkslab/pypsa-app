@@ -30,7 +30,7 @@ from tests.helpers.prompts import (
 
 # Bob's identity opens the root; his body is his method.
 BOB = TREE.system.split("\n\n", 1)[0]
-BOB_METHOD = TREE.primary("bob").body
+BOB_METHOD = TREE.default.body
 STUDY_BODY = TREE.skill("study").body
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -192,14 +192,13 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         text.index(BOB.strip("\n")),
         text.index(KNOWLEDGE_RULES.strip("\n")),
         text.index(BOB_METHOD.strip("\n")),
+        text.index(TREE.render("skill-catalog")),
         text.index(project_sentence),
         text.index(LANDING_HEADING),
         text.index("'Capacity expansion' tile"),
         text.index("Answer in German."),
     ]
     assert order == sorted(order)
-    # Only pydantic-ai's skill catalog follows the session's own text.
-    assert "study" in text.split("Answer in German.", 1)[1]
 
 
 async def test_bob_without_a_study_type_carries_no_tile_block(

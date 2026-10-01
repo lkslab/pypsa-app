@@ -716,6 +716,26 @@ def test_admin_uses_a_restricted_backend_without_being_allowlisted(
     assert res.status_code == 201, res.text
 
 
+def test_create_with_two_non_local_backends_and_no_pick_is_400(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _add_hpc_backend(db)
+    _add_hpc_backend(db)
+    admin = admin_user(db)
+    project = add_pinned_project(db, admin, str(tmp_path / "no-such-origin"))
+    authenticate_as(app, admin)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 400
+    assert (
+        res.json()["detail"]
+        == "A backend is required when multiple backends are available"
+    )
+
+
 def test_inactive_backend_stays_hidden_regardless_of_allowlist(
     app: FastAPI, db: Session
 ) -> None:

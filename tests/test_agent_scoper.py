@@ -179,11 +179,13 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     assert [row["id"] for row in seen["topics"]] == ["alpha"]
     assert list(seen["card"])[:3] == ["approach", "trade_offs", "limitations"]
     assert "recipes" not in seen["card"]
-    assert seen["carriers"]["demand"] == [{"id": "load", "title": "Electricity load"}]
+    assert seen["carriers"]["demand"] == [
+        {"id": "electricity-load", "title": "Electricity load"}
+    ]
     assert seen["carrier"]["book"] == "generation_conversion"
     assert seen["carrier"]["section"]["boundary"][0]["rung"] == "L1"
     assert [m["id"] for m in seen["methods"]] == ["flat"]
-    assert seen["methods"][0]["notes"].startswith("Compare like with like")
+    assert seen["methods"][0]["notes"].startswith("Needs both networks solved")
     events = _drain(deps)
     assert [(n, d["name"]) for n, d in events if n == "tool-call"] == [
         ("tool-call", "get_data_quality"),

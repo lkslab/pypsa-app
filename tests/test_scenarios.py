@@ -156,7 +156,6 @@ def source(
             user_id=owner.id,
             project_id=project.id,
             name="chat",
-            active_agent=None,
             report_id=report.id,
         )
         db.add(session)

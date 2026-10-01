@@ -1,6 +1,8 @@
 """Unit tests for `open_interactive_turn`, the sync block `post_message` runs
 in a threadpool."""
 
+import uuid
+
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
@@ -68,7 +70,7 @@ def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
     db.commit()
 
     with pytest.raises(TurnInProgressError):
-        open_interactive_turn(db, session, "hello")
+        open_interactive_turn(db, session, "hello", uuid.uuid4())
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
 
@@ -154,7 +156,9 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
 
-    spec = open_interactive_turn(db, session, "  What is\n the peak   load?  ")
+    spec = open_interactive_turn(
+        db, session, "  What is\n the peak   load?  ", uuid.uuid4()
+    )
 
     assert session.name == "What is the peak load?"
     # The new pair's own user message is the prompt, not history: the very
@@ -165,7 +169,7 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
         message.status = "complete"
     db.commit()
 
-    spec_again = open_interactive_turn(db, session, "and now?")
+    spec_again = open_interactive_turn(db, session, "and now?", uuid.uuid4())
 
     assert session.name == "What is the peak load?", "only the first message titles"
     assert spec_again.history[-1] == {
@@ -184,7 +188,7 @@ def test_open_interactive_turn_when_the_capability_is_disabled_raises(
     monkeypatch.setattr(settings, "agent_service_secret", None)
 
     with pytest.raises(AssistantUnavailableError):
-        open_interactive_turn(db, session, "hello")
+        open_interactive_turn(db, session, "hello", uuid.uuid4())
 
     assert len(db.scalars(select(AgentMessage)).all()) == 0
 
@@ -194,7 +198,7 @@ def test_first_exchange_returns_both_texts_for_a_fresh_completed_pair(
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "What is the peak load?")
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
     assistant_message = db.scalars(
         select(AgentMessage).where(AgentMessage.role == "assistant")
     ).one()
@@ -217,7 +221,7 @@ def test_first_exchange_returns_none_when_the_assistant_message_errored(
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "a question")
+    open_interactive_turn(db, session, "a question", uuid.uuid4())
     assistant_message = db.scalars(
         select(AgentMessage).where(AgentMessage.role == "assistant")
     ).one()
@@ -236,7 +240,7 @@ def test_first_exchange_returns_none_when_the_assistant_message_has_no_text(
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "a question")
+    open_interactive_turn(db, session, "a question", uuid.uuid4())
     assistant_message = db.scalars(
         select(AgentMessage).where(AgentMessage.role == "assistant")
     ).one()
@@ -255,12 +259,12 @@ def test_first_exchange_returns_none_for_a_session_with_four_messages(
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "first question")
+    open_interactive_turn(db, session, "first question", uuid.uuid4())
     for message in db.scalars(select(AgentMessage)):
         message.status = "complete"
         message.parts = {"version": 1, "parts": [{"type": "text", "text": "reply"}]}
     db.commit()
-    open_interactive_turn(db, session, "second question")
+    open_interactive_turn(db, session, "second question", uuid.uuid4())
 
     assert first_exchange(db, session.id) is None
 
@@ -287,7 +291,7 @@ def test_apply_generated_title_writes_on_a_still_default_name(db: Session) -> No
 def test_apply_generated_title_leaves_updated_at_unchanged(db: Session) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "What is the peak load?")
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
     prior_updated_at = session.updated_at
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
@@ -300,7 +304,7 @@ def test_apply_generated_title_leaves_updated_at_unchanged(db: Session) -> None:
 def test_apply_generated_title_writes_on_the_app_derived_name(db: Session) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "What is the peak load?")
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
     assert session.name == "What is the peak load?"
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
@@ -315,7 +319,7 @@ def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "What is the peak load?")
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
     session.name = "My own title"
     db.commit()
 
@@ -329,7 +333,7 @@ def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
 def test_apply_generated_title_returns_false_on_an_empty_title(db: Session) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
-    open_interactive_turn(db, session, "What is the peak load?")
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
 
     result = apply_generated_title(db, session.id, "   ")
 

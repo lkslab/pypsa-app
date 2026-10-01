@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import agent_options, is_known_agent, is_known_study_type
+from agent.contract import is_known_study_type
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    MessageStatus,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
@@ -35,9 +36,6 @@ logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
 
-# The default primary agent, stored as a null `active_agent`.
-DEFAULT_AGENT = next(o.name for o in agent_options() if o.default)
-
 TITLE_MAX_LENGTH = 80
 
 
@@ -48,12 +46,6 @@ class ToolCallNotFoundError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Tool call not found")
-
-
-class UnknownAgentError(DomainError):
-    """Refused: activation named an agent the context tree does not carry."""
-
-    status_code = 422
 
 
 class UnknownStudyTypeError(DomainError):
@@ -124,7 +116,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     ):
         return None
     assistant_message = messages[1]
-    if assistant_message.status != "complete":
+    if assistant_message.status != MessageStatus.COMPLETE:
         return None
     assistant_text = _parts_text(assistant_message.parts)
     if not assistant_text:
@@ -170,24 +162,6 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
-def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
-    """Switch the session's primary agent, in either direction, and it stays
-    active until switched again.
-
-    Shared by the deterministic session route and the model-proposed back
-    channel, so both refuse an unknown agent through the same
-    `UnknownAgentError` identity. Re-activating the same agent is an
-    idempotent no-op. The packaged tree carries one primary agent, Bob; the
-    study and the playground are skills he loads (`agent.skillset`), so this
-    stays upstream's route for a tree with more.
-    """
-    if not is_known_agent(agent):
-        msg = f"Unknown agent: {agent!r}"
-        raise UnknownAgentError(msg)
-    session.active_agent = None if agent == DEFAULT_AGENT else agent
-    db.commit()
-
-
 def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
     """Cancel ``session``'s own still-streaming turn.
 
@@ -197,7 +171,7 @@ def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
     results = [
         turns.cancel(message.id)
         for message in session.messages
-        if message.status == "streaming"
+        if message.status == MessageStatus.STREAMING
     ]
     return any(results)
 
@@ -293,7 +267,7 @@ def live_message_ids(
     rows = db.execute(
         select(AgentMessage.session_id, AgentMessage.id).where(
             AgentMessage.session_id.in_(session_ids),
-            AgentMessage.status == "streaming",
+            AgentMessage.status == MessageStatus.STREAMING,
         )
     ).all()
     return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
