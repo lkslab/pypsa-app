@@ -47,15 +47,15 @@ afterEach(() => {
 })
 
 describe("FeedbackDialog", () => {
-  it("local mode: no Send button; the GitHub button opens a github.com issues URL", async () => {
+  it("local mode: no Send button; the primary opens a github.com issues URL", async () => {
     stubFetch()
     const openSpy = vi.fn()
     vi.stubGlobal("open", openSpy)
     const user = userEvent.setup()
     renderDialog("local")
 
-    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument()
-    const githubButton = screen.getByRole("button", { name: "Open a GitHub issue instead" })
+    expect(screen.queryByRole("button", { name: "Send feedback" })).not.toBeInTheDocument()
+    const githubButton = screen.getByRole("button", { name: "Open GitHub issue" })
     expect(githubButton).toBeInTheDocument()
 
     await user.type(screen.getByRole("textbox"), "Something is broken")
@@ -72,7 +72,7 @@ describe("FeedbackDialog", () => {
     renderDialog("server", "/projects/p1/networks/n1")
 
     await user.type(screen.getByRole("textbox"), "It crashed on load")
-    await user.click(screen.getByRole("button", { name: "Send" }))
+    await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
     await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
     const post = fetch.requests.find((r) => r.method === "POST")
@@ -97,7 +97,7 @@ describe("FeedbackDialog", () => {
     renderDialog("server", "/projects/p1/networks/n1")
 
     await user.type(screen.getByRole("textbox"), "Session-scoped report")
-    await user.click(screen.getByRole("button", { name: "Send" }))
+    await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
     await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
     const post = fetch.requests.find((r) => r.method === "POST")
@@ -112,12 +112,29 @@ describe("FeedbackDialog", () => {
     renderDialog("server", "/settings")
 
     await user.type(screen.getByRole("textbox"), "Off-project report")
-    await user.click(screen.getByRole("button", { name: "Send" }))
+    await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
     await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
     const post = fetch.requests.find((r) => r.method === "POST")
     const context = (post?.body as { context?: Record<string, unknown> } | undefined)?.context
     expect(context).not.toHaveProperty("session_id")
+  })
+
+  it("unticking the details box sends only version and mode", async () => {
+    useTabStore.setState({ activeProjectId: "p1" })
+    useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
+    const fetch = stubFetch()
+    const user = userEvent.setup()
+    renderDialog("server", "/projects/p1/networks/n1")
+
+    await user.click(screen.getByRole("checkbox", { name: "Include page and browser details" }))
+    await user.type(screen.getByRole("textbox"), "Private report")
+    await user.click(screen.getByRole("button", { name: "Send feedback" }))
+
+    await vi.waitFor(() => expect(fetch.requests.some((r) => r.method === "POST")).toBe(true))
+    const post = fetch.requests.find((r) => r.method === "POST")
+    const context = (post?.body as { context?: Record<string, unknown> } | undefined)?.context
+    expect(context).toEqual({ route: "", app_version: "2026.9.0", mode: "server", user_agent: "" })
   })
 
   it("a 9000-character comment routes through the clipboard and opens the bare template URL", async () => {
@@ -129,7 +146,7 @@ describe("FeedbackDialog", () => {
 
     const textarea = screen.getByRole("textbox")
     fireEvent.change(textarea, { target: { value: "x".repeat(9000) } })
-    fireEvent.click(screen.getByRole("button", { name: "Open a GitHub issue instead" }))
+    fireEvent.click(screen.getByRole("button", { name: "GitHub issue instead" }))
 
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     expect(openSpy).toHaveBeenCalledTimes(1)

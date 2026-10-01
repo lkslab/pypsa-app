@@ -111,69 +111,74 @@ export const FileChooser = memo(function FileChooser({
   const footerPath = highlight?.path ?? shown?.path ?? ""
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PathBar path={shown?.path ?? cwd ?? ""} onNavigate={navigate} />
-      <div className="h-px shrink-0 overflow-hidden bg-border">
-        {isFetching && <div className="h-full w-full animate-pulse bg-primary" />}
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
+        <PathBar path={shown?.path ?? cwd ?? ""} onNavigate={navigate} />
+        <div className="h-px shrink-0 overflow-hidden bg-border">
+          {isFetching && <div className="h-full w-full animate-pulse bg-primary" />}
+        </div>
+        {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label="Files"
+          tabIndex={0}
+          onKeyDown={onListKeyDown}
+          className="min-h-0 flex-1 overflow-y-auto outline-none"
+        >
+          {shown && entries.length === 0 && !error && (
+            <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
+          )}
+          {entries.map((entry) => {
+            const disabled = !selectable(entry.kind)
+            const isHighlighted = highlight?.path === entry.path
+            return (
+              <div
+                key={entry.path}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(entry.path, el)
+                  else rowRefs.current.delete(entry.path)
+                }}
+              >
+                <Row
+                  role="option"
+                  ariaSelected={isHighlighted}
+                  disabled={disabled}
+                  icon={
+                    entry.kind === "dir" ? (
+                      <Folder className="size-4 text-muted-foreground" />
+                    ) : (
+                      <FileText className="size-4 text-muted-foreground" />
+                    )
+                  }
+                  label={entry.name}
+                  title={entry.path}
+                  active={isHighlighted}
+                  onClick={() => highlightRow({ path: entry.path, kind: entry.kind })}
+                  onDoubleClick={() => activate({ path: entry.path, kind: entry.kind })}
+                  trailing={
+                    entry.is_git_repo ? (
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <GitBranch className="size-3" />
+                        repo
+                      </span>
+                    ) : undefined
+                  }
+                />
+              </div>
+            )
+          })}
+        </div>
       </div>
-      {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
-      <div
-        ref={listRef}
-        role="listbox"
-        aria-label="Files"
-        tabIndex={0}
-        onKeyDown={onListKeyDown}
-        className="min-h-0 flex-1 overflow-y-auto outline-none"
-      >
-        {shown && entries.length === 0 && !error && (
-          <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
-        )}
-        {entries.map((entry) => {
-          const disabled = !selectable(entry.kind)
-          const isHighlighted = highlight?.path === entry.path
-          return (
-            <div
-              key={entry.path}
-              ref={(el) => {
-                if (el) rowRefs.current.set(entry.path, el)
-                else rowRefs.current.delete(entry.path)
-              }}
-            >
-              <Row
-                role="option"
-                ariaSelected={isHighlighted}
-                disabled={disabled}
-                icon={
-                  entry.kind === "dir" ? (
-                    <Folder className="size-4 text-muted-foreground" />
-                  ) : (
-                    <FileText className="size-4 text-muted-foreground" />
-                  )
-                }
-                label={entry.name}
-                title={entry.path}
-                active={isHighlighted}
-                onClick={() => highlightRow({ path: entry.path, kind: entry.kind })}
-                onDoubleClick={() => activate({ path: entry.path, kind: entry.kind })}
-                trailing={
-                  entry.is_git_repo ? (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <GitBranch className="size-3" />
-                      repo
-                    </span>
-                  ) : undefined
-                }
-              />
-            </div>
-          )
-        })}
-      </div>
-      <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={footerPath}>
+      <div className="flex shrink-0 flex-col-reverse gap-2 pt-1 md:flex-row md:items-center">
+        <span
+          className="min-w-0 truncate font-mono text-xs text-muted-foreground md:mr-auto"
+          title={footerPath}
+        >
           {footerPath}
         </span>
         {footerStart}
-        <Button size="sm" className="min-w-24" disabled={busy || (!highlight && !shown)} onClick={confirm}>
+        <Button className="min-w-24" disabled={busy || (!highlight && !shown)} onClick={confirm}>
           {busy && <Loader2 className="size-4 animate-spin" />}
           {confirmLabel}
         </Button>

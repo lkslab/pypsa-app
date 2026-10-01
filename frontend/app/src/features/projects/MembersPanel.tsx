@@ -72,20 +72,26 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
     )
   }
 
+  const roleSelect = <RoleSelect value={role} onChange={setRole} aria-label="Role to add" />
+
   return (
     <div className="flex flex-col gap-4">
       {isOwner && (
         <div className="flex items-center gap-2">
-          <RoleSelect value={role} onChange={setRole} aria-label="Role to add" />
-          <MemberPicker
-            key={pickerKey}
-            projectId={project.id}
-            disabled={addMember.isPending}
-            onPick={sharing.memberLookup ? setPicked : addUser}
-          />
+          <div className="min-w-0 flex-1">
+            <MemberPicker
+              key={pickerKey}
+              projectId={project.id}
+              disabled={addMember.isPending}
+              onPick={sharing.memberLookup ? setPicked : addUser}
+              beforeAdd={sharing.memberLookup ? undefined : roleSelect}
+            />
+          </div>
+          {sharing.memberLookup && roleSelect}
           {sharing.memberLookup && (
             <Button
               type="button"
+              variant="outline"
               disabled={!picked || addMember.isPending}
               onClick={() => picked && addUser(picked)}
             >
@@ -97,9 +103,9 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
       {isLoading ? (
         <Spinner className="py-4" />
       ) : (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col divide-y">
           {members.map((m) => (
-            <li key={m.user.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
+            <li key={m.user.id} className="flex items-center gap-3 py-2">
               <Avatar size="sm">
                 <AvatarImage src={m.user.avatar_url ?? undefined} />
                 <AvatarFallback className="text-xs">

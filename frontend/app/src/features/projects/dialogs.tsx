@@ -5,7 +5,8 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ConfirmDialog } from "@/components/ConfirmDialog"
+import { ConfirmDialog, ConsequenceList } from "@/components/ConfirmDialog"
+import { DialogBody } from "@/components/DialogBody"
 import { FileChooser, type ChooserPick } from "./FileChooser"
 import {
   Dialog,
@@ -94,27 +95,23 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-viewport-85 md:h-viewport-80 flex flex-col">
+      <DialogContent size="lg" className="flex h-viewport-80 flex-col">
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Import a workflow checkout as a project, or a NetCDF file as a network. Nothing is
-            copied or changed.
+            Pick a workflow checkout to import as a project, or a .nc file to import as a
+            network. Nothing is copied or changed.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
-          <FileChooser
-            select="any"
-            confirmLabel="Open"
-            busy={busy}
-            onConfirm={confirm}
-            footerStart={
-              <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>
-                Cancel
-              </DialogClose>
-            }
-          />
-        </div>
+        <FileChooser
+          select="any"
+          confirmLabel="Import"
+          busy={busy}
+          onConfirm={confirm}
+          footerStart={
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+          }
+        />
       </DialogContent>
     </Dialog>
   )
@@ -134,9 +131,12 @@ export function EditProjectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-lg">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Project settings</DialogTitle>
+          {project && !canOwn(project.effective_role) && (
+            <DialogDescription>Only owners can change these settings.</DialogDescription>
+          )}
         </DialogHeader>
         {project ? (
           <EditProjectTabs project={project} initialTab={tab} onOpenChange={onOpenChange} />
@@ -160,41 +160,95 @@ function EditProjectTabs({
   // A non-owner has nothing to do on General (every field there is disabled),
   // so the dialog opens straight on Members unless the request named a tab.
   const [tab, setTab] = useState(initialTab ?? (canOwn(project.effective_role) ? "general" : "members"))
-
-  return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as "general" | "members")}>
-      <TabsList className="grid w-full grid-cols-2">
-        <TabsTrigger value="general">General</TabsTrigger>
-        <TabsTrigger value="members">Members</TabsTrigger>
-      </TabsList>
-      <TabsContent value="general" className="mt-4">
-        <EditProjectForm project={project} onOpenChange={onOpenChange} />
-      </TabsContent>
-      <TabsContent value="members" className="mt-4">
-        <MembersPanel project={project} />
-      </TabsContent>
-    </Tabs>
-  )
-}
-
-function EditProjectForm({
-  project,
-  onOpenChange,
-}: {
-  project: ProjectResponse
-  onOpenChange: (open: boolean) => void
-}) {
   const update = useUpdateProject(project.id)
-  const isOwner = canOwn(project.effective_role)
-  // The instance-visible switch only exists when sharing is on for the
-  // instance — local mode and a server with it off both answer false.
-  const canShare = useAuth().sharing.instanceVisible
-  const [form, setForm] = useState({
+  // Held here so the footer below the tabs can gate Save on it.
+  const [form, setForm] = useState<ProjectDraft>({
     name: project.name,
     description: project.description ?? "",
     instanceVisible: project.instance_visible,
   })
-  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
+
+  // One footer below the tabs, so switching tabs never moves the actions. Members
+  // apply as they are made, so that tab only needs a way out.
+  return (
+    <>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as "general" | "members")}
+        className="flex min-h-0 flex-1 flex-col gap-4"
+      >
+        <div className="-mx-6 border-b px-6">
+          <TabsList variant="line">
+            <TabsTrigger value="general">General</TabsTrigger>
+            <TabsTrigger value="members">Members</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="general" className="flex min-h-0 flex-col">
+          <DialogBody>
+            <EditProjectForm
+              project={project}
+              form={form}
+              setForm={setForm}
+              update={update}
+              onOpenChange={onOpenChange}
+            />
+          </DialogBody>
+        </TabsContent>
+        <TabsContent value="members" className="flex min-h-0 flex-col">
+          <DialogBody>
+            <MembersPanel project={project} />
+          </DialogBody>
+        </TabsContent>
+      </Tabs>
+      <DialogFooter>
+        {tab === "general" ? (
+          <>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <Button
+              type="submit"
+              form={EDIT_PROJECT_FORM}
+              className="min-w-24"
+              disabled={!canOwn(project.effective_role) || !form.name.trim() || update.isPending}
+            >
+              {update.isPending && <Loader2 className="size-4 animate-spin" />}
+              Save
+            </Button>
+          </>
+        ) : (
+          <>
+            {canOwn(project.effective_role) && (
+              <span className="text-xs text-muted-foreground md:mr-auto">Changes apply immediately.</span>
+            )}
+            <DialogClose render={<Button className="min-w-24" />}>Done</DialogClose>
+          </>
+        )}
+      </DialogFooter>
+    </>
+  )
+}
+
+const EDIT_PROJECT_FORM = "edit-project-form"
+
+type ProjectDraft = { name: string; description: string; instanceVisible: boolean }
+
+function EditProjectForm({
+  project,
+  form,
+  setForm,
+  update,
+  onOpenChange,
+}: {
+  project: ProjectResponse
+  form: ProjectDraft
+  setForm: (form: ProjectDraft) => void
+  update: ReturnType<typeof useUpdateProject>
+  onOpenChange: (open: boolean) => void
+}) {
+  const isOwner = canOwn(project.effective_role)
+  // The instance-visible switch only exists when sharing is on for the
+  // instance — local mode and a server with it off both answer false.
+  const canShare = useAuth().sharing.instanceVisible
+  const set = (patch: Partial<ProjectDraft>) => setForm({ ...form, ...patch })
   // Selects the name field's text once, on the dialog's own opening focus, so
   // typing replaces it. A later re-focus (tabbing away and back) must not
   // re-select, or a stray keystroke there would wipe the whole field.
@@ -214,7 +268,7 @@ function EditProjectForm({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form id={EDIT_PROJECT_FORM} onSubmit={submit} className="flex flex-col gap-4">
       <Field>
         <FieldLabel htmlFor="edit-project-name">Name</FieldLabel>
         <Input
@@ -231,7 +285,9 @@ function EditProjectForm({
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor="edit-project-description">Description</FieldLabel>
+        <FieldLabel htmlFor="edit-project-description">
+          Description <span className="font-normal text-muted-foreground">(optional)</span>
+        </FieldLabel>
         <Textarea
           id="edit-project-description"
           rows={2}
@@ -241,8 +297,13 @@ function EditProjectForm({
         />
       </Field>
       {canShare && (
-        <div className="flex items-center justify-between">
-          <Label htmlFor="edit-project-visible">Visible to everyone on this instance</Label>
+        <div className="flex items-start justify-between gap-4 pt-1">
+          <div className="flex flex-col gap-0.5">
+            <Label htmlFor="edit-project-visible">Visible to everyone</Label>
+            <span className="text-xs text-muted-foreground">
+              Anyone on this instance can view it. Only members can edit.
+            </span>
+          </div>
           <Switch
             id="edit-project-visible"
             checked={form.instanceVisible}
@@ -251,19 +312,6 @@ function EditProjectForm({
           />
         </div>
       )}
-      <DialogFooter>
-        <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-          Cancel
-        </DialogClose>
-        <Button
-          type="submit"
-          className="min-w-24"
-          disabled={!isOwner || !form.name.trim() || update.isPending}
-        >
-          {update.isPending && <Loader2 className="size-4 animate-spin" />}
-          Save
-        </Button>
-      </DialogFooter>
     </form>
   )
 }
@@ -279,43 +327,26 @@ export function DeleteProjectDialog({
   const { data: contents } = useProjectContents(projectId)
   const remove = useDeleteProject()
 
-  const groups: { label: string; items: string[] }[] = [
-    { label: "networks", items: (contents?.networks ?? []).map((n) => n.name || n.id) },
-    { label: "runs", items: (contents?.runs ?? []).map((r) => r.workflow) },
-    { label: "reports", items: (contents?.reports ?? []).map((r) => r.name) },
-    { label: "chats", items: (contents?.sessions ?? []).map((s) => s.name) },
+  const groups = [
+    { label: "network", items: (contents?.networks ?? []).map((n) => n.name || n.id) },
+    { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
+    { label: "report", items: (contents?.reports ?? []).map((r) => r.name) },
+    { label: "chat", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)
 
   // A registered project's directory is the user's, so deleting it only unregisters rather than destroys.
   const registered = !!project?.path
+  const name = project?.name ?? "This project"
 
-  const description: ReactNode = (
+  const description: ReactNode = registered ? (
     <>
-      <span className="block">
-        {registered ? (
-          <>
-            “{project?.name ?? "This project"}” will be unregistered. {project?.path} stays on disk
-            exactly as it is, and nothing inside it is deleted.
-          </>
-        ) : (
-          <>“{project?.name ?? "This project"}” and everything in it will be permanently deleted.</>
-        )}
-      </span>
-      {/* Clarifies where these rows went, so the list isn't read as a threat to the files. */}
-      {registered && groups.length > 0 && (
-        <span className="mt-1 block">
-          These are removed from the app; whatever they point at in the folder stays.
-        </span>
-      )}
-      {groups.map((g) => (
-        <span key={g.label} className="mt-1 block">
-          <span className="font-medium">
-            {g.items.length} {g.label}:
-          </span>{" "}
-          {g.items.join(", ")}
-        </span>
-      ))}
+      “{name}” will be unregistered. {project?.path} stays on disk exactly as it is, and nothing
+      inside it is deleted.
+      {/* Clarifies where the listed rows went, so the list isn't read as a threat to the files. */}
+      {groups.length > 0 && " These are removed from the app, whatever they point at stays."}
     </>
+  ) : (
+    <>“{name}” and everything in it will be permanently deleted.</>
   )
 
   return (
@@ -335,6 +366,9 @@ export function DeleteProjectDialog({
           .catch(() => {})
       }
       onOpenChange={onOpenChange}
-    />
+      size="md"
+    >
+      {groups.length > 0 && <ConsequenceList groups={groups} />}
+    </ConfirmDialog>
   )
 }

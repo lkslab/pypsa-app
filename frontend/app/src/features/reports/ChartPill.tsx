@@ -21,7 +21,7 @@ import { useState, type ReactNode } from "react"
 import { Download, Loader2, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { PlotKindInfo } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { ParamsPopover } from "./ParamsPopover"
@@ -197,8 +197,10 @@ export function ChartPill({
       {/* The on-page chart's own slot stays mounted underneath, fullscreen's
           dialog holds a second, viewport-height instance off the same option. */}
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
-        <DialogContent className="flex h-viewport-85 flex-col md:max-w-viewport-85">
-          <DialogTitle>{actions.title}</DialogTitle>
+        <DialogContent size="full" className="h-viewport-85">
+          <DialogHeader>
+            <DialogTitle>{actions.title}</DialogTitle>
+          </DialogHeader>
           <div className="min-h-0 flex-1">
             {fullscreen && actions.option && <EChart option={actions.option} />}
           </div>
