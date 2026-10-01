@@ -1,0 +1,924 @@
+{
+ "state": {
+  "ts": "muq0knl3",
+  "pid": "5da44b1a-8726-4003-a013-357f297472ff",
+  "rid": "17217a2a-791e-425b-8691-8d34ec50d7a6",
+  "runid": "5ec95434-cd6e-4e06-9fef-7c524854e1c5"
+ },
+ "shots": [
+  {
+   "scene": "control-projects",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "control-projects-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "control-projects",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "control-projects-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "control-projects",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "control-projects-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "control-projects",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "control-projects-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "project-settings",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-settings-1280-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-settings",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-settings-1280-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-settings",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-settings-375-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-settings",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-settings-375-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-members",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-members-1280-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-members",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-members-1280-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-members",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-members-375-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-members",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-members-375-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-delete",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-delete-1280-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-delete",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "project-delete-1280-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-delete",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-delete-375-light.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "project-delete",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [
+    "OPEN: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "project-delete-375-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for getByRole('row').filter({ hasText: 'VC Popups muq0knl3' }).first() to be visible\n"
+  },
+  {
+   "scene": "feedback",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "feedback-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "feedback",
+   "route": "/projects",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "feedback-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "feedback",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "feedback-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "feedback",
+   "route": "/projects",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "tbody.[&_tr:last-child]:border-0"
+    ],
+    "count": 7
+   },
+   "file": "feedback-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "network-import",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "network-import-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "network-import",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "network-import-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "network-import",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "network-import-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "network-import",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "network-import-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-create-user",
+   "route": "/admin/users",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-create-user-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-create-user",
+   "route": "/admin/users",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-create-user-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-create-user",
+   "route": "/admin/users",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-create-user-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-create-user",
+   "route": "/admin/users",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-create-user-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-reset-password",
+   "route": "/admin/users",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-reset-password-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-reset-password",
+   "route": "/admin/users",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-reset-password-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-reset-password",
+   "route": "/admin/users",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-reset-password-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-reset-password",
+   "route": "/admin/users",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/users",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-reset-password-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-backend-access",
+   "route": "/admin/backends",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/backends",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-backend-access-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-backend-access",
+   "route": "/admin/backends",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/backends",
+   "errors": [
+    "429 http://localhost:8100/api/v1/auth/me",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/version/",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/version/",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "OPEN: TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Backend actions' }).first()\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "admin-backend-access-1280-dark.png",
+   "openFailed": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Backend actions' }).first()\n"
+  },
+  {
+   "scene": "admin-backend-access",
+   "route": "/admin/backends",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/backends",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-backend-access-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "admin-backend-access",
+   "route": "/admin/backends",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/admin/backends",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "div.group/tabs-list.inline-flex",
+     "button#base-ui-_r_17_.relative.inline-flex",
+     "button#base-ui-_r_18_.relative.inline-flex",
+     "button#base-ui-_r_19_.relative.inline-flex"
+    ],
+    "count": 4
+   },
+   "file": "admin-backend-access-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "report-insert-figure",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "report-insert-figure-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "report-insert-figure",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "errors": [
+    "429 http://localhost:8100/api/v1/projects/?limit=100&sort_by=name&sort_dir=asc",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/?limit=500&sort_by=created_at&sort_dir=desc&filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a/messages",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/?limit=500&sort_by=created_at&sort_dir=desc&filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "OPEN: TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[contenteditable=\"true\"]').first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "report-insert-figure-1280-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[contenteditable=\"true\"]').first() to be visible\n"
+  },
+  {
+   "scene": "report-insert-figure",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "report-insert-figure-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "report-insert-figure",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/reports/17217a2a-791e-425b-8691-8d34ec50d7a6",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "report-insert-figure-375-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "job-drawer",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs",
+   "viewport": 1280,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs&job=1",
+   "errors": [],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "job-drawer-1280-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "job-drawer",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs",
+   "viewport": 1280,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs&job=1",
+   "errors": [
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a/messages",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5/jobs",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/f02d76e4-efb5-4ce3-8be7-d73040bebb0a/messages",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "job-drawer-1280-dark.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "job-drawer",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs",
+   "viewport": 375,
+   "scheme": "light",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs&job=1",
+   "errors": [
+    "429 http://localhost:8100/api/v1/runs/?limit=50&sort_by=created_at&sort_dir=desc",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/?limit=500&sort_by=created_at&sort_dir=desc&filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff/contents",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff/contents",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/?filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/?filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff/contents",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [
+     "table.w-full.caption-bottom",
+     "thead.[&_tr]:border-b",
+     "tr.border-b.transition-colors",
+     "th.h-10.text-left",
+     "div.relative.mr-3"
+    ],
+    "count": 40
+   },
+   "file": "job-drawer-375-light.png",
+   "openFailed": ""
+  },
+  {
+   "scene": "job-drawer",
+   "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs",
+   "viewport": 375,
+   "scheme": "dark",
+   "status": 200,
+   "finalUrl": "http://localhost:8100/projects/5da44b1a-8726-4003-a013-357f297472ff/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5?section=jobs",
+   "errors": [
+    "429 http://localhost:8100/api/v1/runs/?limit=50&sort_by=created_at&sort_dir=desc",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff/contents",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/?limit=100&sort_by=name&sort_dir=asc",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/?limit=500&sort_by=created_at&sort_dir=desc&filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff/contents",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/agent/sessions/?filter_q=%7B%22type%22%3A%22in%22%2C%22field%22%3A%22project%22%2C%22values%22%3A%5B%225da44b1a-8726-4003-a013-357f297472ff%22%5D%7D",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5/jobs",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/projects/5da44b1a-8726-4003-a013-357f297472ff",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "429 http://localhost:8100/api/v1/runs/5ec95434-cd6e-4e06-9fef-7c524854e1c5/jobs",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "OPEN: TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[aria-label*=\"·\"]').first() to be visible\n"
+   ],
+   "overflow": {
+    "pageScrollsX": false,
+    "elements": [],
+    "count": 0
+   },
+   "file": "job-drawer-375-dark.png",
+   "openFailed": "TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[aria-label*=\"·\"]').first() to be visible\n"
+  }
+ ]
+}

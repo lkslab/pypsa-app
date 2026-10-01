@@ -1,0 +1,335 @@
+[
+ {
+  "scene": "project-settings",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-settings-1280-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-settings",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-settings-1280-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-settings",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-settings-375-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-settings",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-settings-375-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-members",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-members-1280-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-members",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-members-1280-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-members",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-members-375-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-members",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-members-375-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-delete",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-delete-1280-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-delete",
+  "route": "/projects",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-delete-1280-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-delete",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-delete-375-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "project-delete",
+  "route": "/projects",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "project-delete-375-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "map-encoding",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "map-encoding-1280-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "map-encoding",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "map-encoding-1280-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "map-encoding",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "errors": [
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map/metrics",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map/sources",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map/sources",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e/map/metrics",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "map-encoding-375-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "map-encoding",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff/networks/a2a9ac46-5726-4cee-a91b-8ffb35851e1e",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [
+   "429 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/version/",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/version/",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "OPEN: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'More', exact: true }).first() to be visible\n"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "map-encoding-375-dark.png",
+  "openFailed": "TimeoutError: locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'More', exact: true }).first() to be visible\n"
+ },
+ {
+  "scene": "turn-feedback",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "errors": [
+   "429 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/version/",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "429 http://localhost:8100/api/v1/version/",
+   "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+   "OPEN: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Bad answer' }).first() to be visible\n"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "turn-feedback-1280-light.png",
+  "openFailed": "TimeoutError: locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Bad answer' }).first() to be visible\n"
+ },
+ {
+  "scene": "turn-feedback",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "turn-feedback-1280-dark.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "turn-feedback",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "turn-feedback-375-light.png",
+  "openFailed": ""
+ },
+ {
+  "scene": "turn-feedback",
+  "route": "/projects/5da44b1a-8726-4003-a013-357f297472ff",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "turn-feedback-375-dark.png",
+  "openFailed": ""
+ }
+]
