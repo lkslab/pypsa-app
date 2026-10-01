@@ -68,6 +68,7 @@ class JobStatusResponse(BaseModel):
     job_id: str
     state: JobState
     exit_code: int | None = None
+    reason: str | None = None
     git_sha: str | None = None
     git_dirty: bool | None = None
 

@@ -223,6 +223,9 @@ def _job_create(spec: RunSpec) -> JobCreate:
     )
 
 
+_CLIENT_ERROR_STATUSES = range(400, 500)
+
+
 def _backend_runtime(backend: ComputeBackend) -> Runtime | None:
     """The backend's reported runtime, or `None` off an unreachable/no-op health."""
     health = backend.health()
@@ -547,7 +550,7 @@ def _coarse_outcome(
     if status.exit_code == 0:
         return RunStatus.COMPLETED, status.exit_code, None
     if status.exit_code is not None:
-        reason = REASON_NONZERO_EXIT.format(code=status.exit_code)
+        reason = status.reason or REASON_NONZERO_EXIT.format(code=status.exit_code)
         return RunStatus.FAILED, status.exit_code, reason
     return RunStatus.FAILED, None, REASON_PROCESS_DIED
 
@@ -688,6 +691,21 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
     except _BackendUnreachableError:
         status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
+    except ComputeError as exc:
+        status = RunStatus.FAILED
+        if adoption:
+            reason = REASON_ADOPTION_FAILED
+        elif not reached_launch:
+            reason = REASON_PREPARATION_FAILED
+        elif (
+            exc.status_code in _CLIENT_ERROR_STATUSES
+            and exc.status_code not in TRANSIENT_STATUSES
+        ):
+            # 4xx refusals are written for the client; 5xx details may carry paths.
+            reason = exc.detail
+        else:
+            reason = REASON_SUBMIT_FAILED
+        raise
     except Exception:
         status = RunStatus.FAILED
         reason = (
