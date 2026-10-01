@@ -110,6 +110,8 @@ _SETTLED_EXIT_TIMEOUT = 5.0
 # flow, which can still be in flight when a serve loop picks the flow up.
 _LOAD_ATTEMPTS = 10
 _LOAD_INTERVAL = 0.5
+# 4xx refusals are written for the client, their detail becomes the reason.
+_CLIENT_ERROR_STATUSES = range(400, 500)
 
 
 class RunNotFoundError(RuntimeError):
@@ -221,9 +223,6 @@ def _job_create(spec: RunSpec) -> JobCreate:
         snakemake_args=spec.snakemake_args,
         max_duration_seconds=settings.run_max_duration,
     )
-
-
-_CLIENT_ERROR_STATUSES = range(400, 500)
 
 
 def _backend_runtime(backend: ComputeBackend) -> Runtime | None:
@@ -697,10 +696,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             reason = REASON_ADOPTION_FAILED
         elif not reached_launch:
             reason = REASON_PREPARATION_FAILED
-        elif (
-            exc.status_code in _CLIENT_ERROR_STATUSES
-            and exc.status_code not in TRANSIENT_STATUSES
-        ):
+        elif exc.status_code in _CLIENT_ERROR_STATUSES:
             # 4xx refusals are written for the client; 5xx details may carry paths.
             reason = exc.detail
         else:

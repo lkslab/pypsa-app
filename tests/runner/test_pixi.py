@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION, pixi_release_url
+from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
 
 DOCKERFILE = Path(__file__).resolve().parents[2] / "Dockerfile"
 
@@ -19,9 +19,5 @@ def test_pin_matches_the_dockerfile():
     assert pins == [PIXI_VERSION]
 
 
-def test_release_url_is_the_github_asset():
+def test_release_base_is_the_github_asset_host():
     assert PIXI_RELEASE_BASE == "https://github.com/prefix-dev/pixi/releases/download"
-    assert pixi_release_url("0.69.0", "x86_64-unknown-linux-musl") == (
-        "https://github.com/prefix-dev/pixi/releases/download/v0.69.0/"
-        "pixi-x86_64-unknown-linux-musl.tar.gz"
-    )
