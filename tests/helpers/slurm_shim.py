@@ -164,9 +164,8 @@ def write_slurm_shims(directory: Path) -> Path:
 
     `scancel` and `sinfo` append their argv, one call per line, to
     `<directory>/calls.log`. `squeue` prints `<directory>/squeue.txt` when it
-    exists, else nothing. `srun` logs `srun <args>` the same way, drops its
-    leading `--` options and `exec`s the rest (so the command's own exit code
-    is `srun`'s). The others exit 0.
+    exists, else nothing. `srun` logs its args the same way, drops leading `--`
+    options and `exec`s the rest. The others exit 0.
     """
     directory.mkdir(parents=True, exist_ok=True)
     _write_executable(directory / "ssh", _SSH_SCRIPT)
@@ -184,11 +183,7 @@ def write_slurm_profile(
     partition: str | None = None,
     account: str | None = None,
 ) -> Path:
-    """Write `<config_home>/snakemake/<name>/config.yaml` and return the file.
-
-    The profile carries `default-resources` for whichever of `partition` and
-    `account` is given, the keys `parse_profile_resources` reads.
-    """
+    """Write `<config_home>/snakemake/<name>/config.yaml` and return the file."""
     resources = []
     if partition is not None:
         resources.append(f"slurm_partition={partition}")

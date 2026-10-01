@@ -85,14 +85,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     exit status can ever overwrite it, and both happen before the exit-code
     file is written (still the script's last write).
 
-    `setup_script` is an optional bash fragment run as a function right after
-    the `PYTHONPATH` export, before any `pixi` invocation. It runs with the
-    wrapper's cwd (the workdir) and its stdout and stderr land in the console
-    log. On failure it writes its reason text to `$CTL/reason` and `return`s
-    non-zero; the wrapper then stops the heartbeat, writes that status to the
-    exit-code file and exits without running snakemake. It never calls
-    `exit`, which would skip the exit-code write and leave the heartbeat loop
-    reading as a live run until `HEARTBEAT_STALE`.
+    `setup_script` is an optional bash fragment run as a function in the
+    workdir before any `pixi` invocation, output going to the console log. On
+    failure it writes its reason to `$CTL/reason` and `return`s non-zero, so
+    the wrapper still stops the heartbeat and writes the exit-code file. It
+    must never call `exit`, which would skip both.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)

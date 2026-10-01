@@ -1,11 +1,7 @@
 """The pixi version the app pins, and where its release assets are downloaded from.
 
-`PIXI_VERSION` is one of two copies: the root `Dockerfile`'s `ARG PIXI_VERSION`
-is the other, and `tests/runner/test_pixi.py` keeps them equal. Dependabot does
-not bump Dockerfile `ARG`s, so both are bumped by hand together. The asset for a
-version and target is `pixi_release_url`; the targets are
-`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, the naming
-`pixi.sh/install.sh` resolves.
+`PIXI_VERSION` is bumped by hand together with the root `Dockerfile`'s
+`ARG PIXI_VERSION`, which `tests/runner/test_pixi.py` keeps equal.
 """
 
 from __future__ import annotations

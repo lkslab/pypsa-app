@@ -1,11 +1,9 @@
 """`SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 
-`create` runs in this order: siblings, profile, git, push, control files,
-launch. The profile is the cluster account's Snakemake profile
-(`~/.config/snakemake/<name>/config.yaml`), resolved over ssh before anything
-is pushed. The wrapper's setup fragment (`slurm_env.build_env_setup`) then
-bootstraps pixi under `remote_root` and installs the environment as a Slurm
-job before snakemake runs with `--profile`.
+`create` resolves the cluster account's Snakemake profile over ssh before
+anything is pushed, and the wrapper's setup fragment
+(`slurm_env.build_env_setup`) bootstraps pixi and installs the environment
+before snakemake runs with `--profile`.
 
 Every run's control files are staged locally in the hub workdir's own
 `.pypsa-app/runs/<job_id>/` (`hctl`), then the whole workdir is mirrored to
@@ -200,9 +198,7 @@ class SlurmSshComputeBackend:
     def _resolve_profile(self, mirror: str) -> ProfileResources:  # noqa: ARG002 part of the setup seam, the lookup is per account
         """Find the Snakemake profile on the login node and read its resources.
 
-        Looks in `${XDG_CONFIG_HOME:-$HOME/.config}/snakemake/<name>` then
-        `/etc/xdg/snakemake/<name>`, the first with a `config.yaml` wins. The
-        probe prints that path, then the file. A missing profile is a 422.
+        A missing profile is a 422.
         """
         name = shlex.quote(self._spec.profile)
         command = (
@@ -283,9 +279,6 @@ class SlurmSshComputeBackend:
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         """Resolve the profile, mirror the workdir, push control files and launch.
-
-        The order is siblings, profile, git, push, control files, launch. A
-        missing profile refuses 422 before anything is pushed.
 
         Idempotent on `job_id`. A mirror whose control directory already has
         `run.sh` is never re-pushed or re-launched, its current `status` is

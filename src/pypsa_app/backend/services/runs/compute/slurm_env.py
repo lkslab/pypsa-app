@@ -1,16 +1,10 @@
 """The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 
 `build_env_setup` renders the bash fragment `build_wrapper_script` runs as its
-`setup_script` on the login node before snakemake. It bootstraps the pinned
-pixi under the cluster account (one `curl | tar` download, no thread pool),
-checks the mirror carries a `pixi.lock`, and installs the environment with
-`srun pixi install --locked` so the install never runs on the login node,
-skipping it while a marker file (`env_marker_path`) holds the hash of the
-lockfile and manifests. `parse_profile_resources` reads the partition and
-account the Snakemake profile's `default-resources` name, so the install job
-lands where the workflow's own jobs do, and `env_install_srun_args` turns them
-into `srun` arguments. Console lines and failure reasons are module constants
-the integration suite asserts on.
+`setup_script` on the login node: it bootstraps the pinned pixi and installs
+the environment with `srun pixi install --locked`, skipped while the marker
+file holds the lockfile hash. Console lines and failure reasons are module
+constants the integration suite asserts on.
 """
 
 from __future__ import annotations
@@ -83,10 +77,7 @@ def _literal(value: object) -> str | None:
 def parse_profile_resources(text: str) -> ProfileResources:
     """Read the partition and account from a Snakemake profile's YAML.
 
-    Accepts `default-resources` as a list of `key=value` strings or as a
-    mapping. A value counts only as a bare word or a quoted literal; an
-    expression such as `attempt*2` yields None for its key, as do invalid YAML
-    and a non-mapping document.
+    Only bare words and quoted literals count, anything else yields None.
     """
     try:
         doc = yaml.safe_load(text)
@@ -135,10 +126,8 @@ def build_env_setup(
 ) -> str:
     """Return the bash setup fragment for `build_wrapper_script(setup_script=...)`.
 
-    It bootstraps pixi, requires a `pixi.lock`, and runs `srun pixi install
-    --locked` unless the marker already holds the hash of the lockfile and
-    manifests. Each failure writes its reason to `$CTL/reason` and `return`s
-    non-zero; it never calls `exit`.
+    Each failure writes its reason to `$CTL/reason` and `return`s non-zero,
+    never `exit`.
     """
     pixi = shlex.quote(pixi_path)
     version = shlex.quote(pixi_version)
