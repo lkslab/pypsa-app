@@ -93,7 +93,7 @@ export function UploadNetworkDialog({
     })()
   }
 
-  // One form, two sources: picking a file clears the URL and typing a URL drops the file.
+  // One form, two sources, and picking either clears the other.
   const source = file ? { file } : url.trim() ? { url: url.trim() } : null
   const submit = (e: FormEvent) => {
     e.preventDefault()

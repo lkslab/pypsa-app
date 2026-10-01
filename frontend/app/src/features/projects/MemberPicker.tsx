@@ -18,7 +18,7 @@ export interface MemberPickerProps {
   projectId: string
   onPick: (user: UserPublicResponse) => void
   disabled?: boolean
-  /** Lookup off only: rendered between the input and its Add button, e.g. the role. */
+  /** Rendered between the input and its Add button when lookup is off. */
   beforeAdd?: ReactNode
 }
 

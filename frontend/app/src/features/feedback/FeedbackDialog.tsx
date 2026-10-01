@@ -2,7 +2,7 @@
  * The "Send feedback" dialog, reached from the sidebar footer in every mode.
  * Assembles its own context (route, app version, deployment mode, browser,
  * and the active chat session, if any). Send posts to /api/v1/feedback in
- * server mode; local mode has no inbox, so its primary opens a GitHub issue.
+ * server mode. Local mode has no inbox, so its primary opens a GitHub issue.
  */
 import { useState, type FormEvent } from "react"
 import { ChevronDown, ExternalLink, Loader2 } from "lucide-react"
@@ -82,8 +82,7 @@ export function FeedbackDialog({
   )
   const [kind, setKind] = useState<ReportKind>("bug")
   const [comment, setComment] = useState("")
-  // Off strips where the report came from (page, browser, chat). Version and
-  // mode always go along, the report is unreadable without them.
+  // Version and mode go along even with details off, the report is unreadable without them.
   const [diagnostics, setDiagnostics] = useState(true)
   const [preview, setPreview] = useState(false)
   const send = useSendFeedback()

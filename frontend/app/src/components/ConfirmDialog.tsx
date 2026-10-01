@@ -48,7 +48,7 @@ export function ConfirmDialog({
   /** Holds the confirm shut while the caller is still fetching its subject. */
   disabled?: boolean
   size?: "sm" | "md"
-  /** Shown between the description and the phrase, e.g. the list of what goes. */
+  /** Shown between the description and the confirm phrase. */
   children?: React.ReactNode
   onConfirm: () => Promise<unknown> | void
   onOpenChange: (open: boolean) => void
@@ -126,10 +126,7 @@ export function ConfirmDialog({
 /** Names shown per group before the rest collapse into a count. */
 const LIST_NAMES = 3
 
-/**
- * What a cascading delete takes with it, one counted row per kind, e.g.
- * "3 networks" followed by the first few names.
- */
+/** What a cascading delete takes with it, one counted row per kind with the first few names. */
 export function ConsequenceList({ groups }: { groups: { label: string; items: string[] }[] }) {
   return (
     <ul className="flex flex-col divide-y rounded-lg border px-3">
