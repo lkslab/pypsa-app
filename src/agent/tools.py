@@ -38,7 +38,6 @@ from agent.back_channel import (
     error_result,
     send,
 )
-from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
@@ -91,7 +90,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "figure": figure_toolset,
     "runs": runs_toolset,
     "artifact": artifact_toolset,
-    "baseline": baseline_toolset,
     "bundle": bundle_toolset,
     "check": check_toolset,
 }
@@ -421,10 +419,9 @@ async def clone_workflow(
 async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow.
 
-    Reads the actual clone, not the knowledge base's shipped baseline
-    fixtures, so this is what to use to find a real configfile to pass to
-    snakemake here (e.g. config/test/config.validator.yaml) — use this
-    instead of list_baseline_variants to answer "what can I run here".
+    Reads the actual clone, so this is what to use to find a real configfile
+    to pass to snakemake here (e.g. config/test/config.validator.yaml) and to
+    answer "what can I run here".
     """
     return await list_workflow_configs_impl(ctx.deps)
 

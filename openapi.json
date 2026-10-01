@@ -135,125 +135,6 @@
     "title": "AgentArtifactCheckResponse",
     "type": "object"
    },
-   "AgentBaselineRequest": {
-    "description": "Ensure the session project's baseline run for a model and variant.",
-    "properties": {
-     "backend": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Backend"
-     },
-     "model": {
-      "default": "pypsa-eur",
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
-     "variant": {
-      "default": "config.yaml",
-      "title": "Variant",
-      "type": "string"
-     }
-    },
-    "title": "AgentBaselineRequest",
-    "type": "object"
-   },
-   "AgentBaselineResponse": {
-    "properties": {
-     "created": {
-      "title": "Created",
-      "type": "boolean"
-     },
-     "monitor_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Monitor Id"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ready": {
-      "title": "Ready",
-      "type": "boolean"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "solved_path": {
-      "title": "Solved Path",
-      "type": "string"
-     },
-     "status": {
-      "$ref": "#/components/schemas/RunStatus"
-     },
-     "variant": {
-      "title": "Variant",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "name",
-     "status",
-     "variant",
-     "solved_path",
-     "ready",
-     "created",
-     "monitor_id",
-     "ref"
-    ],
-    "title": "AgentBaselineResponse",
-    "type": "object"
-   },
-   "AgentBaselineVariants": {
-    "properties": {
-     "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
-     "variants": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Variants",
-      "type": "array"
-     }
-    },
-    "required": [
-     "model",
-     "variants"
-    ],
-    "title": "AgentBaselineVariants",
-    "type": "object"
-   },
    "AgentBundleSubmitRequest": {
     "description": "Submit the session's bundle, optionally naming the backend.",
     "properties": {
@@ -319,10 +200,6 @@
       },
       "title": "Targets",
       "type": "array"
-     },
-     "variant": {
-      "title": "Variant",
-      "type": "string"
      }
     },
     "required": [
@@ -330,7 +207,6 @@
      "name",
      "status",
      "model",
-     "variant",
      "configfile",
      "targets",
      "manifest_path",
@@ -6462,7 +6338,6 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline",
        "bundle"
       ],
       "title": "Kind",
@@ -6702,7 +6577,6 @@
       "default": "study",
       "enum": [
        "study",
-       "baseline",
        "bundle"
       ],
       "title": "Kind",
@@ -9500,184 +9374,9 @@
     ]
    }
   },
-  "/api/v1/agent/baseline": {
-   "get": {
-    "description": "The session project's baseline run for ``variant``, or 404 without one.",
-    "operationId": "get_agent_baseline_api_v1_agent_baseline_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "model",
-      "required": false,
-      "schema": {
-       "default": "pypsa-eur",
-       "enum": [
-        "pypsa-eur",
-        "pypsa-earth"
-       ],
-       "title": "Model",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "variant",
-      "required": false,
-      "schema": {
-       "default": "config.yaml",
-       "title": "Variant",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Baseline",
-    "tags": [
-     "agent"
-    ]
-   },
-   "post": {
-    "description": "Find or dispatch the session project's baseline run.\n\nBackend selection is `create_agent_run`'s, by name or the default,\n`ensure_baseline` then refuses anything but the local backend.",
-    "operationId": "create_agent_baseline_api_v1_agent_baseline_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentBaselineRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Baseline",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/baseline/variants": {
-   "get": {
-    "description": "The model's config variant names, default variant first.\n\nA pure knowledge-base lookup, unscoped to the session's project. Still\nturn-token gated, like every other back-channel route.",
-    "operationId": "get_agent_baseline_variants_api_v1_agent_baseline_variants_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "model",
-      "required": false,
-      "schema": {
-       "default": "pypsa-eur",
-       "enum": [
-        "pypsa-eur",
-        "pypsa-earth"
-       ],
-       "title": "Model",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBaselineVariants"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Baseline Variants",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nThe body only names a backend. The model, variant, and every input are\nread off the session's own artifacts, never handed in by the caller.\nBackend selection is `create_agent_run`'s, `submit_bundle` then refuses\nanything but the local backend.",
+    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nThe body only names a backend. The model and every input are\nread off the session's own artifacts, never handed in by the caller.\nBackend selection is `create_agent_run`'s, `submit_bundle` then refuses\nanything but the local backend.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {
@@ -11227,7 +10926,7 @@
   },
   "/api/v1/agent/workflow-configs": {
    "get": {
-    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, never the knowledge base's shipped baseline\nfixtures, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
+    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
     "operationId": "get_agent_workflow_configs_api_v1_agent_workflow_configs_get",
     "parameters": [
      {

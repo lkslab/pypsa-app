@@ -208,7 +208,7 @@ on in the project instructions whenever there is more than one, the default mark
 `backend`. The app resolves it against the user's own list, so an unknown or restricted
 name is refused with the same 403 as the human route. Left out, a run lands on the only
 backend, else the local sentinel; with several non-local backends and no sentinel the run
-is refused until one is named. Baselines and bundles resolve the same way but still run on
+is refused until one is named. Bundles resolve the same way but still run on
 the local backend only.
 
 ## Local mode

@@ -41,11 +41,6 @@ export function RunMetaLine({
           exit {run.exit_code}
         </Badge>
       )}
-      {run.kind === "baseline" && (
-        <Badge variant="outline" className="shrink-0 whitespace-nowrap">
-          Baseline
-        </Badge>
-      )}
       {run.kind === "bundle" && (
         <Badge variant="outline" className="shrink-0 whitespace-nowrap">
           Bundle

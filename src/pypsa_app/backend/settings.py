@@ -107,6 +107,16 @@ class Settings(BaseSettings):
         json_schema_extra={"category": "Application"},
     )
 
+    knowledge_dir: str | None = Field(
+        default=None,
+        description=(
+            "Directory to read the assistant's knowledge base from instead of the "
+            "bundled tree, e.g. a local zygon-knowledge checkout. Read in place, "
+            "cards are re-read on every call."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
     @property
     def data_dir_path(self) -> Path:
         """Computed absolute path to data directory"""
@@ -126,7 +136,9 @@ class Settings(BaseSettings):
 
     @property
     def knowledge_path(self) -> Path:
-        """Root of the bundled knowledge base."""
+        """Root of the knowledge base: `knowledge_dir` if set, else the bundled tree."""
+        if self.knowledge_dir:
+            return Path(self.knowledge_dir).expanduser().resolve()
         return KNOWLEDGE_ROOT
 
     @property
@@ -751,6 +763,16 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Sharing"},
     )
+
+    @model_validator(mode="after")
+    def validate_knowledge_dir(self) -> Self:
+        if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
+            msg = (
+                f"KNOWLEDGE_DIR {self.knowledge_dir!r} has no topics/ directory, "
+                "point it at the root of a knowledge checkout"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:

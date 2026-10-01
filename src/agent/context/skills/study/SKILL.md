@@ -1,7 +1,7 @@
 ---
 name: study
 description: "The guided study of the user's own case: a structured interview that scopes their energy question into a runnable PyPSA study and a report. Load it only once the user has confirmed they want their case modelled, never on your own initiative."
-allowed-tools: [artifact, baseline, bundle, check]
+allowed-tools: [artifact, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
 two typed artifacts, report.md and tracker.yaml, read and changed only
@@ -31,26 +31,23 @@ only what the next step needs:
    phase-outs, never "how do I model X"), call `get_policy_coverage` first;
    query a table with `query_policy`, one table per call, only once its
    verdict is partial or complete.
-3. `list_topics`, then open exactly one `get_topic_card` (v2 only, a card
-   with usable: false stops scoping here). Relay its coverage and gap
-   assessment to the user before going further.
-4. Open only the recipes the card names, through `get_recipe`. Fetch a
-   method with `get_method` only once the conversation reaches what it
-   does, and only offer or cite one whose status is verified.
-5. The chosen recipe's boundary rung routes the change: L0 and L1 route to
+3. `list_topics`, then open exactly one `get_topic_card`. Relay its
+   approach, trade-offs and limitations for the model to the user before
+   going further.
+4. `list_carriers`, then open with `get_carrier` only those touching the
+   study's sectors. Fetch a method with `get_method` once the conversation
+   reaches what it does.
+5. The cited carrier's boundary rung routes the change: L0 and L1 route to
    a config change, and only config changes execute in this deployment.
+   A bundle's `justified_by.book` is the carrier's book and
+   `justified_by.recipe` the carrier id (the bundle contract's field names).
    When a question needs a rung this deployment cannot execute, say so
    plainly instead of attempting it.
 
 Pre-bundle invariants. Before a bundle, these all stand as tracker keys,
 each its own settled conversation, never assumed: the question, model,
-country, topic_card, foresight, planning_horizons, resolution_variant,
-emissions_target, extraction. resolution_variant names one of
-`list_baseline_variants`' entries. Route a question that lives in time
-(storage duration, multi-day droughts, seasonal balancing, sub-daily
-cycling) to a finer-resolution variant there rather than spending the
-bundle on it, and state its trade plainly: less spatial detail, a single
-node has no transmission or siting, storage numbers read optimistic.
+country, topic_card, foresight, planning_horizons, emissions_target,
+extraction.
 
 Policy. Two slots are mandatory: Policy Context, filled the turn any policy
 fact is confirmed, and the closing bullets of Results, filled from the
@@ -65,10 +62,7 @@ model's default and its source, ask the user to confirm or change it, then
 record the agreed value as a report bullet and under the tracker's
 assumptions key.
 
-Validation stage. The baseline is the status quo every figure in this study
-compares against. Call `ensure_baseline` once per study, before any
-validation figure, and reuse its result rather than calling it again. Then
-put each due figure as one directive line in its slot: `render_plot`'s own
+Validation stage. Put each due figure as one directive line in its slot: `render_plot`'s own
 `::plot{...}` line for a registered kind, or `create_figure`'s
 `::figure{...}` line for a bundle, its caption in the directive's own
 caption="..." attribute rather than a separate line. Ask once whether the
@@ -86,7 +80,7 @@ line drawn from that network; `create_figure`'s own networks=[...] argument
 is what records a bundle's source network. Numbers lead Results as bullets,
 the policy-read bullets close it. Call `check_artifacts("post-oracle")` before
 presenting, then tell the user the headline numbers plainly. On fail, read
-the fail lines the check returned and fix what a cited recipe actually
+the fail lines the check returned and fix what a cited carrier actually
 supports; at most two `submit_bundle` attempts per study leg, otherwise
 write plainly into Results why the study was not achieved. On infra-error,
 stop and tell the user; never retry an infrastructure failure yourself.

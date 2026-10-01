@@ -43,9 +43,6 @@ STUDY_TOOLS = {
     "edit_artifact",
     "check_artifacts",
     "submit_bundle",
-    "list_baseline_variants",
-    "ensure_baseline",
-    "get_baseline",
 }
 
 # One always-visible tool per always-on toolset (core, knowledge, policy,
@@ -306,6 +303,12 @@ async def test_always_on_toolsets_visible_with_and_without_the_study_skill() -> 
 
     assert ALWAYS_ON_TOOLS <= bare_names
     assert ALWAYS_ON_TOOLS <= study_names
+
+
+async def test_no_registered_tool_is_named_baseline() -> None:
+    study_names = await _registered_tool_names(["study"])
+
+    assert not {n for n in study_names if "baseline" in n}
 
 
 # --- project sentence, exec-off, halt ----------------------------------------

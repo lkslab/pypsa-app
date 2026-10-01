@@ -186,7 +186,7 @@ def test_packaged_tree_has_one_primary_assistant() -> None:
 def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert TREE.skill_names == {"study"}
     study = TREE.skill("study")
-    assert study.allowed_tools == ("artifact", "baseline", "bundle", "check")
+    assert study.allowed_tools == ("artifact", "bundle", "check")
     assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 
@@ -221,3 +221,21 @@ def test_contract_exports_the_skill_surface() -> None:
     assert not hasattr(contract, "is_known_agent")
     assert not hasattr(contract, "agent_options")
     assert not hasattr(TREE, "primaries")
+
+
+@pytest.mark.parametrize(
+    "dead",
+    [
+        "gap_assessment",
+        "schema_version",
+        "usable",
+        "get_recipe",
+        "ensure_baseline",
+        "resolution_variant",
+        "energy_brockhaus",
+        "draft",
+    ],
+)
+def test_packaged_prompt_text_names_no_dead_knowledge_terms(dead: str) -> None:
+    text = f"{TREE.system}\n{TREE.skill('study').body}"
+    assert dead not in text

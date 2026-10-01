@@ -1,0 +1,8 @@
+country: DE
+name: Germany
+continent: Europe
+families:
+  demand-balances: {grade: B}
+datasets:
+  jrc-idees: {grade: A, detail: JRC-IDEES workbook}
+fleet_evidence: {plants: 10}

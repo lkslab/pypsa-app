@@ -252,53 +252,6 @@ def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
     return max(indices, default=0) + 1
 
 
-BASELINES_DIR = "baselines"
-
-# Shaped like baseline.VARIANT_RE, kept as its own copy rather than an
-# import: this module owns workdir path safety on its own terms, not on
-# whatever a caller upstream already checked.
-_BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
-
-
-def baseline_config_relpath(variant: str) -> str:
-    """The workdir-relative path a baseline variant overlay writes to."""
-    return f"{APP_DIR}/{BASELINES_DIR}/{variant}"
-
-
-def _validate_variant_name(variant: str) -> None:
-    """Refuse a variant that isn't a plain config file name.
-
-    No separators, no `..`: a variant rides straight into a path under the
-    app-owned tree, so this is the escape guard for it.
-    """
-    if not _BASELINE_VARIANT_RE.match(variant):
-        raise InvalidPathError(422, f"invalid baseline variant name: {variant}")
-
-
-def write_baseline_config(project: Project, variant: str, text: str) -> str:
-    """Write a baseline config overlay under the app-owned tree.
-
-    Gated on the checkout the same way `bundle_run_dir` is.
-    """
-    _validate_variant_name(variant)
-    if not has_workflow(project):
-        raise WorkflowNotReadyError
-    path = ensure_app_dir(project) / BASELINES_DIR / variant
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return baseline_config_relpath(variant)
-
-
-def read_baseline_config(project: Project, variant: str) -> str:
-    """Read a baseline variant overlay back from the app-owned tree.
-
-    The app dir is dot-hidden from `resolve_workdir_file`, which is for the
-    visible repo tree, so a baseline overlay needs its own read path here.
-    """
-    _validate_variant_name(variant)
-    return (app_dir(project) / BASELINES_DIR / variant).read_text()
-
-
 REPORTS_DIR = "reports"
 
 

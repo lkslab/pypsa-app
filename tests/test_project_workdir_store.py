@@ -25,13 +25,11 @@ from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.projects.workdir import (
-    BASELINES_DIR,
     SESSION_RUNS_DIR,
     SNAKEMAKE_CACHE_DIR,
     WorkdirEntry,
     WorkflowNotReadyError,
     app_dir,
-    baseline_config_relpath,
     bundle_run_dir,
     bundle_run_reldir,
     create_session_dir,
@@ -42,12 +40,10 @@ from pypsa_app.backend.services.projects.workdir import (
     next_bundle_run_index,
     project_dir,
     promote_network,
-    read_baseline_config,
     resolve_workdir_file,
     session_dir,
     snakemake_cache_dir,
     under_projects_root,
-    write_baseline_config,
     write_workdir_file,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -754,77 +750,6 @@ def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
     bundle_run_dir(project, sid, 4)
 
     assert next_bundle_run_index(project, sid) == 5
-
-
-# --- baseline configs -------------------------------------------------------
-
-
-def test_baseline_config_relpath_is_posix_under_baselines() -> None:
-    assert baseline_config_relpath("config.yaml") == ".pypsa-app/baselines/config.yaml"
-
-
-def test_write_baseline_config_lands_under_the_app_dir(store_env) -> None:
-    _db, _user, project = store_env
-
-    relpath = write_baseline_config(project, "config.yaml", "run:\n  name: baseline\n")
-
-    assert relpath == ".pypsa-app/baselines/config.yaml"
-    written = app_dir(project) / BASELINES_DIR / "config.yaml"
-    assert written.read_text() == "run:\n  name: baseline\n"
-
-
-def test_write_baseline_config_lands_in_a_registered_directory(
-    registered_env,
-) -> None:
-    _db, _user, project = registered_env
-
-    relpath = write_baseline_config(project, "config.de.yaml", "countries: [DE]\n")
-
-    assert relpath == ".pypsa-app/baselines/config.de.yaml"
-    written = Path(project.path) / ".pypsa-app" / "baselines" / "config.de.yaml"
-    assert written.read_text() == "countries: [DE]\n"
-
-
-def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        with pytest.raises(WorkflowNotReadyError):
-            write_baseline_config(project, "config.yaml", "run: {}\n")
-
-        assert not project_dir(project).exists()
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [
-        "../evil.yaml",
-        "sub/config.yaml",
-        "..",
-        "config.yaml/../../etc",
-        "notconfig.yaml",
-    ],
-)
-def test_write_baseline_config_rejects_a_malformed_variant_name(
-    store_env, variant: str
-) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(InvalidPathError):
-        write_baseline_config(project, variant, "run: {}\n")
-
-
-def test_read_baseline_config_rejects_a_malformed_variant_name(store_env) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(InvalidPathError):
-        read_baseline_config(project, "../../etc/passwd")
 
 
 # --- listing --------------------------------------------------------------

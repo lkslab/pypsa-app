@@ -497,18 +497,6 @@ describe("RunPage sections", () => {
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
-  it("shows a Baseline badge for a baseline run", async () => {
-    setup({ runOverrides: { status: "COMPLETED", kind: "baseline" } })
-    await loaded()
-    expect(screen.getByText("Baseline")).toBeInTheDocument()
-  })
-
-  it("shows no Baseline badge for a study run", async () => {
-    setup({ runOverrides: { status: "COMPLETED", kind: "study" } })
-    await loaded()
-    expect(screen.queryByText("Baseline")).not.toBeInTheDocument()
-  })
-
   it("shows a Bundle badge for a bundle run", async () => {
     setup({ runOverrides: { status: "COMPLETED", kind: "bundle" } })
     await loaded()

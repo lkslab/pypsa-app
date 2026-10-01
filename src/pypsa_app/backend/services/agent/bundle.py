@@ -2,8 +2,8 @@
 
 `submit_bundle` gates a session's `bundle.yaml` against every static check the
 harness can run before dispatch (parse, config-static, extraction-static, the
-pre-bundle report/tracker gates), folds its config changes onto the tracker's
-settled baseline variant, and dispatches a `kind="bundle"` run through the
+pre-bundle report/tracker gates), folds its config changes onto the model's
+profile, and dispatches a `kind="bundle"` run through the
 same pipeline every other run executes through. `gate_bundle` and
 `build_run_spec` are exposed as pure functions so the gate and the run spec
 it produces can be exercised without a database.
@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import re
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -35,15 +36,13 @@ from pypsa_app.backend.referee.network_asserts import (
     check_network_asserts,
 )
 from pypsa_app.backend.referee.report import check_report
-from pypsa_app.backend.referee.tracker import check_tracker, settled_value
+from pypsa_app.backend.referee.tracker import check_tracker
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.artifacts import read_artifact
-from pypsa_app.backend.services.agent.baseline import (
-    DEFAULT_VARIANT,
+from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
     effective_config,
-    load_profile,
-    read_variant,
+    profile_for,
     render_templates,
     run_targets,
     verify_pairs,
@@ -105,7 +104,6 @@ class BundleRunSpec:
 
     bundle: Bundle
     model: ModelName
-    variant: str
     config_text: str
     targets: list[str]
     verify: list[tuple[str, str]]
@@ -118,7 +116,7 @@ def _extraction_declared(bundle: Bundle) -> bool:
     return bool(newest.extraction)
 
 
-def gate_bundle(db: Session, session: AgentSession) -> tuple[Bundle, str]:
+def gate_bundle(db: Session, session: AgentSession) -> Bundle:
     """Every static check a bundle must pass before it can be submitted.
 
     Raises `BundleError` joining every failing check's fail lines. Nothing is
@@ -166,25 +164,20 @@ def gate_bundle(db: Session, session: AgentSession) -> tuple[Bundle, str]:
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
 
-    tracker_text = read_artifact(db, session, "tracker.yaml")
-    raw_variant = settled_value(tracker_text, "resolution_variant")
-    variant = DEFAULT_VARIANT if raw_variant == "default" else str(raw_variant)
-    return bundle, variant
+    return bundle
 
 
-def build_run_spec(
-    db: Session, session: AgentSession, knowledge_root: Path
-) -> BundleRunSpec:
+def build_run_spec(db: Session, session: AgentSession) -> BundleRunSpec:
     """The bundle's run spec, folded config, rendered targets, and verify pairs.
 
     Assumes `gate_bundle` already passed. A `ProfileError` past this point
     means a target or verify template names a key absent from the effective
     config, not a bundle-gate failure.
     """
-    bundle, variant = gate_bundle(db, session)
+    bundle = gate_bundle(db, session)
     project = session.project
-    profile = load_profile(knowledge_root, bundle.model)
-    overlay = yaml.safe_load(read_variant(knowledge_root, bundle.model, variant)) or {}
+    profile = profile_for(bundle.model)
+    overlay = deepcopy(profile.base_config)
     for _addr, change in fold(bundle):
         if isinstance(change, ConfigChange):
             deep_set(overlay, change.payload.key, change.payload.value)
@@ -200,7 +193,6 @@ def build_run_spec(
     return BundleRunSpec(
         bundle=bundle,
         model=bundle.model,
-        variant=variant,
         config_text=config_text,
         targets=targets,
         verify=verify,
@@ -217,15 +209,14 @@ async def submit_bundle(
 ) -> tuple[Run, int]:
     """Gate the session's bundle, materialize its run, and dispatch it.
 
-    Mirrors `ensure_baseline`'s workflow handling. A registered project runs
-    in place, a provisioned one runs its pinned workflow. Local backend only,
-    same restriction baseline runs carry.
+    A registered project runs in place, a provisioned one runs its pinned
+    workflow. Local backend only.
     """
     if not is_local_backend(backend):
         msg = "Bundle runs execute on the local backend only in this phase"
         raise BundleError(msg)
 
-    spec = build_run_spec(db, session, settings.knowledge_path)
+    spec = build_run_spec(db, session)
 
     if project.path is not None:
         if not has_workflow(project):
@@ -259,7 +250,6 @@ async def submit_bundle(
         "run_id": str(run.id),
         "index": index,
         "model": spec.model,
-        "variant": spec.variant,
         "bundle_sha256": hashlib.sha256(bundle_text.encode()).hexdigest(),
         "configfile": configfile,
         "targets": spec.targets,

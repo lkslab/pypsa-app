@@ -26,4 +26,4 @@ runs:
         GIT_CONFIG_KEY_1=http.https://github.com/.extraheader \
         GIT_CONFIG_VALUE_1="Authorization: Basic $auth" \
         git submodule update --init src/pypsa_app/knowledge
-      test -d src/pypsa_app/knowledge/cookbooks
+      test -d src/pypsa_app/knowledge/topics

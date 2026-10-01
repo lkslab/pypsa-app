@@ -45,9 +45,10 @@ from pypsa_app.backend.referee.bundle import (
     fold,
 )
 from pypsa_app.backend.referee.citations import (
+    Lever,
     knowledge_available,
+    resolve_carrier_section,
     resolve_method_section,
-    resolve_recipe_section,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -74,16 +75,16 @@ def type_compatible(default: Any, value: Any) -> bool:
     return type(default) is type(value)
 
 
-def lever_covers(levers: list[dict[str, Any]], key: str) -> str | None:
-    """Which of a recipe section's levers covers `key`, or None.
+def lever_covers(levers: list[Lever], key: str) -> str | None:
+    """Which of a carrier section's levers covers `key`, or None.
 
     A cover is an exact match or a prefix relation in either direction (a
     lever may record a parent path). Ported verbatim from zygon's
-    common.lever_covers, over the real recipe schema's `levers` list of
-    `{key, effect, default, provenance}` dicts.
+    common.lever_covers, over the carrier schema's `levers` list of
+    `{key, effect, default, provenance}` entries.
     """
     for lever in levers:
-        lk: str = lever.get("key", "")
+        lk = lever.key
         if key == lk or key.startswith(lk + ".") or lk.startswith(key + "."):
             return lk
     return None
@@ -236,13 +237,12 @@ def _check_config_change(
         )
         return
 
-    section = resolve_recipe_section(
+    section = resolve_carrier_section(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is None:
         return
-    levers = section.get("levers") or []
-    lk = lever_covers(levers, key)
+    lk = lever_covers(section.levers, key)
     if lk:
         verdict.ok("lever-match", f"{addr}: '{key}' covered by recipe lever '{lk}'")
     else:

@@ -1,108 +1,65 @@
-"""baseline: pure port of zygon's workspace.py profile/render helpers."""
+"""model_profile: the pypsa-eur bundle profile and the template/merge helpers."""
 
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
-from pypsa_app.backend.services.agent.baseline import (
-    DEFAULT_VARIANT,
-    BaselineProfile,
+from pypsa_app.backend.services.agent.model_profile import (
+    PROFILES,
+    ModelProfile,
     ProfileError,
     deep_merge,
     deep_set,
     effective_config,
-    list_variants,
-    load_profile,
-    read_variant,
+    profile_for,
     render_templates,
     run_targets,
-    solved_network_path,
     verify_pairs,
 )
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 MODEL = "pypsa-eur"
 
 
-def test_baseline_module_imports_without_the_runs_dispatch_cycle(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A cold import of baseline.py must not need services.runs.dispatch.
+def test_pypsa_eur_profile_targets_composed_and_solved() -> None:
+    profile = profile_for(MODEL)
 
-    dispatch reaches back to baseline through tasks -> tasks.flows ->
-    services.agent.turns -> services.agent.monitors -> services.agent.bundle,
-    which imports these profile helpers. An eager top-level import of dispatch
-    here would close that cycle and break an import of baseline.py that
-    happens before something else has already warmed the chain, which is why
-    a regression here would pass every other test and only bite a fresh
-    interpreter.
-    """
-    cycle_modules = [
-        "pypsa_app.backend.services.agent.baseline",
-        "pypsa_app.backend.services.agent.bundle",
-        "pypsa_app.backend.services.agent.monitors",
-        "pypsa_app.backend.services.agent.turns",
-        "pypsa_app.backend.tasks",
-        "pypsa_app.backend.tasks.flows",
-        "pypsa_app.backend.tasks.dispatch",
-        "pypsa_app.backend.tasks.run_flow",
-        "pypsa_app.backend.services.runs.dispatch",
+    assert profile is PROFILES[MODEL]
+    assert profile.targets == [
+        "resources/{run_dir}networks/composed_{planning_horizons}.nc",
+        "results/{run_dir}networks/solved_{planning_horizons}.nc",
     ]
-    for name in cycle_modules:
-        monkeypatch.delitem(sys.modules, name, raising=False)
-
-    import importlib
-
-    fresh = importlib.import_module("pypsa_app.backend.services.agent.baseline")
-
-    assert fresh.DEFAULT_VARIANT == "config.yaml"
-    assert fresh.BaselineProfile is not None
+    assert profile.verify == {
+        "prepared": profile.targets[0],
+        "solved": profile.targets[1],
+    }
+    assert profile.base_config == {
+        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+    }
 
 
-def test_load_profile_reads_manifest() -> None:
-    profile = load_profile(KNOWLEDGE_ROOT, MODEL)
-
-    assert profile.model == MODEL
-    assert len(profile.targets) == 2
-    assert profile.verify["prepared"].startswith("resources/")
-    assert profile.verify["solved"].startswith("results/")
+def test_profile_for_other_model_raises() -> None:
+    with pytest.raises(ProfileError, match="pypsa-eur only"):
+        profile_for("pypsa-earth")
 
 
-def test_load_profile_missing_manifest_raises() -> None:
-    with pytest.raises(ProfileError, match="pypsa-earth"):
-        load_profile(KNOWLEDGE_ROOT, "pypsa-earth")
+def test_profile_renders_against_the_workdir_config(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.default.yaml").write_text(
+        yaml.safe_dump({"run": {"name": "r"}, "planning_horizons": [2030, 2050]})
+    )
+    profile = profile_for(MODEL)
 
+    cfg = effective_config(tmp_path, yaml.safe_dump(profile.base_config))
 
-def test_load_profile_missing_knowledge_root_raises(tmp_path: Path) -> None:
-    with pytest.raises(ProfileError, match=MODEL):
-        load_profile(tmp_path, MODEL)
-
-
-def test_list_variants_default_first_and_de_present() -> None:
-    variants = list_variants(KNOWLEDGE_ROOT, MODEL)
-
-    assert variants[0] == DEFAULT_VARIANT
-    assert "config.de.yaml" in variants
-    assert variants[1:] == sorted(variants[1:])
-
-
-def test_read_variant_unknown_name_raises() -> None:
-    with pytest.raises(ProfileError):
-        read_variant(KNOWLEDGE_ROOT, MODEL, "config.zz.yaml")
-
-
-def test_read_variant_rejects_path_traversal() -> None:
-    with pytest.raises(ProfileError):
-        read_variant(KNOWLEDGE_ROOT, MODEL, "../x.yaml")
-
-
-def test_read_variant_reads_default() -> None:
-    text = read_variant(KNOWLEDGE_ROOT, MODEL, DEFAULT_VARIANT)
-
-    assert "run:" in text
+    assert cfg["solving"]["solver"]["name"] == "highs"
+    assert render_templates(profile.targets, cfg) == [
+        "resources/r/networks/composed_2030.nc",
+        "resources/r/networks/composed_2050.nc",
+        "results/r/networks/solved_2030.nc",
+        "results/r/networks/solved_2050.nc",
+    ]
 
 
 def test_deep_merge_overlays_nested_dicts_and_replaces_lists() -> None:
@@ -155,20 +112,6 @@ def test_render_templates_missing_key_raises() -> None:
         render_templates(["base_{scenario.missing}.nc"], {"scenario": {}})
 
 
-def test_solved_network_path_for_fixture_config(tmp_path: Path) -> None:
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump({"scenario": {"opts": [""]}})
-    )
-    overlay_text = read_variant(KNOWLEDGE_ROOT, MODEL, DEFAULT_VARIANT)
-    cfg = effective_config(tmp_path, overlay_text)
-    profile = load_profile(KNOWLEDGE_ROOT, MODEL)
-
-    path = solved_network_path(profile, cfg)
-
-    assert path == "results/baseline/networks/base_s_5__168H_2050.nc"
-
-
 # --- deep_set ----------------------------------------------------------------
 
 
@@ -199,14 +142,15 @@ def test_deep_set_replaces_an_existing_leaf() -> None:
 # --- run_targets / verify_pairs ----------------------------------------------
 
 
-def _profile(**overrides: object) -> BaselineProfile:
+def _profile(**overrides: object) -> ModelProfile:
     defaults: dict = {
         "model": MODEL,
         "targets": ["all"],
         "verify": {"prepared": "resources/base.nc", "solved": "results/base.nc"},
+        "base_config": {},
     }
     defaults.update(overrides)
-    return BaselineProfile(**defaults)
+    return ModelProfile(**defaults)
 
 
 def test_run_targets_extends_by_default_with_no_invocation() -> None:
@@ -262,3 +206,20 @@ def test_verify_pairs_replaces_wholesale_then_appends() -> None:
         ("solved", "results/only.nc"),
         ("collected", "results/extra.nc"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ({"name": "r"}, "results/r/networks/solved_2030.nc"),
+        ({"name": ""}, "results/networks/solved_2030.nc"),
+        ({"name": "r", "prefix": "p"}, "results/p/r/networks/solved_2030.nc"),
+        ({"name": "", "prefix": "p"}, "results/p/networks/solved_2030.nc"),
+    ],
+)
+def test_profile_renders_the_run_dir_like_pypsa_eur(
+    run: dict[str, str], expected: str
+) -> None:
+    cfg = {"run": run, "planning_horizons": [2030]}
+
+    assert expected in render_templates(profile_for(MODEL).targets, cfg)

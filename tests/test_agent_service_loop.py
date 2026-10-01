@@ -471,7 +471,7 @@ async def test_unknown_skill_is_dropped_with_a_warning(
     assert record.skill == "gone"
 
 
-STUDY_TOOLS = {"write_artifact", "ensure_baseline", "submit_bundle", "check_artifacts"}
+STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_artifacts"}
 
 
 def _tool_names(info: AgentInfo) -> set[str]:
@@ -970,40 +970,6 @@ async def test_run_config_unknown_configfile_surfaces_error() -> None:
 
 
 @respx.mock
-async def test_ensure_baseline_emits_no_run_created() -> None:
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    respx.post("http://app:8000/api/v1/agent/baseline").mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": run_id,
-                "name": "config.yaml",
-                "status": "queued",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": False,
-                "created": True,
-                "monitor_id": "mon-1",
-            },
-        )
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
-            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
-        else:
-            yield "Baseline is running."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(skills=["study"]))]
-
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "run-created" not in names
-
-
-@respx.mock
 async def test_submit_bundle_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
@@ -1014,7 +980,6 @@ async def test_submit_bundle_emits_no_run_created() -> None:
                 "name": "bundle-run-1",
                 "status": "queued",
                 "model": "pypsa-eur",
-                "variant": "config.yaml",
                 "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
                 "targets": ["results/networks/base_s.nc"],
                 "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",

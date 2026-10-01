@@ -524,56 +524,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/baseline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Baseline
-         * @description The session project's baseline run for ``variant``, or 404 without one.
-         */
-        get: operations["get_agent_baseline_api_v1_agent_baseline_get"];
-        put?: never;
-        /**
-         * Create Agent Baseline
-         * @description Find or dispatch the session project's baseline run.
-         *
-         *     Backend selection is `create_agent_run`'s, by name or the default,
-         *     `ensure_baseline` then refuses anything but the local backend.
-         */
-        post: operations["create_agent_baseline_api_v1_agent_baseline_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/baseline/variants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Baseline Variants
-         * @description The model's config variant names, default variant first.
-         *
-         *     A pure knowledge-base lookup, unscoped to the session's project. Still
-         *     turn-token gated, like every other back-channel route.
-         */
-        get: operations["get_agent_baseline_variants_api_v1_agent_baseline_variants_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/bundle/submit": {
         parameters: {
             query?: never;
@@ -587,7 +537,7 @@ export interface paths {
          * Create Agent Bundle Submit
          * @description Gate the session's bundle.yaml and dispatch it as a bundle run.
          *
-         *     The body only names a backend. The model, variant, and every input are
+         *     The body only names a backend. The model and every input are
          *     read off the session's own artifacts, never handed in by the caller.
          *     Backend selection is `create_agent_run`'s, `submit_bundle` then refuses
          *     anything but the local backend.
@@ -1138,8 +1088,7 @@ export interface paths {
          * Get Agent Workflow Configs
          * @description The session project's own config files, to pick one to run.
          *
-         *     Reads the clone itself, never the knowledge base's shipped baseline
-         *     fixtures, so a real project's configs (e.g.
+         *     Reads the clone itself, so a real project's configs (e.g.
          *     `config/test/config.validator.yaml`) show up here.
          */
         get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
@@ -2573,58 +2522,6 @@ export interface components {
             tracker: components["schemas"]["Verdict"];
         };
         /**
-         * AgentBaselineRequest
-         * @description Ensure the session project's baseline run for a model and variant.
-         */
-        AgentBaselineRequest: {
-            /** Backend */
-            backend?: string | null;
-            /**
-             * Model
-             * @default pypsa-eur
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /**
-             * Variant
-             * @default config.yaml
-             */
-            variant: string;
-        };
-        /** AgentBaselineResponse */
-        AgentBaselineResponse: {
-            /** Created */
-            created: boolean;
-            /** Monitor Id */
-            monitor_id: string | null;
-            /** Name */
-            name: string;
-            /** Ready */
-            ready: boolean;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Solved Path */
-            solved_path: string;
-            status: components["schemas"]["RunStatus"];
-            /** Variant */
-            variant: string;
-        };
-        /** AgentBaselineVariants */
-        AgentBaselineVariants: {
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /** Variants */
-            variants: string[];
-        };
-        /**
          * AgentBundleSubmitRequest
          * @description Submit the session's bundle, optionally naming the backend.
          */
@@ -2663,8 +2560,6 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Targets */
             targets: string[];
-            /** Variant */
-            variant: string;
         };
         /** AgentFigureBundleDetail */
         AgentFigureBundleDetail: {
@@ -4999,7 +4894,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline" | "bundle";
+            kind: "study" | "bundle";
             /**
              * Monitored
              * @default false
@@ -5082,7 +4977,7 @@ export interface components {
              * @default study
              * @enum {string}
              */
-            kind: "study" | "baseline" | "bundle";
+            kind: "study" | "bundle";
             /**
              * Monitored
              * @default false
@@ -6428,108 +6323,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactVerdict"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_baseline_api_v1_agent_baseline_get: {
-        parameters: {
-            query?: {
-                model?: "pypsa-eur" | "pypsa-earth";
-                variant?: string;
-            };
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_baseline_api_v1_agent_baseline_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentBaselineRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_baseline_variants_api_v1_agent_baseline_variants_get: {
-        parameters: {
-            query?: {
-                model?: "pypsa-eur" | "pypsa-earth";
-            };
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBaselineVariants"];
                 };
             };
             /** @description Validation Error */

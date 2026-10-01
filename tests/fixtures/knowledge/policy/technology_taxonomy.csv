@@ -3,3 +3,6 @@ solar,Solar PV,renewable,solar,SOLAR,pv;photovoltaic;solar pv;solar_pv;solar-pv
 wind_offshore,Offshore wind,renewable,offwind,WIND,offshore;offshore wind;wind offshore;offwind
 coal,Coal,fossil,coal,COAL,hard coal;lignite;anthracite;hard_coal
 ALL,Economy-wide / all technologies,aggregate,,TOTAL,total;economy-wide;all;whole economy
+wind,Wind,renewable,wind,WIND,wind power
+wind_onshore,Onshore wind,renewable,onwind,WIND,onshore;onshore wind
+renewables,All renewables,aggregate,,RES,renewable;res
