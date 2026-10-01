@@ -1,0 +1,8 @@
+executor: slurm
+jobs: 4
+# Keeps CI fast: the fixture's jobs finish in well under the executor plugin's
+# default 40s first status check (snakemake-executor-plugin-slurm >=1,<2,
+# pinned via tests/integration/fixtures/workflow/pixi.lock, supports the flag).
+slurm-init-seconds-before-status-checks: 1
+default-resources:
+  - slurm_partition=main
