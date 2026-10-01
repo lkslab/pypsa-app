@@ -11,38 +11,25 @@ pyproject.toml enforces this, and this module is what makes it true.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from agent.context import TREE
+from agent.context import LOAD_TOOL_NAME, TREE
 from agent.errors import ErrorCode
 from agent.schemas import TurnRequest
 
 __all__ = [
-    "AgentOption",
+    "LOAD_TOOL_NAME",
+    "STUDY_SKILL",
     "ErrorCode",
     "TurnRequest",
-    "agent_options",
-    "is_known_agent",
+    "skill_names",
 ]
 
+STUDY_SKILL: str = "study"
 
-@dataclass(frozen=True)
-class AgentOption:
-    """One primary agent the user can switch a session to."""
-
-    name: str
-    description: str
-    default: bool
+if STUDY_SKILL not in TREE.skill_names:
+    _msg = f"the context tree has no skill named {STUDY_SKILL!r}"
+    raise RuntimeError(_msg)
 
 
-def is_known_agent(name: str) -> bool:
-    """Whether `name` names a primary agent in the packaged context tree."""
-    return any(spec.name == name for spec in TREE.primaries())
-
-
-def agent_options() -> list[AgentOption]:
-    """Every primary agent, in file-name order."""
-    return [
-        AgentOption(name=spec.name, description=spec.description, default=spec.default)
-        for spec in TREE.primaries()
-    ]
+def skill_names() -> frozenset[str]:
+    """The name of every skill in the packaged context tree."""
+    return TREE.skill_names

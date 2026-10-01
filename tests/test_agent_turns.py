@@ -5,6 +5,7 @@ import contextlib
 import subprocess
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -30,10 +31,11 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.skills import close_study
+from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -617,24 +619,6 @@ def test_build_turn_request_instructions_forwarded(
     assert request.instructions == "Answer in French."
 
 
-def test_build_turn_request_active_agent_none_by_default(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    _ready_model(db, monkeypatch)
-    request = build_turn_request(db, make_turn_spec())
-    assert request.active_agent is None
-
-
-def test_build_turn_request_active_agent_forwarded(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    _ready_model(db, monkeypatch)
-    request = build_turn_request(db, make_turn_spec(active_agent="study"))
-    assert request.active_agent == "study"
-
-
 def test_build_turn_request_knowledge_root(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -939,43 +923,6 @@ async def test_start_turn_passes_session_instructions_into_payload(
     assert captured["instructions"] == "Answer in French."
 
 
-async def test_start_turn_passes_session_active_agent_into_payload(
-    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
-) -> None:
-    test_user, session, msg = seed_streaming_message(db)
-    _ready_model(db, monkeypatch)
-    session.active_agent = "study"
-    db.commit()
-    db.refresh(session)
-
-    captured: dict = {}
-
-    async def fake_stream(payload):
-        captured.update(payload.model_dump(mode="json"))
-        yield TurnEvent("done", {})
-
-    monkeypatch.setattr(turns, "stream_turn", fake_stream)
-    monkeypatch.setattr(
-        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
-    )
-
-    registry.start(
-        make_turn_spec(
-            session_id=session.id,
-            message_id=msg.id,
-            user_id=test_user.id,
-            history=[],
-            prompt="hi",
-            project_id=session.project_id,
-            workdir=Path("/data/x"),
-            active_agent=session.active_agent,
-        )
-    )
-    await asyncio.wait_for(registry._tasks[msg.id], 5)
-
-    assert captured["active_agent"] == "study"
-
-
 async def test_start_turn_passes_monitors_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
@@ -1023,15 +970,49 @@ async def test_start_turn_passes_monitors_into_payload(
     assert captured["monitors"] == monitors
 
 
-def test_agent_session_response_serializes_active_agent(db: Session) -> None:
-    _, session, _ = seed_streaming_message(db)
-    session.active_agent = "study"
+def test_build_turn_request_carries_the_session_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    request = build_turn_request(db, make_turn_spec(skills=("study",)))
+
+    assert request.skills == ["study"]
+
+
+def test_open_spec_reads_the_session_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    _, session, msg = seed_streaming_message(db)
+    msg.status = "completed"
+    session.skills = ["study"]
     db.commit()
-    db.refresh(session)
 
-    response = AgentSessionResponse.model_validate(session)
+    spec = open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="hi",
+    )
 
-    assert response.active_agent == "study"
+    assert spec.skills == ("study",)
+    assert build_turn_request(db, spec).skills == ["study"]
+
+
+def test_build_turn_request_defaults_to_no_skills(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "mode", "local")
+    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
+    _ready_model(db, monkeypatch)
+    assert build_turn_request(db, make_turn_spec()).skills == []
 
 
 async def test_run_turn_persists_message(
@@ -1150,6 +1131,172 @@ def _end(call_id: str = "d1", **extra: object) -> TurnEvent:
         },
     }
     return TurnEvent("delegation-end", data | extra)
+
+
+def _load(skill: str, **extra: object) -> TurnEvent:
+    return TurnEvent(
+        "tool-call",
+        {"id": "l1", "name": "load_skill", "args": {"skill": skill}} | extra,
+    )
+
+
+async def test_complete_turn_records_a_skill_load(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    session, _ = await _run_fake_turn(db, monkeypatch, registry, [_load("study")])
+
+    assert db.get(AgentSession, session.id).skills == ["study"]
+
+
+async def test_repeat_load_of_an_in_effect_skill_is_not_recorded(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, session, msg = seed_streaming_message(db)
+    session.skills = ["study"]
+    db.commit()
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield _load("study")
+        yield TurnEvent(
+            "tool-result",
+            {
+                "id": "l1",
+                "name": "load_skill",
+                "summary": '{"loaded": "study", "already": true}',
+            },
+        )
+        with new_session() as other:
+            other.get(AgentSession, session.id).skills = []
+            other.commit()
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            skills=("study",),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
+async def test_a_load_after_a_bundle_promote_closed_the_study_reopens_it(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, session, msg = seed_streaming_message(db)
+    session.skills = ["study"]
+    db.commit()
+    close_study(
+        db,
+        SimpleNamespace(kind="bundle", agent_session_id=session.id),  # type: ignore[arg-type]
+    )
+    db.commit()
+    assert db.get(AgentSession, session.id).skills == []
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        yield _load("study")
+        yield TurnEvent(
+            "tool-result",
+            {"id": "l1", "name": "load_skill", "summary": '{"loaded": "study"}'},
+        )
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == ["study"]
+
+
+async def test_errored_turn_does_not_record_a_skill_load(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    session, _ = await _run_fake_turn(
+        db,
+        monkeypatch,
+        registry,
+        [_load("study"), TurnEvent("error", {"kind": "internal", "message": "x"})],
+    )
+
+    assert db.get(AgentSession, session.id).skills == []
+
+
+async def test_unknown_or_delegated_skill_load_is_not_recorded(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    session, _ = await _run_fake_turn(
+        db,
+        monkeypatch,
+        registry,
+        [_load("nope"), _load("study", agent="diagnostician", parent_id="p1")],
+    )
+
+    assert db.get(AgentSession, session.id).skills == []
+
+
+async def test_skills_cleared_mid_turn_stay_cleared_without_a_load(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    _, session, msg = seed_streaming_message(db)
+    session.skills = ["study"]
+    db.commit()
+    _ready_model(db, monkeypatch)
+
+    async def fake_stream(payload):
+        with new_session() as other:
+            other.get(AgentSession, session.id).skills = []
+            other.commit()
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=session.user_id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+            skills=("study",),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
 
 
 async def test_run_turn_persists_tagged_tool_call_parts(

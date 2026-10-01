@@ -389,9 +389,8 @@ class AgentSession(Base):
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
-    # Null means the default agent, else the name of the primary agent governing
-    # this session.
-    active_agent: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Reassign, never mutate in place: a plain JSON column does not track mutation.
+    skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # The session's own report, created lazily on first write. Deleting the
     # session leaves the report behind (a report is a project deliverable,
     # not scratch space that dies with its chat) since nothing cascades that

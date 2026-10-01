@@ -91,35 +91,6 @@
     "title": "AdminProjectResponse",
     "type": "object"
    },
-   "AgentActivate": {
-    "description": "Activate a primary agent, validated against the registry\n(`is_known_agent`), never a hardcoded set, so a future agent slots in\nwithout a schema change.",
-    "properties": {
-     "agent": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Agent",
-      "type": "string"
-     }
-    },
-    "required": [
-     "agent"
-    ],
-    "title": "AgentActivate",
-    "type": "object"
-   },
-   "AgentActivatedResponse": {
-    "properties": {
-     "active_agent": {
-      "title": "Active Agent",
-      "type": "string"
-     }
-    },
-    "required": [
-     "active_agent"
-    ],
-    "title": "AgentActivatedResponse",
-    "type": "object"
-   },
    "AgentArtifactCheckResponse": {
     "description": "The report and tracker checks' verdicts at one stage of the harness.",
     "properties": {
@@ -934,30 +905,6 @@
     "title": "AgentNetworkQueryResponse",
     "type": "object"
    },
-   "AgentOptionResponse": {
-    "description": "One primary agent the user can switch a session to, from\n``agent.contract.AgentOption``.",
-    "properties": {
-     "default": {
-      "title": "Default",
-      "type": "boolean"
-     },
-     "description": {
-      "title": "Description",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "description",
-     "default"
-    ],
-    "title": "AgentOptionResponse",
-    "type": "object"
-   },
    "AgentPlotRenderResponse": {
     "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
     "properties": {
@@ -1466,24 +1413,6 @@
    },
    "AgentSessionResponse": {
     "properties": {
-     "active_agent": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Active Agent"
-     },
-     "agent_options": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOptionResponse"
-      },
-      "title": "Agent Options",
-      "type": "array"
-     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -9335,59 +9264,6 @@
     ]
    }
   },
-  "/api/v1/agent/activate-agent": {
-   "post": {
-    "description": "Switch the session's primary agent, in either direction, and it stays\nactive until switched again.\n\nThe model calls this only after the user has confirmed the switch, so a\nVIEWER's turn token is enough here, same as every other read the\nassistant does on the caller's behalf.",
-    "operationId": "activate_agent_api_v1_agent_activate_agent_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentActivatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Agent",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/artifacts/check": {
    "get": {
     "description": "Run the report and tracker checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
@@ -10776,60 +10652,6 @@
      }
     },
     "summary": "Update Session",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/sessions/{session_id}/activate-agent": {
-   "post": {
-    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. Switches to any known primary\nagent and stays active until switched again, so re-activating the same\nagent is an idempotent no-op.",
-    "operationId": "activate_agent_api_v1_agent_sessions__session_id__activate_agent_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentActivate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Activate Agent",
     "tags": [
      "agent"
     ]

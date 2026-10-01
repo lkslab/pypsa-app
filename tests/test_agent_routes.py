@@ -56,6 +56,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
@@ -379,52 +380,6 @@ def test_backchannel_first_save_with_no_name_names_it_after_the_session(
     assert r.json()["name"] == DEFAULT_SESSION_NAME
 
 
-def test_backchannel_activates_agent(agent_client: TestClient, db: Session) -> None:
-    """The model-called route flips the same column the session endpoint does."""
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "study"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "study"}
-    session = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
-    ).one()
-    assert session.active_agent == "study"
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "consultant"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json() == {"active_agent": "consultant"}
-
-
-def test_backchannel_activate_unknown_agent_is_422(
-    agent_client: TestClient, db: Session
-) -> None:
-    owner = add_user(db)
-    project = _add_project(db, owner)
-    token = _mint_turn(db, owner, project)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/activate-agent",
-        json={"agent": "nope"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Unknown agent: 'nope'"
-
-
 def test_backchannel_member_removed_from_project_is_404_on_networks(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -630,81 +585,32 @@ def test_update_other_users_session_is_404(
     assert r.status_code == 404
 
 
-def test_activate_agent(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "consultant"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "consultant"
-
-
-def test_activate_agent_on_other_users_session_is_404(
-    agent_client, other_user_client, db: Session
+def test_new_session_has_no_skills_and_no_switching_fields(
+    agent_client, db: Session
 ) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
-    )
-
-    assert r.status_code == 404
-
-
-def test_activate_unknown_agent_is_422(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "nope"},
-    )
-
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Unknown agent: 'nope'"
-
-
-def test_reactivating_agent_is_idempotent(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
-    )
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
-        json={"agent": "study"},
-    )
-
-    assert r.status_code == 200, r.text
-    assert r.json()["active_agent"] == "study"
-
-
-def test_session_response_carries_agent_options(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
 
     assert r.status_code == 200, r.text
-    options = {o["name"]: o for o in r.json()["agent_options"]}
-    assert options["consultant"]["default"] is True
-    assert options["study"]["default"] is False
+    assert "agent_options" not in r.json()
+    assert "active_agent" not in r.json()
+    row = db.get(AgentSession, uuid.UUID(session_id))
+    assert row is not None
+    assert row.skills == []
+
+
+def test_activate_routes_are_gone(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-agent",
+        json={"agent": "assistant"},
+    )
+
+    assert r.status_code in (404, 405)
 
 
 def test_create_session_creates_its_dir_eagerly(
@@ -2526,6 +2432,64 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.project_id == project.id
     assert network.source_run_id == run.id
     assert body["ref"] == f':network{{id="{network.id}"}}'
+
+
+def _promote_with_run(
+    agent_client: TestClient, db: Session, nc_file: Path, kind: str
+) -> AgentSession:
+    """Promote a network from a run of `kind` in a session that has loaded study."""
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    session.skills = ["study"]
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        kind=kind,
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc", "run_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    db.expire_all()
+    return db.get(AgentSession, session.id)
+
+
+def test_agent_promote_of_a_bundle_run_closes_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "bundle")
+
+    assert session.skills == []
+    open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="next",
+    )
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
+def test_agent_promote_of_a_plain_run_keeps_the_study(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    session = _promote_with_run(agent_client, db, nc_file, "study")
+
+    assert session.skills == ["study"]
 
 
 # --- owner-facing artifact routes -------------------------------------------

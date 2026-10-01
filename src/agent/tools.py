@@ -9,17 +9,14 @@ project.
 
 `TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
 is the one gate every toolset is wrapped in, folding the halt check and the
-active agent's own tool list into a single filter, so a toolset's tools show
-up only for an agent whose context-tree config names it. Instructions are
-composed from the packaged context tree (`agent.context.TREE`) instead of a
-Python string constant. `agent_instructions` renders the active agent's root
-prose plus body and the list of agents the user can switch to,
-`project_instructions` and `monitor_notice` render the tree's fragments
-around the values only code has (paths, workflow urls, monitor state). The
-tree's skills reach the model as pydantic-ai deferred capabilities
-(`agent.context.skill_capabilities`), so a skill's body arrives only once the
-model calls `load_capability`. The packaged tree ships no skill, so that list
-is empty and no `load_capability` tool appears here.
+toolsets in effect (the primary's own plus those of every loaded skill) into a
+single filter. Instructions are composed from the packaged context tree
+(`agent.context.TREE`) instead of a Python string constant.
+`agent_instructions` renders the primary's root prose plus the skill catalog,
+`skill_instructions` the body of each loaded skill, and
+`project_instructions` and `monitor_notice` render the tree's fragments around
+the values only code has (paths, workflow urls, monitor state). The `load_skill`
+tool (`agent.skill_tools`) adds a skill to the turn, behind a halt-only gate.
 """
 
 import logging
@@ -44,13 +41,7 @@ from agent.back_channel import (
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.context import (
-    LOAD_TOOL_NAME,
-    TOOLSET_NAMES,
-    TREE,
-    ContextTree,
-    skill_capabilities,
-)
+from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps, halt_turn, json_dict, json_list
 from agent.errors import ErrorCode
 from agent.exec_tools import (
@@ -73,6 +64,7 @@ from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.runs_tools import runs_toolset
 from agent.schemas import ArmedMonitor, BackendInfo, MonitorContext
+from agent.skill_tools import skill_toolset, toolsets_in_effect
 from agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
@@ -122,7 +114,7 @@ def _every_tool_name() -> set[str]:
 
 
 if LOAD_TOOL_NAME in _every_tool_name():
-    msg = f"a tool is named {LOAD_TOOL_NAME!r}, pydantic-ai's reserved load-tool name"
+    msg = f"a toolset tool is named {LOAD_TOOL_NAME!r}, the skill loader's name"
     raise RuntimeError(msg)
 
 
@@ -131,44 +123,44 @@ def _visible(
 ) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
     """The gate every `TOOLSETS` entry is wrapped in.
 
-    True once a turn has not halted and the active agent's context-tree
-    config names `name` among its `tools`. Folds in the old `_tools_available`
-    halt check, so a toolset carries exactly one filter instead of two.
+    True while the turn has not halted and `name` is among the toolsets in
+    effect: the primary's own plus those of every loaded skill.
     """
 
     async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
         del tool_def
-        return (
-            ctx.deps.halt is None and name in TREE.primary(ctx.deps.active_agent).tools
-        )
+        return ctx.deps.halt is None and name in toolsets_in_effect(ctx.deps)
 
     return visible
+
+
+async def _not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+    """The halt-only gate the skill loader is wrapped in."""
+    del tool_def
+    return ctx.deps.halt is None
 
 
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=None,
-    toolsets=[ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()],
-    capabilities=skill_capabilities(TREE),
+    toolsets=[
+        *(ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()),
+        skill_toolset.filtered(_not_halted),
+    ],
 )
-
-
-def switch_options(tree: ContextTree) -> str:
-    """One line per primary agent the user can switch a session to."""
-    lines = ["Agents the user can switch to:"]
-    lines += [f"- {spec.name}: {spec.description}" for spec in tree.primaries()]
-    return "\n".join(lines)
 
 
 @agent.instructions
 def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The active agent's root prose plus its own body, then the switch list.
+    """The primary's root prose and body, then the skill catalog.
 
-    Registered first, so the root and the active agent's body lead every
-    request, ahead of the project, session and monitor instructions below.
+    Registered first, so the prefix stays byte-stable: every skill is listed
+    on every request, loaded or not.
     """
-    spec = TREE.primary(ctx.deps.active_agent)
-    return f"{TREE.prompt(spec)}\n{switch_options(TREE)}"
+    del ctx
+    lines = [TREE.render("skill-catalog")]
+    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
+    return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 
 @core_toolset.tool
@@ -219,7 +211,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone. The code-execution workflow lines (dispatch, promote,
     attach_figure, the figure guide) only apply when the turn also carries
-    an exec config. The study agent's own body (`agents/study.md`) carries
+    an exec config. The study skill's body (`skills/study/SKILL.md`) carries
     the .pypsa-app/ artifact-tools clause instead. The backends list shows
     only when there is a choice, exec on or off, since `run_config` needs
     no exec.
@@ -242,6 +234,16 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     if deps.exec_config is None:
         return f"{text}\n\n{TREE.render('exec-disabled')}"
     return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('figure-guide')}"
+
+
+@agent.instructions
+def skill_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The body of every loaded skill, in tree order."""
+    return "\n\n".join(
+        skill.body.rstrip("\n")
+        for skill in TREE.skills
+        if skill.name in ctx.deps.skills
+    )
 
 
 @agent.instructions
@@ -280,7 +282,7 @@ def monitor_notice(deps: TurnDeps) -> str:
 
 @agent.instructions
 def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The consultant-side wiring for `monitor_notice`, see it for the wording."""
+    """The instructions wiring for `monitor_notice`, see it for the wording."""
     return monitor_notice(ctx.deps)
 
 
@@ -322,11 +324,6 @@ async def clone_workflow_impl(
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow."""
     return await back_channel(deps, "GET", "/workflow-configs")
-
-
-async def activate_agent_impl(deps: TurnDeps, agent: str) -> dict[str, Any]:
-    """Turn on a different agent for the rest of the session through the app."""
-    return await back_channel(deps, "POST", "/activate-agent", json={"agent": agent})
 
 
 async def monitor_impl(
@@ -403,17 +400,6 @@ async def save_report(
         if e.code == ErrorCode.REPORT_CONFLICT:
             return {"error": e.detail, "current": e.body["current"]}
         return {"error": e.detail}
-
-
-@core_toolset.tool
-async def activate_agent(ctx: RunContext[TurnDeps], agent: str) -> dict[str, Any]:
-    """Turn on a different agent (e.g. `study`) for the rest of the session.
-
-    Call this ONLY after the user has confirmed they want the guided study,
-    never on your own initiative from a suggestion you made in prose. It
-    takes effect starting the next turn.
-    """
-    return await activate_agent_impl(ctx.deps, agent)
 
 
 @core_toolset.tool(prepare=_project_present)

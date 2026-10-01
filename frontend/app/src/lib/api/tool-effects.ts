@@ -55,7 +55,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
         keys.adminNetworks(),
         ...(projectId ? [keys.projectContents(projectId)] : []),
       ]
-    case "activate_agent":
     case "monitor":
       return [keys.agentSession(sessionId)]
     default:

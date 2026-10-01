@@ -1,18 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query"
-import type { KeyboardEvent } from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
-import { matchSlashCommands, slashCommandsFor, SlashMenu } from "./SlashMenu"
 import { liveStatus, partsText, useCachedTurnViews } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   keys,
-  useActivateAgent,
   useAgentMessages,
   useAgentSession,
   useCancelAgentSession,
@@ -50,15 +47,10 @@ export function ChatPane({
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
-  const activateAgent = useActivateAgent(sessionId)
   const { agentModels } = useAuth()
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]
-  // A null column means no agent has ever been activated, so the disabled
-  // entry falls back to whichever option the session sent as its default.
-  const activeAgent =
-    agentSession?.active_agent ?? agentSession?.agent_options?.find((o) => o.default)?.name ?? null
   const boundReportId = agentSession?.report_id
   // Memoized so the drop-detection effect below only reruns on an actual new
   // monitors array from the query, not the `?? []` fallback's fresh identity
@@ -71,17 +63,6 @@ export function ChatPane({
   )
   const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
   const [input, setInput] = useState("")
-  // slashHighlight is the keyboard-nav position, slashDismissed records an
-  // Escape for the text currently typed. handleInputChange clears the
-  // dismissal on further typing, so a fresh `/` always reopens the menu.
-  const [slashHighlight, setSlashHighlight] = useState(0)
-  const [slashDismissed, setSlashDismissed] = useState(false)
-  const slashCommands = useMemo(
-    () => slashCommandsFor(agentSession?.agent_options ?? []),
-    [agentSession?.agent_options],
-  )
-  const slashItems = slashDismissed ? [] : (matchSlashCommands(input, slashCommands) ?? [])
-  const slashOpen = slashItems.length > 0
   // Ids the client has already seen through to a terminal state. The session
   // detail poll can still answer with a stale live_message_id for one this
   // client already ran to done/error/cancelled (a beat before the server
@@ -216,49 +197,11 @@ export function ChatPane({
     return retry
   }
 
-  const handleInputChange = (v: string) => {
-    setInput(v)
-    setSlashDismissed(false)
-    setSlashHighlight(0)
-  }
-
-  // An agent already active is not offered, so this never re-triggers it.
-  // Only a successful activation clears the composer, matching `submit`'s
-  // convention: a failed one (422/network) keeps the typed text.
-  const handleSlashSelect = (command: string) => {
-    if (command === activeAgent) return
-    setSlashDismissed(false)
-    setSlashHighlight(0)
-    activateAgent.mutate(command, { onSuccess: () => setInput("") })
-  }
-
-  // No-op when the menu is closed, so normal Enter-to-submit passes through.
-  // Otherwise Enter picks the highlighted entry instead of submitting the
-  // literal text, and arrows move the highlight without leaving the textarea.
-  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!slashOpen) return
-    if (event.key === "ArrowDown") {
-      event.preventDefault()
-      setSlashHighlight((i) => (i + 1) % slashItems.length)
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault()
-      setSlashHighlight((i) => (i - 1 + slashItems.length) % slashItems.length)
-    } else if (event.key === "Enter") {
-      event.preventDefault()
-      const item = slashItems[slashHighlight]
-      if (item) handleSlashSelect(item.command)
-    } else if (event.key === "Escape") {
-      event.preventDefault()
-      setSlashDismissed(true)
-    }
-  }
-
   const composer = (
     <PromptInput
       className="mx-auto w-full max-w-3xl"
       value={input}
-      onChange={handleInputChange}
-      onKeyDown={handleComposerKeyDown}
+      onChange={setInput}
       onSubmit={submit}
       status={streaming ? "streaming" : "ready"}
       onStop={() =>
@@ -282,17 +225,6 @@ export function ChatPane({
           value={sessionModel}
           onChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
         />
-      }
-      menuSlot={
-        slashOpen ? (
-          <SlashMenu
-            items={slashItems}
-            activeAgent={activeAgent}
-            highlightedIndex={slashHighlight}
-            onHighlight={setSlashHighlight}
-            onSelect={handleSlashSelect}
-          />
-        ) : undefined
       }
     />
   )

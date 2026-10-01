@@ -8,13 +8,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import agent_options, is_known_agent
-from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, AgentSession
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
-    AgentOptionResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
@@ -33,12 +30,6 @@ logger = logging.getLogger(__name__)
 _SESSION_FIELD_MAP: FieldMap = {}
 
 TITLE_MAX_LENGTH = 80
-
-
-class UnknownAgentError(DomainError):
-    """Refused, activation named an agent the app does not know."""
-
-    status_code = 422
 
 
 def derive_title(content: str) -> str:
@@ -136,29 +127,6 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
     )
     db.commit()
     return new_title
-
-
-def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
-    """Switch the session's primary agent, in either direction, and it stays
-    active until switched again.
-
-    Shared by the deterministic session route (the composer's `/study`
-    control) and the model-proposed back channel, so both refuse an unknown
-    agent through the same `UnknownAgentError` identity. Re-activating the
-    same agent is an idempotent no-op. `is_known_agent` only accepts a
-    primary agent's own name.
-    """
-    if not is_known_agent(agent):
-        msg = f"Unknown agent: {agent!r}"
-        raise UnknownAgentError(msg)
-    session.active_agent = agent
-    db.commit()
-
-
-def agent_option_rows() -> list[AgentOptionResponse]:
-    """Every primary agent the user can switch a session to, for the session
-    response's ``agent_options``."""
-    return [AgentOptionResponse.model_validate(option) for option in agent_options()]
 
 
 def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
