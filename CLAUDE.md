@@ -278,9 +278,8 @@ imports `agent.knowledge` at module scope so citations resolve through the same 
 retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`is_known_agent`, `services/agent/skill_state.py` the skill names and the session route `ToolSpec`,
-all through `agent.contract`, so the session route, the back channel and the skill state share one
-identity; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`is_known_study_type`, `services/agent/skills.py` and `services/agent/skill_state.py` the skill
+names and the session route `ToolSpec`, all through `agent.contract`; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
 `delegate`, and the boot-time `verify_registry` check against the context tree). Two further sanctioned edges are listed in the
 contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
 `agent.knowledge` like citations do, and `services/agent/knowledge_docs.py` reads the agent package
@@ -316,8 +315,8 @@ marker: a topic is listed for a model when it has a section for it, and everythi
 `src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
 constants (main's #323 system): a root `SYSTEM.md` (Bob's identity, the citation rule and the
 knowledge rules), one `agents/<name>.md` per agent (YAML frontmatter plus the body), the skills
-under `skills/<name>/SKILL.md` (pydantic-ai deferred capabilities: `study` and `playground`, each
-a body and the `allowed-tools` toolsets it brings), and the `fragments/<name>.md` that code renders
+under `skills/<name>/SKILL.md` (`study` and `playground`, each a body and the `allowed-tools`
+toolsets it brings), and the `fragments/<name>.md` that code renders
 with the values only it has (`$placeholder`s: paths, workflow status, the tile, the landing state,
 the study's stage blocks, monitor state). An agent's `mode` is `primary` (`bob`, the `default` and
 the only one; its `tools:` names the toolsets it always sees), `nested` (the assistant's own nested agents, below: the body is
@@ -338,26 +337,25 @@ effect: `analyse`, the run tools' results analyst alone, Bob's own; `figure`, th
 chart-of-your-own tools, the playground's; `study` holds the study skill's `promote_network`,
 `show_assumptions` and `attach_figure`), and `_visible` is the one gate each is wrapped in: a tool
 shows only while the turn has not halted and Bob's config or a skill in effect names its toolset,
-with each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The skills are
-pydantic-ai deferred capabilities (`context.skill_capabilities`): the model loads one with
-`load_capability`, its body arrives once as that tool's return and rides in the replayed history,
-and its tools show from the next step on. `src/agent/skillset.py` says which skills are in effect:
-the backend's `TurnRequest.skills` at turn start (`services/agent/skill_state.py`, read off the
-session's stored loads and state) plus any load in the run's new messages (past
-`TurnDeps.history_len`). The skill state: the playground is in effect once loaded, and from the
-start in a session opened from the playground tile (whose tile line has the model load the method);
-the study once loaded, or once specs.yaml carries a settled key or a bundle run exists, and it
-closes when its submission's networks are imported (`services/agent/handover.py` promotes them,
-`Network.source_run_id`; only a later load reopens it). The instructions are
+with each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The model loads a
+skill with `load_skill` (`src/agent/skill_tools.py`, behind a halt-only gate), which adds it to
+`TurnDeps.skills`, so its body joins the instructions and its tools show from the next step on.
+The backend seeds `TurnRequest.skills` at turn start (`services/agent/skill_state.py`): the
+session's recorded loads (`AgentSession.skills`, unioned in by `services/agent/skills.py`'s
+`record_loads` when a turn completes) plus what its state implies. The playground is in effect once
+loaded, and from the start in a session opened from the playground tile (whose tile line has the
+model load the method); the study once loaded, or once specs.yaml carries a settled key or a bundle
+run exists, and it closes when its submission's networks are imported (`services/agent/handover.py`
+promotes them, `Network.source_run_id`, and `close_study` drops the recorded load; only a later
+load reopens it). The instructions are
 `src/agent/prompt.py`'s `compose`, re-read on every model request, which the Context tab
 (`knowledge_docs.instructions_text`) renders through the same `instruction_blocks`: Bob's root and
-body, the project sentence (at the workflow's status) and his landing block, then, with the study
+body and the skill catalog, the project sentence (at the workflow's status), the user's backends
+when there is a choice and his landing block, the body of every skill in effect, then, with the study
 in effect, its manner, core and stage block (the chat block without a project), with the
 playground the toy index, then the tile the chat was opened from, the session's own instructions
 and the monitor notice. A skill loaded mid-turn therefore widens that same turn: saying yes to a
 study, or asking how the merit order works, is answered by the next step of the same reply.
-`active_agent` and the `/activate-agent` routes stay upstream's, for a tree with more than one
-primary; the composer's slash menu offers only the agents a session is not on, so none here.
 
 Bob works from the landing state: a network in the project, a `specs.yaml` as context (filled by
 the study, or the empty scaffold `ensure_specs` writes at session creation) and the project's
@@ -530,7 +528,11 @@ rows (`services/runs/record.py`); `finalize` is the catch-all for every non-moni
 ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
 (`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
 and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
-(consecutive-failure escalation) lives on `app.state.tick_health`.
+(consecutive-failure escalation) lives on `app.state.tick_health`. Every status change of an
+existing run row goes through `transition()` in `services/runs/status.py`, a guarded conditional
+UPDATE, so exactly one writer wins and fires the completion callback; a row settled by anyone else
+is a command the flow obeys by stopping its job. Only the QUEUED insert in `dispatch.py` writes a
+status elsewhere.
 
 ## Config
 
@@ -589,6 +591,6 @@ validates every stack shape renders, without starting anything.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
 - **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, runner's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
-- **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.dispatch.get_user_backends`. See `docs/authorization.md` for the full model.
+- **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.access.get_user_backends`. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
 - **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

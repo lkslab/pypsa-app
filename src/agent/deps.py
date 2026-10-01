@@ -15,7 +15,13 @@ from agent.events import (
     TurnEvent,
 )
 from agent.executor import Executor, LocalExecutor
-from agent.schemas import ExecConfig, KnowledgeConfig, MonitorContext, ProjectDirInfo
+from agent.schemas import (
+    BackendInfo,
+    ExecConfig,
+    KnowledgeConfig,
+    MonitorContext,
+    ProjectDirInfo,
+)
 
 
 @dataclass
@@ -26,18 +32,15 @@ class TurnDeps:
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None
-    active_agent: str | None = None
     # The landing tile the session was opened from, see agent.study_types.
     study_type: str | None = None
-    # The skills in effect at turn start (agent.skillset), and how many of
-    # the run's messages are replayed history, so a load in this run is told
-    # from an earlier one.
-    skills: frozenset[str] = frozenset()
-    history_len: int = 0
+    # The skills in effect: the session's at turn start plus each `load_skill`.
+    skills: set[str] = field(default_factory=set)
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
     monitors: MonitorContext | None = None
+    backends: list[BackendInfo] = field(default_factory=list)
     halt: str | None = None
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))

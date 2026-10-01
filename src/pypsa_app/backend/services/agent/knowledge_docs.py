@@ -155,7 +155,7 @@ async def session_document(
             kind="instructions",
             title="Instructions",
             content=await instructions_text(db, session, stage),
-            source=_instructions_source(session),
+            source=_INSTRUCTIONS_SOURCE,
         )
     if parts and parts[0] == TOOLS_PREFIX:
         return _tools_document(await session_tools(db, session, stage), parts[1:])
@@ -167,10 +167,8 @@ async def session_document(
     return _knowledge_document(root, parts)
 
 
-def _instructions_source(session: AgentSession) -> str:
-    """The active agent's own file in the context tree (Bob's, `bob.md`,
-    unless an agent was activated on the session)."""
-    return f"{CONTEXT_SOURCE}/agents/{session.active_agent or 'bob'}.md"
+# The primary agent's own file in the context tree, Bob's.
+_INSTRUCTIONS_SOURCE = f"{CONTEXT_SOURCE}/agents/bob.md"
 
 
 async def instructions_text(
@@ -283,9 +281,8 @@ def _session_deps(
         exec_config=exec_config,
         project=project_info,
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
-        active_agent=session.active_agent,
         study_type=session.study_type,
-        skills=frozenset(session_skills(db, session)),
+        skills=set(session_skills(db, session)),
     )
 
 

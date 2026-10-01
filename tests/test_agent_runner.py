@@ -147,7 +147,7 @@ async def deps():
             turn_token="tok",
             http=http,
             # The study skill in effect: compile_bundle is the study's.
-            skills=frozenset({"study"}),
+            skills={"study"},
             project=ProjectDirInfo(
                 project_id=PROJECT_ID,
                 workdir=f"/nonexistent/projects/{PROJECT_ID}",

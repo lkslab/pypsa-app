@@ -10,12 +10,9 @@ so a malformed tree fails at import time rather than at first use. Tests
 point `load_tree` at fixture trees instead, so the validation rules below
 are exercised without touching the packaged content.
 
-`skill_capabilities` turns `ContextTree.skills` into pydantic-ai `Capability`
-objects the module-level agent in `tools.py` passes as `capabilities=`, so
-each skill surfaces as a `load_capability`-loadable capability instead of an
-eagerly-loaded prompt fragment. A skill's body reaches the model once, as
-the `load_capability` tool's return; its `allowed-tools` toolsets show from
-then on (`agent.skillset` says which skills are in effect). The packaged
+The tree holds exactly one primary agent. A skill is loaded mid-turn through
+the `load_skill` tool (`agent.skill_tools`), which widens the toolsets named by
+the skill's `allowed-tools` and adds its body to the instructions. The packaged
 tree ships two: `study` and `playground`.
 
 Frontmatter is the YAML block between a file's first two `---` lines,
@@ -42,16 +39,14 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
-from pydantic_ai.capabilities import Capability
 
 # A subagent config's request budget when its frontmatter names none.
 DEFAULT_REQUEST_LIMIT = 12
 
 CONTEXT_ROOT = Path(__file__).parent / "context"
 
-# pydantic-ai's own reserved tool name for loading a deferred capability
-# (`pydantic_ai._deferred_capabilities`). A skill cannot be named this.
-LOAD_TOOL_NAME = "load_capability"
+# The model-facing skill loader's tool name. A skill cannot be named this.
+LOAD_TOOL_NAME = "load_skill"
 
 TOOLSET_NAMES: frozenset[str] = frozenset(
     {
@@ -103,8 +98,12 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "armed-monitors": frozenset(),
     "since-last-turn": frozenset(),
     "halt": frozenset({"reason"}),
+    "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),
+    "backends": frozenset({"fallback", "list"}),
+    "backends-default": frozenset({"name"}),
+    "backends-no-default": frozenset(),
 }
 
 
@@ -128,16 +127,16 @@ class AgentSpec(BaseModel, frozen=True):
 class SkillSpec(BaseModel, frozen=True):
     """One parsed `skills/<name>/SKILL.md` capability.
 
-    `tools` (the Agent Skills `allowed-tools` field) names the toolsets the
-    skill brings: they show once it is loaded (`agent.tools._visible`).
+    `allowed_tools` names the toolsets the skill brings: they show once it is
+    loaded (`agent.skill_tools.toolsets_in_effect`).
     """
 
     name: str
     description: str
-    tools: tuple[str, ...] = ()
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] = {}
+    allowed_tools: tuple[str, ...] = ()
     body: str
 
 
@@ -151,22 +150,18 @@ class ContextTree:
     skills: tuple[SkillSpec, ...]
     fragments: Mapping[str, str]
 
-    def primary(self, name: str | None) -> AgentSpec:
-        """The named primary agent, or the default when `name` is None.
+    @property
+    def skill_names(self) -> frozenset[str]:
+        """The name of every skill."""
+        return frozenset(skill.name for skill in self.skills)
 
-        Raises `ContextError` for an unknown name or one naming a subagent.
-        """
-        if name is None:
-            return self.default
-        spec = self.agents.get(name)
-        if spec is None or spec.mode != "primary":
-            msg = f"no primary agent named {name!r}"
-            raise ContextError(msg)
-        return spec
-
-    def primaries(self) -> list[AgentSpec]:
-        """Every primary agent, in file-name order."""
-        return [spec for spec in self.agents.values() if spec.mode == "primary"]
+    def skill(self, name: str) -> SkillSpec:
+        """The named skill. Raises `ContextError` for an unknown name."""
+        for spec in self.skills:
+            if spec.name == name:
+                return spec
+        msg = f"no skill named {name!r}"
+        raise ContextError(msg)
 
     def subagents(self) -> list[AgentSpec]:
         """Every subagent config, in file-name order."""
@@ -180,14 +175,6 @@ class ContextTree:
             msg = f"no nested agent named {name!r}"
             raise ContextError(msg)
         return spec
-
-    def skill(self, name: str) -> SkillSpec:
-        """The named skill. Raises `ContextError` for an unknown name."""
-        for spec in self.skills:
-            if spec.name == name:
-                return spec
-        msg = f"no skill named {name!r}"
-        raise ContextError(msg)
 
     def nested_agents(self) -> list[AgentSpec]:
         """Every nested agent, in file-name order."""
@@ -208,9 +195,8 @@ class ContextTree:
         """The full instruction text for the primary `agent`.
 
         The root system prose plus its own body, joined by a single blank
-        line. An empty body (a legitimate primary shape, e.g. the default
-        consultant, whose whole prose lives in SYSTEM.md) collapses to the
-        system prose alone rather than leaving a dangling join.
+        line. An empty body (a legitimate primary shape, whose whole prose lives
+        in SYSTEM.md) collapses to the system prose alone, no dangling join.
 
         A nested agent's prompt is its body alone. Raises `ContextError` for a
         subagent, which never carries the root.
@@ -257,10 +243,10 @@ class _RawSkillFrontmatter(BaseModel, extra="forbid", populate_by_name=True):
 
     name: str
     description: str
-    allowed_tools: list[str] | None = Field(default=None, alias="allowed-tools")
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] | None = None
+    allowed_tools: list[str] | None = Field(default=None, alias="allowed-tools")
 
 
 def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, Any], str]:
@@ -364,18 +350,18 @@ def _load_skill(skill_dir: Path) -> SkillSpec:
     if parsed.name == LOAD_TOOL_NAME:
         msg = f"{path}: a skill cannot be named {LOAD_TOOL_NAME!r}"
         raise ContextError(msg)
-    tools = tuple(parsed.allowed_tools or [])
-    for tool_name in tools:
+    allowed_tools = tuple(parsed.allowed_tools or [])
+    for tool_name in allowed_tools:
         if tool_name not in TOOLSET_NAMES:
             msg = f"{path}: unknown toolset {tool_name!r}"
             raise ContextError(msg)
     return SkillSpec(
         name=parsed.name,
         description=parsed.description,
-        tools=tools,
         license=parsed.license,
         compatibility=parsed.compatibility,
         metadata=parsed.metadata or {},
+        allowed_tools=allowed_tools,
         body=body,
     )
 
@@ -448,6 +434,12 @@ def load_tree(root: Path) -> ContextTree:
         )
         raise ContextError(msg)
     default = defaults[0]
+    primaries = [spec for spec in agents.values() if spec.mode == "primary"]
+    if len(primaries) != 1:
+        msg = (
+            f"{agents_dir}: expected exactly one primary agent, found {len(primaries)}"
+        )
+        raise ContextError(msg)
 
     skills_dir = root / "skills"
     skill_dirs: list[Path] = []
@@ -470,25 +462,6 @@ def load_tree(root: Path) -> ContextTree:
         skills=tuple(skills),
         fragments=MappingProxyType(fragments),
     )
-
-
-def skill_capabilities(tree: ContextTree) -> list[Capability[Any]]:
-    """Every skill in `tree` as a pydantic-ai deferred capability.
-
-    A skill's name is both its `Capability.id` (the key `load_capability` takes)
-    and, since `load_tree` already requires directory names to be unique, a
-    stable one across a run. `description` feeds the model-facing catalog, and
-    `instructions` is the skill's body, withheld until the model loads it.
-    """
-    return [
-        Capability(
-            id=skill.name,
-            description=skill.description,
-            instructions=skill.body,
-            defer_loading=True,
-        )
-        for skill in tree.skills
-    ]
 
 
 TREE: ContextTree = load_tree(CONTEXT_ROOT)

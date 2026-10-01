@@ -161,7 +161,6 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     assert len(calls) == 1
-    assert calls[0].active_agent is None
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
     assert "Bundle verdict: pass" in prompt_text

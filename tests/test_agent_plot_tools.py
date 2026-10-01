@@ -39,7 +39,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             # The study skill in effect: the plot tools are the study's.
-            skills=frozenset({"study"}),
+            skills={"study"},
             project=project,
         )
 

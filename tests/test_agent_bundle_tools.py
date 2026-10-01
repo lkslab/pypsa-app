@@ -67,7 +67,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            skills=frozenset({"study"}),
+            skills={"study"},
         )
 
 
@@ -91,7 +91,7 @@ async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert "submit_bundle" not in names
-    assert {"list_networks", "load_capability"} <= names
+    assert {"list_networks", "load_skill"} <= names
 
 
 # --- submit_bundle_impl -------------------------------------------------------
@@ -185,7 +185,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
-        skills=frozenset({"study"}),
+        skills={"study"},
     )
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(request)]

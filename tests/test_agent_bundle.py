@@ -1249,6 +1249,29 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     assert "local backend" in r.json()["detail"]
 
 
+@pytest.mark.prefect
+def test_route_beside_a_cluster_lands_on_local(
+    client: TestClient, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    """An empty body with the local sentinel beside a cluster picks local."""
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
+    local = _add_backend(db)
+    _add_backend(db, name="zecm", local=False)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/submit",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert db.get(Run, uuid.UUID(r.json()["run_id"])).backend_id == local.id
+
 # --- settle_bundle_run --------------------------------------------------------
 
 EXTRACTION_PASS_SCRIPT = """\

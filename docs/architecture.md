@@ -75,7 +75,6 @@ Agent routes (chat sessions and the service back-channel).
 
 Endpoints the agent service calls with a turn token.
 
-- `agents.py`: Model-proposed agent activation, only after the user confirms in chat.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `bundle.py`: Agent bundle submission and its preview.
@@ -211,6 +210,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
 - `skill_state.py`: Which of the assistant's skills are in effect for a session's next turn.
+- `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
@@ -231,6 +231,7 @@ Network import, registration, loading and the read-only query door.
 - `importer.py`: Converting a source file into a record and filing the row for it.
 - `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record, cached and collected.
+- `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `registration.py`: Registering a network file that already lives on the user's own disk.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
@@ -268,10 +269,11 @@ Project lifecycle: creation, membership, registry, workdir and workflow.
 
 Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
+- `access.py`: Which compute backends a user may run on, and which one a run request picks.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
-- `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
+- `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
@@ -381,7 +383,8 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
-- `skillset.py`: The skills the assistant loads itself, and which are in effect for a request.
+- `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
+- `skillset.py`: The skills the code names.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a dev nested agent inside an outer turn's tool call.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.

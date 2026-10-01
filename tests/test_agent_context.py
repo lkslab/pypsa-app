@@ -30,9 +30,11 @@ def test_context_module_and_root_resolve() -> None:
 
 def test_valid_fixture_loads() -> None:
     tree = load_tree(FIXTURES / "valid")
-    assert set(tree.agents) == {"main", "other", "quiet", "helper", "scout"}
+    assert set(tree.agents) == {"main", "helper", "scout"}
     assert tree.default.name == "main"
-    assert [spec.name for spec in tree.primaries()] == ["main", "other", "quiet"]
+    assert [spec.name for spec in tree.agents.values() if spec.mode == "primary"] == [
+        "main"
+    ]
     assert [spec.name for spec in tree.subagents()] == ["helper"]
     assert [spec.name for spec in tree.nested_agents()] == ["scout"]
 
@@ -50,7 +52,7 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].name == "demo"
     assert tree.skills[0].license == "MIT"
     assert tree.skills[0].metadata == {"owner": "test"}
-    assert tree.skills[0].tools == ("plot",)
+    assert tree.skills[0].allowed_tools == ("plot",)
     assert tree.skill("demo") is tree.skills[0]
 
     from agent.context import FRAGMENTS
@@ -68,14 +70,12 @@ def test_tree_agents_and_fragments_are_read_only() -> None:
         tree.fragments["halt"] = "x"  # type: ignore[index]
 
 
-def test_primary_default_and_lookup() -> None:
+def test_skill_lookup() -> None:
     tree = load_tree(FIXTURES / "valid")
-    assert tree.primary(None) is tree.default
-    assert tree.primary("other").name == "other"
+    assert tree.skill_names == {"demo"}
+    assert tree.skill("demo") is tree.skills[0]
     with pytest.raises(ContextError):
-        tree.primary("helper")
-    with pytest.raises(ContextError):
-        tree.primary("nope")
+        tree.skill("nope")
 
 
 def test_prompt_primary_is_system_then_body() -> None:
@@ -84,14 +84,18 @@ def test_prompt_primary_is_system_then_body() -> None:
     assert tree.prompt(primary) == f"{tree.system}\n{primary.body}"
 
 
-def test_prompt_primary_with_empty_body_is_system_alone() -> None:
-    """An empty body is a legitimate primary shape (e.g. a default agent
-    whose whole prose lives in SYSTEM.md): `prompt` collapses to the system
-    prose alone instead of leaving a dangling join."""
-    tree = load_tree(FIXTURES / "valid")
-    primary = tree.agents["quiet"]
-    assert primary.body == ""
-    assert tree.prompt(primary) == tree.system
+def test_prompt_primary_with_empty_body_is_system_alone(tmp_path: Path) -> None:
+    """An empty body is a legitimate primary shape: `prompt` collapses to the
+    system prose alone instead of leaving a dangling join."""
+    root = tmp_path / "tree"
+    shutil.copytree(FIXTURES / "valid", root)
+    (root / "agents" / "main.md").write_text(
+        '---\nname: main\ndescription: "Quiet."\nmode: primary\n'
+        "tools: [project]\ndefault: true\n---\n"
+    )
+    tree = load_tree(root)
+    assert tree.default.body == ""
+    assert tree.prompt(tree.default) == tree.system
 
 
 def test_render_substitutes_and_raises_on_missing_value() -> None:
@@ -147,6 +151,7 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
     ("broken-reserved-skill-name", "SKILL.md"),
+    ("broken-second-primary", "exactly one primary"),
     ("broken-skill-missing-file", "SKILL.md"),
     ("broken-missing-fragment", "fragments"),
     ("broken-bad-fragment-placeholder", "no-checkout.md"),
@@ -178,15 +183,15 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 def test_packaged_tree_bob_is_the_one_primary() -> None:
     bob = TREE.agents["bob"]
     assert bob is TREE.default
-    assert TREE.primaries() == [bob]
+    assert [s for s in TREE.agents.values() if s.mode == "primary"] == [bob]
     assert bob.tools == ("scope", "analyse", "network", "findings", "project")
 
 
 def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
     assert [skill.name for skill in TREE.skills] == ["playground", "study"]
-    assert TREE.skill("playground").tools == ("toy", "figure")
+    assert TREE.skill("playground").allowed_tools == ("toy", "figure")
     assert {"artifact", "bundle", "runner", "check", "study"} <= set(
-        TREE.skill("study").tools
+        TREE.skill("study").allowed_tools
     )
     with pytest.raises(ContextError):
         TREE.skill("nope")
@@ -220,6 +225,18 @@ def test_packaged_line_budget() -> None:
     now measured against the tree instead of the retired string constants.
     """
     total_lines = TREE.system.count("\n") + sum(
-        spec.body.count("\n") for spec in TREE.primaries()
+        spec.body.count("\n") for spec in [TREE.default, *TREE.skills]
     )
     assert total_lines < 250
+
+
+def test_contract_exports_the_skill_surface() -> None:
+    from agent import contract
+
+    assert contract.STUDY_SKILL == "study"
+    assert contract.LOAD_TOOL_NAME == "load_skill"
+    assert contract.skill_names() == TREE.skill_names
+    assert "study" in contract.skill_names()
+    assert not hasattr(contract, "is_known_agent")
+    assert not hasattr(contract, "agent_options")
+    assert not hasattr(TREE, "primaries")

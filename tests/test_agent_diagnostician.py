@@ -287,7 +287,7 @@ async def test_diagnose_run_gate(
             http=http,
             exec_config=_exec_config() if exec_on else None,
             project=project,
-            skills=frozenset(skills),
+            skills=set(skills),
         )
         # Only the study skill brings the runs toolset.
         expected = visible and bool(skills)

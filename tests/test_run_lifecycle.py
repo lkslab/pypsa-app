@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
 from runner.models import JobStatusResponse
@@ -165,20 +166,38 @@ def test_create_submits_through_the_mocked_client(
 def test_cancel_marks_cancelled_when_backend_reports_conflict(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A 404/409 from the backend still settles the record locally."""
+    """A 404/409 from the backend still leaves the record cancelled."""
     project = add_project(db, admin_user(db))
     run = add_run(db, project, status=RunStatus.RUNNING)
     client = Mock()
     client.cancel.side_effect = ComputeError(409, "already gone")
-    monkeypatch.setattr(
-        app.state.backend_registry, "require_backend", lambda _bid: client
-    )
+    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
     assert res.status_code == 200
     with new_session() as fresh:
         assert fresh.get(Run, run.id).status == RunStatus.CANCELLED
+
+
+def test_cancel_of_an_already_failed_run_keeps_it_failed_and_stops_nothing(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project, status=RunStatus.FAILED)
+    run.status_reason = "boom"
+    db.commit()
+    client = Mock()
+    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: client)
+
+    res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    with new_session() as fresh:
+        row = fresh.get(Run, run.id)
+        assert row.status == RunStatus.FAILED
+        assert row.status_reason == "boom"
+    client.cancel.assert_not_called()
 
 
 def test_cancel_unknown_run_is_404(app: FastAPI, db: Session) -> None:

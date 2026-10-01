@@ -289,6 +289,20 @@ def alembic_engine(db_engine: Engine) -> Engine:
 
 
 @pytest.fixture
+def engine_db(db_engine: Engine) -> Iterator[Session]:
+    """A session on a freshly migrated database, over sqlite and postgres.
+
+    Unlike `db` (sqlite only, via the app factory) this rides `db_engine`, so a
+    test using it parametrises as `[sqlite]`/`[postgres]` and the postgres leg
+    skips without `TEST_POSTGRES_URL`. `new_session()` resolves the same URL,
+    so a second session opened in the test is a real concurrent writer.
+    """
+    run_migrations()
+    with new_session() as session:
+        yield session
+
+
+@pytest.fixture
 def db(app: FastAPI) -> Session:
     """A session on the database the test app was just migrated onto.
 

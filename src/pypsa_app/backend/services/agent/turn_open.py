@@ -86,7 +86,6 @@ def open_spec(
         workdir=project_dir(project),
         model=session.model,
         instructions=session.instructions,
-        active_agent=session.active_agent,
         study_type=session.study_type,
         monitors=monitor_context(db, session, delivered_message_id=prompt_row.id),
     )

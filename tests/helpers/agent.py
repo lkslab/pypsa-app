@@ -12,7 +12,7 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
 from agent import tools
-from agent.skillset import SKILL_NAMES
+from agent.context import TREE
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
@@ -34,7 +34,7 @@ async def tool_names(deps: TurnDeps, *, skills: Any = None) -> set[str]:
     """
     saved = deps.skills
     if skills is not None:
-        deps.skills = frozenset(skills)
+        deps.skills = set(skills)
     try:
         model = TestModel(call_tools=[], custom_output_text="ok")
         await tools.agent.run("hi", deps=deps, model=model)
@@ -43,33 +43,13 @@ async def tool_names(deps: TurnDeps, *, skills: Any = None) -> set[str]:
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
-def skill_load(skill: str) -> AgentMessage:
-    """A stored assistant turn that loaded `skill` with `load_capability`,
-    what puts a skill in effect for a session's later turns."""
-    return AgentMessage(
-        role="assistant",
-        status="complete",
-        parts={
-            "version": 1,
-            "parts": [
-                {
-                    "type": "tool-call",
-                    "id": f"load-{skill}",
-                    "name": "load_capability",
-                    "args": {"id": skill},
-                }
-            ],
-        },
-    )
-
-
 _TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
 
 
 def backticked_tool_mentions(text: str) -> set[str]:
     """Every backticked identifier in an instruction text but the skills' own
     names (`study`, `playground`): tool names, mostly."""
-    return set(_TOOL_MENTION_RE.findall(text)) - SKILL_NAMES
+    return set(_TOOL_MENTION_RE.findall(text)) - TREE.skill_names
 
 
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
@@ -108,7 +88,6 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "workdir": Path("/data/x"),
         "model": None,
         "instructions": None,
-        "active_agent": None,
         "study_type": None,
         "monitors": {"armed": [], "notes": []},
     }

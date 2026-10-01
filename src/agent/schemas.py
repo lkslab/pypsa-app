@@ -121,6 +121,17 @@ class ProjectDirInfo(BaseModel):
         return [Path(n.record_path) for n in self.networks if n.record_path]
 
 
+class BackendInfo(BaseModel):
+    """A compute backend the user may run on, as the model sees it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    type: str
+    # The backend a run lands on when the run tool names none.
+    default: bool
+
+
 class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -157,9 +168,8 @@ class TurnRequest(BaseModel):
     prompt: str
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
-    active_agent: str | None = None
-    # The skills in effect at turn start (`agent.skillset`), from the
-    # session's history and state (`services/agent/skill_state.py`).
+    # The skills in effect at turn start, from the session's own record and
+    # state (`services/agent/skill_state.py`).
     skills: list[str] = Field(default_factory=list)
     study_type: str | None = None
     monitors: MonitorContext | None = None
@@ -168,3 +178,4 @@ class TurnRequest(BaseModel):
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
+    backends: list[BackendInfo] = Field(default_factory=list)

@@ -6,12 +6,14 @@ and HPC runs alike execute through the same synchronous ``ComputeBackend``
 seam (``services/runs/compute/``): ``prepare`` validates the workdir, ``launch``
 creates the job, ``monitor`` polls its status and tails its console/events
 streams onto ``run_jobs`` rows (``services/runs/record.py``) and the app-side
-console log (``services/runs/storage.py``). Both fire the run's callback
-themselves on a fresh terminal transition, per ``apply_backend_status``'s
-own contract (``services/runs/status.py``); ``finalize`` is the catch-all for
-every other way the flow ends — a forced crash, a preparation failure, a
-submit-time exception, Prefect's own cancellation — and a guarded no-op
-otherwise.
+console log (``services/runs/storage.py``). Every status write goes through
+the guarded ``transition`` (``services/runs/status.py``), so one writer wins
+and its callback fires once. ``finalize`` is the catch-all for every other way
+the flow ends, such as a forced crash, a preparation failure, a submit-time
+exception or Prefect's own cancellation.
+
+A row settled by anyone else (a cancel, the reconciler) means the job must
+stop, so the flow cancels it instead of writing over the row.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from typing import TYPE_CHECKING
 from prefect import flow, task
 from prefect.cache_policies import NO_CACHE
 from prefect.context import FlowRunContext, get_run_context
+from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -42,11 +45,7 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
 )
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.callback import (
-    PendingCallback,
-    pending_callback,
-    send_pending,
-)
+from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
     TRANSIENT_STATUSES,
     ComputeError,
@@ -72,6 +71,7 @@ from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
     apply_backend_status,
     bump_heartbeat,
+    transition,
 )
 from pypsa_app.backend.settings import settings
 from runner.events import parse_events
@@ -107,6 +107,9 @@ TAIL_LIMIT = 65536
 # poll a lost job forever.
 _MAX_CONSECUTIVE_MONITOR_ERRORS = 120
 
+# How long `monitor` waits for `exited` after asking a settled row's job to stop.
+_SETTLED_EXIT_TIMEOUT = 5.0
+
 # The run row is inserted and committed by the API request that submitted this
 # flow, which can still be in flight when a serve loop picks the flow up.
 _LOAD_ATTEMPTS = 10
@@ -129,15 +132,8 @@ class _BackendUnreachableError(RuntimeError):
     """Too many consecutive transient errors polling the compute backend."""
 
 
-class _AlreadyTerminalError(RuntimeError):
-    """The row was already terminal (a route cancel, the reconcile poller)
-    by the time `launch` went to record its `create()` result.
-
-    Raised only from `launch` itself, right after it has already cancelled
-    the job it just created — never from a job that merely finished
-    instantly, which is a fresh, real terminal transition `apply_backend_status`
-    records normally.
-    """
+class _SettledElsewhereError(RuntimeError):
+    """Another writer settled the row before or during launch."""
 
 
 @dataclass(frozen=True)
@@ -283,38 +279,21 @@ def prepare(spec: RunSpec) -> None:
 def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
-    A row already terminal *before* this call touched it (a route cancel,
-    the reconcile poller) must never be resurrected into RUNNING with a job
-    launched on top of whatever it already settled as: the job this call
-    just created is cancelled instead, and `_AlreadyTerminalError` tells the
-    caller to return without a callback. That check is on the row's status
-    as found right after `create()`, before any write of this call's own —
-    a job that simply finished instantly is a fresh, real terminal
-    transition, not this case, and `apply_backend_status` below records it
-    normally, firing the callback itself exactly as its own docstring says
-    ("so the caller fires a callback exactly once"): `finalize`'s own guard
-    is what keeps that from ever colliding with a later forced terminal.
+    Raises `_SettledElsewhereError` for a row already terminal when `create()`
+    returns, so the caller's `finally` cancels the job just created.
     """
     status = backend.create(str(spec.run_id), _job_create(spec))
-    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             msg = f"run {spec.run_id} vanished before launch could record it"
             raise RunNotFoundError(msg)
-        already_terminal = run.status in TERMINAL_STATUSES
-        if not already_terminal:
-            fresh_terminal = apply_backend_status(run, status)
-            db.commit()
-            if fresh_terminal:
-                pending = pending_callback(run)
-        else:
-            db.commit()
-    if not already_terminal:
-        send_pending(pending)
-        return status
-    _best_effort_cancel(spec, backend)
-    raise _AlreadyTerminalError
+        if run.status in TERMINAL_STATUSES:
+            raise _SettledElsewhereError
+        pending = apply_backend_status(db, run, status)
+        db.commit()
+    send_pending(pending)
+    return status
 
 
 def _drain(
@@ -352,6 +331,9 @@ def monitor(
 ) -> JobStatusResponse:
     """Poll the job to completion, tailing its console and events streams.
 
+    A row found terminal at the top of a tick was settled by someone else, so
+    the job is asked to stop once and given `_SETTLED_EXIT_TIMEOUT` to exit.
+
     The offsets are where each backend-side stream is read from: 0 for a
     fresh launch, and for an adopted run the app-side log's size (console)
     plus 0 (events), so the console copy resumes where the file ends and the
@@ -375,6 +357,7 @@ def monitor(
     offset) never re-fetches or loses it.
     """
     consecutive_errors = 0
+    stop_deadline: float | None = None
     while True:
         try:
             status = backend.status(str(spec.run_id), str(spec.workdir))
@@ -394,32 +377,51 @@ def monitor(
             bump_heartbeat(spec.run_id)
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
+            if stop_deadline is not None and time.monotonic() >= stop_deadline:
+                return status
             time.sleep(MONITOR_INTERVAL)
             continue
 
         consecutive_errors = 0
-        pending: PendingCallback | None = None
         with new_session() as db:
             run = db.get(Run, spec.run_id)
             if run is None:
                 msg = f"run {spec.run_id} vanished mid-monitor"
                 raise RunNotFoundError(msg)
+            # Monitor returns right after its own terminal write, so a terminal
+            # row here was settled elsewhere (or by launch, for an instant exit).
+            settled_elsewhere = (
+                run.status in TERMINAL_STATUSES and status.state != "exited"
+            )
             if events_text:
                 apply_events(db, run, parse_events(events_text))
             run.heartbeat_at = utcnow()
-            # apply_backend_status's own docstring: "the caller fires a
-            # callback exactly once" on a fresh transition — finalize's own
-            # guard is what keeps a later forced terminal from colliding
-            # with whatever this tick already settled and notified.
-            fresh_terminal = apply_backend_status(run, status)
+            pending = apply_backend_status(db, run, status)
             db.commit()
-            if fresh_terminal:
-                pending = pending_callback(run)
         send_pending(pending)
 
+        if settled_elsewhere and stop_deadline is None:
+            _best_effort_cancel(spec, backend)
+            stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
             return status
+        if stop_deadline is not None and time.monotonic() >= stop_deadline:
+            return status
         time.sleep(MONITOR_INTERVAL)
+
+
+def _row_settled(run_id: uuid.UUID) -> bool:
+    """True when the row is terminal or gone.
+
+    A failed read means not settled: the caller retries on its next check.
+    """
+    try:
+        with new_session() as db:
+            status = db.scalar(select(Run.status).where(Run.id == run_id))
+    except Exception:
+        logger.warning("Could not read the status of run %s", run_id, exc_info=True)
+        return False
+    return status is None or status in TERMINAL_STATUSES
 
 
 def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UUID:
@@ -427,8 +429,9 @@ def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UU
 
     A fresh run always acquires new slots, heartbeating on every wait so a
     run stuck behind its project's active run, or with no free VM slot,
-    stays QUEUED and alive — `RUN_MAX_QUEUE_AGE` only punishes that once no
-    worker is left to eventually pick it up (`services/runs/reconcile.py`).
+    stays QUEUED and alive (`RUN_MAX_QUEUE_AGE` only punishes that once no
+    worker is left, see `services/runs/reconcile.py`). A row settled meanwhile
+    raises `_SettledElsewhereError`.
     Adoption instead tries the id already stored on the row, renewing it so
     the resumed monitor gets a full `LEASE_SECONDS` to work with; only when
     that id is missing or the stored lease is gone does it fall back to
@@ -441,6 +444,8 @@ def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UU
 
     def _on_wait() -> None:
         bump_heartbeat(spec.run_id)
+        if _row_settled(spec.run_id):
+            raise _SettledElsewhereError
 
     if adoption:
         with new_session() as db:
@@ -563,31 +568,18 @@ def finalize(
     status: RunStatus,
     exit_code: int | None,
     reason: str | None,
-) -> None:
-    """Force the terminal snapshot, pull the run's outputs back, and pin the
-    project's ground truth.
+) -> RunStatus | None:
+    """Pull the run's outputs back and force the terminal snapshot.
 
     The catch-all terminal-and-callback site for every path that does not
-    reach one on its own: `launch`/`monitor` already fire the callback
-    themselves on the fresh transition `apply_backend_status` reports for a
-    job that ran to completion, so by the time this runs for that path the
-    row is already terminal and the status/exit_code/reason write below is a
-    guarded no-op. For every other path (a forced CRASHED, a preparation
-    failure, a submit-time exception, Prefect's own cancellation), nothing
-    has written the row yet, and this is what does, guarded on it not
-    already being terminal, which is the same guard that keeps a
-    route-cancelled or reconcile-forced row from being clobbered back to
-    whatever this flow computed on its own, and the callback from ever
-    firing twice for one row.
+    reach one on its own. The write is a guarded `transition`, so a row already
+    settled loses and only the winner's callback fires. Returns the row's
+    settled status, None if it vanished.
 
-    `backend.collect` runs on every path regardless, before the row is even
-    loaded. A backend whose runs already execute at the hub answers with an
-    empty result and no call, so this costs nothing there, and a backend
-    that pulls remote outputs back must do so whether the row already
-    settled or not. Its `skipped_paths` and a pull failure's reason are
-    written unconditionally (the `fresh_terminal` guard above covers status
-    only), a failure's detail appended to any existing reason with `"; "`
-    rather than replacing it.
+    `backend.collect` runs first on every path, since a remote backend must
+    pull whether or not the row already settled. Its `skipped_paths` and a pull
+    failure's reason are written either way, appended to the settled reason
+    with `"; "`.
     """
     try:
         collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
@@ -597,17 +589,11 @@ def finalize(
         collect_result = None
         pull_failure = exc.detail
 
-    pending: PendingCallback | None = None
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
-            return
-        fresh_terminal = run.status not in TERMINAL_STATUSES
-        if fresh_terminal:
-            run.status = status
-            run.exit_code = exit_code
-            run.status_reason = reason
-            run.completed_at = utcnow()
+            return None
+        won = transition(db, spec.run_id, status, reason=reason, exit_code=exit_code)
         if collect_result is not None:
             run.skipped_paths = collect_result.skipped_paths
         if pull_failure is not None:
@@ -618,109 +604,15 @@ def finalize(
                 else pull_reason
             )
         db.commit()
-        if fresh_terminal:
-            pending = pending_callback(run)
-    if pending:
-        send_pending(pending)
+        settled = run.status
+        pending = won.callback if won else None
+    send_pending(pending)
+    return settled
 
 
-@dataclass
-class _CancelState:
-    """Cancel-bookkeeping `_supervise` and `_monitor_within_lease` share,
-    threaded through as one mutable object so a flag `_monitor_within_lease`
-    sets lands immediately — including on its way out via a re-raised
-    exception, before `_supervise` itself resumes to read it.
-    """
-
-    # True from the moment the job might be running until monitor confirms
-    # it exited (or a 404 confirms it is already gone): the window in which
-    # a cancel must still be attempted. Starts True for adoption (the job
-    # was already live when this flow picked it up) and flips True right
-    # before `launch` for a fresh run, not any earlier — nothing is running
-    # yet while still preparing or waiting on the project lock. A stray
-    # cancel against a job that in fact never got created is harmless:
-    # `_best_effort_cancel` swallows a 404 as a warning.
-    may_still_be_running: bool
-    # True once launch's own already-terminal branch has cancelled the job
-    # it just created, so no code path below ever asks for a second,
-    # redundant cancel on top of it. Fresh runs only.
-    already_cancelled_by_launch: bool = False
-    # True once a cancel has already been attempted (not necessarily
-    # finished) inside `_held_slots`'s span, so `_supervise`'s own fallback
-    # never doubles it.
-    cancelled_within_lease: bool = False
-    # True once `_monitor_within_lease` has actually started — set
-    # unconditionally as its first statement, fresh run and adoption alike.
-    # A failure for adoption that never reaches this point (acquiring or
-    # taking over the lease, persisting its id, entering `hold_lease`) means
-    # this flow never re-confirmed the job's liveness itself, so `_supervise`
-    # gates its cancel-and-finalize fallback on this flag for adoption: crash
-    # bare instead, leaving the row for the next reconcile pass to re-probe
-    # and re-dispatch. Unused for a fresh run, whose own pre-launch failures
-    # already have nothing live to cancel and do need the terminal write.
-    monitor_started: bool = False
-
-
-def _monitor_within_lease(
-    spec: RunSpec, backend: ComputeBackend, *, adoption: bool, state: _CancelState
-) -> JobStatusResponse:
-    """Launch (fresh run) or resume (adoption), then monitor to a terminal
-    status — cancelling the backend job, before returning or propagating,
-    whenever it might still be running.
-
-    Called only from within `_held_slots`'s `with` block: a cancel that
-    might still be needed has to land there, before that span releases the
-    project's lease, since both `ComputeBackend.cancel` implementations
-    (local and slurm-ssh) block until the job is confirmed terminal, or a
-    bounded force-kill elapses, before returning — so doing it here means a
-    second run blocked on this project's lease never wakes to find the
-    backend still reporting this job live.
-    """
-    state.monitor_started = True
-    try:
-        if adoption:
-            job_status = monitor(
-                spec,
-                backend,
-                console_offset=storage.console_size(spec.run_id),
-                events_offset=0,
-            )
-        else:
-            state.may_still_be_running = True
-            launch(spec, backend)
-            job_status = monitor(spec, backend)
-    except _AlreadyTerminalError:
-        # launch already cancelled the job it just created.
-        state.already_cancelled_by_launch = True
-        raise
-    except JobNotFoundError:
-        # Confirmed gone (a 404), never cancelled by this flow: nothing left
-        # to try stopping.
-        state.may_still_be_running = False
-        raise
-    except _BackendUnreachableError:
-        # Given up on as unreachable, not confirmed gone: a job merely
-        # unreachable behind a flaky backend should not also be asked to
-        # cancel itself on top of being given up on locally.
-        state.may_still_be_running = False
-        raise
-    else:
-        state.may_still_be_running = False
-        return job_status
-    finally:
-        # Prefect's own cancellation, a BaseException none of the excepts
-        # above catch, leaves `may_still_be_running` at whatever it already
-        # was. The flag marks the attempt, not its completion: set before the
-        # call so a second signal arriving while `_best_effort_cancel` still
-        # blocks (another TerminationSignal, or `backend.cancel` raising
-        # something other than `ComputeError`) finds it already True instead
-        # of racing `_supervise`'s own fallback into a second cancel.
-        if not state.already_cancelled_by_launch and state.may_still_be_running:
-            state.cancelled_within_lease = True
-            _best_effort_cancel(spec, backend)
-
-
-def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> None:
+def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkeeping in one place
+    spec: RunSpec, backend: ComputeBackend, *, adoption: bool
+) -> None:
     """The whole flow body once the spec is loaded and the backend resolved:
     the union of what `run_workflow_flow` and `adopt_run_flow` each drove
     separately before, keyed on whether this is a fresh launch or a resumed
@@ -728,15 +620,16 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
 
     Cancellation arrives as a BaseException Prefect raises inside the flow;
     it never reaches an `except Exception`, so CANCELLED is the default and
-    the paths below that know better overwrite it. It is also what "the row
-    was already terminal before launch" leaves behind for a fresh run, since
-    `finalize`'s own guard is what actually protects that row.
+    the paths below that know better overwrite it.
 
-    Raises `WorkflowFailedError` when the run ends FAILED or CRASHED, so the
-    flow run's state and the row's status tell the same story. The one
-    exception: an adoption failure before `_monitor_within_lease` ever starts
-    propagates its own original exception untouched, with no terminal write
-    and no cancel — see the `finally` block below.
+    `may_still_be_running` is True for adoption from the start and for a fresh
+    run right before `launch`, until the job is gone. The cancel runs inside
+    `_held_slots`, before the project's lease is released, since
+    `ComputeBackend.cancel` blocks until the job is terminal.
+
+    Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
+    adoption failure before the held-slots block propagates untouched, with no
+    cancel and no terminal write, unless the row was settled elsewhere.
     """
     status = RunStatus.CANCELLED
     exit_code: int | None = None
@@ -746,7 +639,10 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     # from REASON_PREPARATION_FAILED apart in the catch-all below. Adoption's
     # own catch-all never consults this.
     reached_launch = False
-    state = _CancelState(may_still_be_running=adoption)
+    may_still_be_running = adoption
+    monitor_started = False
+    settled_elsewhere = False
+    settled: RunStatus | None = None
 
     try:
         # Resolved once, up front, so `_held_slots` reuses this exact reading
@@ -762,19 +658,38 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
                 project_id=spec.project_id,
             )
         with _held_slots(spec, adoption=adoption, vm=vm):
-            job_status = _monitor_within_lease(
-                spec, backend, adoption=adoption, state=state
-            )
+            monitor_started = True
+            try:
+                if adoption:
+                    job_status = monitor(
+                        spec,
+                        backend,
+                        console_offset=storage.console_size(spec.run_id),
+                        events_offset=0,
+                    )
+                else:
+                    if _row_settled(spec.run_id):
+                        raise _SettledElsewhereError
+                    may_still_be_running = True
+                    launch(spec, backend)
+                    job_status = monitor(spec, backend)
+            except (JobNotFoundError, _BackendUnreachableError):
+                # Gone or unreachable, so there is nothing left to stop.
+                may_still_be_running = False
+                raise
+            else:
+                may_still_be_running = False
+            finally:
+                if may_still_be_running:
+                    _best_effort_cancel(spec, backend)
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:
             logger.info(
                 "Run adoption flow completed" if adoption else "Run flow completed",
                 extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
             )
-    except _AlreadyTerminalError:
-        # launch already cancelled the job it just created; the row is left
-        # exactly as it already settled, with no callback from here.
-        return
+    except _SettledElsewhereError:
+        settled_elsewhere = True
     except PreparationError:
         status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
         raise
@@ -793,33 +708,21 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
         )
         raise
     finally:
-        # An adoption failure that never reached `_monitor_within_lease` (a
-        # dead `renew_lease`, the fallback's `ensure_run_limits_sync` or
-        # `acquire_run_slots`, `_write_lease_id`, `hold_lease` entry — all of
-        # them inside `_held_slots`'s own `__enter__`) skips this whole
-        # fallback: this flow never re-confirmed the job's liveness, so it
-        # must not cancel a job the reconciler's probe just proved alive, nor
-        # force the row terminal. The exception above propagates bare, the
-        # row keeps its prior status, and its now-stale heartbeat is what
-        # brings the next reconcile pass back to re-probe and re-dispatch
-        # adoption — the self-healing contract intact.
-        if not (adoption and not state.monitor_started):
-            # The fallback for every case `_monitor_within_lease` never ran
-            # (or finished) a cancel for: a normal exit, a `JobNotFoundError`,
-            # or a `_BackendUnreachableError` each already ruled the job
-            # not-running from inside that span, needing no cancel there; or
-            # a cancellation that lands after `_monitor_within_lease`
-            # returned but before `_held_slots` fully unwound.
-            if (
-                not state.already_cancelled_by_launch
-                and not state.cancelled_within_lease
-                and (state.may_still_be_running or status is RunStatus.CANCELLED)
-            ):
+        # Such an adoption failure must not cancel a job the reconciler just
+        # proved alive nor settle the row, so the stale heartbeat brings the
+        # next reconcile pass back. A fresh run settled before launch created
+        # nothing to cancel or pull.
+        crash_bare = adoption and not monitor_started and not settled_elsewhere
+        nothing_created = (
+            settled_elsewhere and not adoption and not may_still_be_running
+        )
+        if not (crash_bare or nothing_created):
+            if may_still_be_running:
                 _best_effort_cancel(spec, backend)
-            finalize(spec, backend, status, exit_code, reason)
+            settled = finalize(spec, backend, status, exit_code, reason)
 
-    if status in (RunStatus.FAILED, RunStatus.CRASHED):
-        msg = f"run {spec.run_id} ended {status.value}"
+    if settled in (RunStatus.FAILED, RunStatus.CRASHED):
+        msg = f"run {spec.run_id} ended {settled.value}"
         raise WorkflowFailedError(msg)
 
 

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
-from agent.contract import agent_options, is_known_agent, is_known_study_type
+from agent.contract import is_known_study_type
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
@@ -35,9 +35,6 @@ logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
 
-# The default primary agent, stored as a null `active_agent`.
-DEFAULT_AGENT = next(o.name for o in agent_options() if o.default)
-
 TITLE_MAX_LENGTH = 80
 
 
@@ -48,12 +45,6 @@ class ToolCallNotFoundError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Tool call not found")
-
-
-class UnknownAgentError(DomainError):
-    """Refused: activation named an agent the context tree does not carry."""
-
-    status_code = 422
 
 
 class UnknownStudyTypeError(DomainError):
@@ -168,24 +159,6 @@ def validate_study_type(study_type: str | None) -> str | None:
         msg = f"Unknown study type: {study_type!r}"
         raise UnknownStudyTypeError(msg)
     return study_type
-
-
-def activate_agent(db: Session, session: AgentSession, agent: str) -> None:
-    """Switch the session's primary agent, in either direction, and it stays
-    active until switched again.
-
-    Shared by the deterministic session route and the model-proposed back
-    channel, so both refuse an unknown agent through the same
-    `UnknownAgentError` identity. Re-activating the same agent is an
-    idempotent no-op. The packaged tree carries one primary agent, Bob; the
-    study and the playground are skills he loads (`agent.skillset`), so this
-    stays upstream's route for a tree with more.
-    """
-    if not is_known_agent(agent):
-        msg = f"Unknown agent: {agent!r}"
-        raise UnknownAgentError(msg)
-    session.active_agent = None if agent == DEFAULT_AGENT else agent
-    db.commit()
 
 
 def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:

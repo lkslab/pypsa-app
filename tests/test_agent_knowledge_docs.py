@@ -21,7 +21,6 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_subagents,
     session_tools,
 )
-from tests.helpers.agent import skill_load
 from tests.helpers.prompts import (
     BOB_INSTRUCTIONS,
     CHAT,
@@ -39,8 +38,8 @@ def _fixture_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _with(*skills: str, **fields: object) -> AgentSession:
-    """A session whose history loaded `skills`, in memory."""
-    return AgentSession(messages=[skill_load(skill) for skill in skills], **fields)
+    """A session that loaded `skills`, in memory."""
+    return AgentSession(skills=list(skills), **fields)
 
 
 def _doc(path: str, **filters: object):
@@ -244,7 +243,7 @@ def test_tools_with_the_playground_add_the_toy_tools_to_bobs() -> None:
 
     assert names == {
         "list_networks",
-        "load_capability",
+        "load_skill",
         "scope_question",
         "research_policy",
         "list_toy_models",
@@ -260,7 +259,7 @@ def test_tools_outside_the_study_are_bobs() -> None:
     # dispatches show beside the floor.
     assert names == {
         "list_networks",
-        "load_capability",
+        "load_skill",
         "scope_question",
         "research_policy",
     }

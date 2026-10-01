@@ -33,7 +33,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
-    AgentActivate,
     AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
@@ -67,9 +66,6 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_tools,
 )
 from pypsa_app.backend.services.agent.monitors import active_monitors
-from pypsa_app.backend.services.agent.session import (
-    activate_agent as activate_agent_service,
-)
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
@@ -219,25 +215,6 @@ def update_session(
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
     db.commit()
-    db.refresh(session)
-    return _session_response(db, session)
-
-
-@router.post("/sessions/{session_id}/activate-agent")
-def activate_agent(
-    session_id: uuid.UUID,
-    body: AgentActivate,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> AgentSessionResponse:
-    """Deterministic, app-called activation of a primary agent, never routed
-    through the model. Switches to any known primary agent and stays active
-    until switched again, so re-activating the same agent is an idempotent
-    no-op. The packaged tree carries Bob alone; the study and the playground
-    are skills he loads himself.
-    """
-    session = _own_session(db, user, session_id)
-    activate_agent_service(db, session, body.agent)
     db.refresh(session)
     return _session_response(db, session)
 

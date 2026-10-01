@@ -241,7 +241,7 @@ async def snakemake_impl(
                 "configfile": configfile,
                 "targets": targets,
                 "snakemake_args": extra_args,
-                "backend_id": None,
+                "backend": None,
             },
         )
     except httpx.HTTPError as e:

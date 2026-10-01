@@ -16,7 +16,7 @@ BOB_INSTRUCTIONS = agent_text()
 # The retrieval discipline, the root's last block.
 KNOWLEDGE_RULES = TREE.system[TREE.system.index("You answer questions") :]
 
-# The skills' bodies, what `load_capability` returns.
+# The skills' bodies, what `load_skill` returns.
 STUDY_SKILL_BODY = TREE.skill("study").body
 PLAYGROUND_BODY = TREE.skill("playground").body
 

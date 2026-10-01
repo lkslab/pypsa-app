@@ -35,6 +35,7 @@ from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
 )
+from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
@@ -673,6 +674,8 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         message.model_messages = acc.model_messages
         message.cache_read_tokens = acc.cache_read_tokens
         message.cache_write_tokens = acc.cache_write_tokens
+        if acc.status == "complete":
+            record_loads(message.session, acc.parts)
         for entry in acc.delegations.values():
             if "finished_at" not in entry:
                 continue

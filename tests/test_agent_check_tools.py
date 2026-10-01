@@ -62,7 +62,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
-            skills=frozenset({"study"}),
+            skills={"study"},
         )
 
 
@@ -85,7 +85,7 @@ async def test_check_specs_hidden_without_a_project(deps: TurnDeps) -> None:
     names = await _tool_names(deps)
 
     assert "check_specs" not in names
-    assert {"list_networks", "load_capability"} <= names
+    assert {"list_networks", "load_skill"} <= names
 
 
 # --- check_artifacts_impl -----------------------------------------------------

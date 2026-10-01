@@ -25,7 +25,7 @@ async def deps():
             turn_token="tok",
             http=http,
             # The study skill in effect: the diagnostician is the study's.
-            skills=frozenset({"study"}),
+            skills={"study"},
             exec_config=ExecConfig(
                 python="python3",
                 timeout=30,

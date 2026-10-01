@@ -16,7 +16,6 @@ import httpx
 import pytest
 from pydantic_ai.messages import (
     ModelMessage,
-    ModelRequest,
     ModelResponse,
     TextPart,
     ToolCallPart,
@@ -28,7 +27,6 @@ from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
 from agent.prompt import agent_text, instruction_blocks
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from agent.skillset import active_skills, loaded_in
 from agent.subagents import REGISTRY, toolset_tool_names
 from tests.helpers.agent import backticked_tool_mentions, tool_names
 
@@ -59,7 +57,7 @@ def _deps(http: httpx.AsyncClient, *skills: str, **fields: object) -> TurnDeps:
         app_base_url="http://app:8000",
         turn_token="tok",
         http=http,
-        skills=frozenset(skills),
+        skills=set(skills),
         knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)),
     )
     for name, value in fields.items():
@@ -115,21 +113,6 @@ def test_a_study_without_a_project_reads_the_chat_block(
     assert TREE.render("study-core") not in text
 
 
-def test_a_load_in_the_replayed_history_is_the_backends_to_count() -> None:
-    """Loads past `history_len` are this run's; earlier ones the backend has
-    already weighed (a study it closed stays closed)."""
-    load = ModelResponse(
-        parts=[ToolCallPart(tool_name=LOAD_TOOL_NAME, args={"id": "study"})]
-    )
-    messages: list[ModelMessage] = [ModelRequest.user_text_prompt("hi"), load]
-    assert loaded_in(messages) == {"study"}
-    deps = TurnDeps(app_base_url="x", turn_token="t", http=httpx.AsyncClient())
-    deps.history_len = 2
-    assert active_skills(deps, messages) == frozenset()
-    deps.history_len = 1
-    assert active_skills(deps, messages) == {"study"}
-
-
 async def test_a_skill_loaded_mid_turn_widens_the_next_request(
     http: httpx.AsyncClient,
 ) -> None:
@@ -141,7 +124,7 @@ async def test_a_skill_loaded_mid_turn_widens_the_next_request(
         )
         if len(seen) == 1:
             return ModelResponse(
-                parts=[ToolCallPart(tool_name=LOAD_TOOL_NAME, args={"id": "study"})]
+                parts=[ToolCallPart(tool_name=LOAD_TOOL_NAME, args={"skill": "study"})]
             )
         return ModelResponse(parts=[TextPart("ok")])
 
@@ -153,6 +136,15 @@ async def test_a_skill_loaded_mid_turn_widens_the_next_request(
     assert TREE.render("study-core") in after
     assert "read_artifact" not in tools_before
     assert "read_artifact" in tools_after
+
+
+async def test_a_halt_strips_the_load_tool_too(http: httpx.AsyncClient) -> None:
+    deps = _deps(http, project=_project())
+    assert LOAD_TOOL_NAME in await tool_names(deps)
+
+    deps.halt = "a run is in flight"
+
+    assert await tool_names(deps) == set()
 
 
 async def test_the_halt_notice_closes_the_blocks(http: httpx.AsyncClient) -> None:
@@ -167,7 +159,7 @@ async def test_the_halt_notice_closes_the_blocks(http: httpx.AsyncClient) -> Non
 def test_every_toolset_bob_or_a_skill_names_is_known() -> None:
     names = set(TREE.default.tools)
     for skill in TREE.skills:
-        names |= set(skill.tools)
+        names |= set(skill.allowed_tools)
     assert names <= TOOLSET_NAMES
     assert set(tools.TOOLSETS) == TOOLSET_NAMES
 
