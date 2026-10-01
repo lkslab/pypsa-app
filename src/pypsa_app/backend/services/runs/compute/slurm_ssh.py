@@ -72,6 +72,7 @@ __all__ = [
     "HEARTBEAT_STALE",
     "PULL_EXCLUDES",
     "PUSH_EXCLUDES",
+    "REASON_PROFILE_INVALID",
     "REASON_PROFILE_MISSING",
     "SYNC_EXCLUDES",
     "SlurmSshComputeBackend",
@@ -104,6 +105,10 @@ REASON_PROFILE_MISSING = (
     " ~/.config/snakemake/{name}/config.yaml under the cluster account"
     " (executor, jobs and default-resources with slurm_partition and"
     " slurm_account)"
+)
+REASON_PROFILE_INVALID = (
+    "Snakemake profile {name!r} on {host} is not a valid YAML mapping: fix its"
+    " config.v8+.yaml or config.yaml"
 )
 
 # Seconds between heartbeat touches, passed to the shared wrapper.
@@ -211,7 +216,7 @@ class SlurmSshComputeBackend:
             'for d in "${XDG_CONFIG_HOME:-$HOME/.config}"/snakemake/'
             f"{name} {shlex.quote(SYSTEM_PROFILE_ROOT)}/{name}; do "
             f'for f in {files}; do if [ -f "$d/$f" ]; then '
-            'echo "$d/$f"; cat "$d/$f"; exit 0; fi; done; '
+            'cat "$d/$f"; exit 0; fi; done; '
             "done; exit 3"
         )
         result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
@@ -227,13 +232,11 @@ class SlurmSshComputeBackend:
         if not result.ok:
             msg = result.stderr.strip() or "slurm profile probe failed"
             raise ComputeError(500, msg)
-        path, _, content = result.stdout.partition("\n")
         try:
-            return parse_profile_resources(content)
+            return parse_profile_resources(result.stdout)
         except ProfileParseError as exc:
-            msg = (
-                f"Snakemake profile {self._spec.profile!r} on {self._spec.host}"
-                f" is not a valid YAML mapping: fix {path}"
+            msg = REASON_PROFILE_INVALID.format(
+                name=self._spec.profile, host=self._spec.host
             )
             raise ComputeError(422, msg) from exc
 

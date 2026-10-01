@@ -27,6 +27,7 @@ from pypsa_app.backend.services.runs.compute import ComputeError, slurm_ssh
 from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
+    REASON_PROFILE_INVALID,
     REASON_PROFILE_MISSING,
     SlurmSshComputeBackend,
     _ssh_control_root,
@@ -915,9 +916,9 @@ def test_malformed_profile_refuses_422_naming_the_profile(
         make_backend()._resolve_profile()
 
     assert exc.value.status_code == 422
-    assert "'slurm'" in exc.value.detail
-    assert "cluster" in exc.value.detail
-    assert str(path) in exc.value.detail
+    assert exc.value.detail == REASON_PROFILE_INVALID.format(
+        name="slurm", host="cluster"
+    )
 
 
 def test_run_sh_uses_the_profile_and_the_derived_pixi(

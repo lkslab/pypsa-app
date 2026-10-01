@@ -697,7 +697,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         elif not reached_launch:
             reason = REASON_PREPARATION_FAILED
         elif exc.status_code in _CLIENT_ERROR_STATUSES:
-            # 4xx refusals are written for the client; 5xx details may carry paths.
+            # 5xx details may carry paths, so only 4xx details become the reason.
             reason = exc.detail
         else:
             reason = REASON_SUBMIT_FAILED
