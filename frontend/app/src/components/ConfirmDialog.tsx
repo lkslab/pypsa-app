@@ -129,12 +129,12 @@ const LIST_NAMES = 3
 /** What a cascading delete takes with it, one counted row per kind with the first few names. */
 export function ConsequenceList({ groups }: { groups: { label: string; items: string[] }[] }) {
   return (
-    <ul className="flex flex-col divide-y rounded-lg border px-3">
+    <ul className="grid grid-cols-fields divide-y rounded-lg border px-3">
       {groups.map((g) => {
         const rest = g.items.length - LIST_NAMES
         const names = g.items.slice(0, LIST_NAMES).join(", ") + (rest > 0 ? `, +${rest} more` : "")
         return (
-          <li key={g.label} className="grid grid-cols-fields gap-3 py-2 text-sm">
+          <li key={g.label} className="col-span-2 grid grid-cols-subgrid gap-3 py-2 text-sm">
             <span className="font-medium">
               {g.items.length} {g.label}
               {g.items.length === 1 ? "" : "s"}

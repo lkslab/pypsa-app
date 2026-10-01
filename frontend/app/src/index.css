@@ -470,9 +470,11 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-size="lg"] {
     max-width: 40rem;
   }
-  [data-slot="dialog-content"][data-size="full"] {
-    max-width: 85vw;
-  }
+}
+/* Outside the media query, so a 416-640px viewport doesn't squeeze the viewer
+   to the sm width. width still bounds it on phones. */
+[data-slot="dialog-content"][data-size="full"] {
+  max-width: 85vw;
 }
 :is([data-slot="dialog-header"], [data-slot="alert-dialog-header"], [data-slot="sheet-header"]) {
   display: flex;
