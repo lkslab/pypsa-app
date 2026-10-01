@@ -23,7 +23,7 @@ a filesystem path.
 """
 
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, ClassVar, Literal, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -67,6 +67,7 @@ class MethodRef(_Card):
 class _Sectioned(_Card):
     """A card with one `models[]` section per model it covers."""
 
+    kind: ClassVar[str]
     id: str
     models: list[Any]
 
@@ -76,7 +77,7 @@ class _Sectioned(_Card):
             if entry.model == model:
                 return entry
         covered = ", ".join(entry.model for entry in self.models) or "no models"
-        msg = f"{self.id} has no {model} section, it covers: {covered}"
+        msg = f"{self.kind}/{self.id} has no {model} section, it covers: {covered}"
         raise KnowledgeError(msg)
 
 
@@ -95,6 +96,8 @@ class TopicSection(_Card):
 
 class Topic(_Sectioned):
     """A study question and how each model answers it."""
+
+    kind: ClassVar[str] = "topics"
 
     title: str
     question: str
@@ -150,6 +153,8 @@ class CarrierSection(_Card):
 class Carrier(_Sectioned):
     """A technology or demand the model can carry, with its levers and ladder."""
 
+    kind: ClassVar[str] = "carriers"
+
     book: CarrierBook
     title: str
     summary: str
@@ -175,6 +180,8 @@ class MethodSection(_Card):
 
 class Method(_Sectioned):
     """An analysis the assistant can run on a network."""
+
+    kind: ClassVar[str] = "methods"
 
     title: str
     family: str = ""

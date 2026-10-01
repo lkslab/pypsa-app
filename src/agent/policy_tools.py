@@ -9,18 +9,16 @@ The toolset is hidden when the turn carries no knowledge config, since the
 registry ships inside the same knowledge tree.
 """
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent import projections
 from agent.deps import TurnDeps
-from agent.knowledge_tools import knowledge_root
-from agent.registry import RegistryError, Table
+from agent.knowledge_tools import _model_facing, knowledge_root
+from agent.registry import Table
 
 policy_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -30,19 +28,6 @@ async def _policy_enabled(
 ) -> ToolDefinition | None:
     """Hide the policy tools unless the turn carries a knowledge config."""
     return tool_def if ctx.deps.knowledge is not None else None
-
-
-@contextmanager
-def _model_facing() -> Iterator[None]:
-    """Turn a registry failure into a retry the model can act on.
-
-    `RegistryError` messages are written for the model, naming a table or a
-    country code and carrying no path, so they are passed through verbatim.
-    """
-    try:
-        yield
-    except RegistryError as e:
-        raise ModelRetry(str(e)) from e
 
 
 async def get_policy_coverage_impl(deps: TurnDeps, country: str) -> dict[str, Any]:

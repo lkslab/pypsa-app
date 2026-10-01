@@ -115,7 +115,9 @@ def test_carrier_card_without_a_section_names_the_models_it_has():
     with pytest.raises(KnowledgeError) as exc:
         projections.carrier_card(FIXTURE_ROOT, "pypsa-earth", "hydro")
 
-    assert "hydro has no pypsa-earth section, it covers: pypsa-eur" in str(exc.value)
+    assert "carriers/hydro has no pypsa-earth section, it covers: pypsa-eur" in str(
+        exc.value
+    )
     assert "Do not carry it over to pypsa-earth" in str(exc.value)
 
 

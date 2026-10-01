@@ -17,16 +17,11 @@ from agent.registry import (
     expand_technology,
     query,
     record_ids,
-    registry_dir,
     resolve_technology,
     technologies_present,
 )
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-
-def test_registry_dir_is_the_policy_folder(tmp_path: Path) -> None:
-    assert registry_dir(tmp_path) == tmp_path / "policy"
 
 
 # --- resolve_technology -------------------------------------------------

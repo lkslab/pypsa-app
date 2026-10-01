@@ -65,7 +65,8 @@ def test_unknown_fields_are_ignored():
 
 def test_topic_without_a_section_for_the_model_names_the_ones_it_has():
     with pytest.raises(
-        KnowledgeError, match="beta has no pypsa-eur section, it covers: pypsa-earth"
+        KnowledgeError,
+        match="topics/beta has no pypsa-eur section, it covers: pypsa-earth",
     ):
         load_topic(FIXTURE_ROOT, "beta").section("pypsa-eur")
 
@@ -231,7 +232,8 @@ def test_section_of_a_card_without_models_says_so(tree: Path):
     path.write_text(path.read_text().split("models:")[0] + "models: []\n")
 
     with pytest.raises(
-        KnowledgeError, match="flat has no pypsa-eur section, it covers: no models"
+        KnowledgeError,
+        match="methods/flat has no pypsa-eur section, it covers: no models",
     ):
         load_method(tree, "flat").section("pypsa-eur")
 

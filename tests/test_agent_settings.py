@@ -87,15 +87,25 @@ def test_knowledge_path_defaults_to_the_bundled_tree() -> None:
     assert Settings().knowledge_path == KNOWLEDGE_ROOT
 
 
-def test_knowledge_dir_wins_and_is_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/home/someone")
+def test_knowledge_dir_wins_and_is_expanded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "x" / "topics").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
 
     s = Settings(knowledge_dir="~/x")
 
-    assert s.knowledge_path == Path("/home/someone/x").resolve()
+    assert s.knowledge_path == (tmp_path / "x").resolve()
 
 
-def test_knowledge_dir_is_not_a_server_only_setting() -> None:
-    s = Settings(mode="local", knowledge_dir="/tmp/knowledge-checkout")
+def test_knowledge_dir_is_not_a_server_only_setting(tmp_path: Path) -> None:
+    (tmp_path / "topics").mkdir()
 
-    assert s.knowledge_path == Path("/tmp/knowledge-checkout").resolve()
+    s = Settings(mode="local", knowledge_dir=str(tmp_path))
+
+    assert s.knowledge_path == tmp_path.resolve()
+
+
+def test_knowledge_dir_without_topics_refuses_to_boot(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=r"KNOWLEDGE_DIR.*topics"):
+        Settings(knowledge_dir=str(tmp_path))

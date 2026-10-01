@@ -424,8 +424,6 @@ def _prefect_harness() -> Iterator[None]:
 def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
     KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
-    from pypsa_app.backend import settings as settings_module
-
     monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
 
 

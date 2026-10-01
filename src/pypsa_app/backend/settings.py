@@ -765,6 +765,16 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
+    def validate_knowledge_dir(self) -> Self:
+        if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
+            msg = (
+                f"KNOWLEDGE_DIR {self.knowledge_dir!r} has no topics/ directory, "
+                "point it at the root of a knowledge checkout"
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
         # Must run before resolve_database_url, whose assignment would mark
         # database_url as user-set for every local-mode Settings() otherwise.

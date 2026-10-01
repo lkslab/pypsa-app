@@ -30,8 +30,20 @@ if TYPE_CHECKING:
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
 
-COMPOSED = "resources/{run.name}/networks/composed_{planning_horizons}.nc"
-SOLVED = "results/{run.name}/networks/solved_{planning_horizons}.nc"
+COMPOSED = "resources/{run_dir}networks/composed_{planning_horizons}.nc"
+SOLVED = "results/{run_dir}networks/solved_{planning_horizons}.nc"
+
+
+def run_dir(run: Mapping[str, Any]) -> str:
+    """The run directory segment pypsa-eur's `get_rdir` builds: the optional
+    `prefix/` then the optional `name/`, so empty parts leave no empty segment.
+    (A scenario-enabled run's `{run}` wildcard is not resolvable here, so its
+    name stands in.)
+    """
+    name = run.get("name") or ""
+    rdir = f"{name}/" if name else ""
+    prefix = run.get("prefix") or ""
+    return f"{prefix}/{rdir}" if prefix else rdir
 
 
 class ProfileError(DomainError):
@@ -118,13 +130,16 @@ def _deep_get(cfg: Mapping[str, Any], dotted: str) -> Any:
 
 
 def render_templates(templates: Sequence[str], cfg: Mapping[str, Any]) -> list[str]:
-    """Expand `{dotted.key}` placeholders against `cfg`.
+    """Expand `{dotted.key}` placeholders against `cfg`, plus the derived
+    `{run_dir}` (see `run_dir`).
 
     A single-element list collapses to its element, a multi-element list fans
     out one rendered path per element, cross-producting when several
     placeholders in one template are lists. Order is template order, then
     list order per placeholder. A missing key raises `ProfileError` naming it.
     """
+    run = cfg.get("run")
+    cfg = {**cfg, "run_dir": run_dir(run if isinstance(run, dict) else {})}
     out: list[str] = []
     for template in templates:
         out.extend(_render_one(template, cfg))
@@ -216,6 +231,7 @@ __all__ = [
     "effective_config",
     "profile_for",
     "render_templates",
+    "run_dir",
     "run_targets",
     "verify_pairs",
 ]

@@ -80,7 +80,7 @@ line drawn from that network; `create_figure`'s own networks=[...] argument
 is what records a bundle's source network. Numbers lead Results as bullets,
 the policy-read bullets close it. Call `check_artifacts("post-oracle")` before
 presenting, then tell the user the headline numbers plainly. On fail, read
-the fail lines the check returned and fix what a cited recipe actually
+the fail lines the check returned and fix what a cited carrier actually
 supports; at most two `submit_bundle` attempts per study leg, otherwise
 write plainly into Results why the study was not achieved. On infra-error,
 stop and tell the user; never retry an infrastructure failure yourself.

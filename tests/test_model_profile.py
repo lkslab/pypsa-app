@@ -27,8 +27,8 @@ def test_pypsa_eur_profile_targets_composed_and_solved() -> None:
 
     assert profile is PROFILES[MODEL]
     assert profile.targets == [
-        "resources/{run.name}/networks/composed_{planning_horizons}.nc",
-        "results/{run.name}/networks/solved_{planning_horizons}.nc",
+        "resources/{run_dir}networks/composed_{planning_horizons}.nc",
+        "results/{run_dir}networks/solved_{planning_horizons}.nc",
     ]
     assert profile.verify == {
         "prepared": profile.targets[0],
@@ -206,3 +206,20 @@ def test_verify_pairs_replaces_wholesale_then_appends() -> None:
         ("solved", "results/only.nc"),
         ("collected", "results/extra.nc"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ({"name": "r"}, "results/r/networks/solved_2030.nc"),
+        ({"name": ""}, "results/networks/solved_2030.nc"),
+        ({"name": "r", "prefix": "p"}, "results/p/r/networks/solved_2030.nc"),
+        ({"name": "", "prefix": "p"}, "results/p/networks/solved_2030.nc"),
+    ],
+)
+def test_profile_renders_the_run_dir_like_pypsa_eur(
+    run: dict[str, str], expected: str
+) -> None:
+    cfg = {"run": run, "planning_horizons": [2030]}
+
+    assert expected in render_templates(profile_for(MODEL).targets, cfg)

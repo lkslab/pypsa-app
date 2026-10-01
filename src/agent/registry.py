@@ -62,11 +62,6 @@ class RegistryError(Exception):
     """
 
 
-def registry_dir(root: Path) -> Path:
-    """The policy registry's tables directory under a knowledge root."""
-    return knowledge.policy_dir(root)
-
-
 def resolve_technology(root: Path, token: str) -> str | None:
     """The canonical technology token for an alias, or None when unknown."""
     amap = _alias_map(_load(root, "technology_taxonomy"))
@@ -304,7 +299,7 @@ def _active_in_year(
 
 
 def _load(root: Path, name: str) -> tuple[dict[str, str], ...]:
-    path = registry_dir(root) / f"{name}.csv"
+    path = knowledge.policy_dir(root) / f"{name}.csv"
     try:
         mtime = path.stat().st_mtime
     except OSError as exc:
