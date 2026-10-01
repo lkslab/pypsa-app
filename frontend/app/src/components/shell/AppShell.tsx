@@ -28,6 +28,7 @@ import { ChatToggle } from "@/features/workspace"
 import { useAuth } from "@/stores/auth"
 import { useBreadcrumbSegments } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
+import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { AppDialogs } from "./AppDialogs"
 import { Sidebar } from "./Sidebar"
@@ -82,20 +83,21 @@ const SECTIONS: Record<string, string> = {
 /** The section a pathname belongs to, the key into SECTIONS. */
 const sectionOf = (pathname: string): string => pathname.split("/").filter(Boolean)[0] ?? ""
 
-/** Header breadcrumbs, a pathname-derived root plus store-published tail. */
 /**
- * Closes the mobile sidebar sheet when a dialog opens, since the sheet paints
- * above the dialog's scrim and would stay bright and interactive under it.
+ * Closes the mobile sidebar sheet when a dialog or the palette opens, since
+ * the sheet paints above their scrims and would stay bright and interactive.
  */
 function CloseMobileSidebarOnDialog() {
   const { isMobile, openMobile, setOpenMobile } = useSidebar()
   const dialog = useDialogStore((s) => s.open)
+  const palette = usePaletteStore((s) => s.open)
   useEffect(() => {
-    if (dialog && isMobile && openMobile) setOpenMobile(false)
-  }, [dialog, isMobile, openMobile, setOpenMobile])
+    if ((dialog || palette) && isMobile && openMobile) setOpenMobile(false)
+  }, [dialog, palette, isMobile, openMobile, setOpenMobile])
   return null
 }
 
+/** Header breadcrumbs, a pathname-derived root plus store-published tail. */
 export function ShellBreadcrumbs() {
   const { pathname } = useLocation()
   const trailing = useBreadcrumbSegments()
