@@ -1,9 +1,6 @@
 import { cn } from "@/lib/utils"
 
-/**
- * The app logo (`public/favicon.svg`) inline, so the thinking roll can drive
- * its parts. `dots={false}` fades the three dots out.
- */
+/** The app logo (`public/favicon.svg`) inline, so the thinking roll can drive its parts. */
 function Logo({ className, dots = true }: { className?: string; dots?: boolean }) {
   return (
     <svg

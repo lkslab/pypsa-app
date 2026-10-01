@@ -29,11 +29,7 @@ const STAIRS_ANIMATION: Record<Exclude<Phase, "rest">, string> = {
 /** Stairs drawn around the current one, enough to fill the window. */
 const AHEAD = 3
 
-/**
- * The reply logo, rolling up stairs while `thinking`. Once `thinking` drops it
- * finishes the current step, lands upright and rests. A turn that mounts
- * without thinking starts at rest.
- */
+/** The reply logo, rolling up stairs while `thinking`, finishing its step and landing once it drops. */
 function ThinkingLogo({ thinking }: { thinking: boolean }) {
   const reducedMotion = useReducedMotion()
   const [phase, setPhase] = useState<Phase>(thinking ? "enter" : "rest")

@@ -211,8 +211,7 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
   --animate-text-shimmer: text-shimmer 1.8s linear infinite;
-  /* The reply logo rolling up stairs (ai-elements/thinking-logo.tsx), one
-     step per 600 ms. Each triangle phase has a stairs twin of equal timing. */
+  /* The thinking roll, each triangle phase has a stairs twin that must keep its timing. */
   --animate-thinking-enter: thinking-enter 450ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
   --animate-thinking-loop: thinking-loop 600ms cubic-bezier(0.45, 0, 0.85, 0.4) infinite both;
   --animate-thinking-landing: thinking-landing 750ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
@@ -235,8 +234,7 @@
   }
 }
 
-/* The thinking roll. The triangle turns about its centroid while the stairs
-   orbit it at radius --tl-r, which holds the pivot nose under the pivot corner. */
+/* The stairs orbit the turning triangle at radius --tl-r, holding the pivot nose under the pivot corner. */
 @keyframes thinking-enter {
   from {
     transform: rotate(0deg);
