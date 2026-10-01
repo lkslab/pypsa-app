@@ -50,16 +50,14 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `key_path` | yes | Private key file used to authenticate. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). A leading `~` expands on the app host, alongside `${VAR}`. |
 | `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. Must be an absolute path writable by `user`, and a relative or `~` path fails the file load: the app shell-quotes it in every command it sends to the login node, so a `~` would never expand. |
-| `pixi_path` | no (default `pixi`) | The `pixi` binary on the login node: a bare name resolved via the `PATH` of the non-interactive ssh command shell the run starts in, or a full path. A run's whole command is a single `ssh user@host '...'` invocation, so no login shell profile (`~/.profile`, `~/.bash_profile`) is ever sourced and a `PATH` addition living only there never applies; a full path is the safer choice. |
-| `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. This backend never injects `--executor slurm` or `--jobs N` itself, so both belong here (see the compose example below). |
-| `partition` | no | Optional Slurm partition, passed through as `--default-resources slurm_partition=...` when set. |
-| `account` | no | Optional Slurm account, passed through as `--default-resources slurm_account=...` when set. |
+| `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. Placed after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. |
+| `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `pull_exclude` | no (default `[]`) | Extra rsync filter patterns excluded from a run's pull-back, on top of the fixed excludes below. |
 
 ### `${VAR}` environment references
 
-`host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_path`, `partition`,
-`account`, and every element of `snakemake_args` and `pull_exclude` may reference
+`host`, `user`, `key_path`, `known_hosts`, `remote_root`, `profile`, and every element
+of `snakemake_args` and `pull_exclude` may reference
 `${NAME}` environment variables (e.g. `user: ${HPC_USER}`), expanded from the app
 process's own environment once the file is parsed. A reference to a variable that is not
 set fails the file load, and so fails boot the same way a malformed entry does. `key_path`
@@ -72,6 +70,73 @@ an existing `known_hosts` on a machine that already trusts it. Either way, the h
 line names must be exactly the string configured as `host`; a mismatch (an IP where `host`
 names a DNS name, or vice versa) makes `StrictHostKeyChecking=yes` refuse the connection
 even though the key itself is correct.
+
+### Snakemake profile
+
+The cluster account carries the Snakemake profile that makes Snakemake submit to Slurm.
+At `create`, before anything is pushed, the app looks the profile up over ssh and reads
+its `config.v8+.yaml` or `config.yaml`. The profile must carry:
+
+- `executor: slurm`
+- `jobs`
+- `default-resources` naming `slurm_partition` and `slurm_account`, as a list of
+  `key=value` strings or a mapping. Only a bare word or a quoted literal counts; an
+  expression such as `attempt*2` is ignored. The app reads these two to place the
+  environment install job (below) where the workflow's own jobs run, and leaves either
+  off the install `srun` when the profile does not name it (a cluster with a default
+  partition and account needs neither).
+
+```yaml
+# ~/.config/snakemake/slurm/config.yaml on the cluster account
+executor: slurm
+jobs: 4
+default-resources:
+  - slurm_partition=standard
+  - slurm_account=my-account
+```
+
+A profile found nowhere refuses the run with 422 before the push, with the reason
+`Snakemake profile 'slurm' not found on <host>: add ~/.config/snakemake/slurm/config.yaml
+under the cluster account (executor, jobs and default-resources with slurm_partition and
+slurm_account)`.
+
+### Environment bootstrap
+
+The cluster account needs no pixi. Each run's setup step, in the same wrapper script that
+launches Snakemake, makes the environment ready first:
+
+1. **pixi.** The binary lives at `<remote_root>/.pixi/bin/pixi`, pinned to the same version
+   as the app's Docker image. When it is missing or reports a different version, it is
+   downloaded from the pixi GitHub release (`curl` to a temp file, then `tar`, no thread pool) for
+   the node's architecture (`x86_64` or `aarch64`), so a version bump in the app replaces
+   it on the next run.
+2. **Lockfile.** The workflow must ship a `pixi.lock`; the backend installs from the
+   lockfile only.
+3. **Environment.** `pixi install --locked` runs as a Slurm job, inside
+   `srun --ntasks=1 --cpus-per-task=2 --time=60 --job-name=pypsa-app-env`, on the
+   profile's partition and account. It is skipped while the marker
+   `.pypsa-app/env-lock.sha256` in the mirror holds the hash of `pixi.lock` and the
+   manifests (`pixi.toml`, `pyproject.toml`) and `.pixi/envs` exists.
+
+The install is a job because a warm `pixi install` spawns enough threads to hit the login
+node's per-user task cap (`TasksMax=500` on zecm) and crash. The only `pixi install` the
+wrapper ever runs is inside `srun`.
+
+The run log carries these lines:
+
+```
+[pypsa-app] installing pixi <version> to <remote_root>/.pixi/bin/pixi
+[pypsa-app] pixi <version> ready at <remote_root>/.pixi/bin/pixi
+[pypsa-app] installing the environment from the lockfile as a Slurm job
+[pypsa-app] environment matches the lockfile, skipping install
+```
+
+The first appears only when pixi is downloaded, the last two are alternatives. A setup
+failure ends the run as failed with one of these reasons:
+
+- `pixi <version> could not be installed under the cluster account (see the run log)`
+- `the workflow has no pixi.lock; the slurm-ssh backend installs environments from the lockfile only`
+- `pixi install --locked exited with code <n> in the environment install job (see the run log)`
 
 ### Sync excludes, both directions
 
@@ -115,9 +180,14 @@ place is visible after the fact instead of silently discarded.
 ## Remote host requirements
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
-`find -printf` and similar, not available on BSD/macOS), `setsid`, `rsync`, a `pixi`
-installation reachable at `pixi_path`, and a `remote_root` writable by `user`. No root
-access on the cluster is needed.
+`find -printf` and similar, not available on BSD/macOS), `setsid`, `rsync`, `curl`, `tar`,
+the Slurm client commands (`srun`, `squeue`, `scancel`, `sinfo`), a `remote_root` writable
+by `user`, and the Snakemake profile described above. No root access on the cluster is
+needed, and pixi need not be installed: the app bootstraps it.
+
+Network: outbound https from the login node to `github.com` (the pixi release), and from
+the compute nodes to `conda.anaconda.org` and `prefix.dev` (the packages the install job
+fetches).
 
 ## Health probing and boot behavior
 
@@ -157,8 +227,6 @@ backends:
   key_path: ~/.ssh/id_ed25519
   known_hosts: ~/.ssh/known_hosts_hpc
   remote_root: /scratch/jdoe/pypsa-app
-  pixi_path: /home/jdoe/.pixi/bin/pixi
-  snakemake_args: ["--executor", "slurm", "--jobs", "4"]
   pull_exclude: ["cutouts/", "data/", ".snakemake/"]
 ```
 
@@ -220,10 +288,7 @@ backends:
   key_path: /etc/pypsa-app/cluster/id_ed25519
   known_hosts: /etc/pypsa-app/cluster/known_hosts
   remote_root: /scratch/pypsa-app
-  pixi_path: /usr/local/bin/pixi
-  snakemake_args: ["--executor", "slurm", "--jobs", "4"]
-  partition: standard
-  account: my-account
+  profile: slurm
   pull_exclude: ["resources/**"]
 ```
 

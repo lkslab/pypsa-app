@@ -222,6 +222,67 @@ def test_exited_nonzero_fails_the_row_and_the_flow_run(
     assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
 
 
+def test_exited_nonzero_with_a_control_file_reason_uses_it(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1, reason="x")]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 1
+    assert row.status_reason == "x"
+
+
+def test_exited_zero_ignores_a_control_file_reason(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0, reason="x")]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.status_reason is None
+
+
+def test_launch_4xx_refusal_detail_becomes_the_reason(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend([ComputeError(422, "profile missing")])
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(ComputeError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == "profile missing"
+
+
 def test_exited_without_exit_code_fails_process_died(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

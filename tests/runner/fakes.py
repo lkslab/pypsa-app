@@ -118,6 +118,8 @@ def write_fake_pixi(
     sleep: float = 0.0,
     has_plugin: bool = True,
     argv_log: Path | None = None,
+    version: str = "0.69.0",
+    install_exit_code: int = 0,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
@@ -134,6 +136,9 @@ def write_fake_pixi(
     `exit_code`. When `argv_log` is given, it also writes one line per
     argument it received, followed by a final
     `SNAKEMAKE_OUTPUT_CACHE=<value or empty>` line, to that path.
+    `pixi --version` prints `pixi <version>`. `pixi install ...` logs its argv
+    (one line, space-joined) to `argv_log` when given and exits
+    `install_exit_code`.
     """
     echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
     echo_unlock_lines = (
@@ -154,8 +159,19 @@ for arg in "$@"; do
         if argv_log is not None
         else ":"
     )
+    log_install = (
+        f'echo "$*" >> {shlex.quote(str(argv_log))}' if argv_log is not None else ":"
+    )
     script = f"""\
 #!/bin/bash
+if [ "$1" = "--version" ]; then
+    echo {shlex.quote(f"pixi {version}")}
+    exit 0
+fi
+if [ "$1" = "install" ]; then
+    {log_install}
+    exit {install_exit_code}
+fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
     exit {0 if has_plugin else 1}

@@ -251,7 +251,8 @@ def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) ->
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
 
 # The fixture workflow does ship a pixi.lock, but the first run on a cold stack
-# still pays for installing that env from scratch before snakemake even starts.
+# still pays for downloading pixi and installing that env from scratch before
+# snakemake even starts.
 # That is minutes, not seconds. The workflow itself finishes instantly afterwards.
 RUN_TIMEOUT = 600.0
 
@@ -274,27 +275,38 @@ def local_backend_id(api: httpx.Client) -> str:
     return str(local["id"])
 
 
-@pytest.fixture(scope="session")
-def slurm_backend_id(api: httpx.Client) -> str:
-    """The id of the `slurm` compute backend, present only behind `SLURM_STACK=1`.
+def _slurm_backend_id(api: httpx.Client, name: str) -> str:
+    """The id of the named slurm compute backend, skipping or failing when absent.
 
-    A no-op skip when the stack under test was booted without it (a plain
-    `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says that
-    absence is itself a failure, mirroring `sandboxed_stack`'s shape and the
+    A no-op skip when the stack under test was booted without `SLURM_STACK=1`
+    (a plain `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says
+    that absence is itself a failure, mirroring `sandboxed_stack`'s shape and the
     `Integration (KVM)` job's use of `PYPSA_APP_TEST_REQUIRE_SANDBOX`.
     """
     response = api.get("/api/v1/runs/backends")
     assert response.status_code == 200, response.text
     backends = response.json()
-    slurm = next((b for b in backends if b["name"] == "slurm"), None)
-    if slurm is None:
+    found = next((b for b in backends if b["name"] == name), None)
+    if found is None:
         if os.environ.get("PYPSA_APP_TEST_REQUIRE_SLURM") == "1":
-            pytest.fail("stack has no slurm backend")
+            pytest.fail(f"stack has no {name} backend")
         pytest.skip(
-            "stack has no slurm backend; "
+            f"stack has no {name} backend; "
             "set PYPSA_APP_TEST_REQUIRE_SLURM=1 to require it"
         )
-    return str(slurm["id"])
+    return str(found["id"])
+
+
+@pytest.fixture(scope="session")
+def slurm_backend_id(api: httpx.Client) -> str:
+    """The id of the `slurm` compute backend, present only behind `SLURM_STACK=1`."""
+    return _slurm_backend_id(api, "slurm")
+
+
+@pytest.fixture(scope="session")
+def slurm_noprofile_backend_id(api: httpx.Client) -> str:
+    """The id of `slurm-noprofile`, the slurm backend naming a missing profile."""
+    return _slurm_backend_id(api, "slurm-noprofile")
 
 
 def submit_run(

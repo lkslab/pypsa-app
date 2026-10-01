@@ -423,3 +423,91 @@ class TestBuildWrapperScriptWithHeartbeat:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+class TestSetupScript:
+    def _build(self, **overrides):
+        kwargs = {
+            "pixi_path": "/opt/pixi",
+            "control_dir": "/work/project/.pypsa-app/runs/job-1",
+            "configfile": None,
+            "snakemake_args": [],
+            "job_id": "job-1",
+        }
+        kwargs.update(overrides)
+        return build_wrapper_script(**kwargs)
+
+    def _run(self, tmp_path: Path, setup_script: str, **overrides):
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        pixi = write_fake_pixi(pixi_home, argv_log=tmp_path / "argv.log")
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            setup_script=setup_script,
+            **overrides,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+        return control_dir
+
+    def test_none_leaves_the_script_unchanged(self):
+        assert self._build(setup_script=None) == self._build()
+        assert "pypsa_app_setup" not in self._build()
+
+    def test_block_sits_after_pythonpath_and_before_the_first_pixi(self):
+        script = self._build(setup_script="echo hi")
+        assert (
+            script.index("export PYTHONPATH")
+            < script.index("pypsa_app_setup() {")
+            < script.index("/opt/pixi")
+        )
+        assert "pypsa_app_setup() {\n    echo hi\n}\n" in script
+
+    def test_failure_block_kills_the_heartbeat_only_when_one_runs(self):
+        assert 'kill "$HEARTBEAT_PID"' in self._build(
+            setup_script="return 1", heartbeat_interval=5
+        )
+        assert "kill" not in self._build(setup_script="return 1")
+
+    def test_success_lands_in_the_console_log_and_snakemake_runs(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = self._run(tmp_path, "echo hi; return 0")
+        assert "hi" in (control_dir / "stdout.log").read_text()
+        assert (tmp_path / "argv.log").exists()
+        assert (control_dir / "exitcode").read_text().strip() == "0"
+
+    def test_failure_writes_the_exit_code_and_skips_pixi(self, tmp_path: Path) -> None:
+        control_dir = self._run(
+            tmp_path,
+            'echo "$HEARTBEAT_PID" > "$CTL/hb.pid"; '
+            'echo boom > "$CTL/reason"; return 7',
+            heartbeat_interval=1,
+        )
+        assert (control_dir / "exitcode").read_text().strip() == "7"
+        assert (control_dir / "reason").read_text().strip() == "boom"
+        assert (control_dir / "reason").stat().st_mtime_ns <= (
+            control_dir / "exitcode"
+        ).stat().st_mtime_ns
+        # pixi never ran: the fake logs its argv on every call.
+        assert not (tmp_path / "argv.log").exists()
+
+        hb_pid = int((control_dir / "hb.pid").read_text())
+        deadline = time.time() + 2
+        alive = True
+        while alive and time.time() < deadline:
+            try:
+                os.kill(hb_pid, 0)
+            except ProcessLookupError:
+                alive = False
+            else:
+                time.sleep(0.05)
+        assert not alive, "heartbeat subshell outlived the failed setup"

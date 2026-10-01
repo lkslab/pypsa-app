@@ -235,7 +235,7 @@ def apply_backend_status(
             reason = (
                 REASON_PROCESS_DIED
                 if exit_code is None
-                else REASON_NONZERO_EXIT.format(code=exit_code)
+                else status.reason or REASON_NONZERO_EXIT.format(code=exit_code)
             )
         won = transition(
             db,

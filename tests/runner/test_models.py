@@ -10,6 +10,7 @@ from runner.models import (
     RUN_VM_HEADROOM_PER_SLOT_MIB,
     HealthResponse,
     JobCreate,
+    JobStatusResponse,
     vm_headroom_mib,
 )
 
@@ -87,3 +88,16 @@ class TestHealthResponseVmFields:
         assert result.vm_memory_mib == 8192
         assert result.max_vms == 1
         assert result.host_memory_mib == 16384
+
+
+class TestJobStatusResponse:
+    def test_reason_defaults_to_none(self) -> None:
+        assert JobStatusResponse(job_id="x", state="exited").reason is None
+
+    def test_reason_round_trips(self) -> None:
+        status = JobStatusResponse(
+            job_id="x", state="exited", exit_code=1, reason="no profile"
+        )
+        assert JobStatusResponse.model_validate(status.model_dump()).reason == (
+            "no profile"
+        )

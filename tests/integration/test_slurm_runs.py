@@ -53,6 +53,13 @@ def test_round_trip_and_rerun_are_both_clean(
     finished = api.get(f"/api/v1/runs/{run['id']}")
     assert finished.status_code == 200, finished.text
     body = finished.json()
+
+    # "installing pixi" is not asserted: a warm stack already holds the binary.
+    first_logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
+    assert first_logs.status_code == 200, first_logs.text
+    assert "ready at" in first_logs.text, first_logs.text[-2000:]
+    assert "installing the environment" in first_logs.text, first_logs.text[-2000:]
+
     missing = f"missing job counts on a completed run: {body}"
     assert body["total_job_count"] is not None, missing
     assert body["jobs_finished"] is not None, missing
@@ -102,6 +109,24 @@ def test_round_trip_and_rerun_are_both_clean(
     logs = api.get(f"/api/v1/runs/{second_run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
     assert "Nothing to be done" in logs.text, logs.text[-2000:]
+    # The workdir is already installed, so the rerun skips the install job.
+    assert "skipping install" in logs.text, logs.text[-2000:]
+    assert "ready at" in logs.text, logs.text[-2000:]
+    assert "installing the environment" not in logs.text, logs.text[-2000:]
+
+
+def test_missing_profile_fails_the_run_naming_the_path(
+    api: httpx.Client, project: dict[str, Any], slurm_noprofile_backend_id: str
+) -> None:
+    """A backend naming an absent Snakemake profile fails the run up front."""
+    ensure_workflow(api, project)
+    run = submit_run(api, project, slurm_noprofile_backend_id, "config/config.yaml")
+    status = poll_run(api, run["id"], until=TERMINAL, timeout=120.0)
+    assert status == "FAILED", status
+
+    body = api.get(f"/api/v1/runs/{run['id']}").json()
+    reason = body["status_reason"] or ""
+    assert reason.startswith("Snakemake profile 'missing' not found"), body
 
 
 def test_cancel_with_partial_pull_leaves_no_stale_controller(
