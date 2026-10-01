@@ -91,7 +91,7 @@ function stairsPath(from: number, to: number, top: boolean): string {
 function stairsLine(from: number, to: number): string {
   const start = Math.max(0, from - 1)
   const [x0, y0] = noseAt(start)
-  let d = `M${x0},${y0}`
+  let d = start === 0 ? `M${x0 - FAR},${y0}H${x0}` : `M${x0},${y0}`
   for (let j = start + 1; j <= to; j++) {
     const [x, y] = noseAt(j)
     d += `H${x}V${y}`
