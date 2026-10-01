@@ -8,7 +8,6 @@ import { useState } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
-import { FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
@@ -81,33 +80,39 @@ export function TurnFeedback({
         >
           <ThumbsDown className={cn("size-3.5", down && "fill-current")} />
         </PopoverTrigger>
-        <PopoverContent align="end">
-          <FieldLabel htmlFor={`turn-feedback-${messageId}`}>What went wrong?</FieldLabel>
-          <div className="flex flex-wrap gap-1.5">
-            {FEEDBACK_CHIPS.map((chip) => (
-              <Toggle
-                key={chip.id}
-                variant="outline"
-                size="sm"
-                pressed={tags.includes(chip.id)}
-                onPressedChange={() => toggleTag(chip.id)}
-              >
-                {chip.label}
-              </Toggle>
-            ))}
+        <PopoverContent align="end" className="w-80 gap-3 p-3.5">
+          <div role="group" aria-labelledby={`turn-feedback-${messageId}-label`} className="flex flex-col gap-2">
+            <span id={`turn-feedback-${messageId}-label`} className="text-sm font-medium">
+              What went wrong?
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {FEEDBACK_CHIPS.map((chip) => (
+                <Toggle
+                  key={chip.id}
+                  variant="outline"
+                  size="sm"
+                  shape="pill"
+                  pressed={tags.includes(chip.id)}
+                  onPressedChange={() => toggleTag(chip.id)}
+                >
+                  {chip.label}
+                </Toggle>
+              ))}
+            </div>
           </div>
           <Textarea
-            id={`turn-feedback-${messageId}`}
+            aria-label="Comment"
+            placeholder="Anything else? (optional)"
             maxLength={4000}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
-          <p className="text-2xs text-muted-foreground">
-            Rating shares this conversation with the operator.
-          </p>
-          <Button size="sm" onClick={send}>
-            Send
-          </Button>
+          <div className="flex items-center gap-3">
+            <p className="flex-1 text-2xs text-muted-foreground">Shares this chat with the operator.</p>
+            <Button size="sm" className="min-w-16" onClick={send}>
+              Send
+            </Button>
+          </div>
         </PopoverContent>
       </Popover>
     </>

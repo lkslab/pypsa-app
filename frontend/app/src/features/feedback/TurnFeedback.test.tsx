@@ -142,9 +142,10 @@ describe("TurnFeedback", () => {
 
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
 
-    expect(screen.getByLabelText("What went wrong?")).toBeInTheDocument()
+    expect(screen.getByRole("group", { name: "What went wrong?" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Not factual" })).toBeInTheDocument()
-    expect(screen.getByText(/shares this conversation with the operator/i)).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Comment" })).toBeInTheDocument()
+    expect(screen.getByText(/shares this chat with the operator/i)).toBeInTheDocument()
   })
 
   it("thumbs down: selecting two chips and typing a comment PUTs rating -1 with both tags", async () => {
@@ -155,7 +156,7 @@ describe("TurnFeedback", () => {
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
     await user.click(screen.getByRole("button", { name: "Not factual" }))
     await user.click(screen.getByRole("button", { name: "Too long" }))
-    await user.type(screen.getByLabelText("What went wrong?"), "wrong year")
+    await user.type(screen.getByRole("textbox", { name: "Comment" }), "wrong year")
     await user.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(fetch.requests.some((r) => r.method === "PUT")).toBe(true))
@@ -188,7 +189,7 @@ describe("TurnFeedback", () => {
 
     await user.click(down)
 
-    expect(screen.queryByLabelText("What went wrong?")).not.toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "What went wrong?" })).not.toBeInTheDocument()
     await waitFor(() => expect(fetch.requests.some((r) => r.method === "DELETE")).toBe(true))
   })
 })

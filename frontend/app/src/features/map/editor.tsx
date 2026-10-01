@@ -6,7 +6,7 @@
  * trigger itself (toggling it shut) close it, so it can stay open while the
  * user pans, clicks or hovers the map to see live changes.
  */
-import { useEffect, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { SlidersHorizontal, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
@@ -184,6 +184,16 @@ function SwitchRow({
   )
 }
 
+/** One labelled group of the encoding popover, ruled off from the one above. */
+function EditorSection({ title, first, children }: { title: string; first?: boolean; children: ReactNode }) {
+  return (
+    <section className={first ? "flex flex-col gap-1.5" : "flex flex-col gap-1.5 border-t pt-3"}>
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
 /**
  * The More button and its non-modal popover: every channel plus the glyph
  * scale. `onOpenChange` swallows outside-press and Escape so the popover
@@ -233,15 +243,15 @@ export function MoreEditor(props: EncodingProps) {
       <PopoverTrigger render={<IconButton label="More" variant="ghost" size="icon-sm" />}>
         <SlidersHorizontal />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
-        <div className="mb-1 flex items-center justify-between gap-2">
+      <PopoverContent align="end" className="w-80 gap-3 p-3.5">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium">Encoding</span>
           <IconButton label="Close" size="icon-sm" variant="ghost" onClick={() => setOpen(false)}>
             <X className="size-3.5" />
           </IconButton>
         </div>
 
-        <div className="flex flex-col gap-1">
+        <EditorSection title="Buses" first>
           <ChannelPickerTrigger channel="size" sources={sources} resolutions={resolutions} onChannel={onChannel} />
           <SwitchRow
             label="Per-carrier pies"
@@ -255,53 +265,56 @@ export function MoreEditor(props: EncodingProps) {
             onCheckedChange={onSplit}
             disabled={!splitApplicable(resolutions.size)}
           />
-        </div>
+          <div className="flex items-center gap-2">
+            <ChannelPickerTrigger channel="buscolor" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+            {resolutions.buscolor.state === "active" && (
+              <ColormapSelect label="Bus color" value={busColormap} onChange={onBusColormap} />
+            )}
+          </div>
+        </EditorSection>
 
-        <div className="flex flex-col gap-1">
-          <ChannelPickerTrigger channel="buscolor" sources={sources} resolutions={resolutions} onChannel={onChannel} />
-          {resolutions.buscolor.state === "active" && (
-            <ColormapSelect label="Bus color" value={busColormap} onChange={onBusColormap} />
-          )}
-        </div>
+        <EditorSection title="Branches">
+          <ChannelPickerTrigger channel="width" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+          <div className="flex items-center gap-2">
+            <ChannelPickerTrigger
+              channel="branchcolor"
+              sources={sources}
+              resolutions={resolutions}
+              onChannel={onChannel}
+            />
+            {resolutions.branchcolor.state === "active" && (
+              <ColormapSelect label="Branch color" value={branchColormap} onChange={onBranchColormap} />
+            )}
+          </div>
+          {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />}
+        </EditorSection>
 
-        <ChannelPickerTrigger channel="width" sources={sources} resolutions={resolutions} onChannel={onChannel} />
-
-        <div className="flex flex-col gap-1">
-          <ChannelPickerTrigger
-            channel="branchcolor"
-            sources={sources}
-            resolutions={resolutions}
-            onChannel={onChannel}
+        <EditorSection title="Display">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">Glyph scale</span>
+            <span className="ml-auto tabular-nums">x{formatScale(fromExponent(exponent))}</span>
+            <Button
+              variant="muted"
+              size="xs"
+              disabled={exponent === 0}
+              onClick={() => {
+                setExponent(0)
+                onScale(1)
+              }}
+            >
+              Reset
+            </Button>
+          </div>
+          <Slider
+            aria-label="Glyph scale"
+            min={SCALE_MIN}
+            max={SCALE_MAX}
+            step={0.05}
+            value={exponent}
+            onValueChange={(v) => setExponent(v as number)}
+            onValueCommitted={(v) => onScale(fromExponent(v as number))}
           />
-          {resolutions.branchcolor.state === "active" && (
-            <ColormapSelect label="Branch color" value={branchColormap} onChange={onBranchColormap} />
-          )}
-        </div>
-
-        {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />}
-
-        <div className="flex items-center justify-between text-sm">
-          <span>Glyph scale</span>
-          <span className="text-muted-foreground">x{formatScale(fromExponent(exponent))}</span>
-        </div>
-        <Slider
-          min={SCALE_MIN}
-          max={SCALE_MAX}
-          step={0.05}
-          value={exponent}
-          onValueChange={(v) => setExponent(v as number)}
-          onValueCommitted={(v) => onScale(fromExponent(v as number))}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setExponent(0)
-            onScale(1)
-          }}
-        >
-          Reset
-        </Button>
+        </EditorSection>
       </PopoverContent>
     </Popover>
   )
