@@ -58,19 +58,24 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
 
   const onEnd = (e: AnimationEvent) => {
     if (e.target !== e.currentTarget) return
-    if (phase === "enter") advance(thinking ? "loop" : "landing", 1)
+    if (phase === "enter") advance("loop", 1)
     else if (phase === "landing") advance("rest", step)
   }
 
+  // A landing turns 240 deg past the loops' 120 each, so it only rests in the
+  // logo's own pose, colours in place, after 1, 4, 7... loops.
   const onIteration = (e: AnimationEvent) => {
     if (e.target !== e.currentTarget || phase !== "loop") return
-    advance(thinking ? "loop" : "landing", step + 1)
+    advance(!thinking && step % 3 === 1 ? "landing" : "loop", step + 1)
   }
 
   const rolling = phase !== "rest"
   // The stairs hold their landed pose while they fade out at rest.
   const stairsPhase = rolling ? phase : "landing"
   const vars = { "--tl-r": `${R}px` } as CSSProperties
+  const origin = `${centroid[0]}px ${centroid[1]}px`
+  // Each loop replays the same 120 deg, so the completed ones carry over here.
+  const carried = rolling && step > 0 ? 120 * ((step - 1) % 3) : 0
 
   return (
     <span
@@ -128,11 +133,16 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
       )}
       <span
         className={cn("relative block size-5", rolling && TRIANGLE_ANIMATION[phase])}
-        style={{ transformOrigin: `${centroid[0]}px ${centroid[1]}px` }}
+        style={{ transformOrigin: origin }}
         onAnimationEnd={onEnd}
         onAnimationIteration={onIteration}
       >
-        <Logo className="size-5" dots={!rolling} />
+        <span
+          className="block size-5"
+          style={{ transform: `rotate(${carried}deg)`, transformOrigin: origin }}
+        >
+          <Logo className="size-5" />
+        </span>
       </span>
     </span>
   )

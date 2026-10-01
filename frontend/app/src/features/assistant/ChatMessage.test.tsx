@@ -325,22 +325,20 @@ describe("reasoning part", () => {
 describe("reply logo", () => {
   const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
 
-  it("mounts a completed turn at rest, dots showing and no stairs", () => {
+  it("mounts a completed turn at rest with no stairs", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: "Done." }]))
 
     expect(screen.queryByRole("status")).toBeNull()
     expect(document.querySelector('[data-slot="thinking-stairs"]')).toBeNull()
-    expect(document.querySelector('[data-slot="logo-dots"]')).toHaveClass("opacity-100")
   })
 
-  it("rolls on stairs with the dots hidden while thinking", () => {
+  it("rolls on stairs while thinking", () => {
     stubFetch()
     renderTurn(streamingTurn)
 
     expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
     expect(document.querySelector('[data-slot="thinking-stairs"]')).not.toBeNull()
-    expect(document.querySelector('[data-slot="logo-dots"]')).toHaveClass("opacity-0")
   })
 
   it("shows a static Thinking label instead of the roll under reduced motion", () => {

@@ -378,6 +378,7 @@ describe("ChatPane live turn", () => {
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
     fireEvent.animationEnd(roller())
+    fireEvent.animationIteration(roller())
     expect(roller().className).toContain("animate-thinking-landing")
     fireEvent.animationEnd(roller())
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
@@ -404,6 +405,7 @@ describe("ChatPane live turn", () => {
     // Still mid-roll, a remount would have snapped it to rest.
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
     fireEvent.animationEnd(roller())
+    fireEvent.animationIteration(roller())
     fireEvent.animationEnd(roller())
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
   })
