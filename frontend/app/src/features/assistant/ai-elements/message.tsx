@@ -50,7 +50,7 @@ function MessageContent({ className, children }: MessageContentProps) {
       className={cn(
         "min-w-0 text-sm leading-relaxed",
         role === "user"
-          ? "max-w-[80%] rounded-2xl bg-secondary px-3.5 py-2 text-secondary-foreground"
+          ? "max-w-[80%] rounded-2xl bg-primary/10 px-3.5 py-2 text-foreground dark:bg-primary/16"
           : "w-full",
         className
       )}

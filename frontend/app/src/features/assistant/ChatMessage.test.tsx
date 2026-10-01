@@ -322,6 +322,40 @@ describe("reasoning part", () => {
   })
 })
 
+describe("reply logo", () => {
+  const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
+
+  it("mounts a completed turn at rest with no stairs", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "text", text: "Done." }]))
+
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(document.querySelector('[data-slot="thinking-stairs"]')).toBeNull()
+  })
+
+  it("rolls on stairs while thinking", () => {
+    stubFetch()
+    renderTurn(streamingTurn)
+
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="thinking-stairs"]')).not.toBeNull()
+  })
+
+  it("shows a static Thinking label instead of the roll under reduced motion", () => {
+    stubFetch()
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    renderTurn(streamingTurn)
+
+    expect(screen.getByRole("status", { name: "Thinking" })).toHaveTextContent("Thinking…")
+    expect(document.querySelector('[data-slot="thinking-stairs"]')).toBeNull()
+  })
+})
+
 describe("event-role message", () => {
   const eventTurn: TurnView = {
     id: "e1",
