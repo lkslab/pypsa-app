@@ -9,12 +9,8 @@ vocabulary (order, type, stage requiredness) so it exists exactly once,
 Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
 
-Not ported: the fixtures/recipes/baseline-* variant-existence WARN and the
-runs id pattern WARN (both encode zygon's own runspace conventions, and runs
-wiring is a later phase here), the baseline-unwritten FAIL (the consistency
-check here only compares against baseline.txt when the file exists -- the
-reverse direction, baseline.txt content with no settled resolution_variant,
-is a WARN, ported), and the --init/--repair CLI (callers own writing
+Not ported: the runs id pattern WARN (it encodes zygon's own runspace
+conventions) and the --init/--repair CLI (callers own writing
 tracker_scaffold()'s output to disk).
 """
 
@@ -66,7 +62,6 @@ class KeySpec(BaseModel):
     values: tuple[str, ...] | None = None
     pattern: str | None = None
     append_only: bool = False
-    baseline_consistency: bool = False
     desc: str = ""
 
 
@@ -109,14 +104,6 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         type="list-int",
         desc="years; one entry unless a pathway method is cited",
-    ),
-    KeySpec(
-        id="resolution_variant",
-        required_from="pre-bundle",
-        type="str",
-        pattern=r"^(default|config\.[a-z0-9]+\.yaml)$",
-        baseline_consistency=True,
-        desc='baseline ("default") or a named country/resolution variant file',
     ),
     KeySpec(
         id="emissions_target",
@@ -366,36 +353,6 @@ def _check_stage_requirements(
         # present-but-illegal entries already failed in _check_entries
 
 
-def _check_baseline(sdir: Path, entries: dict[str, Any], verdict: Verdict) -> None:
-    """resolution_variant vs baseline.txt, the file the driver reads.
-
-    Only checked when baseline.txt exists, nothing to compare against
-    otherwise. An empty baseline.txt line is consistent with a "default"
-    resolution_variant (nothing written yet is not yet a mismatch), and
-    content with no settled resolution_variant WARNs rather than FAILs --
-    the file exists ahead of the tracker catching up.
-    """
-    variant = entries.get("resolution_variant")
-    baseline_path = sdir / "baseline.txt"
-    if not baseline_path.is_file():
-        return
-    line = baseline_path.read_text().strip()
-    if variant is not None:
-        if line != variant and not (variant == "default" and not line):
-            verdict.fail(
-                "baseline-mismatch",
-                f"tracker resolution_variant is {variant!r} but baseline.txt "
-                f"says {line!r} -- the driver reads baseline.txt; keep the two "
-                f"identical",
-            )
-    elif line:
-        verdict.warn(
-            "baseline-mismatch",
-            f"baseline.txt says {line!r} but the tracker has no "
-            f"resolution_variant -- record the agreed variant",
-        )
-
-
 def settled_value(text: str, key_id: str) -> Any | None:
     """One settled key's value, or None when unsettled or unparsable.
 
@@ -447,5 +404,4 @@ def check_tracker(sdir: Path, stage: Stage) -> Verdict:
     vocab = {key.id: key for key in KEYS}
     entries = _check_entries(raw_keys, vocab, verdict)
     _check_stage_requirements(stage, raw_keys, entries, verdict)
-    _check_baseline(sdir, entries, verdict)
     return verdict

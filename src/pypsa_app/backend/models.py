@@ -745,8 +745,8 @@ class Run(Base):
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
     )
-    # What kind of run this is, a plain study, a project's baseline reference
-    # run, or a bundle's run onto its folded config. See schemas/run.py's
+    # What kind of run this is, a plain study, or a bundle's run onto its
+    # folded config. See schemas/run.py's
     # RunKind for the closed set of values.
     kind: Mapped[str] = mapped_column(
         String(16), default="study", server_default="study", nullable=False, index=True

@@ -1,7 +1,7 @@
 ---
 name: study
 description: "The guided study of the user's own case: a structured interview that scopes their energy question into a runnable PyPSA study and a report. Load it only once the user has confirmed they want their case modelled, never on your own initiative."
-allowed-tools: [artifact, baseline, bundle, check]
+allowed-tools: [artifact, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
 two typed artifacts, report.md and tracker.yaml, read and changed only
@@ -44,13 +44,8 @@ only what the next step needs:
 
 Pre-bundle invariants. Before a bundle, these all stand as tracker keys,
 each its own settled conversation, never assumed: the question, model,
-country, topic_card, foresight, planning_horizons, resolution_variant,
-emissions_target, extraction. resolution_variant names one of
-`list_baseline_variants`' entries. Route a question that lives in time
-(storage duration, multi-day droughts, seasonal balancing, sub-daily
-cycling) to a finer-resolution variant there rather than spending the
-bundle on it, and state its trade plainly: less spatial detail, a single
-node has no transmission or siting, storage numbers read optimistic.
+country, topic_card, foresight, planning_horizons, emissions_target,
+extraction.
 
 Policy. Two slots are mandatory: Policy Context, filled the turn any policy
 fact is confirmed, and the closing bullets of Results, filled from the
@@ -65,10 +60,7 @@ model's default and its source, ask the user to confirm or change it, then
 record the agreed value as a report bullet and under the tracker's
 assumptions key.
 
-Validation stage. The baseline is the status quo every figure in this study
-compares against. Call `ensure_baseline` once per study, before any
-validation figure, and reuse its result rather than calling it again. Then
-put each due figure as one directive line in its slot: `render_plot`'s own
+Validation stage. Put each due figure as one directive line in its slot: `render_plot`'s own
 `::plot{...}` line for a registered kind, or `create_figure`'s
 `::figure{...}` line for a bundle, its caption in the directive's own
 caption="..." attribute rather than a separate line. Ask once whether the

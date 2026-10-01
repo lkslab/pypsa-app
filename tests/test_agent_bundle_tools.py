@@ -1,7 +1,7 @@
 """The bundle tool: submit_bundle.
 
 A thin wrapper over the bundle submit back-channel (task 5). Visibility is
-gated on a study being active, same as the artifact and baseline tools.
+gated on a study being active, same as the artifact tools.
 When the turn also carries a knowledge config, the call fetches the
 knowledge checkout first, since the gate resolves the bundle's cited recipes
 off the shared volume.
@@ -32,7 +32,6 @@ SUCCESS_BODY = {
     "name": "bundle-run-1",
     "status": "queued",
     "model": "pypsa-eur",
-    "variant": "config.yaml",
     "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
     "targets": ["results/networks/base_s.nc"],
     "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",

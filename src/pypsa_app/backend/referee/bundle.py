@@ -126,11 +126,11 @@ class VerifyNetwork(BaseModel):
 
 
 class Invocation(BaseModel):
-    """Extra workflow heads a bundle's run must build, beyond the baseline
+    """Extra workflow heads a bundle's run must build, beyond the model's
     profile. `targets`/`replace_verify_networks` REPLACE the profile's own
-    lists, for mode flips that make the baseline heads unbuildable.
+    lists, for mode flips that make the profile's heads unbuildable.
     `extra_targets`/`verify_networks` EXTEND them, the default whenever the
-    baseline heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
+    profile's heads stay buildable. Types zygon's contracts/BUNDLE.schema.yaml
     `invocation` block verbatim.
     """
 

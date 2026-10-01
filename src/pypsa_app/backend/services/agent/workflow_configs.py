@@ -1,9 +1,8 @@
 """Config files a workflow clone actually ships, so the assistant knows what it can run.
 
-`list_baseline_variants` reads the knowledge base's shipped fixtures, not a
-project's own clone, so it never sees a real config like
-`config/test/config.validator.yaml`. This is a pure glob over the clone's
-workdir instead, ported to no state beyond the filesystem it's handed.
+A pure glob over a project's own clone, so it sees real configs like
+`config/test/config.validator.yaml`, with no state beyond the filesystem
+it's handed.
 """
 
 from __future__ import annotations

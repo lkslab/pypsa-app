@@ -38,12 +38,11 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution as a run.
 
-    No parameters: the model and variant come from the bundle and the
-    tracker's settled baseline, nothing to pass. The bundle must already pass
-    the report, tracker and bundle checks, or this call fails. A 422 lists
-    exactly what the referee still rejects, fix the named artifacts and call
-    again. On success, report the run to the user and end the turn. The
-    session resumes automatically once the run settles, with the verdict
-    already applied, so never poll it.
+    No parameters: the model comes from the bundle, nothing to pass. The
+    bundle must already pass the report, tracker and bundle checks, or this
+    call fails. A 422 lists exactly what the referee still rejects, fix the
+    named artifacts and call again. On success, report the run to the user
+    and end the turn. The session resumes automatically once the run settles,
+    with the verdict already applied, so never poll it.
     """
     return await submit_bundle_impl(ctx.deps)

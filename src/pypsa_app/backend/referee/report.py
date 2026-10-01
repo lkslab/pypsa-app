@@ -210,7 +210,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
         figures=[
             FigureSpec(
                 id="result",
-                shows="the run's own solved network, compared against the baseline",
+                shows="the run's own solved network",
             ),
             FigureSpec(
                 id="capacity-map",

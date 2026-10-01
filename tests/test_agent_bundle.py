@@ -4,7 +4,7 @@
 registered project's workdir carrying fixture artifacts. The route is
 exercised through the back-channel with a minted turn token, the
 `_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
-completes, same as `tests/test_agent_baseline.py`.
+completes.
 """
 
 import asyncio
@@ -41,6 +41,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
@@ -52,6 +53,7 @@ from pypsa_app.backend.services.agent.bundle import (
     settle_bundle_run,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent.model_profile import ProfileError
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.session_report import ensure_session_report
 from pypsa_app.backend.services.projects.workdir import (
@@ -72,8 +74,9 @@ AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 MODEL = "pypsa-eur"
-# What the fixture's default variant renders the baseline network targets to.
-RENDERED_TARGET = "results/baseline/networks/base_s_5__168H_2050.nc"
+# What the pypsa-eur profile renders to for the fixture workdir's config.
+COMPOSED_TARGET = "resources/test/networks/composed_2050.nc"
+RENDERED_TARGET = "results/test/networks/solved_2050.nc"
 
 GOOD_TRACKER = """
 schema_version: "1"
@@ -96,9 +99,6 @@ keys:
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
-  resolution_variant:
-    value: default
-    why: "no named variant agreed, baseline resolution"
   emissions_target:
     value: null
     why: "no target agreed yet, explicit absence"
@@ -216,7 +216,10 @@ def _local_git_repo(tmp_path: Path) -> Path:
     (repo / "config" / "config.default.yaml").write_text(
         yaml.safe_dump(
             {
-                "scenario": {"opts": [""]},
+                "run": {"name": "test"},
+                "planning_horizons": [2050],
+                "scenario": {"opts": [""], "clusters": [5]},
+                "solving": {"solver": {"name": "gurobi", "options": "gurobi"}},
                 "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
             }
         )
@@ -224,6 +227,7 @@ def _local_git_repo(tmp_path: Path) -> Path:
     (repo / "scripts").mkdir()
     (repo / "scripts" / "build_renewable_profiles.py").write_text(
         "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+        "solver = cfg['solving']['solver']['name']\n"
     )
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
     subprocess.run(
@@ -311,9 +315,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSes
 # --- gate_bundle / build_run_spec (pure functions) ---------------------------
 
 
-def test_gate_bundle_passes_and_resolves_default_variant(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
+def test_gate_bundle_passes(app: FastAPI, db: Session, tmp_path: Path) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
@@ -323,10 +325,9 @@ def test_gate_bundle_passes_and_resolves_default_variant(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    bundle, variant = gate_bundle(db, session)
+    bundle = gate_bundle(db, session)
 
     assert bundle.problem == "test bundle"
-    assert variant == "config.yaml"
 
 
 def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
@@ -481,9 +482,9 @@ def test_gate_bundle_failing_tracker_gate_fails(
     sdir = create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
     tracker_text = GOOD_TRACKER.replace(
-        "  resolution_variant:\n"
-        "    value: default\n"
-        '    why: "no named variant agreed, baseline resolution"\n',
+        "  foresight:\n"
+        "    value: overnight\n"
+        '    why: "single-year is the default, no pathway cited"\n',
         "",
     )
     (sdir / "tracker.yaml").write_text(tracker_text)
@@ -492,7 +493,7 @@ def test_gate_bundle_failing_tracker_gate_fails(
         gate_bundle(db, session)
 
 
-def test_build_run_spec_folds_config_over_variant_and_renders_targets(
+def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
@@ -504,12 +505,66 @@ def test_build_run_spec_folds_config_over_variant_and_renders_targets(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    spec = build_run_spec(db, session, KNOWLEDGE_ROOT)
+    spec = build_run_spec(db, session)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
-    assert RENDERED_TARGET in spec.targets
-    assert any(stage == "solved" for stage, _ in spec.verify)
+    assert overlay["solving"]["solver"]["name"] == "highs"
+    assert spec.targets == [COMPOSED_TARGET, RENDERED_TARGET]
+    assert spec.verify == [("prepared", COMPOSED_TARGET), ("solved", RENDERED_TARGET)]
+
+
+def test_build_run_spec_config_change_wins_over_the_base_solver(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    change = {
+        "kind": "config",
+        "payload": {"key": "solving.solver.name", "value": "cbc"},
+        "justified_by": {
+            "book": "generation_conversion",
+            "recipe": "wind",
+            "rung": "L1",
+        },
+    }
+    _write_passing_session(db, project, session, _bundle_text(extra_changes=[change]))
+
+    spec = build_run_spec(db, session)
+
+    overlay = yaml.safe_load(spec.config_text)
+    assert overlay["solving"]["solver"]["name"] == "cbc"
+    assert overlay["solving"]["solver"]["options"] == "highs-default"
+    assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
+
+
+def test_build_run_spec_pypsa_earth_bundle_raises_profile_error(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
+    # The gate would already refuse a pypsa-earth bundle's citations, so hand
+    # build_run_spec the parsed bundle directly.
+    bundle, _ = check_bundle(_bundle_text())
+    assert bundle is not None
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.agent.bundle.gate_bundle",
+        lambda *_: bundle.model_copy(update={"model": "pypsa-earth"}),
+    )
+
+    with pytest.raises(ProfileError, match="pypsa-eur only"):
+        build_run_spec(db, session)
 
 
 def test_build_run_spec_renders_invocation_extra_targets(
@@ -525,7 +580,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
     invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
     _write_passing_session(db, project, session, _bundle_text(invocation=invocation))
 
-    spec = build_run_spec(db, session, KNOWLEDGE_ROOT)
+    spec = build_run_spec(db, session)
 
     assert "results/extra_5.nc" in spec.targets
 
@@ -565,6 +620,7 @@ async def test_submit_bundle_dispatches_a_run(
     assert manifest["run_id"] == str(run.id)
     assert manifest["verify"]
     assert {"stage": "solved", "path": RENDERED_TARGET} in manifest["verify"]
+    assert "variant" not in manifest
 
     second_run, second_index = await submit_bundle(
         db, user=user, session=session, project=project, backend=backend
@@ -612,7 +668,6 @@ def test_route_submits_and_returns_manifest_path(
     body = r.json()
     assert body["name"] == "bundle-o1"
     assert body["model"] == MODEL
-    assert body["variant"] == "config.yaml"
     assert body["manifest_path"] == "runs/1/manifest.json"
     assert RENDERED_TARGET in body["targets"]
     assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
@@ -772,7 +827,6 @@ def _write_manifest(
         "run_id": str(run.id),
         "index": index,
         "model": MODEL,
-        "variant": "config.yaml",
         "bundle_sha256": "test",
         "configfile": run.configfile,
         "targets": [],

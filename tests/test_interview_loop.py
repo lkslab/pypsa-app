@@ -3,9 +3,9 @@
 Policy query, artifacts, pre-bundle check, bundle submit, run settle, resume,
 results, post-oracle check. Drives the tool impls directly, the way the model
 would call them turn by turn, over the in-process HTTP API (ASGI transport).
-No LLM anywhere. Reuses the run harness established in test_agent_baseline.py
-and test_agent_bundle.py: app_factory, the autouse eager-flow seam, a fake
-pixi shim, and a registered project's local git repo.
+No LLM anywhere. Reuses the run harness established in test_agent_bundle.py:
+app_factory, the autouse eager-flow seam, a fake pixi shim, and a registered
+project's local git repo.
 
 The fake pixi shim writes the fixture network to the run's PREPARED target
 only, never the solved one. wind.yaml's L1 boundary carries a solved-stage
@@ -61,10 +61,10 @@ from tests.helpers.report import plot_directive as _plot_directive
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
-# The default variant's rendered targets, run.name "baseline" per the
-# fixture's config.yaml, clusters 5, opts empty, sector_opts 168H, horizon
-# 2050. The solved half matches RENDERED_TARGET in test_agent_bundle.py.
-PREPARED_PATH = "resources/baseline/networks/base_s_5__168H_2050.nc"
+# The pypsa-eur profile's composed target for the workdir's run.name "test"
+# and horizon 2050. The solved half matches RENDERED_TARGET in
+# test_agent_bundle.py.
+PREPARED_PATH = "resources/test/networks/composed_2050.nc"
 COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
 BUNDLE_TEXT = yaml.safe_dump(
@@ -120,9 +120,6 @@ keys:
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
-  resolution_variant:
-    value: default
-    why: "no named variant agreed, baseline resolution"
   emissions_target:
     value: null
     why: "no target agreed yet, explicit absence"
@@ -159,6 +156,8 @@ def _local_git_repo(tmp_path: Path) -> Path:
     (repo / "config" / "config.default.yaml").write_text(
         yaml.safe_dump(
             {
+                "run": {"name": "test"},
+                "planning_horizons": [2050],
                 "scenario": {"opts": [""]},
                 "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
             }

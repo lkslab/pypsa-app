@@ -186,7 +186,7 @@ def test_packaged_tree_has_one_primary_assistant() -> None:
 def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert TREE.skill_names == {"study"}
     study = TREE.skill("study")
-    assert study.allowed_tools == ("artifact", "baseline", "bundle", "check")
+    assert study.allowed_tools == ("artifact", "bundle", "check")
     assert ".pypsa-app/ inside the project directory is app state" in study.body
 
 

@@ -30,9 +30,6 @@ keys:
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
-  resolution_variant:
-    value: default
-    why: "no named variant agreed, baseline resolution"
   emissions_target:
     value: null
     why: "no target agreed yet, explicit absence"
@@ -66,7 +63,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_nine_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_eight_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -76,7 +73,7 @@ def test_nine_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 9
+    assert _fail_codes(pre_bundle).count("key-missing") == 8
 
 
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:
@@ -113,35 +110,6 @@ def test_extra_top_level_field_fails(tmp_path: Path) -> None:
     assert "tracker-shape" in _fail_codes(verdict)
 
 
-def test_baseline_disagreeing_with_resolution_variant_fails(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-    (tmp_path / "baseline.txt").write_text("config.somevariant.yaml\n")
-
-    verdict = check_tracker(tmp_path, "pre-bundle")
-
-    assert verdict.failed is True
-    assert "baseline-mismatch" in _fail_codes(verdict)
-
-
-def test_missing_baseline_file_is_fine(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-
-    verdict = check_tracker(tmp_path, "pre-bundle")
-
-    assert "baseline-mismatch" not in _fail_codes(verdict)
-
-
-def test_empty_baseline_line_with_default_variant_is_consistent(
-    tmp_path: Path,
-) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-    (tmp_path / "baseline.txt").write_text("\n")
-
-    verdict = check_tracker(tmp_path, "pre-bundle")
-
-    assert "baseline-mismatch" not in _fail_codes(verdict)
-
-
 def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
     _write(tmp_path, 'schema_version: "1"\nkeys: []\n')
 
@@ -149,17 +117,6 @@ def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
 
     assert verdict.failed is True
     assert "tracker-shape" in _fail_codes(verdict)
-
-
-def test_baseline_content_without_variant_warns(tmp_path: Path) -> None:
-    _write(tmp_path, tracker_scaffold())
-    (tmp_path / "baseline.txt").write_text("config.somevariant.yaml\n")
-
-    verdict = check_tracker(tmp_path, "scoping")
-
-    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
-    assert "baseline-mismatch" in warn_codes
-    assert "baseline-mismatch" not in _fail_codes(verdict)
 
 
 # --- settled_value ------------------------------------------------------------
@@ -183,3 +140,12 @@ def test_settled_value_returns_none_when_top_level_is_not_a_mapping() -> None:
 
 def test_settled_value_returns_none_when_keys_is_not_a_mapping() -> None:
     assert settled_value('schema_version: "1"\nkeys: []\n', "model") is None
+
+
+def test_pre_bundle_passes_without_resolution_variant(tmp_path: Path) -> None:
+    assert "resolution_variant" not in GOOD_TRACKER
+    _write(tmp_path, GOOD_TRACKER)
+
+    verdict = check_tracker(tmp_path, "pre-bundle")
+
+    assert not verdict.failed

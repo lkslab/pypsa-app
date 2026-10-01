@@ -407,36 +407,6 @@ class AgentFigureCreatedResponse(BaseModel):
     media_type: str
 
 
-class AgentBaselineRequest(BaseModel):
-    """Ensure the session project's baseline run for a model and variant."""
-
-    model: ModelName = "pypsa-eur"
-    variant: str = "config.yaml"
-    backend: str | None = None
-
-
-class AgentBaselineResponse(BaseModel):
-    run_id: UUID
-    name: str
-    status: RunStatus
-    variant: str
-    solved_path: str
-    ready: bool
-    created: bool
-    # Null only when the found or dispatched run is already terminal.
-    monitor_id: UUID | None
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return run_ref(self.run_id)
-
-
-class AgentBaselineVariants(BaseModel):
-    model: ModelName
-    variants: list[str]
-
-
 class AgentWorkflowConfigsResponse(BaseModel):
     """The workflow clone's own config files, workdir-relative POSIX paths."""
 
@@ -466,7 +436,6 @@ class AgentBundleSubmitResponse(BaseModel):
     name: str
     status: RunStatus
     model: ModelName
-    variant: str
     configfile: str
     targets: list[str]
     manifest_path: str

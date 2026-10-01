@@ -76,7 +76,6 @@ Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
-- `baseline.py`: Agent baseline run lookup and creation.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
@@ -176,7 +175,6 @@ Pydantic schemas for API request/response models.
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 - `artifacts.py`: Artifact service: report.md (the session's report row), tracker.yaml, bundle.yaml (both session-dir files).
-- `baseline.py`: Baseline execution profiles (what a baseline run needs to invoke a model the same way its Snakefile does) and baseline runs (finding or dispatching a project's reference run per model).
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
@@ -184,6 +182,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
@@ -306,7 +305,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
-- `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.

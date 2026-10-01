@@ -38,7 +38,7 @@ async def create_agent_bundle_submit(
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch it as a bundle run.
 
-    The body only names a backend. The model, variant, and every input are
+    The body only names a backend. The model and every input are
     read off the session's own artifacts, never handed in by the caller.
     Backend selection is `create_agent_run`'s, `submit_bundle` then refuses
     anything but the local backend.
@@ -72,7 +72,6 @@ async def create_agent_bundle_submit(
         name=name,
         status=run.status,
         model=manifest["model"],
-        variant=manifest["variant"],
         configfile=manifest["configfile"],
         targets=manifest["targets"],
         manifest_path=f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}",
