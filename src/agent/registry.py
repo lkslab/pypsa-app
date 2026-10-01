@@ -51,8 +51,7 @@ _SCEN_RANK = {
 _TARGET_GROUP_KEYS = ("country", "technology", "metric", "unit", "basis")
 _COUNTRY_CODE_LEN = 2
 
-# Aggregate taxonomy tokens that name a whole family: a query for one of
-# them also matches every token of the named taxonomy group.
+# A query for one of these tokens also matches every token of its taxonomy group.
 _FAMILY_GROUPS = {"renewables": "renewable", "fossil": "fossil", "storage": "storage"}
 
 

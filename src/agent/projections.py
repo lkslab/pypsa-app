@@ -32,9 +32,7 @@ from agent.registry import (
 
 ROW_CAP = 40
 
-# The columns a model may see on a registry row. Country is left off on
-# purpose, since a row's presence in a country's query already says which
-# country it applies to, or `_via` says which bloc it came from instead.
+# Country is left off, since the query already names it or `_via` names the bloc.
 MODEL_FACING_COLUMNS: tuple[str, ...] = (
     "record_id",
     "technology",

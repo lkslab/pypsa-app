@@ -236,7 +236,6 @@ def test_contract_exports_the_skill_surface() -> None:
         "draft",
     ],
 )
-# Split literals keep the repo-wide dead-name grep clean.
 def test_packaged_prompt_text_names_no_dead_knowledge_terms(dead: str) -> None:
     text = f"{TREE.system}\n{TREE.skill('study').body}"
     assert dead not in text

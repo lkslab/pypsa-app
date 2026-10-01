@@ -3,7 +3,7 @@
 `submit_bundle` gates a session's `bundle.yaml` against every static check the
 harness can run before dispatch (parse, config-static, extraction-static, the
 pre-bundle report/tracker gates), folds its config changes onto the model's
-model's profile, and dispatches a `kind="bundle"` run through the
+profile, and dispatches a `kind="bundle"` run through the
 same pipeline every other run executes through. `gate_bundle` and
 `build_run_spec` are exposed as pure functions so the gate and the run spec
 it produces can be exercised without a database.
