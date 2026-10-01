@@ -22,11 +22,13 @@ const CENTROID: Point = [(LEFT[0] + RIGHT[0]) / 2, LEFT[1] - R / 2]
 const RUN = 1.5 * R
 const RISE = RUN * Math.tan(Math.PI / 6)
 
+/** Far enough past the window that path ends stay out of sight. */
+const FAR = 200
+
 /** Corner directions from the centroid at rest, deg clockwise from +x, top, left, right. */
 const CORNER_ANGLES = [270, 150, 30]
 
 const GEOMETRY = {
-  size: 20,
   corners: MEASURED,
   centroid: CENTROID,
   R,
@@ -72,7 +74,7 @@ function cornerAt(alphaDeg: number, thetaDeg: number, step: number): Point[] {
  * `top`, nose `to` opens onto a flat landing instead of further stairs.
  */
 function stairsPath(from: number, to: number, top: boolean): string {
-  const far = 200
+  const far = FAR
   const [x0, y0] = noseAt(from)
   let d = from === 0 ? `M${x0 - far},${y0}` : `M${x0},${y0 + far}V${y0}`
   for (let j = from + 1; j <= to; j++) {
@@ -84,5 +86,17 @@ function stairsPath(from: number, to: number, top: boolean): string {
   return `${d}V${ye + far * 2}H${x0 - far}Z`
 }
 
-export { GEOMETRY, cornerAt, cornersAt, noseAt, stairsPath, stairsShift }
+/** The treads and risers alone from nose `from` to past nose `to`, open, for a stroke. */
+function stairsLine(from: number, to: number): string {
+  const [x0, y0] = noseAt(from)
+  let d = `M${x0},${y0}`
+  for (let j = from + 1; j <= to; j++) {
+    const [x, y] = noseAt(j)
+    d += `H${x}V${y}`
+  }
+  const [xe, ye] = noseAt(to)
+  return `${d}H${xe + RUN}V${ye - FAR}`
+}
+
+export { GEOMETRY, cornerAt, cornersAt, noseAt, stairsLine, stairsPath }
 export type { Point }

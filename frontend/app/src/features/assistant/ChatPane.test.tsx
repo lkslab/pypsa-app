@@ -383,6 +383,31 @@ describe("ChatPane live turn", () => {
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
   })
 
+  it("finishes the landing after the turn hands over to its persisted row", async () => {
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    http.route(
+      MESSAGES_PATH,
+      [assistantMessage({ id: "m2", parts: { version: 1, parts: [{ type: "text", text: "Done." }] } })],
+      200,
+    )
+    act(() => {
+      ScriptedEventSource.instances[0].emit("text-delta", { delta: "Done." })
+      ScriptedEventSource.instances[0].emit("done")
+    })
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    // Still mid-roll, a remount would have snapped it to rest.
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+    fireEvent.animationEnd(roller())
+    fireEvent.animationEnd(roller())
+    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+  })
+
   it("keeps rolling through tool calls alone", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))

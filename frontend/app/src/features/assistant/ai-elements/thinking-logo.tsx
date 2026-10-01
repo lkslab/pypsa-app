@@ -3,7 +3,7 @@ import { flushSync } from "react-dom"
 import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { cn } from "@/lib/utils"
 import { Logo } from "./logo"
-import { GEOMETRY, stairsPath } from "./thinking-geometry"
+import { GEOMETRY, stairsLine, stairsPath } from "./thinking-geometry"
 
 type Phase = "enter" | "loop" | "landing" | "rest"
 
@@ -93,22 +93,35 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
             height: WINDOW.height,
             maskImage: "linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent)",
           }}
-          onTransitionEnd={() => !rolling && setStairs(false)}
+          onTransitionEnd={(e) => e.target === e.currentTarget && !rolling && setStairs(false)}
         >
           <svg
             className="block size-full"
             viewBox={`${WINDOW_LEFT} ${WINDOW_TOP} ${WINDOW.width} ${WINDOW.height}`}
           >
             <g transform={`translate(${-run * step} ${rise * step})`}>
-              <path
-                className={cn("fill-muted stroke-border", STAIRS_ANIMATION[stairsPhase])}
-                strokeWidth={1}
-                d={stairsPath(
-                  Math.max(0, step - AHEAD),
-                  stairsPhase === "landing" ? step : step + AHEAD,
-                  stairsPhase === "landing",
-                )}
-              />
+              <g className={STAIRS_ANIMATION[stairsPhase]}>
+                <path
+                  className="fill-muted stroke-border"
+                  strokeWidth={1}
+                  d={stairsPath(Math.max(0, step - AHEAD), step, true)}
+                />
+                {/* Painted over the top landing and faded out once the landing
+                    starts, since the landing corner sweeps through the next nose. */}
+                <g
+                  className={cn(
+                    "transition-opacity duration-200",
+                    stairsPhase === "landing" ? "opacity-0" : "opacity-100",
+                  )}
+                >
+                  <path className="fill-muted" d={stairsPath(step, step + AHEAD, false)} />
+                  <path
+                    className="fill-none stroke-border"
+                    strokeWidth={1}
+                    d={stairsLine(step, step + AHEAD)}
+                  />
+                </g>
+              </g>
             </g>
           </svg>
         </span>

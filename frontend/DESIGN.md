@@ -167,8 +167,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
 - Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
   `transition-opacity` in `features/assistant/ChatMessage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
-- Exempt: the reply logo's thinking roll (`ai-elements/thinking-logo.tsx`), paused for
-  `prefers-reduced-motion`.
+- Exempt: the reply logo's thinking roll (`ai-elements/thinking-logo.tsx`), replaced by the static
+  logo and a muted `Thinking…` under `prefers-reduced-motion`.
 
 ## 8. Accessibility and responsive
 
