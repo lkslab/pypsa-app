@@ -206,7 +206,7 @@ base local backend, and `make test-integration-slurm` runs just the tests carryi
 mirroring `PYPSA_APP_TEST_REQUIRE_SANDBOX`, turns the `slurm_backend_id` fixture's skip into
 a failure when the stack under test was booted without `SLURM_STACK=1`; the
 `Integration (Slurm)` CI job sets it, so a stack that silently lost its slurm backend fails
-the job instead of quietly skipping every slurm test back to green.
+the job instead of quietly skipping every slurm test back to green. The fixture account ships no pixi and a `slurm` Snakemake profile, so the suite covers the bootstrap from nothing.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
