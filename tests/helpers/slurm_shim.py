@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["write_slurm_shims"]
+__all__ = ["write_slurm_profile", "write_slurm_shims"]
 
 # Drops "-o X" / "-i X" / "-l X" / "-p X" / "-F X" pairs, any other "-flag",
 # and the first remaining bare word (the ssh target), then execs the rest as
@@ -175,3 +175,30 @@ def write_slurm_shims(directory: Path) -> Path:
     _write_executable(directory / "squeue", _squeue_script(directory))
     _write_executable(directory / "srun", _srun_script(directory))
     return directory
+
+
+def write_slurm_profile(
+    config_home: Path,
+    *,
+    name: str = "slurm",
+    partition: str | None = None,
+    account: str | None = None,
+) -> Path:
+    """Write `<config_home>/snakemake/<name>/config.yaml` and return the file.
+
+    The profile carries `default-resources` for whichever of `partition` and
+    `account` is given, the keys `parse_profile_resources` reads.
+    """
+    resources = []
+    if partition is not None:
+        resources.append(f"slurm_partition={partition}")
+    if account is not None:
+        resources.append(f"slurm_account={account}")
+    lines = ["executor: slurm", "jobs: 4"]
+    if resources:
+        lines.append("default-resources:")
+        lines.extend(f"  - {item}" for item in resources)
+    path = config_home / "snakemake" / name / "config.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path

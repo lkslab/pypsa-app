@@ -24,8 +24,10 @@ import pytest
 from pypsa_app.backend.process.command import CommandResult
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
+    REASON_PROFILE_MISSING,
     SlurmSshComputeBackend,
     _ssh_control_root,
 )
@@ -34,7 +36,7 @@ from pypsa_app.backend.settings import settings
 from runner import control
 from runner.models import JobCreate
 from tests.helpers.git import git
-from tests.helpers.slurm_shim import write_slurm_shims
+from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
@@ -64,6 +66,7 @@ def _init_git_repo(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     git("init", cwd=path)
     (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    (path / "pixi.lock").write_text("version: 6\n")
     git("add", "-A", cwd=path)
     git("commit", "-m", "initial", cwd=path)
 
@@ -79,6 +82,8 @@ def workdir(tmp_path: Path) -> Path:
 def shim_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = write_slurm_shims(tmp_path / "shims")
     monkeypatch.setenv("PATH", f"{directory}:{os.environ['PATH']}")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    write_slurm_profile(tmp_path / "xdg")
     return directory
 
 
@@ -89,9 +94,10 @@ def make_backend(
     def _make(
         pull_exclude: list[str] | None = None, **pixi_kwargs: object
     ) -> SlurmSshComputeBackend:
-        pixi_dir = tmp_path / "pixi_home"
-        pixi_dir.mkdir(exist_ok=True)
-        pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
+        remote_root = tmp_path / "remote"
+        pixi_dir = Path(pixi_binary_path(str(remote_root))).parent
+        pixi_dir.mkdir(parents=True, exist_ok=True)
+        write_fake_pixi(pixi_dir, **pixi_kwargs)
         key_path = tmp_path / "id_ed25519"
         known_hosts = tmp_path / "known_hosts"
         key_path.touch()
@@ -103,8 +109,7 @@ def make_backend(
             user="u",
             key_path=str(key_path),
             known_hosts=str(known_hosts),
-            remote_root=str(tmp_path / "remote"),
-            pixi_path=str(pixi),
+            remote_root=str(remote_root),
             pull_exclude=pull_exclude or [],
         )
         session = SshSession(spec, tmp_path / "ssh")
@@ -129,7 +134,6 @@ def _make_spec(tmp_path: Path, **overrides: object) -> SlurmSshBackendSpec:
         "key_path": str(key_path),
         "known_hosts": str(known_hosts),
         "remote_root": str(tmp_path / "remote"),
-        "pixi_path": "pixi",
     }
     defaults.update(overrides)
     return SlurmSshBackendSpec(**defaults)
@@ -797,3 +801,92 @@ def test_collect_raises_on_an_ssh_transport_failure_leaving_the_hub_unchanged(
     assert exc_info.value.status_code == 503
 
     assert marker.read_text() == "before"
+
+
+def _run_sh(backend: SlurmSshComputeBackend, workdir: Path) -> str:
+    rctl = Path(control.control_dir(backend.mirror(str(workdir)), JOB_ID))
+    return (rctl / control.RUN_SCRIPT).read_text()
+
+
+def test_create_without_a_profile_refuses_422_and_pushes_nothing(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
+    backend = make_backend()
+    probe = backend._session.run(
+        "test -f /etc/xdg/snakemake/slurm/config.yaml", check=False
+    )
+    if probe.ok:
+        pytest.skip("host carries /etc/xdg/snakemake/slurm")
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    assert exc.value.status_code == 422
+    assert exc.value.detail == REASON_PROFILE_MISSING.format(
+        name="slurm", host="cluster"
+    )
+    assert not Path(backend.mirror(str(workdir))).exists()
+
+
+def test_profile_resources_reach_the_env_install_srun(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    tmp_path: Path,
+) -> None:
+    write_slurm_profile(tmp_path / "xdg", partition="p1", account="a1")
+    backend = make_backend()
+
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    srun_line = next(
+        line for line in _run_sh(backend, workdir).splitlines() if "srun" in line
+    )
+    for arg in ("--partition=p1", "--account=a1", "--time=60"):
+        assert arg in srun_line
+
+
+def test_user_profile_wins_over_the_system_one(
+    make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
+) -> None:
+    write_slurm_profile(tmp_path / "xdg", partition="user-part")
+    backend = make_backend()
+
+    resources = backend._resolve_profile("unused")
+
+    assert resources.partition == "user-part"
+
+
+def test_run_sh_uses_the_profile_and_the_derived_pixi(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    tmp_path: Path,
+) -> None:
+    backend = make_backend()
+
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    script = _run_sh(backend, workdir)
+    assert "--profile slurm" in script
+    assert "--default-resources" not in script
+    assert backend.pixi_path == pixi_binary_path(str(tmp_path / "remote"))
+    assert backend.pixi_path in script
+
+
+def test_status_carries_the_reason_file(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend(exit_code=1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    assert backend.status(JOB_ID, str(workdir)).reason is None
+
+    rctl = Path(control.control_dir(backend.mirror(str(workdir)), JOB_ID))
+    (rctl / control.REASON_FILE).write_text("because\n")
+
+    assert backend.status(JOB_ID, str(workdir)).reason == "because"

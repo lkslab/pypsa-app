@@ -16,6 +16,7 @@ import os
 import shutil
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,6 +24,7 @@ import pytest
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from runner.backend import ShellBackend
@@ -30,12 +32,11 @@ from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.transports.process import ProcessTransport
 from tests.helpers.git import git
-from tests.helpers.slurm_shim import write_slurm_shims
+from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from runner.models import JobStatusResponse
@@ -47,6 +48,7 @@ def _init_git_repo(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     git("init", cwd=path)
     (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    (path / "pixi.lock").write_text("version: 6\n")
     git("add", "-A", cwd=path)
     git("commit", "-m", "initial", cwd=path)
 
@@ -74,10 +76,12 @@ def kind(request: pytest.FixtureRequest) -> str:
 
 
 def _build_slurm_backend(
-    tmp_path: Path, pixi: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> ComputeBackend:
     shim_dir = write_slurm_shims(tmp_path / "shims")
     monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    write_slurm_profile(tmp_path / "xdg")
     key_path = tmp_path / "id_ed25519"
     known_hosts = tmp_path / "known_hosts"
     key_path.touch()
@@ -90,7 +94,6 @@ def _build_slurm_backend(
         key_path=str(key_path),
         known_hosts=str(known_hosts),
         remote_root=str(tmp_path / "remote"),
-        pixi_path=str(pixi),
     )
     session = SshSession(spec, tmp_path / "ssh")
     return SlurmSshComputeBackend(spec, session)
@@ -101,11 +104,14 @@ def make_backend(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Callable[..., ComputeBackend]:
     def _make(**pixi_kwargs: object) -> ComputeBackend:
+        if kind == "slurm":
+            pixi_dir = Path(pixi_binary_path(str(tmp_path / "remote"))).parent
+            pixi_dir.mkdir(parents=True, exist_ok=True)
+            write_fake_pixi(pixi_dir, **pixi_kwargs)
+            return _build_slurm_backend(tmp_path, monkeypatch)
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-        if kind == "slurm":
-            return _build_slurm_backend(tmp_path, pixi, monkeypatch)
         config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),

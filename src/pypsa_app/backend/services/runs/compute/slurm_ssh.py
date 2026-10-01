@@ -1,5 +1,12 @@
 """`SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 
+`create` runs in this order: siblings, profile, git, push, control files,
+launch. The profile is the cluster account's Snakemake profile
+(`~/.config/snakemake/<name>/config.yaml`), resolved over ssh before anything
+is pushed. The wrapper's setup fragment (`slurm_env.build_env_setup`) then
+bootstraps pixi under `remote_root` and installs the environment as a Slurm
+job before snakemake runs with `--profile`.
+
 Every run's control files are staged locally in the hub workdir's own
 `.pypsa-app/runs/<job_id>/` (`hctl`), then the whole workdir is mirrored to
 `<remote_root>/<workdir basename>-<digest>` on the cluster's login node
@@ -38,12 +45,21 @@ from pypsa_app.backend.services.runs.compute import (
     require_valid_job_id,
     require_valid_workdir,
 )
+from pypsa_app.backend.services.runs.compute.slurm_env import (
+    ProfileResources,
+    build_env_setup,
+    env_install_srun_args,
+    env_marker_path,
+    parse_profile_resources,
+    pixi_binary_path,
+)
 from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
+from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
 from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from runner.wrapper import build_wrapper_script
 
@@ -57,6 +73,7 @@ __all__ = [
     "HEARTBEAT_STALE",
     "PULL_EXCLUDES",
     "PUSH_EXCLUDES",
+    "REASON_PROFILE_MISSING",
     "SYNC_EXCLUDES",
     "SlurmSshComputeBackend",
 ]
@@ -83,6 +100,13 @@ PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
 
+REASON_PROFILE_MISSING = (
+    "Snakemake profile {name!r} not found on {host}: add"
+    " ~/.config/snakemake/{name}/config.yaml under the cluster account"
+    " (executor, jobs and default-resources with slurm_partition and"
+    " slurm_account)"
+)
+
 # Seconds between heartbeat touches, passed to the shared wrapper.
 HEARTBEAT_INTERVAL = 5
 # A heartbeat older than this, by the remote clock, means the controller
@@ -96,6 +120,7 @@ _HEARTBEAT_POLL_INTERVAL = 0.5
 _HEARTBEAT_POLL_TIMEOUT = 30.0
 _CANCEL_POLL_INTERVAL = 0.5
 _CANCEL_POLL_TIMEOUT = 5.0
+_PROFILE_MISSING_EXIT = 3
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
 
 # rsync's own `-vv` report of a path `--update` left alone because the
@@ -167,19 +192,41 @@ class SlurmSshComputeBackend:
         digest = hashlib.sha256(workdir.encode()).hexdigest()[:8]
         return f"{self._spec.remote_root}/{PurePosixPath(workdir).name}-{digest}"
 
-    def _resource_args(self) -> list[str]:
-        """`--default-resources slurm_partition=... slurm_account=...` for
-        whichever of the spec's `partition`/`account` is set, omitted
-        entirely when neither is.
+    @property
+    def pixi_path(self) -> str:
+        """Where the bootstrapped pixi lives on the cluster."""
+        return pixi_binary_path(self._spec.remote_root)
+
+    def _resolve_profile(self, mirror: str) -> ProfileResources:  # noqa: ARG002 part of the setup seam, the lookup is per account
+        """Find the Snakemake profile on the login node and read its resources.
+
+        Looks in `${XDG_CONFIG_HOME:-$HOME/.config}/snakemake/<name>` then
+        `/etc/xdg/snakemake/<name>`, the first with a `config.yaml` wins. The
+        probe prints that path, then the file. A missing profile is a 422.
         """
-        resources = []
-        if self._spec.partition is not None:
-            resources.append(f"slurm_partition={self._spec.partition}")
-        if self._spec.account is not None:
-            resources.append(f"slurm_account={self._spec.account}")
-        if not resources:
-            return []
-        return ["--default-resources", *resources]
+        name = shlex.quote(self._spec.profile)
+        command = (
+            'for d in "${XDG_CONFIG_HOME:-$HOME/.config}"/snakemake/'
+            f"{name} /etc/xdg/snakemake/{name}; do "
+            'if [ -f "$d/config.yaml" ]; then '
+            'echo "$d/config.yaml"; cat "$d/config.yaml"; exit 0; fi; '
+            "done; exit 3"
+        )
+        result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
+        if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, result.stderr.strip())
+        if result.returncode == _PROFILE_MISSING_EXIT:
+            raise ComputeError(
+                422,
+                REASON_PROFILE_MISSING.format(
+                    name=self._spec.profile, host=self._spec.host
+                ),
+            )
+        if not result.ok:
+            msg = result.stderr.strip() or "slurm profile probe failed"
+            raise ComputeError(500, msg)
+        _path, _, content = result.stdout.partition("\n")
+        return parse_profile_resources(content)
 
     def _cleanup_failed_launch(self, rctl: PurePosixPath, hctl: Path) -> None:
         """Best-effort teardown of a `create` that never reached a live heartbeat.
@@ -235,7 +282,10 @@ class SlurmSshComputeBackend:
                 raise ComputeError(409, msg)
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
-        """Mirror the workdir, push the run's control files and launch it detached.
+        """Resolve the profile, mirror the workdir, push control files and launch.
+
+        The order is siblings, profile, git, push, control files, launch. A
+        missing profile refuses 422 before anything is pushed.
 
         Idempotent on `job_id`. A mirror whose control directory already has
         `run.sh` is never re-pushed or re-launched, its current `status` is
@@ -254,6 +304,7 @@ class SlurmSshComputeBackend:
             return self.status(job_id, workdir)
 
         self._check_no_live_siblings(workdir, job_id)
+        resources = self._resolve_profile(mirror)
 
         sha_result = run_git(["rev-parse", "HEAD"], cwd=Path(workdir), check=False)
         status_result = run_git(
@@ -290,17 +341,25 @@ class SlurmSshComputeBackend:
             plugin_path.write_text(plugin_source())
 
             script = build_wrapper_script(
-                pixi_path=self._spec.pixi_path,
+                pixi_path=self.pixi_path,
                 control_dir=str(rctl),
                 configfile=spec.configfile,
                 snakemake_args=[
+                    "--profile",
+                    self._spec.profile,
                     *self._spec.snakemake_args,
-                    *self._resource_args(),
                     *(spec.snakemake_args or []),
                 ],
                 job_id=job_id,
                 cache_dir=f"{self._spec.remote_root}/.cache",
                 heartbeat_interval=HEARTBEAT_INTERVAL,
+                setup_script=build_env_setup(
+                    pixi_path=self.pixi_path,
+                    pixi_version=PIXI_VERSION,
+                    release_base=PIXI_RELEASE_BASE,
+                    marker_path=env_marker_path(mirror),
+                    srun_args=env_install_srun_args(resources),
+                ),
             )
             run_sh_path = hctl_path / control.RUN_SCRIPT
             run_sh_path.write_text(script)
@@ -335,21 +394,23 @@ class SlurmSshComputeBackend:
 
         return self.status(job_id, workdir)
 
-    def _derive_state(self, stdout: str) -> tuple[JobState, int | None]:
+    def _derive_state(self, stdout: str) -> tuple[JobState, int | None, str | None]:
         """Parse `status`'s combined probe output into a state and exit code.
 
-        The probe's three `::`-delimited segments are the exit code (empty
+        The probe's four `::`-delimited segments are the exit code (empty
         until the wrapper writes one), whether the cancelled marker exists,
-        and the heartbeat's mtime plus the login node's own current time
-        (empty mtime when the heartbeat file has never been touched).
+        the heartbeat's mtime plus the login node's own current time (empty
+        mtime when the heartbeat file has never been touched), and the
+        `reason` control file's text (empty when absent).
         """
-        parts = stdout.split("::\n")
-        if len(parts) != 3:  # noqa: PLR2004 the probe always prints exactly two separators
+        parts = stdout.split("::\n", 3)
+        if len(parts) != 4:  # noqa: PLR2004 the probe always prints exactly three separators
             msg = "unexpected slurm status probe output"
             raise ComputeError(500, msg)
         exit_text = parts[0].strip()
         cancelled = parts[1].strip() == "cancelled"
         tail_lines = [line for line in parts[2].splitlines() if line.strip()]
+        reason = parts[3].strip() or None
 
         if len(tail_lines) == 2:  # noqa: PLR2004 heartbeat mtime + now
             heartbeat_mtime, now = int(tail_lines[0]), int(tail_lines[1])
@@ -360,14 +421,14 @@ class SlurmSshComputeBackend:
             raise ComputeError(500, msg)
 
         if exit_text:
-            return "exited", int(exit_text)
+            return "exited", int(exit_text), reason
         if cancelled:
-            return "exited", None
+            return "exited", None, reason
         if heartbeat_mtime is not None:
             if now - heartbeat_mtime < HEARTBEAT_STALE:
-                return "running", None
-            return "exited", None
-        return "queued", None
+                return "running", None, reason
+            return "exited", None, reason
+        return "queued", None, reason
 
     def _read_git_pin(self, hctl: Path) -> tuple[str | None, bool | None]:
         """The hub's own `hctl/git.json`, written once by `create`."""
@@ -392,7 +453,8 @@ class SlurmSshComputeBackend:
             f"test -f {shlex.quote(str(rctl / control.CANCELLED_FILE))} && "
             "echo cancelled; echo ::; "
             f"stat -c %Y {shlex.quote(str(rctl / control.HEARTBEAT_FILE))} "
-            "2>/dev/null; echo; date +%s"
+            "2>/dev/null; echo; date +%s; echo ::; "
+            f"cat {shlex.quote(str(rctl / control.REASON_FILE))} 2>/dev/null; echo"
         )
         result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
@@ -403,12 +465,13 @@ class SlurmSshComputeBackend:
             msg = result.stderr.strip() or "slurm status probe failed"
             raise ComputeError(500, msg)
 
-        state, exit_code = self._derive_state(result.stdout)
+        state, exit_code, reason = self._derive_state(result.stdout)
         git_sha, git_dirty = self._read_git_pin(hctl)
         return JobStatusResponse(
             job_id=job_id,
             state=state,
             exit_code=exit_code,
+            reason=reason,
             git_sha=git_sha,
             git_dirty=git_dirty,
         )
