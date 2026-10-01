@@ -15,7 +15,7 @@ import { memo, useEffect, useRef, useState } from "react"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
-import { Shimmer } from "./ai-elements/shimmer"
+import { ThinkingLogo } from "./ai-elements/thinking-logo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -93,13 +93,15 @@ function AssistantMessage({
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
+  const thinking =
+    view.status === "streaming" &&
+    !(view.parts as ExtendedPart[]).some((p) => p.type !== "tool-call" && p.type !== "tool-approval")
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-          <span className="text-xs font-medium">Assistant</span>
+          <ThinkingLogo thinking={thinking} />
           {dispatches(tools).map((d) => (
             <DispatchTag key={d.agent} {...d} onClick={() => setToolsOpen(true)} />
           ))}
@@ -119,7 +121,6 @@ function AssistantMessage({
             />
           )
         })}
-        {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />
