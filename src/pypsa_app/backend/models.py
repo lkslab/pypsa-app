@@ -430,11 +430,26 @@ class AgentSession(Base):
     )
 
 
+class MessageStatus(enum.StrEnum):
+    """An ``AgentMessage``'s status, stored as a plain string.
+
+    STREAMING is the only open status. Every move off it goes through
+    ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
+    a process restart, settled at boot.
+    """
+
+    COMPLETE = "complete"
+    STREAMING = "streaming"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"
+
+
 class AgentMessage(Base):
-    """One chat message. Plain strings for role and status.
+    """One chat message. A plain string for role, ``MessageStatus`` for status.
 
     Role is user, assistant, or event (a system-injected turn like a run resume).
-    The schemas layer validates the values, which keeps the migration free of
+    The schemas layer validates the role, which keeps the migration free of
     native enum types.
     """
 
@@ -462,7 +477,9 @@ class AgentMessage(Base):
     role: Mapped[str] = mapped_column(String(16))
     # Validated as AgentMessageParts at the API boundary, stored opaque.
     parts: Mapped[Any] = mapped_column(JSON, default=dict)
-    status: Mapped[str] = mapped_column(String(16), default="complete")
+    status: Mapped[MessageStatus] = mapped_column(
+        String(16), default=MessageStatus.COMPLETE
+    )
     # Tree SHA snapshotting the workflow clone at the end of this turn.
     tree_sha: Mapped[str | None] = mapped_column(String(40))
     input_tokens: Mapped[int | None] = mapped_column(Integer, default=None)

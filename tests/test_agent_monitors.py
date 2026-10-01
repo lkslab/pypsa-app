@@ -44,6 +44,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
+from pypsa_app.backend.services.agent import status as status_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -1118,82 +1119,6 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
     assert db.query(AgentMessage).count() == 0
 
 
-async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimable(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A `turns.start` failure must not strand the delivery stamped
-    delivered forever, nor leave its event/assistant pair behind: a retry
-    that fails the same way again must not pile up a second pair on top of
-    the first, and one that succeeds must produce exactly one pair."""
-
-    def boom_start(_spec: object) -> None:
-        msg = "boom"
-        raise RuntimeError(msg)
-
-    monkeypatch.setattr(app.state.turns, "start", boom_start)
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    run = add_run(db, project=project, status=RunStatus.COMPLETED)
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=run.id,
-        name="a.yaml",
-        message="watching",
-    )
-
-    await monitors_module.evaluate_monitors()
-    deliveries = monitors_module.claim_deliveries()
-    assert len(deliveries) == 1
-    delivery = deliveries[0]
-    with_msgs = db.get(AgentSession, session.id)
-
-    # First tick: turns.start fails. The pair it committed must not survive,
-    # and the monitor stays reclaimable: pending, not delivered.
-    await resume_module.start_resume_turn(delivery, app.state.turns)
-
-    refreshed = db.get(AgentMonitor, monitor.id)
-    db.refresh(refreshed)
-    assert refreshed.delivered_at is None
-    assert refreshed.delivered_message_id is None
-    db.refresh(with_msgs)
-    assert [m.role for m in with_msgs.messages] == []
-    assert monitors_module.active_monitors(db, [session.id])[session.id][0].state == (
-        "fired"
-    )
-
-    # Second tick: reclaims and fails the same way again. Still no pair.
-    again = monitors_module.claim_deliveries()
-    assert len(again) == 1
-    assert again[0].monitor_ids == [monitor.id]
-    await resume_module.start_resume_turn(again[0], app.state.turns)
-
-    db.refresh(refreshed)
-    assert refreshed.delivered_at is None
-    assert refreshed.delivered_message_id is None
-    db.refresh(with_msgs)
-    assert [m.role for m in with_msgs.messages] == []
-
-    # Third tick: turns.start now succeeds, producing exactly one pair, not
-    # a second one stacked on a leftover from the earlier failures. The
-    # monitor is now delivered into that pair's event message, so it drops
-    # out of the pending list.
-    calls = _capture_start_turn(app, monkeypatch)
-    final = monitors_module.claim_deliveries()
-    assert len(final) == 1
-    await resume_module.start_resume_turn(final[0], app.state.turns)
-
-    assert len(calls) == 1
-    db.refresh(with_msgs)
-    assert [m.role for m in with_msgs.messages] == ["event", "assistant"]
-    event_msg = next(m for m in with_msgs.messages if m.role == "event")
-    db.refresh(refreshed)
-    assert refreshed.delivered_message_id == event_msg.id
-    assert monitors_module.active_monitors(db, [session.id]) == {}
-
-
 async def test_start_resume_turn_context_failure_leaves_unrelated_monitor_unclaimed(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1339,7 +1264,7 @@ async def test_open_interactive_turn_stamps_a_cleared_note_delivered(
     assert cleared.state == MonitorState.CLEARED
     assert cleared.delivered_at is None
 
-    opened = open_interactive_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
 
     assert opened.monitors["armed"] == [
         {
@@ -1361,7 +1286,7 @@ async def test_open_interactive_turn_stamps_a_cleared_note_delivered(
         message.status = "complete"
     db.commit()
 
-    opened_again = open_interactive_turn(db, session, "and now?")
+    opened_again = open_interactive_turn(db, session, "and now?", uuid.uuid4())
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
@@ -1389,7 +1314,7 @@ async def test_open_interactive_turn_deleted_run_note_says_deleted_not_cancelled
     assert monitor.state == MonitorState.CLEARED
     assert monitor.outcome == {"status": "deleted"}
 
-    opened = open_interactive_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
 
     assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
     assert "deleted" in opened.monitors["notes"][0]
@@ -1414,7 +1339,7 @@ def test_open_interactive_turn_leaves_armed_monitors_armed(
         message="watching",
     )
 
-    open_interactive_turn(db, session, "hi")
+    open_interactive_turn(db, session, "hi", uuid.uuid4())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -1445,7 +1370,7 @@ async def test_open_interactive_turn_fired_monitor_becomes_a_note_not_redelivere
     assert monitor.state == MonitorState.FIRED
     assert monitor.delivered_at is None
 
-    opened = open_interactive_turn(db, session, "hi")
+    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
 
     assert len(opened.monitors["notes"]) == 1
     assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
@@ -1804,7 +1729,7 @@ async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
 
     assert monitors_module.claim_deliveries() == []
 
-    healed = resume_module.heal_orphaned_streaming()
+    healed = status_module.heal_orphaned_streaming()
 
     assert healed == 1
     db.refresh(orphan)
@@ -1812,3 +1737,59 @@ async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
     assert orphan.completed_at is not None
     deliveries = monitors_module.claim_deliveries()
     assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
+
+
+# --- heal_half_claimed_monitors ---------------------------------------------
+
+
+async def test_heal_half_claimed_monitors_releases_only_the_stranded(
+    app: FastAPI, db: Session
+) -> None:
+    """A crash between the claim and the delivery's commit leaves a monitor
+    claimed but undelivered. The heal makes it claimable again and leaves
+    delivered and never-claimed monitors alone."""
+    user = add_user(db)
+    project = add_project(db, user)
+
+    def fired(session: AgentSession) -> AgentMonitor:
+        run = add_run(db, project=project, status=RunStatus.COMPLETED)
+        return monitors_module.arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.RUN,
+            subject_id=run.id,
+            name=run.workflow,
+            message="watching",
+        )
+
+    stranded_session = add_session(db, user, project)
+    stranded = fired(stranded_session)
+    delivered_session = add_session(db, user, project)
+    delivered = fired(delivered_session)
+    await monitors_module.evaluate_monitors()
+    assert len(monitors_module.claim_deliveries()) == 2
+    event = add_message(db, delivered_session, role="event", status="complete")
+    db.refresh(delivered)
+    delivered.delivered_message_id = event.id
+    db.commit()
+    unclaimed_session = add_session(db, user, project)
+    unclaimed = fired(unclaimed_session)
+    # Listed pending, yet nothing will ever claim it again.
+    assert monitors_module.claim_deliveries() == []
+
+    released = monitors_module.heal_half_claimed_monitors()
+
+    assert released == 1
+    db.refresh(delivered)
+    assert delivered.delivered_at is not None
+    assert delivered.delivered_message_id == event.id
+    db.refresh(unclaimed)
+    assert unclaimed.delivered_at is None
+    pending = monitors_module.active_monitors(db, [stranded_session.id])
+    assert [m.id for m in pending[stranded_session.id]] == [stranded.id]
+    await monitors_module.evaluate_monitors()
+    claimable = {
+        d.session_id: d.monitor_ids for d in monitors_module.claim_deliveries()
+    }
+    assert claimable[stranded_session.id] == [stranded.id]
+    assert delivered_session.id not in claimable

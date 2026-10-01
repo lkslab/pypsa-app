@@ -51,7 +51,8 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
+from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
+from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.report_runs import (
     ReportRunRegistry,
@@ -225,11 +226,15 @@ def _make_lifespan(
             raise RuntimeError(msg)
 
         # Settle turns stranded "streaming" by a crash before this process serves,
-        # so the resume sweep does not skip their sessions forever. Unconditional:
-        # a chat turn can be orphaned even with no run backend configured.
+        # so the resume sweep does not skip their sessions forever, and release
+        # monitors a crash left claimed but undelivered. Unconditional: a chat
+        # turn can be orphaned even with no run backend configured.
         healed = heal_orphaned_streaming()
         if healed:
             logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
+        released = heal_half_claimed_monitors()
+        if released:
+            logger.info("Released %d half-claimed monitor(s)", released)
 
         healed_reports = mark_orphaned_report_runs()
         if healed_reports:

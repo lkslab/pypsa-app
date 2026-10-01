@@ -1013,13 +1013,10 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description SSE for one turn. Replays the buffer, or a bare done for finished turns.
+         * @description SSE for one turn. Replays the buffer, or a bare done without one.
          *
-         *     A missing buffer with a message still marked "streaming" means the turn was
-         *     orphaned, most likely by a process restart mid-turn: nothing will ever fill
-         *     the buffer or move the row past "streaming" again. Self-heal it to
-         *     "interrupted" here so a client that resumes on load gets a terminal status
-         *     instead of re-arming the same stuck id forever.
+         *     A live row always has a buffer, reserved before the row commits, so no
+         *     buffer means a finished turn or a restart orphan the boot heal settles.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -1072,7 +1069,7 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. turns.start needs the running event loop, and a sync
+         * @description Async on purpose. start_turn needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
          *     behind the refusals and the new message pair happens in
          *     `open_interactive_turn`, off the loop.
@@ -2221,11 +2218,7 @@ export interface paths {
          * Cancel Run
          * @description Cancel a running run. Keeps the record visible.
          *
-         *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
-         *     flow is what actually tears down execution either way — the flow's own
-         *     ``finally`` does the process killing (local) or the remote cancel (HPC).
-         *     ``control.cancel_run`` settles the row and hands back its callback,
-         *     sent here once the response itself has gone out.
+         *     Settles the row first. The job stop and callback run after the response.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2771,11 +2764,7 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "assistant" | "event";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+            status: components["schemas"]["MessageStatus"];
         };
         /** AgentModelEntry */
         AgentModelEntry: {
@@ -3967,6 +3956,16 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * MessageStatus
+         * @description An ``AgentMessage``'s status, stored as a plain string.
+         *
+         *     STREAMING is the only open status. Every move off it goes through
+         *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
+         *     a process restart, settled at boot.
+         * @enum {string}
+         */
+        MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
          * MonitorResponse
          * @description One armed or settled watch over a run or Prefect task.

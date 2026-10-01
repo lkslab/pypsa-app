@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -40,6 +40,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    MessageStatus,
     MonitorKind,
     MonitorState,
     Run,
@@ -549,25 +550,35 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     )
 
 
-def unclaim_delivery(
-    monitor_ids: list[uuid.UUID], message_ids: list[uuid.UUID] | None = None
-) -> None:
-    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, one
-    transaction so a tick between calls never observes a half state.
-
-    ``start_resume_turn`` makes this call after ``turns.start`` itself fails,
-    the one failure mode ``_prepare_delivery`` cannot absorb on its own since
-    it already returned by then. ``message_ids`` (the event and assistant
-    rows ``_prepare_delivery`` committed) are deleted in the same transaction
-    as the ``delivered_at`` reset: leaving that pair behind, or merely
-    interrupting the assistant row, would have a retry re-claim and then
-    append a second, duplicate pair on top of it.
-    """
+def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
+    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, for
+    ``start_resume_turn`` when its delivery failed before committing."""
     with new_session() as db:
         reset_delivered(db, monitor_ids)
-        if message_ids:
-            db.execute(delete(AgentMessage).where(AgentMessage.id.in_(message_ids)))
         db.commit()
+
+
+def heal_half_claimed_monitors() -> int:
+    """Release every monitor claimed but never delivered, run once at startup.
+
+    A crash between ``claim_deliveries`` and ``_prepare_delivery``'s commit
+    leaves ``delivered_at`` set without ``delivered_message_id``, and nothing
+    claims it again. At startup no delivery is in flight, so every such row is
+    stranded. Returns the count released.
+
+    Sound only for a single API process, like ``heal_orphaned_streaming``.
+    """
+    with new_session() as db:
+        result = db.execute(
+            update(AgentMonitor)
+            .where(
+                AgentMonitor.delivered_at.is_not(None),
+                AgentMonitor.delivered_message_id.is_(None),
+            )
+            .values(delivered_at=None)
+        )
+        db.commit()
+        return cast("CursorResult[Any]", result).rowcount
 
 
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
@@ -584,7 +595,7 @@ def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
             select(AgentMessage.id)
             .where(
                 AgentMessage.session_id == session_id,
-                AgentMessage.status == "streaming",
+                AgentMessage.status == MessageStatus.STREAMING,
             )
             .limit(1)
         )

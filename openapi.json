@@ -639,15 +639,7 @@
       "type": "string"
      },
      "status": {
-      "enum": [
-       "complete",
-       "streaming",
-       "error",
-       "cancelled",
-       "interrupted"
-      ],
-      "title": "Status",
-      "type": "string"
+      "$ref": "#/components/schemas/MessageStatus"
      }
     },
     "required": [
@@ -3884,6 +3876,18 @@
     ],
     "title": "MessageResponse",
     "type": "object"
+   },
+   "MessageStatus": {
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na process restart, settled at boot.",
+    "enum": [
+     "complete",
+     "streaming",
+     "error",
+     "cancelled",
+     "interrupted"
+    ],
+    "title": "MessageStatus",
+    "type": "string"
    },
    "MonitorResponse": {
     "description": "One armed or settled watch over a run or Prefect task.",
@@ -10819,7 +10823,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done for finished turns.\n\nA missing buffer with a message still marked \"streaming\" means the turn was\norphaned, most likely by a process restart mid-turn: nothing will ever fill\nthe buffer or move the row past \"streaming\" again. Self-heal it to\n\"interrupted\" here so a client that resumes on load gets a terminal status\ninstead of re-arming the same stuck id forever.",
+    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the boot heal settles.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -10968,7 +10972,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. turns.start needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
