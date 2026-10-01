@@ -31,14 +31,16 @@ only what the next step needs:
    phase-outs, never "how do I model X"), call `get_policy_coverage` first;
    query a table with `query_policy`, one table per call, only once its
    verdict is partial or complete.
-3. `list_topics`, then open exactly one `get_topic_card` (v2 only, a card
-   with usable: false stops scoping here). Relay its coverage and gap
-   assessment to the user before going further.
-4. Open only the recipes the card names, through `get_carrier`. Fetch a
-   method with `get_method` only once the conversation reaches what it
-   does, and only offer or cite one whose status is verified.
-5. The chosen recipe's boundary rung routes the change: L0 and L1 route to
+3. `list_topics`, then open exactly one `get_topic_card`. Relay its
+   approach, trade-offs and limitations for the model to the user before
+   going further.
+4. `list_carriers`, then open with `get_carrier` only those touching the
+   study's sectors. Fetch a method with `get_method` once the conversation
+   reaches what it does.
+5. The cited carrier's boundary rung routes the change: L0 and L1 route to
    a config change, and only config changes execute in this deployment.
+   In a bundle's `justified_by`, `book` is the carrier's book and `recipe`
+   is the carrier id (the field names are the bundle contract's).
    When a question needs a rung this deployment cannot execute, say so
    plainly instead of attempting it.
 

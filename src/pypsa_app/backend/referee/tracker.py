@@ -97,7 +97,7 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         type="enum",
         values=("overnight", "myopic", "perfect"),
-        desc="overnight single-year is the default; pathway = a verified method",
+        desc="overnight single-year is the default; pathway = a cited method",
     ),
     KeySpec(
         id="planning_horizons",
@@ -127,7 +127,7 @@ KEYS: tuple[KeySpec, ...] = (
         id="methods",
         required_from=None,
         type="list-str",
-        desc="verified method spec ids the study cites",
+        desc="method spec ids the study cites",
     ),
     KeySpec(
         id="runs",

@@ -142,7 +142,7 @@ def test_settled_value_returns_none_when_keys_is_not_a_mapping() -> None:
     assert settled_value('schema_version: "1"\nkeys: []\n', "model") is None
 
 
-def test_pre_bundle_passes_without_resolution_variant(tmp_path: Path) -> None:
+def test_pre_bundle_passes_without_a_variant_key(tmp_path: Path) -> None:
     assert "resolution_variant" not in GOOD_TRACKER
     _write(tmp_path, GOOD_TRACKER)
 

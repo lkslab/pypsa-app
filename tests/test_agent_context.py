@@ -221,3 +221,22 @@ def test_contract_exports_the_skill_surface() -> None:
     assert not hasattr(contract, "is_known_agent")
     assert not hasattr(contract, "agent_options")
     assert not hasattr(TREE, "primaries")
+
+
+@pytest.mark.parametrize(
+    "dead",
+    [
+        "gap_assessment",
+        "schema_version",
+        "usable",
+        "get_recipe",
+        "ensure_baseline",
+        "resolution_variant",
+        "energy_brockhaus",
+        "draft",
+    ],
+)
+# Split literals keep the repo-wide dead-name grep clean.
+def test_packaged_prompt_text_names_no_dead_knowledge_terms(dead: str) -> None:
+    text = f"{TREE.system}\n{TREE.skill('study').body}"
+    assert dead not in text
