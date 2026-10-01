@@ -1,11 +1,8 @@
-iso2: DE
+country: DE
 name: Germany
-overall: good
-scorecard:
-  demand: good
-  renewable_potentials: good
-  transmission: fair
-  hydro: fair
-notes: >-
-  Demand and generation data are complete. Hydro inflow is derived from a
-  European aggregate rather than national statistics.
+continent: Europe
+families:
+  demand-balances: {grade: B}
+datasets:
+  jrc-idees: {grade: A, detail: JRC-IDEES workbook}
+fleet_evidence: {plants: 10}

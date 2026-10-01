@@ -1,7 +1,7 @@
-"""Registry loader, contracted against a mini energy_brockhaus fixture.
+"""Registry loader, contracted against a mini policy fixture.
 
 The loader is a pure seam, a root directory in and rows out. The fixture
-tree under tests/fixtures/knowledge/data/energy_brockhaus carries the real
+tree under tests/fixtures/knowledge/policy carries the real
 headers and a handful of hand-picked rows, enough to exercise bloc union,
 scenario ranking and year bracketing without the real multi-thousand-row
 tables.
@@ -14,17 +14,19 @@ import pytest
 from agent.registry import (
     RegistryError,
     coverage,
+    expand_technology,
     query,
     record_ids,
     registry_dir,
     resolve_technology,
+    technologies_present,
 )
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
-def test_registry_dir_is_data_energy_brockhaus(tmp_path: Path) -> None:
-    assert registry_dir(tmp_path) == tmp_path / "data" / "energy_brockhaus"
+def test_registry_dir_is_the_policy_folder(tmp_path: Path) -> None:
+    assert registry_dir(tmp_path) == tmp_path / "policy"
 
 
 # --- resolve_technology -------------------------------------------------
@@ -144,12 +146,51 @@ def test_coverage_rejects_a_non_two_letter_country() -> None:
         coverage(FIXTURE_ROOT, "deu")
 
 
+# --- expand_technology and technologies_present --------------------------
+
+
+def test_expand_technology_covers_the_prefixed_family() -> None:
+    assert expand_technology(FIXTURE_ROOT, "wind power") == [
+        "wind",
+        "wind_offshore",
+        "wind_onshore",
+    ]
+
+
+def test_expand_technology_aggregate_covers_its_group() -> None:
+    family = expand_technology(FIXTURE_ROOT, "renewables")
+
+    assert family[0] == "renewables"
+    assert {"solar", "wind_offshore", "wind_onshore", "wind"} <= set(family)
+    assert "coal" not in family
+
+
+def test_expand_technology_unknown_is_empty() -> None:
+    assert expand_technology(FIXTURE_ROOT, "warp") == []
+
+
+def test_technologies_present_lists_the_country_and_bloc_tokens() -> None:
+    assert technologies_present(FIXTURE_ROOT, "DE", "targets") == [
+        "ALL",
+        "wind_offshore",
+        "wind_onshore",
+    ]
+
+
+def test_query_accepts_a_collection_of_technologies() -> None:
+    rows = query(
+        FIXTURE_ROOT, "DE", "targets", technology=["wind_offshore", "wind_onshore"]
+    )
+
+    assert {r["technology"] for r in rows} == {"wind_offshore", "wind_onshore"}
+
+
 # --- missing table -----------------------------------------------------------
 
 
 def test_query_missing_table_file_raises_registry_error(tmp_path: Path) -> None:
     root = tmp_path / "knowledge"
-    (root / "data" / "energy_brockhaus").mkdir(parents=True)
+    (root / "policy").mkdir(parents=True)
 
     with pytest.raises(RegistryError, match="targets"):
         query(root, "DE", "targets")
@@ -163,7 +204,7 @@ def test_query_targets_brackets_pick_one_row_when_years_tie(tmp_path: Path) -> N
 
     Their dicts are not orderable, so the sort must key on the year alone.
     """
-    tables_dir = tmp_path / "knowledge" / "data" / "energy_brockhaus"
+    tables_dir = tmp_path / "knowledge" / "policy"
     tables_dir.mkdir(parents=True)
     header = "record_id,country,technology,metric,unit,basis,year,scenario\n"
     rows = (

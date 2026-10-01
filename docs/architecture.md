@@ -319,14 +319,15 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `knowledge.py`: Resolver for the assistant's knowledge base.
+- `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
 - `main.py`: Agent service FastAPI app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
-- `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
+- `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
+- `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
 - `runtime.py`: The tool-call execution runtime seam.

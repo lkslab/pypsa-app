@@ -79,3 +79,23 @@ def test_empty_agent_llm_api_key_env_falls_back_to_none(
     monkeypatch.setenv("AGENT_LLM_API_KEY", "")
     s = server(_env_file=None)
     assert s.agent_llm_api_key is None
+
+
+def test_knowledge_path_defaults_to_the_bundled_tree() -> None:
+    from pypsa_app.backend.settings import KNOWLEDGE_ROOT
+
+    assert Settings().knowledge_path == KNOWLEDGE_ROOT
+
+
+def test_knowledge_dir_wins_and_is_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", "/home/someone")
+
+    s = Settings(knowledge_dir="~/x")
+
+    assert s.knowledge_path == Path("/home/someone/x").resolve()
+
+
+def test_knowledge_dir_is_not_a_server_only_setting() -> None:
+    s = Settings(mode="local", knowledge_dir="/tmp/knowledge-checkout")
+
+    assert s.knowledge_path == Path("/tmp/knowledge-checkout").resolve()

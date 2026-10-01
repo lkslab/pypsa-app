@@ -34,7 +34,7 @@ only what the next step needs:
 3. `list_topics`, then open exactly one `get_topic_card` (v2 only, a card
    with usable: false stops scoping here). Relay its coverage and gap
    assessment to the user before going further.
-4. Open only the recipes the card names, through `get_recipe`. Fetch a
+4. Open only the recipes the card names, through `get_carrier`. Fetch a
    method with `get_method` only once the conversation reaches what it
    does, and only offer or cite one whose status is verified.
 5. The chosen recipe's boundary rung routes the change: L0 and L1 route to

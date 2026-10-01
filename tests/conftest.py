@@ -23,6 +23,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from agent import knowledge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
@@ -70,18 +71,31 @@ def _kvm_skip_reason() -> str | None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Gate `kvm`-marked tests on a usable /dev/kvm and a guest image.
+    """Gate `kvm`- and `knowledge`-marked tests on what they need to run.
 
-    Skipped by default (this host has neither on macOS/most CI runners); the
-    dedicated KVM CI job sets REQUIRE_KVM_TESTS=1 so a missing device or image
-    fails loudly there instead of silently skipping the whole job.
+    `kvm` needs a usable /dev/kvm and a guest image, `knowledge` the fetched
+    zygon-knowledge submodule. Both skip by default (a macOS host or a
+    checkout without the private submodule has neither), and the CI job that
+    owns them sets REQUIRE_KVM_TESTS=1 or REQUIRE_KNOWLEDGE_TESTS=1 so a
+    missing prerequisite fails loudly there instead of silently skipping.
     """
-    if item.get_closest_marker("kvm") is None:
-        return
-    reason = _kvm_skip_reason()
+    if item.get_closest_marker("kvm") is not None:
+        _skip_or_fail(_kvm_skip_reason(), "REQUIRE_KVM_TESTS")
+    if item.get_closest_marker("knowledge") is not None:
+        _skip_or_fail(_knowledge_skip_reason(), "REQUIRE_KNOWLEDGE_TESTS")
+
+
+def _knowledge_skip_reason() -> str | None:
+    """Why a `knowledge`-marked test can't run here, or None when it can."""
+    if not knowledge.is_available(settings_module.KNOWLEDGE_ROOT):
+        return "the knowledge submodule is not fetched (make knowledge)"
+    return None
+
+
+def _skip_or_fail(reason: str | None, require_env: str) -> None:
     if reason is None:
         return
-    if os.environ.get("REQUIRE_KVM_TESTS") == "1":
+    if os.environ.get(require_env) == "1":
         pytest.fail(reason)
     pytest.skip(reason)
 
@@ -404,6 +418,15 @@ def _prefect_harness() -> Iterator[None]:
         ),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
+    KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
+    from pypsa_app.backend import settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
 
 
 @pytest.fixture(autouse=True)

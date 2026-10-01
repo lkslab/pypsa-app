@@ -24,8 +24,10 @@ from typing import Any, Literal
 
 from pypsa_app.backend.referee.bundle import Bundle, Change, ModelName, Rung, fold
 from pypsa_app.backend.referee.citations import (
+    CarrierSection,
+    NetworkAssert,
     knowledge_available,
-    resolve_recipe_section,
+    resolve_carrier_section,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -45,21 +47,19 @@ class _Context:
 
 
 def _applicable_asserts(
-    section: dict[str, Any], rung: Rung, stage: NetworkStage
-) -> list[dict[str, Any]]:
+    section: CarrierSection, rung: Rung, stage: NetworkStage
+) -> list[NetworkAssert]:
     """Asserts whose boundary variant sits on the cited rung. The bundle
     cites a rung, not a variant, so the ladder is the join. Ported verbatim
     from zygon's check_network.applicable_asserts."""
     variants_on_rung = {
-        entry.get("variant")
-        for entry in section.get("boundary") or []
-        if entry.get("rung") == rung
+        entry.variant for entry in section.boundary if entry.rung == rung
     }
     out = []
-    for a in section.get("asserts") or []:
-        if a.get("variant") not in variants_on_rung:
+    for a in section.asserts:
+        if a.variant not in variants_on_rung:
             continue
-        if a.get("stage") and a["stage"] != stage:
+        if a.stage and a.stage != stage:
             continue
         out.append(a)
     return out
@@ -85,11 +85,14 @@ def _import_pypsa_stack(
 
 
 def _evaluate_asserts(
-    asserts: list[dict[str, Any]], label: str, scope: dict[str, Any], verdict: Verdict
+    asserts: list[NetworkAssert],
+    label: str,
+    scope: dict[str, Any],
+    verdict: Verdict,
 ) -> None:
     for a in asserts:
-        variant_label = f"{label} [{a.get('variant')}]"
-        check = a.get("check", "")
+        variant_label = f"{label} [{a.variant}]"
+        check = a.check
         try:
             # recipe-authored, provenance-checked content, trusted
             result = eval(check, {"__builtins__": {}}, scope)  # noqa: S307
@@ -103,7 +106,7 @@ def _evaluate_asserts(
         if result:
             verdict.ok("assert-pass", f"{variant_label}: holds")
         else:
-            note = a.get("note", "the change did not land in the network")
+            note = a.note or "the change did not land in the network"
             verdict.fail(
                 "assert-failed",
                 f"{variant_label}: {note} -- expression: {check}",
@@ -118,14 +121,14 @@ def _check_citation(
     ctx: _Context,
     verdict: Verdict,
 ) -> None:
-    section = resolve_recipe_section(
+    section = resolve_carrier_section(
         f"{addr} ({label})", change.justified_by, ctx.model, ctx.knowledge_root, verdict
     )
     if section is None:
         return
 
-    if not section.get("asserts"):
-        verdict.skip("no-asserts", f"{label}: recipe carries no asserts yet")
+    if not section.asserts:
+        verdict.skip("no-asserts", f"{label}: carrier carries no asserts yet")
         return
 
     applicable = _applicable_asserts(section, rung, ctx.stage)

@@ -1,20 +1,17 @@
 """Retrieval tools over the assistant's knowledge base.
 
-The resolver in `agent.knowledge` hands back whole cards. These tools decide
-what of a card the model is allowed to see, under two rules. One card per
-call, never a top-k dump, so the model reads what it retrieved instead of
-skimming ten near-matches. And the honest part of a card comes first, a topic
-leads with `coverage` and `gap_assessment`, a v1 topic says outright that it
-cannot scope a study, and a draft method says it is not a promise. A model
-that never sees the caveats writes confident nonsense about them.
+`agent.knowledge` loads typed cards and `agent.projections` decides what of a
+card the model is allowed to see. These tools are the thin layer between the
+two: find the turn's knowledge root, run one projection, and turn a loader
+failure into a retry. One card per call, never a top-k dump.
 
-Recipes and methods are written for several models at once. A tool returns
-only the section for the model in front of the user, so an earth-only carrier
-list can never be read as advice about a eur network.
+Topics, carriers and methods are written for several models at once. A tool
+returns only the section for the model in front of the user, so an earth-only
+carrier can never be read as advice about a eur network.
 
 The whole toolset is hidden when the turn carries no knowledge config. The
 config names the root the app ships the cards at, and a root without them is
-reported by the resolver on the first read.
+reported by the loader on the first read.
 """
 
 from collections.abc import Iterator
@@ -26,14 +23,10 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import knowledge
+from agent import projections
 from agent.deps import TurnDeps
-from agent.knowledge import KnowledgeError, Model, RecipeBook
-
-V1_TOPIC_NOTE = (
-    "This topic has no v2 wiring yet and cannot scope a study. Say so and stop."
-)
-DRAFT_METHOD_NOTE = "Draft on this model: it does not exist for promises to the user."
+from agent.knowledge import CarrierBook, KnowledgeError, Model
+from agent.registry import RegistryError
 
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -47,14 +40,15 @@ async def _knowledge_enabled(
 
 @contextmanager
 def _model_facing() -> Iterator[None]:
-    """Turn a resolver failure into a retry the model can act on.
+    """Turn a loader failure into a retry the model can act on.
 
-    `KnowledgeError` messages are written for the model, naming the call to
-    make next and carrying no path, so they are passed through verbatim.
+    `KnowledgeError` and `RegistryError` messages are written for the model,
+    naming the call to make next and carrying no path, so they are passed
+    through verbatim.
     """
     try:
         yield
-    except KnowledgeError as e:
+    except (KnowledgeError, RegistryError) as e:
         raise ModelRetry(str(e)) from e
 
 
@@ -71,72 +65,38 @@ def knowledge_root(deps: TurnDeps) -> Path:
     return Path(config.root)
 
 
-def _section(doc: dict[str, Any], model: Model) -> dict[str, Any]:
-    """The card's section for one model, or a retry naming the models it covers."""
-    try:
-        return knowledge.model_section(doc, model)
-    except KnowledgeError as e:
-        covered = [
-            entry.get("model")
-            for entry in doc.get("models") or []
-            if isinstance(entry, dict) and entry.get("model")
-        ]
-        have = ", ".join(str(name) for name in covered) or "no models"
-        msg = f"{e}. It covers: {have}. Do not carry it over to {model}."
-        raise ModelRetry(msg) from e
-
-
-async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, Any]]:
-    """Topic summary rows for a model, ranked."""
+async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, str]]:
+    """Topic summary rows for a model."""
     root = knowledge_root(deps)
     with _model_facing():
-        return knowledge.list_topics(root, model)
+        return projections.topic_rows(root, model)
 
 
 async def get_topic_card_impl(
     deps: TurnDeps, model: Model, topic_id: str
 ) -> dict[str, Any]:
-    """One topic card, coverage first, with v1 cards flagged unusable."""
+    """One topic card, approach and limits first."""
     root = knowledge_root(deps)
     with _model_facing():
-        doc = knowledge.load_topic(root, model, topic_id)
-    # coverage and gap_assessment come first on purpose, since the model reads
-    # the mapping in order and what is missing has to land before the wiring.
-    card: dict[str, Any] = {
-        "coverage": doc.get("coverage", "unknown"),
-        "gap_assessment": doc.get("gap_assessment", ""),
-        "id": doc.get("id", topic_id),
-        "title": doc.get("title", ""),
-        "rank": doc.get("rank", 0),
-        "schema_version": doc.get("schema_version", 1),
-    }
-    if card["schema_version"] < 2:  # noqa: PLR2004 v1 is the only other version
-        return card | {"usable": False, "note": V1_TOPIC_NOTE}
-    return card | {
-        "question": doc.get("question", ""),
-        "when_to_use": doc.get("when_to_use", ""),
-        "recipes": doc.get("recipes") or [],
-        "methods": doc.get("methods") or [],
-        "defaults": doc.get("defaults") or {},
-        "plots": doc.get("plots") or [],
-        "version_anchor": doc.get("version_anchor", ""),
-    }
+        return projections.topic_card(root, model, topic_id)
 
 
-async def get_recipe_impl(
-    deps: TurnDeps, model: Model, book: RecipeBook, recipe_id: str
+async def list_carriers_impl(
+    deps: TurnDeps, model: Model
+) -> dict[CarrierBook, list[dict[str, str]]]:
+    """Carrier summary rows for a model, grouped by book."""
+    root = knowledge_root(deps)
+    with _model_facing():
+        return projections.carrier_rows(root, model)
+
+
+async def get_carrier_impl(
+    deps: TurnDeps, model: Model, carrier_id: str, book: CarrierBook | None
 ) -> dict[str, Any]:
-    """One recipe card, reduced to the requested model's section."""
+    """One carrier card, reduced to the requested model's section."""
     root = knowledge_root(deps)
     with _model_facing():
-        doc = knowledge.load_recipe(root, model, book, recipe_id)
-    return {
-        "id": doc.get("id", recipe_id),
-        "title": doc.get("title", ""),
-        "summary": doc.get("summary", ""),
-        "when_to_use": doc.get("when_to_use", ""),
-        "section": _section(doc, model),
-    }
+        return projections.carrier_card(root, model, carrier_id, book)
 
 
 async def get_method_impl(
@@ -145,39 +105,16 @@ async def get_method_impl(
     """One method spec, reduced to the requested model's section."""
     root = knowledge_root(deps)
     with _model_facing():
-        doc = knowledge.load_method(root, model, method_id)
-    status = str(doc.get("status", "draft"))
-    spec = {
-        "id": doc.get("id", method_id),
-        "title": doc.get("title", ""),
-        "family": doc.get("family", ""),
-        "what": doc.get("what", ""),
-        "when_to_use": doc.get("when_to_use", ""),
-        "status": status,
-        "section": _section(doc, model),
-    }
-    # Anything not explicitly verified is treated as a draft, since an
-    # unrecognised status is a reason to hedge, not to stay silent.
-    if status != "verified":
-        spec["note"] = DRAFT_METHOD_NOTE
-    return spec
+        return projections.method_card(root, model, method_id)
 
 
 async def get_data_quality_impl(
     deps: TurnDeps, model: Model, country: str
 ) -> dict[str, Any]:
     """One country's data-quality scorecard, by ISO2 code."""
-    code = country.strip()
-    iso2_length = 2
-    if len(code) != iso2_length or not code.isalpha():
-        msg = (
-            f"Pass a two-letter ISO 3166-1 country code, not {country!r} "
-            "(Germany is DE, Nigeria is NG)."
-        )
-        raise ModelRetry(msg)
     root = knowledge_root(deps)
     with _model_facing():
-        return knowledge.load_country(root, model, code)
+        return projections.data_quality_card(root, model, country)
 
 
 # pypsa-eur is the default model in the interview text too; pypsa-earth is
@@ -189,11 +126,11 @@ DEFAULT_MODEL: Model = "pypsa-eur"
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def list_topics(
     ctx: RunContext[TurnDeps], model: Model = DEFAULT_MODEL
-) -> list[dict[str, Any]]:
-    """List the knowledge-base topics for a model, best-covered first.
+) -> list[dict[str, str]]:
+    """List the knowledge-base topics that cover a model.
 
-    Each row carries the topic's coverage, so you can see before opening a card
-    whether the topic is actually wired up. Start here when scoping a study.
+    Each row carries the question the topic answers. Start here when scoping
+    a study.
 
     Args:
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
@@ -205,10 +142,11 @@ async def list_topics(
 async def get_topic_card(
     ctx: RunContext[TurnDeps], topic_id: str, model: Model = DEFAULT_MODEL
 ) -> dict[str, Any]:
-    """Open one topic card, its coverage and gaps, then its recipes and methods.
+    """Open one topic card, how the model answers it, then its methods.
 
-    Read `coverage` and `gap_assessment` before anything else and tell the user
-    what is not covered. A card with `usable: false` cannot scope a study.
+    Read `approach`, `trade_offs` and `limitations` before anything else and
+    tell the user what the model cannot do. A topic with no section for the
+    model is not covered there, do not carry it over.
 
     Args:
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
@@ -218,23 +156,39 @@ async def get_topic_card(
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
-async def get_recipe(
-    ctx: RunContext[TurnDeps],
-    book: RecipeBook,
-    recipe_id: str,
-    model: Model = DEFAULT_MODEL,
-) -> dict[str, Any]:
-    """Fetch one recipe from a book, as it applies to this model.
+async def list_carriers(
+    ctx: RunContext[TurnDeps], model: Model = DEFAULT_MODEL
+) -> dict[CarrierBook, list[dict[str, str]]]:
+    """List the carriers that cover a model, grouped by book.
 
-    `section` holds the components, carriers and config keys for the requested
-    model only. Never apply a recipe to a model it has no section for.
+    A carrier is a technology or demand the network can carry. Open one with
+    `get_carrier` for its levers and boundary ladder.
 
     Args:
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
-        book: The recipe book the topic card names.
-        recipe_id: The recipe's id from the topic card.
     """
-    return await get_recipe_impl(ctx.deps, model, book, recipe_id)
+    return await list_carriers_impl(ctx.deps, model)
+
+
+@knowledge_toolset.tool(prepare=_knowledge_enabled)
+async def get_carrier(
+    ctx: RunContext[TurnDeps],
+    carrier_id: str,
+    book: CarrierBook | None = None,
+    model: Model = DEFAULT_MODEL,
+) -> dict[str, Any]:
+    """Fetch one carrier, as it applies to this model.
+
+    `section` holds the out-of-the-box wiring, the config levers and the
+    boundary ladder for the requested model only. Never apply a carrier to a
+    model it has no section for.
+
+    Args:
+        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        carrier_id: The carrier's id from `list_carriers`.
+        book: The carrier book, only needed when an id exists in several.
+    """
+    return await get_carrier_impl(ctx.deps, model, carrier_id, book)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
@@ -243,8 +197,8 @@ async def get_method(
 ) -> dict[str, Any]:
     """Fetch one analysis method's spec, as it applies to this model.
 
-    `section` holds the statistic and grouping to compute. A method whose
-    status is not `verified` carries a note, repeat that caveat to the user.
+    `section` holds what to execute, what it invalidates and how to judge the
+    result for the requested model only.
 
     Args:
         model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.

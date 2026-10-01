@@ -17,6 +17,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
 | `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
 | `PYPSA_EUR_WORKFLOW_TOKEN` | Read token for the pypsa-eur catalog repo only, never sent to any other repo. | - | both |
+| `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability
