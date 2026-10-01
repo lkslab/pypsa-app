@@ -11,11 +11,10 @@ import {
   Unplug,
 } from "lucide-react"
 import { memo, useEffect, useRef, useState } from "react"
-import { Logo } from "./ai-elements/logo"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
-import { Shimmer } from "./ai-elements/shimmer"
+import { ThinkingLogo } from "./ai-elements/thinking-logo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -74,12 +73,15 @@ export const ChatMessage = memo(function ChatMessage({
 
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
+  const thinking =
+    view.status === "streaming" &&
+    !(view.parts as ExtendedPart[]).some((p) => p.type !== "tool-call" && p.type !== "tool-approval")
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <Logo className="size-5 shrink-0" />
+          <ThinkingLogo thinking={thinking} />
         </div>
         {(view.parts as ExtendedPart[]).map((part, i) => {
           if (part.type === "tool-call" || part.type === "tool-approval") return null
@@ -96,7 +98,6 @@ export const ChatMessage = memo(function ChatMessage({
             />
           )
         })}
-        {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />

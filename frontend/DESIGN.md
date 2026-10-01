@@ -167,6 +167,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
 - Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
   `transition-opacity` in `features/assistant/ChatMessage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
+- Exempt: the reply logo's thinking roll (`ai-elements/thinking-logo.tsx`), paused for
+  `prefers-reduced-motion`.
 
 ## 8. Accessibility and responsive
 
@@ -184,7 +186,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Gradients, hero sections, heading-over-three-cards, marketing layouts. Exempt: the `text-shimmer`
   keyframe in `src/index.css`; `features/auth/*Page.tsx` keep the shadcn login split (brand panel
   `lg:block`, `text-2xl font-bold` title, centered intro); the section bar's trailing fade
-  (`[data-section-bar]::after` in `src/index.css`), masking its scrollable cut edge.
+  (`[data-section-bar]::after` in `src/index.css`), masking its scrollable cut edge; the side fade
+  masking the thinking roll's stairs window (`ai-elements/thinking-logo.tsx`).
 - Decorative icons, decorative badges, sparkline squiggles, emoji.
 - Raw palette colors, hex or oklch in `className`, `dark:` raw colors, `text-white`.
 - Arbitrary pixel sizes, radii outside the token set, mixed radii on one surface, nesting that breaks
