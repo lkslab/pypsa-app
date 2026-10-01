@@ -3,4 +3,4 @@ jobs: 4
 # Skips the executor plugin's default 40s wait before the first status check.
 slurm-init-seconds-before-status-checks: 1
 default-resources:
-  - slurm_partition=main
+- slurm_partition=main
