@@ -144,7 +144,7 @@ describe("TurnFeedback", () => {
 
     expect(screen.getByRole("group", { name: "What went wrong?" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Not factual" })).toBeInTheDocument()
-    expect(screen.getByRole("textbox", { name: "Comment" })).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Comment (optional)" })).toBeInTheDocument()
     expect(screen.getByText(/shares this chat with the operator/i)).toBeInTheDocument()
   })
 
@@ -156,8 +156,8 @@ describe("TurnFeedback", () => {
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
     await user.click(screen.getByRole("button", { name: "Not factual" }))
     await user.click(screen.getByRole("button", { name: "Too long" }))
-    await user.type(screen.getByRole("textbox", { name: "Comment" }), "wrong year")
-    await user.click(screen.getByRole("button", { name: "Send" }))
+    await user.type(screen.getByRole("textbox", { name: "Comment (optional)" }), "wrong year")
+    await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
     await waitFor(() => expect(fetch.requests.some((r) => r.method === "PUT")).toBe(true))
     const put = fetch.requests.find((r) => r.method === "PUT")

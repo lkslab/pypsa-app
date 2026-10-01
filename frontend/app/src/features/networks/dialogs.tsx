@@ -116,7 +116,7 @@ export function UploadNetworkDialog({
             <>
               <Field>
                 <Dropzone
-                  accept=".nc,.h5,.xlsx"
+                  accept=".nc, .h5, .xlsx"
                   onFiles={(files) => {
                     setFile(files[0] ?? null)
                     setUrl("")

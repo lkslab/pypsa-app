@@ -8,6 +8,7 @@ import { useState } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
@@ -100,17 +101,21 @@ export function TurnFeedback({
               ))}
             </div>
           </div>
-          <Textarea
-            aria-label="Comment"
-            placeholder="Anything else? (optional)"
-            maxLength={4000}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
+          <Field>
+            <FieldLabel htmlFor={`turn-feedback-${messageId}-comment`}>
+              Comment <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
+            <Textarea
+              id={`turn-feedback-${messageId}-comment`}
+              maxLength={4000}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          </Field>
           <div className="flex items-center gap-3">
             <p className="flex-1 text-2xs text-muted-foreground">Shares this chat with the operator.</p>
-            <Button size="sm" className="min-w-16" onClick={send}>
-              Send
+            <Button size="sm" onClick={send}>
+              Send feedback
             </Button>
           </div>
         </PopoverContent>

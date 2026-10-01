@@ -12,6 +12,7 @@ import { Combobox } from "@/components/ui/combobox"
 import { Input } from "@/components/ui/input"
 import type { UserPublicResponse } from "@/lib/api/client"
 import { lookupMember, showApiError, useMemberLookup } from "@/lib/api/queries"
+import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 
 export interface MemberPickerProps {
@@ -57,7 +58,7 @@ function LookupPicker({ projectId, onPick, disabled }: MemberPickerProps) {
       emptyText={query.trim().length < 2 ? "Type to search…" : "No users found."}
       aria-label="Add member"
       disabled={disabled}
-      className={disabled ? "opacity-50" : undefined}
+      className={cn("w-full", disabled && "opacity-50")}
     />
   )
 }
@@ -103,7 +104,7 @@ function PlainPicker({ projectId, onPick, disabled, beforeAdd }: MemberPickerPro
       />
       {beforeAdd}
       <Button type="button" variant="outline" disabled={disabled || pending || !text.trim()} onClick={() => void add()}>
-        Add
+        Add member
       </Button>
     </div>
   )

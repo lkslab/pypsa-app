@@ -542,6 +542,18 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   height: 1.875rem;
   padding-inline: 0.875rem;
 }
+/* Natural width even inside a vertical Field, whose *:w-full would stretch
+   the track across the dialog (DESIGN.md §3: never stretched). */
+[data-slot="field"] > [data-slot="toggle-group"][data-variant="segmented"] {
+  width: fit-content;
+}
+
+/* The checkbox's dark:bg-input/30 utility outranks data-checked:bg-primary in
+   the emitted order, leaving a checked box blank in dark. Restate the fill. */
+.dark [data-slot="checkbox"][data-checked] {
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
 
 /* SectionBar's trigger text. shadcn/no-restyle denies typography classes on
    Tabs*, so the 13px panel size comes from this [data-slot] rule instead of a

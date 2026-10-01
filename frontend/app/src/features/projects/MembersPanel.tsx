@@ -31,7 +31,9 @@ function RoleSelect({
   return (
     <Select value={value} onValueChange={(v) => v && onChange(v as ProjectRole)}>
       <SelectTrigger aria-label={ariaLabel} size="sm">
-        <SelectValue />
+        {/* A controlled value whose item never registered (select never
+            opened) would render the raw enum, so resolve the label here. */}
+        <SelectValue>{(v: ProjectRole | null) => (v ? ROLE_LABEL[v] : undefined)}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {ROLES.map((r) => (
@@ -77,8 +79,10 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
   return (
     <div className="flex flex-col gap-4">
       {isOwner && (
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* min-w forces the picker onto its own full line when the select and
+              button don't fit beside it (phone-width dialogs). */}
+          <div className="min-w-48 flex-1">
             <MemberPicker
               key={pickerKey}
               projectId={project.id}
@@ -95,7 +99,7 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
               disabled={!picked || addMember.isPending}
               onClick={() => picked && addUser(picked)}
             >
-              Add
+              Add member
             </Button>
           )}
         </div>

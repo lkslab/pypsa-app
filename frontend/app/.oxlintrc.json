@@ -100,6 +100,14 @@
       }
     },
     {
+      // Stock shadcn exports the useSidebar hook beside the components, and
+      // the shell needs it to close the mobile sheet when a dialog opens.
+      "files": ["src/components/ui/sidebar.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
       // A kind's sections.tsx exports its TabKindDescriptor (data) alongside
       // the section components it wraps, by design, its whole job is
       // bundling them.
