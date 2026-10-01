@@ -1,4 +1,4 @@
-"""Fake `ssh`, `scancel`, `squeue` and `sinfo` binaries for the slurm-ssh backend.
+"""Fake `ssh`, `srun` and Slurm client binaries for the slurm-ssh backend.
 
 `write_slurm_shims` drops these onto a directory tests put ahead of `ssh` and
 the Slurm client commands on `PATH`, standing in for both the cluster's
@@ -132,6 +132,17 @@ exit 0
 """
 
 
+def _srun_script(directory: Path) -> str:
+    log_path = shlex.quote(str(directory / "calls.log"))
+    return f"""#!/bin/bash
+printf '%s\\n' "srun $*" >> {log_path}
+while [ "${{1#--}}" != "$1" ]; do
+    shift
+done
+exec "$@"
+"""
+
+
 def _squeue_script(directory: Path) -> str:
     squeue_path = shlex.quote(str(directory / "squeue.txt"))
     return f"""#!/bin/bash
@@ -149,15 +160,18 @@ def _write_executable(path: Path, content: str) -> None:
 
 
 def write_slurm_shims(directory: Path) -> Path:
-    """Write executable `ssh`, `scancel`, `squeue` and `sinfo` into `directory`.
+    """Write executable `ssh`, `srun`, `scancel`, `squeue` and `sinfo` into `directory`.
 
     `scancel` and `sinfo` append their argv, one call per line, to
     `<directory>/calls.log`. `squeue` prints `<directory>/squeue.txt` when it
-    exists, else nothing. All four exit 0.
+    exists, else nothing. `srun` logs `srun <args>` the same way, drops its
+    leading `--` options and `exec`s the rest (so the command's own exit code
+    is `srun`'s). The others exit 0.
     """
     directory.mkdir(parents=True, exist_ok=True)
     _write_executable(directory / "ssh", _SSH_SCRIPT)
     _write_executable(directory / "scancel", _log_script("scancel", directory))
     _write_executable(directory / "sinfo", _log_script("sinfo", directory))
     _write_executable(directory / "squeue", _squeue_script(directory))
+    _write_executable(directory / "srun", _srun_script(directory))
     return directory

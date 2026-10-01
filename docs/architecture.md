@@ -267,6 +267,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
@@ -354,6 +355,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
+- `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
