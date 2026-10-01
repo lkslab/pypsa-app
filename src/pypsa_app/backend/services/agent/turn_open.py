@@ -14,6 +14,7 @@ turn's event buffer and spawning its task.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, overload
@@ -41,6 +42,9 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.services.agent.turns import TurnRegistry
+
+
+logger = logging.getLogger(__name__)
 
 
 class TurnInProgressError(DomainError):
@@ -163,8 +167,18 @@ async def _start(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
         return None
     if registry.cancel_requested(message_id):
         # A lost guard means the row went with its session, nothing to settle.
-        await asyncio.to_thread(_settle_cancelled, message_id)
-        await registry.release(message_id)
+        # Past the commit, so a failure must not reach the caller's pre-commit
+        # cleanup. The row stays streaming for the boot heal.
+        try:
+            await asyncio.to_thread(_settle_cancelled, message_id)
+        except Exception:
+            logger.warning(
+                "Cancelled turn could not be settled",
+                extra={"message_id": str(message_id)},
+                exc_info=True,
+            )
+        finally:
+            await registry.release(message_id)
         return message_id
     # No await between the cancel check and the spawn, so no cancel slips in.
     registry.start(spec)

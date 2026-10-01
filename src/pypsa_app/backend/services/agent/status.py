@@ -31,13 +31,11 @@ def settle_message(
     """Move a streaming message to ``to``, writing ``fields`` alongside.
 
     True when this call won. False when the row is gone or already settled,
-    in which case nothing is written. Flushes, never commits.
+    in which case nothing is written. Never commits.
     """
     if to is MessageStatus.STREAMING:
         msg = "settle_message() never moves a message to streaming"
         raise ValueError(msg)
-    # Autoflush is off, so push pending changes before the UPDATE.
-    db.flush()
     result = db.execute(
         update(AgentMessage)
         .where(
@@ -47,9 +45,6 @@ def settle_message(
         .values(status=to, completed_at=utcnow(), **fields)
         .execution_options(synchronize_session=False)
     )
-    instance = db.identity_map.get(db.identity_key(AgentMessage, message_id))
-    if instance is not None:
-        db.refresh(instance)
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
