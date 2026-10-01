@@ -53,10 +53,8 @@ def test_one_slurm_ssh_entry_parses_with_defaults_filled(tmp_path: Path) -> None
             key_path="/keys/hpc",
             known_hosts="/keys/known_hosts",
             remote_root="/scratch/runner",
-            pixi_path="pixi",
+            profile="slurm",
             snakemake_args=[],
-            partition=None,
-            account=None,
             pull_exclude=[],
         )
     ]
@@ -166,9 +164,7 @@ def test_slurm_ssh_expands_env_references_in_every_field(
     monkeypatch.setenv("SSH_KEY", "/keys/hpc")
     monkeypatch.setenv("SSH_KNOWN_HOSTS", "/keys/known_hosts")
     monkeypatch.setenv("SSH_ROOT", "/scratch/runner")
-    monkeypatch.setenv("SSH_PIXI", "/opt/pixi/bin/pixi")
-    monkeypatch.setenv("SSH_PARTITION", "gpu")
-    monkeypatch.setenv("SSH_ACCOUNT", "acct-1")
+    monkeypatch.setenv("SSH_PROFILE", "cluster-profile")
     monkeypatch.setenv("SSH_ARG", "--cores=4")
     monkeypatch.setenv("SSH_EXCLUDE", "results/tmp")
 
@@ -183,9 +179,7 @@ def test_slurm_ssh_expands_env_references_in_every_field(
             key_path: ${SSH_KEY}
             known_hosts: ${SSH_KNOWN_HOSTS}
             remote_root: ${SSH_ROOT}
-            pixi_path: ${SSH_PIXI}
-            partition: ${SSH_PARTITION}
-            account: ${SSH_ACCOUNT}
+            profile: ${SSH_PROFILE}
             snakemake_args: ["${SSH_ARG}", "--jobs=8"]
             pull_exclude: ["${SSH_EXCLUDE}"]
         """,
@@ -198,9 +192,7 @@ def test_slurm_ssh_expands_env_references_in_every_field(
     assert spec.key_path == "/keys/hpc"
     assert spec.known_hosts == "/keys/known_hosts"
     assert spec.remote_root == "/scratch/runner"
-    assert spec.pixi_path == "/opt/pixi/bin/pixi"
-    assert spec.partition == "gpu"
-    assert spec.account == "acct-1"
+    assert spec.profile == "cluster-profile"
     assert spec.snakemake_args == ["--cores=4", "--jobs=8"]
     assert spec.pull_exclude == ["results/tmp"]
 
@@ -290,3 +282,24 @@ def test_backends_file_path_honours_explicit_value(tmp_path: Path) -> None:
     explicit = tmp_path / "elsewhere" / "custom.yaml"
     s = Settings(data_dir=str(tmp_path), backends_file=str(explicit))
     assert s.backends_file_path == explicit
+
+
+@pytest.mark.parametrize("field", ["pixi_path", "partition", "account"])
+def test_slurm_ssh_removed_fields_are_rejected(tmp_path: Path, field: str) -> None:
+    path = write(
+        tmp_path,
+        f"""
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: h
+            user: u
+            key_path: /k
+            known_hosts: /kh
+            remote_root: /scratch
+            {field}: x
+        """,
+    )
+
+    with pytest.raises(Exception, match=field):
+        load_backends_file(path)

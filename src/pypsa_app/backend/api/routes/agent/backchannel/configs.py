@@ -22,8 +22,7 @@ def get_agent_workflow_configs(
 ) -> AgentWorkflowConfigsResponse:
     """The session project's own config files, to pick one to run.
 
-    Reads the clone itself, never the knowledge base's shipped baseline
-    fixtures, so a real project's configs (e.g.
+    Reads the clone itself, so a real project's configs (e.g.
     `config/test/config.validator.yaml`) show up here.
     """
     return AgentWorkflowConfigsResponse(

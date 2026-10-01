@@ -1,35 +1,11 @@
 country: DE
 name: Germany
-fleet_evidence:
-  plants: 3
-  capacity_mw: 1000.0
-  fueltypes:
-  - Hydro
-  - Wind
+continent: Europe
 families:
-  demand-balances:
-    grade: A
-    detail:
-      eurostat-balances: A
-  power-fleet:
-    grade: B
-    detail:
-      powerplantmatching-fleet: A
-      eia-hydro-annual: C
-  grid:
-    grade: C
-    detail:
-      osm-grid: C
-  renewables-land:
-    grade: A
-    detail:
-      era5-sarah-cutout: A
+  demand-balances: {grade: B}
+  power-fleet: {grade: B}
+  grid: {grade: C}
+  renewables-land: {grade: A}
 datasets:
-  osm-grid:
-    grade: C
-    detail: The grid is a European OSM extract, not the national TSO topology.
-  eia-hydro-annual:
-    grade: C
-    detail: >-
-      Hydro inflow is derived from a European aggregate rather than national
-      statistics.
+  jrc-idees: {grade: A, detail: JRC-IDEES workbook}
+fleet_evidence: {plants: 10}

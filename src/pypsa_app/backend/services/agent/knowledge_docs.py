@@ -38,7 +38,6 @@ from agent.registry import (
     Table,
     coverage,
     query,
-    registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
@@ -442,7 +441,7 @@ def _policy_document(
                 kind="policy",
                 title=f"Policy coverage for {country}",
                 content=_dump(doc),
-                source=_relative(root, registry_dir(root) / "coverage.csv"),
+                source=_relative(root, knowledge.policy_dir(root) / "coverage.csv"),
             )
         if table not in _TABLES:
             raise KnowledgeDocumentError
@@ -463,7 +462,7 @@ def _policy_document(
         kind="policy",
         title=f"{table.capitalize()} for {country}",
         content=_dump(doc),
-        source=_relative(root, registry_dir(root) / f"{table}.csv"),
+        source=_relative(root, knowledge.policy_dir(root) / f"{table}.csv"),
     )
 
 

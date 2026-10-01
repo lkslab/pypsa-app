@@ -26,13 +26,13 @@ from agent.deps import TurnDeps
 from agent.knowledge import ALL_SECTORS, CarrierBook, Countries, Model, Sectors
 from agent.knowledge_tools import (
     get_carrier_impl,
-    get_data_quality_impl,
     get_method_impl,
     get_topic_card_impl,
     list_carriers_impl,
     list_topics_impl,
     normalize_countries,
     render_countries,
+    study_data_quality_impl,
 )
 from agent.subagent import run_nested
 
@@ -157,7 +157,7 @@ async def get_data_quality(ctx: RunContext[ScoperDeps]) -> dict[str, Any]:
     roll-up with the worst grade and the countries at each grade. Call it
     first, and carry its weak grades into the brief's flags.
     """
-    return await get_data_quality_impl(
+    return await study_data_quality_impl(
         ctx.deps.turn, ctx.deps.model, ctx.deps.countries
     )
 
@@ -191,7 +191,9 @@ async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str
 
 
 @scoper_agent.tool
-async def list_carriers(ctx: RunContext[ScoperDeps]) -> dict[str, list[dict[str, str]]]:
+async def list_carriers(
+    ctx: RunContext[ScoperDeps],
+) -> dict[CarrierBook, list[dict[str, str]]]:
     """List the carrier cards that have a section for the study's model,
     grouped by book (generation_conversion, demand), id and title only.
 

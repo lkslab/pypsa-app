@@ -173,6 +173,27 @@ def test_citation_to_missing_carrier_fails(model_root: Path) -> None:
     assert "citation-unresolvable" in _fail_codes(verdict)
 
 
+def test_citation_of_a_non_carrier_book_fails_book_not_citable(
+    model_root: Path,
+) -> None:
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, book="recipes")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "book-not-citable" in _fail_codes(verdict)
+    message = next(f.msg for f in verdict.findings if f.code == "book-not-citable")
+    assert "generation_conversion" in message
+    assert "demand" in message
+
+
+def test_citation_in_the_wrong_carrier_book_is_unresolvable(model_root: Path) -> None:
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, book="demand")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "citation-unresolvable" in _fail_codes(verdict)
+
+
 def test_knowledge_root_none_yields_skips_and_no_fails(model_root: Path) -> None:
     bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
 
@@ -481,7 +502,7 @@ def test_anchor_mismatch_warns_when_the_checkout_differs(model_root: Path) -> No
         bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="ffffffffffffffff"
     )
     matching = check_config_static(
-        bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="abc123"
+        bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="308c7397"
     )
 
     assert "anchor-mismatch" in [f.code for f in drifted.findings if f.level == "warn"]

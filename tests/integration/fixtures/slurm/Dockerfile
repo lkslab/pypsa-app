@@ -5,8 +5,6 @@
 # compute backend's integration tests. Not a production image; never shipped.
 FROM ubuntu:24.04@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3
 
-ARG PIXI_VERSION=0.69.0
-
 # slurmdbd/mariadb-server: snakemake-executor-plugin-slurm polls job status
 # exclusively via `sacct`, which needs a real accounting storage backend
 # (see slurmdbd.conf and slurm.conf's AccountingStorageType).
@@ -24,12 +22,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Same pixi pin as the root Dockerfile's guest stage: the slurm-ssh backend
-# resolves a workflow's conda env with it on the remote side too.
-ADD https://pixi.sh/install.sh /pixi-installer.sh
-RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
-    sh /pixi-installer.sh && rm /pixi-installer.sh
-
 # ubuntu:24.04 ships a built-in `ubuntu` user at uid 1000; remove it first so
 # `hpc` can take that uid instead. It must match the app containers'
 # `appuser` (also uid 1000): the api/prefect-worker entrypoints `chown -R`
@@ -44,6 +36,10 @@ RUN userdel -r ubuntu
 # own check, not PAM's). `*` unlocks it without any matchable hash, so no
 # password path opens regardless of PAM's nullok.
 RUN useradd -m -u 1000 -s /bin/bash hpc && usermod -p '*' hpc
+
+# The image ships no pixi: the slurm-ssh backend bootstraps it itself. The
+# `slurm` profile is what the backend's profile lookup finds for `hpc`.
+COPY --chown=hpc:hpc snakemake-profile.yaml /home/hpc/.config/snakemake/slurm/config.yaml
 
 COPY slurm.conf /etc/slurm/slurm.conf
 COPY cgroup.conf /etc/slurm/cgroup.conf

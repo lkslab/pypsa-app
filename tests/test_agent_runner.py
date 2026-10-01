@@ -306,7 +306,9 @@ async def test_reads_the_specs_and_cards_writes_the_bundle_and_previews(
     assert outcome.notes_handled[0].startswith("keep the wind land-use density")
     # The model came from the specs: the earth section of the wind card.
     assert seen["carrier"]["book"] == "generation_conversion"
-    assert seen["carrier"]["section"]["carriers"] == ["onwind", "offwind"]
+    assert seen["carrier"]["section"]["out_of_box"]["covers"].startswith(
+        "Offshore AC and DC are not split"
+    )
     assert seen["method"]["id"] == "flat"
     assert seen["write"]["verdict"] == PASS_VERDICT
     assert seen["preview"]["run_names"] == ["reference", "dense-wind"]

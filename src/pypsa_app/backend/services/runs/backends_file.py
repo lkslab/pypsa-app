@@ -55,8 +55,8 @@ class BackendsFileError(DomainError):
 class SlurmSshBackendSpec(BaseModel):
     """A Slurm cluster reached over SSH.
 
-    `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_path`,
-    `partition`, `account` and every element of `snakemake_args` and
+    `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `profile`
+    and every element of `snakemake_args` and
     `pull_exclude` may reference `${NAME}` environment variables, expanded
     from `os.environ` once the file is parsed. `key_path` and `known_hosts`
     also expand a leading `~` on the app host. `remote_root` must be
@@ -72,10 +72,8 @@ class SlurmSshBackendSpec(BaseModel):
     key_path: str
     known_hosts: str
     remote_root: str
-    pixi_path: str = "pixi"
+    profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
-    partition: str | None = None
-    account: str | None = None
     pull_exclude: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -88,11 +86,7 @@ class SlurmSshBackendSpec(BaseModel):
         if not self.remote_root.startswith("/"):
             msg = f"remote_root must be an absolute path, got {self.remote_root!r}"
             raise ValueError(msg)
-        self.pixi_path = _expand_env_refs(self.pixi_path)
-        if self.partition is not None:
-            self.partition = _expand_env_refs(self.partition)
-        if self.account is not None:
-            self.account = _expand_env_refs(self.account)
+        self.profile = _expand_env_refs(self.profile)
         self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
         self.pull_exclude = [_expand_env_refs(arg) for arg in self.pull_exclude]
         return self

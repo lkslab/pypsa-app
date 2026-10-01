@@ -15,6 +15,7 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    MessageStatus,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
@@ -115,7 +116,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     ):
         return None
     assistant_message = messages[1]
-    if assistant_message.status != "complete":
+    if assistant_message.status != MessageStatus.COMPLETE:
         return None
     assistant_text = _parts_text(assistant_message.parts)
     if not assistant_text:
@@ -170,7 +171,7 @@ def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
     results = [
         turns.cancel(message.id)
         for message in session.messages
-        if message.status == "streaming"
+        if message.status == MessageStatus.STREAMING
     ]
     return any(results)
 
@@ -266,7 +267,7 @@ def live_message_ids(
     rows = db.execute(
         select(AgentMessage.session_id, AgentMessage.id).where(
             AgentMessage.session_id.in_(session_ids),
-            AgentMessage.status == "streaming",
+            AgentMessage.status == MessageStatus.STREAMING,
         )
     ).all()
     return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))

@@ -212,6 +212,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `skill_state.py`: Which of the assistant's skills are in effect for a session's next turn.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
+- `status.py`: The one writer moving an agent message off ``streaming``.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
@@ -291,6 +292,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
@@ -357,7 +359,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `findings_tools.py`: The Findings tools: the floor every agent with a project shares.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
-- `knowledge.py`: Resolver for the assistant's knowledge base.
+- `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -370,6 +372,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `project_tools.py`: The project floor: networks, the workflow clone, files.
+- `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
@@ -407,6 +410,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `control.py`: The control-directory path contract every run's files live under.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
+- `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.

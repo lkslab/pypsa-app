@@ -1272,6 +1272,7 @@ def test_route_beside_a_cluster_lands_on_local(
     assert r.status_code == 201, r.text
     assert db.get(Run, uuid.UUID(r.json()["run_id"])).backend_id == local.id
 
+
 # --- settle_bundle_run --------------------------------------------------------
 
 EXTRACTION_PASS_SCRIPT = """\

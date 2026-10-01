@@ -1243,13 +1243,10 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description SSE for one turn. Replays the buffer, or a bare done for finished turns.
+         * @description SSE for one turn. Replays the buffer, or a bare done without one.
          *
-         *     A missing buffer with a message still marked "streaming" means the turn was
-         *     orphaned, most likely by a process restart mid-turn: nothing will ever fill
-         *     the buffer or move the row past "streaming" again. Self-heal it to
-         *     "interrupted" here so a client that resumes on load gets a terminal status
-         *     instead of re-arming the same stuck id forever.
+         *     A live row always has a buffer, reserved before the row commits, so no
+         *     buffer means a finished turn or a restart orphan the boot heal settles.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -1348,7 +1345,7 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. turns.start needs the running event loop, and a sync
+         * @description Async on purpose. start_turn needs the running event loop, and a sync
          *     route would execute in a threadpool thread without one. Every DB touch
          *     behind the refusals and the new message pair happens in
          *     `open_interactive_turn`, off the loop.
@@ -1457,8 +1454,7 @@ export interface paths {
          * Get Agent Workflow Configs
          * @description The session project's own config files, to pick one to run.
          *
-         *     Reads the clone itself, never the knowledge base's shipped baseline
-         *     fixtures, so a real project's configs (e.g.
+         *     Reads the clone itself, so a real project's configs (e.g.
          *     `config/test/config.validator.yaml`) show up here.
          */
         get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];

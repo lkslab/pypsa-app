@@ -222,7 +222,7 @@ base local backend, and `make test-integration-slurm` runs just the tests carryi
 mirroring `PYPSA_APP_TEST_REQUIRE_SANDBOX`, turns the `slurm_backend_id` fixture's skip into
 a failure when the stack under test was booted without `SLURM_STACK=1`; the
 `Integration (Slurm)` CI job sets it, so a stack that silently lost its slurm backend fails
-the job instead of quietly skipping every slurm test back to green.
+the job instead of quietly skipping every slurm test back to green. The fixture account ships no pixi and a `slurm` Snakemake profile, so the suite covers the bootstrap from nothing.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
@@ -252,7 +252,7 @@ private members.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
+- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
 - **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth only exists in server mode, while the assistant runs in both — in-process in local mode; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)

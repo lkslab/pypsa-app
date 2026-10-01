@@ -7,13 +7,13 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from agent.contract import ToolSpec
 from pypsa_app.backend.api.deps import (
@@ -29,7 +29,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     ProjectRole,
     User,
-    utcnow,
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
@@ -76,8 +75,8 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turn_open import (
-    abandon_turn,
     open_interactive_turn,
+    start_turn,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.feedback import ratings_for_session
@@ -406,7 +405,7 @@ async def post_message(
     user: Annotated[User, Depends(get_active_user)],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> TurnStartedResponse:
-    """Async on purpose. turns.start needs the running event loop, and a sync
+    """Async on purpose. start_turn needs the running event loop, and a sync
     route would execute in a threadpool thread without one. Every DB touch
     behind the refusals and the new message pair happens in
     `open_interactive_turn`, off the loop.
@@ -423,20 +422,12 @@ async def post_message(
         request=request,
     )
     # open_interactive_turn resolves the assistant's capability, which may
-    # fetch the provider's model list. run_in_threadpool keeps that blocking
-    # call off the event loop this async route runs on.
-    spec = await run_in_threadpool(open_interactive_turn, db, session, body.content)
-    try:
-        turns.start(spec)
-    except Exception:
-        logger.warning(
-            "Interactive turn start failed, settling assistant row to interrupted",
-            extra={"message_id": str(spec.message_id)},
-            exc_info=True,
-        )
-        await run_in_threadpool(abandon_turn, spec)
-        raise
-    return TurnStartedResponse(message_id=spec.message_id)
+    # fetch the provider's model list. start_turn runs it in a worker thread,
+    # off the event loop this async route runs on.
+    message_id = await start_turn(
+        turns, partial(open_interactive_turn, db, session, body.content)
+    )
+    return TurnStartedResponse(message_id=message_id)
 
 
 @router.get("/sessions/{session_id}/events")
@@ -447,13 +438,10 @@ def stream_events(
     user: Annotated[User, Depends(get_active_user)],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> StreamingResponse:
-    """SSE for one turn. Replays the buffer, or a bare done for finished turns.
+    """SSE for one turn. Replays the buffer, or a bare done without one.
 
-    A missing buffer with a message still marked "streaming" means the turn was
-    orphaned, most likely by a process restart mid-turn: nothing will ever fill
-    the buffer or move the row past "streaming" again. Self-heal it to
-    "interrupted" here so a client that resumes on load gets a terminal status
-    instead of re-arming the same stuck id forever.
+    A live row always has a buffer, reserved before the row commits, so no
+    buffer means a finished turn or a restart orphan the boot heal settles.
     """
     _own_session(db, user, session_id)
     row = db.get(AgentMessage, message)
@@ -461,10 +449,6 @@ def stream_events(
         raise HTTPException(404, "Message not found")
 
     buffer = turns.get_buffer(message)
-    if buffer is None and row.status == "streaming":
-        row.status = "interrupted"
-        row.completed_at = utcnow()
-        db.commit()
 
     async def generate() -> AsyncIterator[str]:
         if buffer is None:

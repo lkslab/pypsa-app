@@ -63,7 +63,7 @@ def test_topic_index_lists_every_card_with_its_models() -> None:
 
     rows = yaml.safe_load(doc.content)
     assert [row["id"] for row in rows] == ["alpha", "beta"]
-    assert rows[0]["models"] == ["pypsa-eur"]
+    assert rows[0]["models"] == ["pypsa-eur", "pypsa-earth"]
     assert doc.title == "Topics"
     assert doc.source == "topics"
 
@@ -73,7 +73,7 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
 
     rows = yaml.safe_load(doc.content)
     assert [(row["book"], row["id"]) for row in rows] == [
-        ("demand", "load"),
+        ("demand", "electricity-load"),
         ("generation_conversion", "hydro"),
         ("generation_conversion", "wind"),
     ]
@@ -90,7 +90,11 @@ def test_the_carriers_shelf_lists_every_card_with_its_book() -> None:
             "carriers/generation_conversion/wind.yaml",
         ),
         ("carriers/wind", "id", "carriers/generation_conversion/wind.yaml"),
-        ("carriers/demand/load", "id", "carriers/demand/load.yaml"),
+        (
+            "carriers/demand/electricity-load",
+            "id",
+            "carriers/demand/electricity-load.yaml",
+        ),
         # The pre-rename shelf: stored sessions replay their calls as this path.
         (
             "recipes/generation_conversion/wind",

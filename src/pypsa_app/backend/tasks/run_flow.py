@@ -114,6 +114,8 @@ _SETTLED_EXIT_TIMEOUT = 5.0
 # flow, which can still be in flight when a serve loop picks the flow up.
 _LOAD_ATTEMPTS = 10
 _LOAD_INTERVAL = 0.5
+# 4xx refusals are written for the client, their detail becomes the reason.
+_CLIENT_ERROR_STATUSES = range(400, 500)
 
 
 class RunNotFoundError(RuntimeError):
@@ -556,7 +558,7 @@ def _coarse_outcome(
     if status.exit_code == 0:
         return RunStatus.COMPLETED, status.exit_code, None
     if status.exit_code is not None:
-        reason = REASON_NONZERO_EXIT.format(code=status.exit_code)
+        reason = status.reason or REASON_NONZERO_EXIT.format(code=status.exit_code)
         return RunStatus.FAILED, status.exit_code, reason
     return RunStatus.FAILED, None, REASON_PROCESS_DIED
 
@@ -697,6 +699,18 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
     except _BackendUnreachableError:
         status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
+    except ComputeError as exc:
+        status = RunStatus.FAILED
+        if adoption:
+            reason = REASON_ADOPTION_FAILED
+        elif not reached_launch:
+            reason = REASON_PREPARATION_FAILED
+        elif exc.status_code in _CLIENT_ERROR_STATUSES:
+            # 5xx details may carry paths, so only 4xx details become the reason.
+            reason = exc.detail
+        else:
+            reason = REASON_SUBMIT_FAILED
+        raise
     except Exception:
         status = RunStatus.FAILED
         reason = (

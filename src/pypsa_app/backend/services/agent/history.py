@@ -7,7 +7,7 @@ duplicated into history here.
 
 from typing import Any
 
-from pypsa_app.backend.models import AgentMessage, AgentSession
+from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
 
 _PROMPT_ROLES = {"user", "event"}
 
@@ -43,7 +43,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
             if (
                 next_message is not None
                 and next_message.role == "assistant"
-                and next_message.status == "complete"
+                and next_message.status == MessageStatus.COMPLETE
                 and next_message.model_messages is not None
             ):
                 continue
@@ -51,7 +51,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
             if text:
                 history.append({"kind": "text", "role": "user", "content": text})
         elif message.role == "assistant":
-            if message.status != "complete":
+            if message.status != MessageStatus.COMPLETE:
                 continue
             if message.model_messages is not None:
                 history.append({"kind": "recorded", "messages": message.model_messages})

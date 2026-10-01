@@ -240,14 +240,20 @@ def _study_cards(
     topic_id = keys.get("topic_card")
     if isinstance(topic_id, str) and topic_id:
         try:
-            topic = trim_topic(load_topic(root, topic_id), model)
+            topic = trim_topic(
+                load_topic(root, topic_id).model_dump(mode="json"), model
+            )
         except KnowledgeError as e:
             log.warning("assumptions planner: topic card %r skipped: %s", topic_id, e)
     carriers: list[dict[str, Any]] = []
     named = keys.get("carriers")
     for slug in (named if isinstance(named, list) else [])[:_CARRIERS_MAX]:
         try:
-            carriers.append(trim_carrier(load_carrier(root, str(slug)), model))
+            carriers.append(
+                trim_carrier(
+                    load_carrier(root, str(slug)).model_dump(mode="json"), model
+                )
+            )
         except KnowledgeError as e:
             log.warning("assumptions planner: carrier card %r skipped: %s", slug, e)
     return topic, carriers

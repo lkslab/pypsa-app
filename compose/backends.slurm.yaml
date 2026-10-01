@@ -11,10 +11,14 @@ backends:
   key_path: /data/slurm-fixture/id_ed25519
   known_hosts: /data/slurm-fixture/known_hosts
   remote_root: /scratch/pypsa-app
-  pixi_path: /usr/local/bin/pixi
-  partition: main
-  # --slurm-init-seconds-before-status-checks keeps CI fast: the fixture's
-  # jobs finish in well under the executor plugin's default 40s first check
-  # (snakemake-executor-plugin-slurm >=1,<2, pinned via
-  # tests/integration/fixtures/workflow/pixi.lock, supports the flag).
-  snakemake_args: ["--executor", "slurm", "--jobs", "4", "--slurm-init-seconds-before-status-checks", "1"]
+  # Executor, jobs and the init-seconds flag live in the fixture's `slurm`
+  # Snakemake profile (tests/integration/fixtures/slurm/snakemake-profile.yaml).
+- name: slurm-noprofile
+  type: slurm-ssh
+  host: slurm
+  user: ${SLURM_FIXTURE_USER}
+  key_path: /data/slurm-fixture/id_ed25519
+  known_hosts: /data/slurm-fixture/known_hosts
+  remote_root: /scratch/pypsa-app
+  # No such profile on the cluster: runs fail naming the path.
+  profile: missing

@@ -2,7 +2,8 @@ id: alpha
 title: Onshore wind expansion
 question: How much onshore wind does the model build and where?
 when_to_use:
-- The user asks about onshore wind capacity, its siting, or why a region builds none.
+- how much onshore wind does the model build
+- why a region builds no onshore wind
 models:
 - model: pypsa-eur
   approach: >-
@@ -14,15 +15,19 @@ models:
   - Land eligibility is a documented assumption, not data.
   methods:
   - id: flat
-    role: primary
+    role: compare optimal capacity between two solved networks
   defaults:
-  - key: renewable.onwind.capacity_per_sqkm
-    value: "3"
+  - aspect: carrier
+    is: onwind
+    note: the statistic is optimal_capacity
   plots:
   - id: alpha_capacity_bar
-    role: results
-    params:
-      carrier: onwind
-  version_anchor:
-    ref: 308c7397
-    date: "2026-01-01"
+    title: Onshore wind capacity by country
+  version_anchor: {ref: "308c7397", date: "2026-09-01"}
+  unknown_extra_field: ignored
+- model: pypsa-earth
+  approach: Onshore wind is built from the renewable profile of each region.
+  trade_offs:
+  - profiles are cutout-wide
+  limitations:
+  - no offshore split

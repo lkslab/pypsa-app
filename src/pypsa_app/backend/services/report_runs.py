@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The report restarted while orphaned by a hard process death, mirroring
-# `services.agent.resume.heal_orphaned_streaming`'s reason text.
+# `services.agent.status.heal_orphaned_streaming`'s reason text.
 _ORPHANED_REASON = "The app restarted while the run was active"
 
 # The outer guard past the executor's own tight bound (`report_run_timeout`),
@@ -546,7 +546,7 @@ async def clear_outputs(
 
 def mark_orphaned_report_runs() -> int:
     """Settle every sidecar stranded `running` by a crash, run once at boot,
-    mirroring `services.agent.resume.heal_orphaned_streaming`. Returns the
+    mirroring `services.agent.status.heal_orphaned_streaming`. Returns the
     count healed.
 
     Sound only for a single API process: at boot no run task is live yet

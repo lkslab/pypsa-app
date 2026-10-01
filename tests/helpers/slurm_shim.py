@@ -1,4 +1,4 @@
-"""Fake `ssh`, `scancel`, `squeue` and `sinfo` binaries for the slurm-ssh backend.
+"""Fake `ssh`, `srun` and Slurm client binaries for the slurm-ssh backend.
 
 `write_slurm_shims` drops these onto a directory tests put ahead of `ssh` and
 the Slurm client commands on `PATH`, standing in for both the cluster's
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["write_slurm_shims"]
+__all__ = ["write_slurm_profile", "write_slurm_shims"]
 
 # Drops "-o X" / "-i X" / "-l X" / "-p X" / "-F X" pairs, any other "-flag",
 # and the first remaining bare word (the ssh target), then execs the rest as
@@ -132,6 +132,17 @@ exit 0
 """
 
 
+def _srun_script(directory: Path) -> str:
+    log_path = shlex.quote(str(directory / "calls.log"))
+    return f"""#!/bin/bash
+printf '%s\\n' "srun $*" >> {log_path}
+while [ "${{1#--}}" != "$1" ]; do
+    shift
+done
+exec "$@"
+"""
+
+
 def _squeue_script(directory: Path) -> str:
     squeue_path = shlex.quote(str(directory / "squeue.txt"))
     return f"""#!/bin/bash
@@ -149,15 +160,41 @@ def _write_executable(path: Path, content: str) -> None:
 
 
 def write_slurm_shims(directory: Path) -> Path:
-    """Write executable `ssh`, `scancel`, `squeue` and `sinfo` into `directory`.
+    """Write executable `ssh`, `srun`, `scancel`, `squeue` and `sinfo` into `directory`.
 
     `scancel` and `sinfo` append their argv, one call per line, to
     `<directory>/calls.log`. `squeue` prints `<directory>/squeue.txt` when it
-    exists, else nothing. All four exit 0.
+    exists, else nothing. `srun` logs its args the same way, drops leading `--`
+    options and `exec`s the rest. The others exit 0.
     """
     directory.mkdir(parents=True, exist_ok=True)
     _write_executable(directory / "ssh", _SSH_SCRIPT)
     _write_executable(directory / "scancel", _log_script("scancel", directory))
     _write_executable(directory / "sinfo", _log_script("sinfo", directory))
     _write_executable(directory / "squeue", _squeue_script(directory))
+    _write_executable(directory / "srun", _srun_script(directory))
     return directory
+
+
+def write_slurm_profile(
+    config_home: Path,
+    *,
+    name: str = "slurm",
+    partition: str | None = None,
+    account: str | None = None,
+    filename: str = "config.yaml",
+) -> Path:
+    """Write `<config_home>/snakemake/<name>/<filename>` and return the file."""
+    resources = []
+    if partition is not None:
+        resources.append(f"slurm_partition={partition}")
+    if account is not None:
+        resources.append(f"slurm_account={account}")
+    lines = ["executor: slurm", "jobs: 4"]
+    if resources:
+        lines.append("default-resources:")
+        lines.extend(f"  - {item}" for item in resources)
+    path = config_home / "snakemake" / name / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path

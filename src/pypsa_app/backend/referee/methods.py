@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from agent.knowledge import KnowledgeError, load_method, locate_method, model_section
+from agent.knowledge import KnowledgeError, load_method, locate_method
 from pypsa_app.backend.referee.bundle import (
     Bundle,
     ConfigChange,
@@ -75,7 +75,7 @@ def method_config_changes(
     for method in bundle.methods:
         try:
             card = load_method(knowledge_root, method)
-            section = model_section(card, bundle.model)
+            section = card.section(bundle.model).model_dump(mode="json")
         except KnowledgeError as e:
             verdict.fail("citation-unresolvable", f"methods/{method}: {e}")
             continue
@@ -152,7 +152,7 @@ def method_payload_specs(
     for method in bundle.methods:
         try:
             card = load_method(knowledge_root, method)
-            section = model_section(card, bundle.model)
+            section = card.section(bundle.model).model_dump(mode="json")
         except KnowledgeError:
             continue
         for idx, entry in enumerate(_entries(section)):
