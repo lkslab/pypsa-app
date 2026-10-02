@@ -1,0 +1,38 @@
+schema_version: "1"
+keys:
+  question:
+    value: "How much wind, solar and storage would Germany need to build by 2040 to reach a climate-neutral power sector, and what would it cost?"
+    why: "This is the user's stated capacity-expansion question."
+  model:
+    value: pypsa-eur
+    why: "Germany is covered by PyPSA-Eur."
+  countries:
+    value: all
+    why: "Germany is modelled within Europe so cross-border trade and neighbouring grids affect results."
+  sectors:
+    value:
+      - electricity
+    why: "A focused power-sector study avoids unrelated sector-coupling complexity and demand."
+  carriers:
+    value:
+      - onshore-wind
+      - offshore-wind
+      - utility-scale-solar-pv
+      - grid-scale-batteries
+    why: "The study hinges on co-optimised wind, utility-scale solar PV and battery buildout."
+  topic_card:
+    value: capacity-expansion
+    why: "The question asks for the least-cost generation and storage build needed by 2040."
+  planning_horizons:
+    value:
+      - 2040
+    why: "The user asks specifically what Germany needs to build by 2040."
+  foresight:
+    value: overnight
+    why: "A single 2040 optimisation directly answers the question without modelling an investment pathway."
+  spatial_resolution:
+    value: 50
+    why: "Fifty European nodes retain meaningful transmission constraints at an acceptable solve time."
+  temporal_resolution:
+    value: 3h
+    why: "Three-hourly resolution balances solve time with renewable variability and battery cycling detail."

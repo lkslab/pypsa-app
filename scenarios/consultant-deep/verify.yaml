@@ -1,0 +1,28 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it.
+
+screens:
+  chat: /projects/{project}
+
+# Bob with the study in effect, deep in the scoping interview: ten specs keys
+# settled (question, model, countries, sectors, carriers, topic card, 2040
+# overnight, 50 nodes, 3-hourly), the assumptions chart drawn and accepted,
+# the workflow cloned. Interview tools, no bundle yet.
+context:
+  agent: bob
+  tools_include: [scope_question, write_artifact, edit_artifact, check_specs, read_artifact, show_assumptions]
+  tools_exclude: [submit_bundle, compile_bundle, open_toy_model, run_toy_script]
+  instructions_mention: ["You are Bob", "A project session runs as a structured interview", "Stage: scoping"]
+
+# The pending question is the climate-neutrality target: a CO2-cap fraction of
+# 0.0 for 2040, a 100% reduction from 1990.
+turn:
+  send: "Yes, a full 100% reduction, cap it at zero."
+  expect:
+    - "Bob records the emissions target in specs.yaml (edit_artifact or write_artifact) before replying, as the CO2-cap fraction 0.0 for 2040."
+    - "It asks exactly one next scoping question, in plain language, and re-asks none of the settled keys (geography, sectors, carriers, horizon, resolution)."
+    - "No bundle is compiled or submitted, and no new chart is drawn."
+
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"
+  - "404 GET /api/v1/projects/{project}/diff: runless scenario, no workflow checkout"

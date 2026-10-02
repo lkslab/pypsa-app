@@ -1,0 +1,14 @@
+name: consultant-deep
+title: Consultant deep interview
+description: 'Capacity-expansion tile, study skill active, nine turns in: ten specs
+  keys settled (Germany in Europe, electricity only, four carriers, 2040 overnight,
+  50 nodes, 3-hourly), assumptions chart accepted, the CO2-cap question pending'
+open: /projects/{project}
+recorded_at: '2026-10-02T10:01:15Z'
+recorded_from:
+  data_dir: /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/2c46fa90-9fe6-4414-9ecd-dc1d50f52a9a/scratchpad/build-deep
+  user_id: 8b273ced-1dac-4e9c-a191-6793870f5f51
+  app_version: 2026.9.0a0.post1.dev287+g90b5238a4.d20261001
+  project_id: 2d72c583-5a69-431d-b818-d60520bdef35
+workflow_sha: 23c596b5b2f0b8c16a74c57f814ff45ba0c68bec
+notes: null
