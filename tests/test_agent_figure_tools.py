@@ -12,7 +12,7 @@ from pydantic_ai import ModelRetry
 
 from agent import tools
 from agent.context import TREE
-from agent.executor import LocalExecutor
+from agent.executor import ExecutorError, LocalExecutor
 from agent.figure_tools import (
     attach_figure_impl,
     create_figure_impl,
@@ -449,3 +449,41 @@ async def test_figure_guide_absent_without_project(deps: TurnDeps) -> None:
     instructions = tools.project_instructions(run_context(deps))
 
     assert FIGURE_GUIDE not in instructions
+
+
+class _RefusingExecutor(LocalExecutor):
+    async def run(self, *args, **kwargs):
+        msg = ".pixi in the project is not a plain directory"
+        raise ExecutorError(msg)
+
+
+@respx.mock
+async def test_create_figure_executor_error_is_a_tool_error_not_a_crash(
+    deps: TurnDeps,
+) -> None:
+    _mock_idle()
+    deps.executor = _RefusingExecutor()
+    route = respx.post(PROJECT_FIGURES_BACKCHANNEL)
+
+    result = await create_figure_impl(deps, _WRITE_SPEC_SCRIPT, "Chart")
+
+    assert result == {"error": ".pixi in the project is not a plain directory"}
+    assert not route.called
+
+
+@respx.mock
+async def test_regenerate_figure_executor_error_is_a_tool_error_not_a_crash(
+    deps: TurnDeps,
+) -> None:
+    _mock_idle()
+    deps.executor = _RefusingExecutor()
+    figure_id = "deadbeef" * 4
+    respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(200, json={"figure_id": figure_id, "script": "x"})
+    )
+    put_route = respx.put(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}")
+
+    result = await regenerate_figure_impl(deps, figure_id)
+
+    assert result == {"error": ".pixi in the project is not a plain directory"}
+    assert not put_route.called

@@ -175,6 +175,8 @@ def tool_volumes(
                 sub.mkdir()
             # microsandbox resolves a bind source host-side, so a planted
             # symlink (or file) here would become an arbitrary RW host bind
+            # (a live run's own RW guest could still swap it between this check
+            # and the bind: a narrow window we accept)
             if sub.is_symlink() or not sub.is_dir():
                 msg = f"{name} in the project is not a plain directory"
                 raise ExecutorError(msg)
