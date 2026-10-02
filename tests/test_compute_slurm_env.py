@@ -193,6 +193,7 @@ def test_first_run_installs_through_srun_and_writes_marker(env: Env) -> None:
     (call,) = env.srun_calls
     for arg in SRUN_ARGS:
         assert arg in call
+    assert "PIXI_CACHE_DIR=/tmp/pypsa-app-pixi-cache-" in call
     assert "install --locked" in env.argv_log.read_text().splitlines()
     assert "installing the environment from the lockfile" in env.console
     marker = env.mirror / ".pypsa-app" / "env-lock.sha256"

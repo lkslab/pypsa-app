@@ -122,6 +122,11 @@ The install is a job because a warm `pixi install` spawns enough threads to hit 
 node's per-user task cap (`TasksMax=500` on zecm) and crash. The only `pixi install` the
 wrapper ever runs is inside `srun`.
 
+The install job points `PIXI_CACHE_DIR` at `/tmp/pypsa-app-pixi-cache-$USER` on the compute
+node. A home directory on a parallel filesystem (BeeGFS on zecm) leaves pixi waiting forever
+on its package cache file locks, so the cache stays node-local and each install downloads its
+packages afresh. That cost is paid only when the lockfile changes.
+
 The run log carries these lines:
 
 ```
