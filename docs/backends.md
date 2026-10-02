@@ -46,18 +46,19 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `name` | yes | Unique backend name. |
 | `type` | yes | `slurm-ssh`. |
 | `host` | yes | The ssh target's hostname. A pinned login node, not a round-robin alias: `status`/`cancel`/`collect` re-derive everything from that same host's own control files and clock on every call, so a different node on a later connection would see a different (or missing) state. |
-| `user` | yes | The ssh user. |
-| `key_path` | yes | Private key file used to authenticate. A leading `~` expands on the app host, alongside `${VAR}`. |
-| `known_hosts` | yes | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). A leading `~` expands on the app host, alongside `${VAR}`. |
-| `remote_root` | yes | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. Must be an absolute path writable by `user`, and a relative or `~` path fails the file load: the app shell-quotes it in every command it sends to the login node, so a `~` would never expand. |
+| `user` | no | The ssh user. Absent, ssh's own config and default known_hosts decide, under `BatchMode`. |
+| `key_path` | no | Private key file used to authenticate. Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
+| `known_hosts` | no | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
+| `remote_root` | no (default `~/pypsa-app`) | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. An absolute path writable by the cluster account, or one starting with `~`: `~` is resolved once against the login node's home, and every command the app sends then quotes the resolved path. A relative path fails the file load. |
+| `pixi_cache_dir` | no | Shared package cache for the install job. Absent, the cache is node-local `/tmp`, because pixi's cache locks hang on BeeGFS. Set it on clusters with per-job tmpfs and a POSIX scratch (z3). Absolute or `~`-rooted like `remote_root`. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. Placed after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. |
 | `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `pull_exclude` | no (default `[]`) | Extra rsync filter patterns excluded from a run's pull-back, on top of the fixed excludes below. The push protects the same patterns from its `--delete`, so what a run left on the cluster under them survives the next run (a `dir/` pattern covers everything inside it). |
 
 ### `${VAR}` environment references
 
-`host`, `user`, `key_path`, `known_hosts`, `remote_root`, `profile`, and every element
-of `snakemake_args` and `pull_exclude` may reference
+`host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_cache_dir`, `profile`, and
+every element of `snakemake_args` and `pull_exclude` may reference
 `${NAME}` environment variables (e.g. `user: ${HPC_USER}`), expanded from the app
 process's own environment once the file is parsed. A reference to a variable that is not
 set fails the file load, and so fails boot the same way a malformed entry does. `key_path`
@@ -65,7 +66,10 @@ and `known_hosts` then also expand a leading `~` against the app host's home dir
 
 ### `known_hosts`
 
-Produce the file with `ssh-keyscan -t ed25519 <host>`, or by copying the host's key out of
+The file is needed only when `known_hosts` is set, which server mode always does: a
+container has no `~/.ssh` of its own. Local mode leaves it unset and relies on the user
+having connected to the host once by hand, so the key sits in the default
+`~/.ssh/known_hosts`. Produce the file with `ssh-keyscan -t ed25519 <host>`, or by copying the host's key out of
 an existing `known_hosts` on a machine that already trusts it. Either way, the hostname the
 line names must be exactly the string configured as `host`; a mismatch (an IP where `host`
 names a DNS name, or vice versa) makes `StrictHostKeyChecking=yes` refuse the connection
@@ -96,9 +100,8 @@ default-resources:
 ```
 
 A profile found nowhere refuses the run with 422 before the push, with the reason
-`Snakemake profile 'slurm' not found on <host>: add ~/.config/snakemake/slurm/config.yaml
-under the cluster account (executor, jobs and default-resources with slurm_partition and
-slurm_account)`.
+`Snakemake profile 'slurm' not found on <host>: create ~/.config/snakemake/slurm/config.yaml
+under the cluster account, for example:` followed by a starter profile like the one above.
 
 ### Environment bootstrap
 
@@ -122,10 +125,13 @@ The install is a job because a warm `pixi install` spawns enough threads to hit 
 node's per-user task cap (`TasksMax=500` on zecm) and crash. The only `pixi install` the
 wrapper ever runs is inside `srun`.
 
-The install job points `PIXI_CACHE_DIR` at `/tmp/pypsa-app-pixi-cache-$USER` on the compute
-node. A home directory on a parallel filesystem (BeeGFS on zecm) leaves pixi waiting forever
-on its package cache file locks, so the cache stays node-local and each install downloads its
-packages afresh. That cost is paid only when the lockfile changes.
+By default the install job points `PIXI_CACHE_DIR` at `/tmp/pypsa-app-pixi-cache-$USER` on
+the compute node. A home directory on a parallel filesystem (BeeGFS on zecm) leaves pixi
+waiting forever on its package cache file locks, so the cache stays node-local and each
+install downloads its packages afresh. That cost is paid only when the lockfile changes.
+`pixi_cache_dir` overrides this with a shared path the job creates before `pixi install`
+runs, so installs reuse downloads across runs and nodes. Set it where the cluster offers a
+POSIX scratch that holds file locks (z3), never on a BeeGFS home.
 
 The run log carries these lines:
 
@@ -219,8 +225,48 @@ the local backend only.
 ## Local mode
 
 Local mode reads `data_dir/backends.yaml`, parsed and synced exactly like server mode and
-appended after the reserved `local` sentinel. An entry there uses the user's own key, and
-tilde paths keep it portable across machines:
+appended after the reserved `local` sentinel. An entry needs only the ssh alias:
+
+```yaml
+# data_dir/backends.yaml
+backends:
+- name: hpc
+  type: slurm-ssh
+  host: hpc
+```
+
+The system `ssh` resolves user, key and host key from `~/.ssh/config` and the default
+`~/.ssh/known_hosts`, and the mirror lands under `~/pypsa-app` on the cluster. Two rules:
+
+- Connect once by hand first (`ssh hpc`). The app runs ssh under `BatchMode=yes`, so an
+  unknown host key refuses the connection instead of prompting.
+- On a cluster with a quota-limited home, set `remote_root` to a scratch path.
+
+A passphrase-protected key works as long as the running ssh agent holds it: ssh never
+prompts under `BatchMode`, but it still offers the agent's keys.
+
+The system `ssh` reads `~/.ssh/config`, and OpenSSH applies the app's command-line options
+to the destination only, never to a jump host. So a cluster reachable only through a jump
+host gets a `Host` alias with `ProxyJump` there, and the entry names that alias as `host`:
+
+```
+# ~/.ssh/config
+Host hpc
+  HostName login.hpc.example.org
+  ProxyJump gateway.example.org
+```
+
+A registered directory (`pypsa-app ~/my-study`) may run on the entry. Its working tree is
+pushed as-is, and after the run the app writes back what the cluster produced: the pull is
+newer-local-wins (`--update`), so a file changed locally since the push is left alone and
+listed as skipped, and it never deletes a local file. `.pypsa-app/` crosses in neither
+direction. `pull_exclude` keeps bulk inputs such as cutouts, downloaded data and
+`.snakemake/` on the cluster, which is the recommended setup for pypsa-eur.
+
+### Pinning the key and host explicitly
+
+An entry may still name everything itself, bypassing `~/.ssh/config`. Tilde paths keep it
+portable across machines:
 
 ```yaml
 # data_dir/backends.yaml
@@ -235,29 +281,9 @@ backends:
   pull_exclude: ["cutouts/", "data/", ".snakemake/"]
 ```
 
-A passphrase-protected key works as long as the running ssh agent holds it: the connection
-runs under `BatchMode=yes`, so ssh never prompts, but it still offers the agent's keys.
-
-The system `ssh` reads `~/.ssh/config`, and OpenSSH applies the app's command-line options
-to the destination only, never to a jump host. So a cluster reachable only through a jump
-host gets a `Host` alias with `ProxyJump` there, and the entry names that alias as `host`:
-
-```
-# ~/.ssh/config
-Host hpc
-  HostName login.hpc.example.org
-  ProxyJump gateway.example.org
-```
-
-The pinned `known_hosts` then carries the login node's key under the alias's resolved
-`HostName`, while the jump host's own key lives in the default `~/.ssh/known_hosts`.
-
-A registered directory (`pypsa-app ~/my-study`) may run on the entry. Its working tree is
-pushed as-is, and after the run the app writes back what the cluster produced: the pull is
-newer-local-wins (`--update`), so a file changed locally since the push is left alone and
-listed as skipped, and it never deletes a local file. `.pypsa-app/` crosses in neither
-direction. `pull_exclude` keeps bulk inputs such as cutouts, downloaded data and
-`.snakemake/` on the cluster, which is the recommended setup for pypsa-eur.
+With an ssh config alias as `host`, the pinned `known_hosts` carries the login node's key
+under the alias's resolved `HostName`, while a jump host's own key lives in the default
+`~/.ssh/known_hosts`.
 
 ## Compose example
 

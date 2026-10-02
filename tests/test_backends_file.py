@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.services.runs.backends_file import (
+    DEFAULT_REMOTE_ROOT,
     BackendsFileError,
     SlurmSshBackendSpec,
     load_backends_file,
@@ -53,11 +54,32 @@ def test_one_slurm_ssh_entry_parses_with_defaults_filled(tmp_path: Path) -> None
             key_path="/keys/hpc",
             known_hosts="/keys/known_hosts",
             remote_root="/scratch/runner",
+            pixi_cache_dir=None,
             profile="slurm",
             snakemake_args=[],
             pull_exclude=[],
         )
     ]
+
+
+def test_alias_only_entry_leaves_ssh_to_its_own_config(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: z3
+            type: slurm-ssh
+            host: z3
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+
+    assert spec.user is None
+    assert spec.key_path is None
+    assert spec.known_hosts is None
+    assert spec.remote_root == DEFAULT_REMOTE_ROOT == "~/pypsa-app"
+    assert spec.pixi_cache_dir is None
 
 
 def test_unknown_type_raises(tmp_path: Path) -> None:
@@ -243,9 +265,31 @@ def test_slurm_ssh_expands_a_leading_tilde_in_the_key_paths(
     assert spec.known_hosts == f"{tmp_path}/home/.ssh/known_hosts_hpc"
 
 
-@pytest.mark.parametrize("remote_root", ["~/pypsa-app", "pypsa-app"])
-def test_slurm_ssh_refuses_a_non_absolute_remote_root(
-    tmp_path: Path, remote_root: str
+def test_slurm_ssh_accepts_tilde_rooted_remote_paths(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            remote_root: ~/scratch/app
+            pixi_cache_dir: ~/.cache/pixi
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+
+    assert spec.remote_root == "~/scratch/app"
+    assert spec.pixi_cache_dir == "~/.cache/pixi"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("remote_root", "scratch/app"), ("pixi_cache_dir", "cache")],
+)
+def test_slurm_ssh_refuses_a_relative_remote_path(
+    tmp_path: Path, field: str, value: str
 ) -> None:
     path = write(
         tmp_path,
@@ -254,14 +298,54 @@ def test_slurm_ssh_refuses_a_non_absolute_remote_root(
           - name: hpc-a
             type: slurm-ssh
             host: hpc.example.com
-            user: runner
-            key_path: /keys/hpc
-            known_hosts: /keys/known_hosts
-            remote_root: {remote_root}
+            {field}: {value}
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="remote_root must be an absolute"):
+    with pytest.raises(
+        BackendsFileError, match=f"{field} must be an absolute path or start with ~/"
+    ):
+        load_backends_file(path)
+
+
+def test_slurm_ssh_expands_env_references_in_pixi_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SCRATCH", "/scratch/runner")
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            pixi_cache_dir: ${SCRATCH}/.cache/pixi
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+
+    assert spec.pixi_cache_dir == "/scratch/runner/.cache/pixi"
+
+
+def test_slurm_ssh_unset_env_reference_in_pixi_cache_dir_raises(
+    tmp_path: Path,
+) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example.com
+            pixi_cache_dir: ${DOES_NOT_EXIST_VAR}/pixi
+        """,
+    )
+
+    with pytest.raises(
+        BackendsFileError,
+        match="references unset environment variable DOES_NOT_EXIST_VAR",
+    ):
         load_backends_file(path)
 
 

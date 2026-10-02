@@ -107,10 +107,14 @@ def _protect(pattern: str) -> str:
 
 
 REASON_PROFILE_MISSING = (
-    "Snakemake profile {name!r} not found on {host}: add"
-    " ~/.config/snakemake/{name}/config.yaml under the cluster account"
-    " (executor, jobs and default-resources with slurm_partition and"
-    " slurm_account)"
+    "Snakemake profile {name!r} not found on {host}: create"
+    " ~/.config/snakemake/{name}/config.yaml under the cluster account,"
+    " for example:\n"
+    "executor: slurm\n"
+    "jobs: 50\n"
+    "default-resources:\n"
+    "  - slurm_partition=<partition>\n"
+    "  - slurm_account=<account>"
 )
 REASON_PROFILE_INVALID = (
     "Snakemake profile {name!r} on {host} is not a valid YAML mapping: fix its"
@@ -182,6 +186,8 @@ class SlurmSshComputeBackend:
     def __init__(self, spec: SlurmSshBackendSpec, session: SshSession) -> None:
         self._spec = spec
         self._session = session
+        # The login node's $HOME, fetched once for every ~-rooted spec path.
+        self._home: str | None = None
 
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
@@ -201,15 +207,47 @@ class SlurmSshComputeBackend:
         """
         return cls(spec, SshSession(spec, _ssh_control_root()))
 
+    def _resolve_remote(self, path: str) -> str:
+        """`path` with a leading `~` replaced by the login node's `$HOME`.
+
+        Exit 255 is a 503, anything else that yields no home is a 500.
+        """
+        if not path.startswith("~"):
+            return path
+        if self._home is None:
+            result = self._session.run(
+                'printf %s "$HOME"', check=False, timeout=_CONTROL_TIMEOUT
+            )
+            if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+                raise ComputeError(503, result.stderr.strip())
+            home = result.stdout.strip() if result.ok else ""
+            if not home:
+                msg = f"could not resolve the home directory on {self._spec.host}"
+                raise ComputeError(500, msg)
+            self._home = home
+        return f"{self._home}{path[1:]}"
+
+    @property
+    def remote_root(self) -> str:
+        """The spec's `remote_root`, its `~` resolved on the login node."""
+        return self._resolve_remote(self._spec.remote_root)
+
+    @property
+    def pixi_cache_dir(self) -> str | None:
+        """The spec's `pixi_cache_dir` resolved the same way, `None` when unset."""
+        if self._spec.pixi_cache_dir is None:
+            return None
+        return self._resolve_remote(self._spec.pixi_cache_dir)
+
     def mirror(self, workdir: str) -> str:
         """The mirrored copy of `workdir` on the cluster's login node."""
         digest = hashlib.sha256(workdir.encode()).hexdigest()[:8]
-        return f"{self._spec.remote_root}/{PurePosixPath(workdir).name}-{digest}"
+        return f"{self.remote_root}/{PurePosixPath(workdir).name}-{digest}"
 
     @property
     def pixi_path(self) -> str:
         """Where the bootstrapped pixi lives on the cluster."""
-        return pixi_binary_path(self._spec.remote_root)
+        return pixi_binary_path(self.remote_root)
 
     def _resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
@@ -369,7 +407,7 @@ class SlurmSshComputeBackend:
                     *(spec.snakemake_args or []),
                 ],
                 job_id=job_id,
-                cache_dir=f"{self._spec.remote_root}/.cache" if spec.cache else None,
+                cache_dir=f"{self.remote_root}/.cache" if spec.cache else None,
                 heartbeat_interval=HEARTBEAT_INTERVAL,
                 setup_script=build_env_setup(
                     pixi_path=self.pixi_path,
@@ -377,6 +415,7 @@ class SlurmSshComputeBackend:
                     release_base=PIXI_RELEASE_BASE,
                     marker_path=env_marker_path(mirror),
                     srun_args=env_install_srun_args(resources),
+                    pixi_cache_dir=self.pixi_cache_dir,
                 ),
             )
             run_sh_path = hctl_path / control.RUN_SCRIPT
@@ -544,8 +583,9 @@ class SlurmSshComputeBackend:
         pid_path = str(rctl / control.PID_FILE)
         cancelled_path = str(rctl / control.CANCELLED_FILE)
 
+        user = '"$USER"' if self._spec.user is None else shlex.quote(self._spec.user)
         term_result = self._session.run(
-            f"squeue --user={shlex.quote(self._spec.user)} --noheader "
+            f"squeue --user={user} --noheader "
             "--format='%i %Z' | "
             # Slurm records the resolved WorkDir, so a symlinked remote_root
             # (zecm's /scratch -> /beegfs/scratch) only matches once resolved.
