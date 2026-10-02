@@ -547,6 +547,28 @@ def test_hub_deletions_propagate_to_the_mirror_on_push(
     assert not (mirror / "stale.txt").exists()
 
 
+def test_push_keeps_mirror_content_under_pull_exclude(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    """A pull-excluded path never reaches the hub, so the next push's
+    `--delete` must leave the mirror's copy alone, while hub files under
+    the same path still push."""
+    backend = make_backend(pull_exclude=["data/"], sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = Path(backend.mirror(str(workdir)))
+    (mirror / "data").mkdir()
+    (mirror / "data" / "download.csv").write_text("cluster-only")
+    (workdir / "data").mkdir()
+    (workdir / "data" / "tracked.csv").write_text("hub")
+
+    backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, "job-2", str(workdir))
+
+    assert (mirror / "data" / "download.csv").read_text() == "cluster-only"
+    assert (mirror / "data" / "tracked.csv").read_text() == "hub"
+
+
 def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:

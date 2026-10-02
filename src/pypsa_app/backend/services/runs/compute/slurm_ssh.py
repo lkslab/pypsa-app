@@ -100,6 +100,12 @@ PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
 
+
+def _protect(pattern: str) -> str:
+    """`pattern` as an rsync protect rule, a `dir/` covering its contents too."""
+    return f"{pattern.rstrip('/')}/***" if pattern.endswith("/") else pattern
+
+
 REASON_PROFILE_MISSING = (
     "Snakemake profile {name!r} not found on {host}: add"
     " ~/.config/snakemake/{name}/config.yaml under the cluster account"
@@ -336,6 +342,9 @@ class SlurmSshComputeBackend:
                 "-a",
                 "--delete",
                 *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
+                # Protect, not exclude: hub files still push, but `--delete`
+                # keeps what the cluster made under paths that never pull back.
+                *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
                 f"{workdir}/",
                 f"{self._session.target}:{mirror}/",
             ]
