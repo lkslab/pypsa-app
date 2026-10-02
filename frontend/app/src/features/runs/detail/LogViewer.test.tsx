@@ -1,6 +1,7 @@
 /**
- * LogViewer: the truncation notice. The rest of the viewer (toolbar, filter,
- * autoscroll) is exercised indirectly through RunPage.
+ * LogViewer: the truncation notice and row identity across buffer drops. The
+ * rest of the viewer (toolbar, filter, autoscroll) is exercised indirectly
+ * through RunPage.
  */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
@@ -21,6 +22,34 @@ const renderInTab = (runId: string) =>
       <LogViewer runId={runId} />
     </TabProvider>,
   )
+
+describe("LogViewer row identity across ring-buffer drops", () => {
+  it("keeps a surviving line in its own node when the buffer drops its head", () => {
+    sseState = {
+      lines: ["alpha", "bravo", "charlie", "delta", "echo"],
+      status: "open",
+      dropped: 0,
+      reconnect: vi.fn(),
+    }
+    const { rerender } = renderInTab("r1")
+    const bravoNode = screen.getByText("bravo")
+
+    sseState = {
+      lines: ["bravo", "charlie", "delta", "echo", "foxtrot"],
+      status: "open",
+      dropped: 1,
+      reconnect: vi.fn(),
+    }
+    rerender(
+      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} }} isFocused>
+        <LogViewer runId="r1" />
+      </TabProvider>,
+    )
+
+    expect(screen.getByText("bravo")).toBe(bravoNode)
+    expect(screen.getByText("foxtrot")).toBeInTheDocument()
+  })
+})
 
 describe("LogViewer truncation notice", () => {
   it("shows the notice when lines were dropped", () => {

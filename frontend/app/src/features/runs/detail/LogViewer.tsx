@@ -23,11 +23,11 @@ export function LogViewer({ runId }: { runId: string }) {
 
   // Keep the original line numbers so a filtered view still says where a hit is.
   const shown = useMemo(() => {
-    const numbered = lines.map((line, i) => [i + 1, line] as const)
+    const numbered = lines.map((line, i) => [dropped + i + 1, line] as const)
     if (!query.trim()) return numbered
     const needle = query.toLowerCase()
     return numbered.filter(([, line]) => line.toLowerCase().includes(needle))
-  }, [lines, query])
+  }, [lines, dropped, query])
 
   useEffect(() => {
     if (autoscroll && scrollRef.current) {

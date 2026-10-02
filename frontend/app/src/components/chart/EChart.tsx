@@ -102,7 +102,8 @@ export function EChart({
       for (const [name, geojson] of Object.entries(maps ?? {})) {
         if (!echarts.getMap(name)) echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
       }
-      chart.setOption({ ...HOUSE_DEFAULTS, ...layoutOption(option) }, true)
+      // The screen-reader default sits before the spread so a spec's own `aria` wins.
+      chart.setOption({ ...HOUSE_DEFAULTS, aria: { enabled: true }, ...layoutOption(option) }, true)
     } catch (error) {
       onErrorRef.current?.(error instanceof Error ? error.message : String(error))
       return
