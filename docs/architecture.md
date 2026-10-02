@@ -132,7 +132,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
 - `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
-- `specs.py`: The specs contract: typed Python spec for zygon's specs contract schema.
+- `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 
 ### src/pypsa_app/backend/schemas

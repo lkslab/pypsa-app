@@ -179,7 +179,7 @@ def check_network_asserts(
         scope={"n": n, "np": np, "pd": pd},
     )
 
-    # One asserts run per distinct citation, not per change.
+    # One asserts run per distinct carrier citation, not per change.
     cited: dict[CitationKey, tuple[str, Change]] = {}
     for addr, change in changes:
         jb = change.justified_by

@@ -53,8 +53,7 @@ __all__ = [
 ]
 
 METHODS_BOOK = "methods"
-# The book a study-frame change cites; its card is a specs key id, resolved
-# against the settled specs rather than a knowledge card.
+# Book of a study-frame change, whose card is a specs key id, not a knowledge card.
 SPECS_BOOK = "specs"
 _SPECS_KEY_IDS = frozenset(spec.id for spec in KEYS)
 
@@ -77,8 +76,7 @@ def check_anchor(
     workflow_sha: str | None,
     verdict: Verdict,
 ) -> None:
-    """WARN when a card's model section was written against another commit
-    than the project's checkout. Skipped when either side is unknown."""
+    """WARN when a card's model section is anchored at another commit than ours."""
     if anchor is None or not workflow_sha:
         return
     ref = anchor.ref
@@ -97,7 +95,7 @@ def resolve_specs_citation(
     settled: Mapping[str, Any] | None,
     verdict: Verdict,
 ) -> None:
-    """A specs citation: the card names a specs key, which must be settled."""
+    """Check that a specs citation names a settled specs key."""
     if settled is None:
         verdict.skip(
             "specs-citation-skip",
@@ -126,7 +124,7 @@ def resolve_carrier_section(
     verdict: Verdict,
     workflow_sha: str | None = None,
 ) -> CarrierSection | None:
-    """The carrier lookup, a thin wrapper over load_carrier + Carrier.section, plus
+    """Resolve a carrier citation via load_carrier + Carrier.section, plus
     the boundary-ladder half of zygon's citation_check (the kind-rung matrix
     half is already enforced bundle-wide by bundle.py's kind-rung-mismatch
     check).

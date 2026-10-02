@@ -69,8 +69,7 @@ _JSON_TYPES: dict[str, tuple[type, ...]] = {
     "object": (dict,),
     "null": (type(None),),
 }
-# What an `additionalProperties: true` block leads to: every key below it is
-# admitted, whatever its depth.
+# Stands for an `additionalProperties: true` block, which admits every key below it.
 _OPEN: dict[str, Any] = {"additionalProperties": True}
 
 
@@ -167,8 +166,10 @@ _SCHEMA_REL = "config/schema.default.json"
 
 
 def _load_default_schema(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
-    """The model's JSON schema for its config. None when it ships none or an
-    unreadable one; the latter fails `schema-unparseable` here."""
+    """The model's config JSON schema, None when absent or unreadable.
+
+    An unreadable one also fails `schema-unparseable`.
+    """
     candidate = model_root / _SCHEMA_REL
     if not candidate.is_file():
         return None
@@ -217,13 +218,11 @@ def _schema_nodes(
     dotted: str,
     default_cfg: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The schema nodes a dotted key can land on, empty when the schema does
-    not admit it. Each segment goes through `properties` of the node and of
-    its anyOf/oneOf branches, else into an `additionalProperties` schema; an
-    `additionalProperties: true` block with no named properties (free-form)
-    admits everything below it. One that also names properties leaves the
-    door open without vouching for a key, so a segment outside them must
-    exist in the default config (when there is one) to pass."""
+    """The schema nodes a dotted key lands on, empty when not admitted.
+
+    An `additionalProperties: true` block that also names properties admits
+    only segments present in the default config.
+    """
     frontier: list[dict[str, Any]] = [schema]
     parts = dotted.split(".")
     for i, part in enumerate(parts):
@@ -257,10 +256,7 @@ def _schema_nodes(
 def _schema_allows(
     schema: dict[str, Any], nodes: list[dict[str, Any]], value: Any
 ) -> bool:
-    """Whether some anyOf/oneOf branch of the nodes names `value`'s JSON
-    type: a key whose default is `false` but whose schema also admits a
-    string (`averaging: 24h`) passes here where `type_compatible` cannot
-    know."""
+    """Whether some anyOf/oneOf branch of the nodes accepts `value`'s JSON type."""
     for node in nodes:
         if node is _OPEN:
             return True
@@ -325,9 +321,12 @@ def _check_key(
     schema: dict[str, Any] | None,
     verdict: Verdict,
 ) -> None:
-    """The key exists and its value fits. With a schema it alone decides
-    existence (a key it admits but the default lacks gets no type check);
-    without one the default config decides."""
+    """The key exists and its value fits.
+
+    The schema decides existence, except that under named properties beside
+    `additionalProperties: true` the default config decides too. Without a
+    schema the default config decides. A key the default lacks gets no type check.
+    """
     default = _MISSING if default_cfg is None else _deep_get(default_cfg, key)
     nodes: list[dict[str, Any]] = []
     if schema is not None:

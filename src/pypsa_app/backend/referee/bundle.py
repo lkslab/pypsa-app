@@ -33,9 +33,7 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
 
 
 class _Strict(BaseModel):
-    """Every contract model refuses keys it does not declare, so a block in
-    the wrong place (an `invocation` inside an iteration) fails the schema
-    check instead of being dropped on the floor."""
+    """Contract models refuse undeclared keys, so a misplaced block fails the check."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -204,9 +202,7 @@ def _loc_path(error: ErrorDetails) -> str:
 
 
 def _schema_message(error: ErrorDetails) -> str:
-    """One validation error as a finding. An unknown key names the place it
-    was found and, for the blocks the Runner tends to misplace, where the
-    contract wants it instead."""
+    """One validation error as a finding, hinting where a misplaced key belongs."""
     loc = _loc_path(error)
     if error["type"] != "extra_forbidden":
         return f"{loc}: {error['msg']}" if loc else error["msg"]
@@ -216,7 +212,7 @@ def _schema_message(error: ErrorDetails) -> str:
     return f"{msg}; {hint}" if hint else msg
 
 
-# Keys with one legal home in the contract, for the unknown-key message.
+# Where each commonly misplaced key belongs, for the unknown-key message.
 _MISPLACED_HINTS: dict[str, str] = {
     "invocation": "invocation belongs at the bundle's top level",
     "version_anchor": "version_anchor belongs at the bundle's top level",
