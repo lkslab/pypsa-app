@@ -63,6 +63,22 @@ describe("ErrorBoundary", () => {
     expect(await screen.findByText("secret failure detail")).toBeInTheDocument()
   })
 
+  it("clears a caught error when resetKey changes", () => {
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/a">
+        <Flaky shouldThrow={true} />
+      </ErrorBoundary>,
+    )
+    expect(screen.getByText("This view could not be displayed.")).toBeInTheDocument()
+
+    rerender(
+      <ErrorBoundary resetKey="/b">
+        <Flaky shouldThrow={false} />
+      </ErrorBoundary>,
+    )
+    expect(screen.getByText("recovered")).toBeInTheDocument()
+  })
+
   it("renders children again after Reload view once the child stops throwing", async () => {
     const user = userEvent.setup()
     render(<RecoverableTree />)
