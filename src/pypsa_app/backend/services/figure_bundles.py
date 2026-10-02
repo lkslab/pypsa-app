@@ -29,6 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
     PROJECT_FIGURE_ID_RE,
     project_dir,
     project_figure_dir,
+    project_figure_file_path,
     project_figures_root,
     read_project_figure_file,
     write_project_figure_bundle,
@@ -43,7 +44,9 @@ if TYPE_CHECKING:
 # a traceback stays legible without the flow's result growing unbounded.
 STDERR_TAIL_CHARS = 4000
 
-_FIGURE_DIRECTIVE_RE = re.compile(r'^::figure\{id="([0-9a-f]{32})"\}\s*$', re.MULTILINE)
+_FIGURE_DIRECTIVE_RE = re.compile(
+    r'^::figure\{.*?\bid="([0-9a-f]{32})".*\}\s*$', re.MULTILINE
+)
 
 BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
 
@@ -156,13 +159,20 @@ def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
     return FigureBundle(figure_id=figure_id, script=script, meta=meta)
 
 
-def parse_figure_ids(text: str) -> list[str]:
-    """Ids of every `::figure{id="..."}` directive line, in order, deduplicated.
+def parse_figure_directives(text: str) -> list[tuple[int, str]]:
+    """`(offset, id)` of every `::figure{...}` directive line carrying an
+    `id="..."`, in order, duplicates kept; other attributes (caption, width,
+    ...) may sit before or after it.
 
     Line-anchored like the referee's directive grammar, so a directive quoted
     mid-sentence or inside prose never counts.
     """
-    return list(dict.fromkeys(_FIGURE_DIRECTIVE_RE.findall(text)))
+    return [(m.start(), m.group(1)) for m in _FIGURE_DIRECTIVE_RE.finditer(text)]
+
+
+def parse_figure_ids(text: str) -> list[str]:
+    """Ids of every figure directive line, in order, deduplicated."""
+    return list(dict.fromkeys(fid for _, fid in parse_figure_directives(text)))
 
 
 def read_bundle_metas(
@@ -177,7 +187,7 @@ def read_bundle_metas(
             continue
         try:
             metas[figure_id] = FigureMeta.model_validate_json(
-                read_project_figure_file(project, figure_id, "meta.json")
+                project_figure_file_path(project, figure_id, "meta.json").read_bytes()
             )
         except (OSError, ValidationError):
             logger.warning(

@@ -15,9 +15,10 @@ from datetime import UTC
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report, utcnow
-from pypsa_app.backend.referee.report import parse_entity_refs
+from pypsa_app.backend.referee.report import parse_entity_ref_offsets
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.figure_bundles import (
+    parse_figure_directives,
     parse_figure_ids,
     read_bundle_metas,
 )
@@ -102,15 +103,17 @@ def report_network_ids(
     metas = read_bundle_metas(project, figure_ids)
     result: dict[uuid.UUID, list[uuid.UUID]] = {}
     for report_id, body in bodies.items():
-        found: list[uuid.UUID] = []
-        for figure_id in parse_figure_ids(body):
+        found: list[tuple[int, uuid.UUID]] = []
+        for offset, figure_id in parse_figure_directives(body):
             meta = metas.get(figure_id)
             if meta is not None and meta.networks != "custom":
-                found.extend(meta.networks)
-        for kind, raw in parse_entity_refs(body):
+                found.extend((offset, nid) for nid in meta.networks)
+        for offset, (kind, raw) in parse_entity_ref_offsets(body):
             if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
-                found.append(parsed)
-        result[report_id] = [nid for nid in dict.fromkeys(found) if nid in network_ids]
+                found.append((offset, parsed))
+        found.sort(key=lambda pair: pair[0])
+        ordered = dict.fromkeys(nid for _, nid in found)
+        result[report_id] = [nid for nid in ordered if nid in network_ids]
     return result
 
 
