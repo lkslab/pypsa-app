@@ -190,6 +190,30 @@ describe("CodeCellNodeView", () => {
       return el
     })
     expect(img.src).toBe("data:image/png;base64,Zm9v")
+    expect(img.alt).toBe("Cell output")
+  })
+
+  it("renders an image/svg+xml entry as an img with alt text", async () => {
+    const hash = await cellHash("x = 1")
+    http.route(OUTPUTS_ROUTE, {
+      cells: [
+        {
+          hash,
+          outputs: [{ output_type: "display_data", data: { "image/svg+xml": "<svg/>" }, metadata: {} }],
+        },
+      ],
+      run: null,
+    })
+
+    const { container } = mount("```{python}\nx = 1\n```")
+
+    const img = await waitFor(() => {
+      const el = outputSlot(cells(container)[0]).querySelector("img")
+      if (!el) throw new Error("no img rendered yet")
+      return el
+    })
+    expect(img.src).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(img.alt).toBe("Cell output")
   })
 
   it("renders a text/html entry as an iframe with an empty sandbox attribute", async () => {
