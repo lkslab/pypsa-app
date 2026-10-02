@@ -3,7 +3,7 @@
  * render (markdown, tool calls, streaming, stopped, failed). The pane is the
  * only seam the chat components are tested through.
  */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -295,7 +295,7 @@ describe("ChatPane markdown", () => {
 })
 
 describe("ChatPane turn header", () => {
-  it("names the assistant above its turn and leaves the user turn bare", async () => {
+  it("heads the assistant turn with the logo alone and leaves the user turn bare", async () => {
     setup({
       messages: [
         userMessage("Compare my networks"),
@@ -308,9 +308,12 @@ describe("ChatPane turn header", () => {
     expect(await screen.findByText("Two networks.")).toBeTruthy()
 
     const turns = Array.from(document.querySelectorAll('[data-slot="ai-message"]'))
-    const labelled = turns.filter((t) => t.textContent?.includes("Assistant"))
-    expect(labelled.length).toBe(1)
-    expect(labelled[0].getAttribute("data-from")).toBe("assistant")
+    expect(turns.some((t) => t.textContent?.includes("Assistant"))).toBe(false)
+    const user = turns.find((t) => t.getAttribute("data-from") === "user")!
+    const assistant = turns.find((t) => t.getAttribute("data-from") === "assistant")!
+    expect(assistant.querySelector('[data-slot="logo-bars"]')).not.toBeNull()
+    expect(user.querySelector('[data-slot="logo-bars"]')).toBeNull()
+    expect(user.querySelector('[data-slot="ai-message-content"]')).toHaveClass("bg-primary/10")
   })
 })
 
@@ -416,14 +419,63 @@ describe("ChatPane tool calls", () => {
 const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
 
 describe("ChatPane live turn", () => {
-  it("shimmers until the turn has something to show", async () => {
+  const roller = () => screen.getByRole("status", { name: "Thinking" }).lastElementChild!
+
+  it("rolls the logo until the turn has something to show, then lands it", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    expect(screen.getByText("Thinking…")).toBeTruthy()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
     act(() => ScriptedEventSource.instances[0].emit("text-delta", { delta: "Two networks." }))
+    // The text never waits for the landing.
     expect(await screen.findByText("Two networks.")).toBeTruthy()
-    expect(screen.queryByText("Thinking…")).toBeNull()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+
+    fireEvent.animationEnd(roller())
+    fireEvent.animationIteration(roller())
+    expect(roller().className).toContain("animate-thinking-landing")
+    fireEvent.animationEnd(roller())
+    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+  })
+
+  it("finishes the landing after the turn hands over to its persisted row", async () => {
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    http.route(
+      MESSAGES_PATH,
+      [assistantMessage({ id: "m2", parts: { version: 1, parts: [{ type: "text", text: "Done." }] } })],
+      200,
+    )
+    act(() => {
+      ScriptedEventSource.instances[0].emit("text-delta", { delta: "Done." })
+      ScriptedEventSource.instances[0].emit("done")
+    })
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    // Still mid-roll, a remount would have snapped it to rest.
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+    fireEvent.animationEnd(roller())
+    fireEvent.animationIteration(roller())
+    fireEvent.animationEnd(roller())
+    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+  })
+
+  it("keeps rolling through tool calls alone", async () => {
+    setup({ messages: [streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-call", { id: "t1", name: "list_networks", args: {} }),
+    )
+    await screen.findByText("Tools used (1)")
+    fireEvent.animationEnd(roller())
+    expect(roller().className).toContain("animate-thinking-loop")
+    fireEvent.animationIteration(roller())
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
   })
 
   it("offers a stop control while streaming and cancels the session with it", async () => {

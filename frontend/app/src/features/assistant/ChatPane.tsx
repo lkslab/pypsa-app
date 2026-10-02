@@ -245,28 +245,33 @@ export function ChatPane({
       <PlotDataProvider>
         <Conversation>
           <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-            {persisted.map((m, i) => (
-              <ChatMessage
-                key={m.id}
-                view={views[i]}
-                onRetry={getRetry(m, i)}
-                isLast={!liveMessageId && i === persisted.length - 1}
-              />
-            ))}
-            {liveMessageId && (
-              <ChatMessage
-                view={{
-                  id: liveMessageId,
-                  sessionId,
-                  role: "assistant",
-                  parts: turn.parts,
-                  status: liveStatus(turn.status),
-                  usage: turn.usage,
-                  error: turn.error,
-                }}
-                isLast
-              />
-            )}
+            {/* One keyed list, so the live turn keeps its state (the logo's landing)
+                when it hands over to its persisted row. */}
+            {[
+              ...persisted.map((m, i) => (
+                <ChatMessage
+                  key={m.id}
+                  view={views[i]}
+                  onRetry={getRetry(m, i)}
+                  isLast={!liveMessageId && i === persisted.length - 1}
+                />
+              )),
+              liveMessageId && (
+                <ChatMessage
+                  key={liveMessageId}
+                  view={{
+                    id: liveMessageId,
+                    sessionId,
+                    role: "assistant",
+                    parts: turn.parts,
+                    status: liveStatus(turn.status),
+                    usage: turn.usage,
+                    error: turn.error,
+                  }}
+                  isLast
+                />
+              ),
+            ]}
           </ConversationContent>
         </Conversation>
       </PlotDataProvider>
