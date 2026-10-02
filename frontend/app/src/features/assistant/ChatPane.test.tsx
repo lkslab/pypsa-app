@@ -1220,15 +1220,14 @@ describe("ChatPane waiting on monitors", () => {
   )
 
   it(
-    "arms live off a mid-turn snakemake dispatch, holds off polling while still streaming, then hands off to the resume turn once the turn ends",
+    "arms live off a mid-turn snakemake dispatch, showing the card while still streaming without polling, then hands off to the resume turn once the turn ends",
     async () => {
       // The real handoff, as opposed to the regression test above which
       // starts with the monitor already sitting in the session fixture: a
       // run dispatched mid-turn arms live off the tool-effects table (no
       // poll needed - the turn's own live_message_id already covers it),
-      // the monitor only becomes visible once the turn ends, and the
-      // now-idle session's own poll picks up its eventual settle from
-      // there.
+      // the monitor shows up right away, and the now-idle session's own
+      // poll picks up its eventual settle once the turn ends.
       setup({
         sessions: [session({ live_message_id: "m-live" })],
         runs: [],
@@ -1255,10 +1254,10 @@ describe("ChatPane waiting on monitors", () => {
       await waitFor(() => expect(sessionGets()).toBeGreaterThan(beforeDispatch))
       const afterDispatch = sessionGets()
 
-      // Still streaming, so the monitor card stays hidden even once the
-      // session has refetched with the armed monitor, and no poll of its own
-      // fires on top of that one-shot refetch while the turn is still live.
-      expect(screen.queryByText("cfg.yaml")).toBeNull()
+      // The card shows as soon as the refetch carries the armed monitor,
+      // mid-turn, and no poll of its own fires on top of that one-shot
+      // refetch while the turn is still live.
+      await screen.findByText("cfg.yaml")
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 300))
       })
@@ -1270,9 +1269,8 @@ describe("ChatPane waiting on monitors", () => {
         live.emit("done")
       })
 
-      // Nothing is streaming any more, so the monitor card renders and the
-      // now-idle session starts polling again.
-      await screen.findByText("cfg.yaml")
+      // The card stays put, and the now-idle session starts polling again.
+      expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
 
       http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)
       await waitFor(
