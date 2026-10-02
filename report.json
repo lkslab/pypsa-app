@@ -1,0 +1,70 @@
+[
+ {
+  "route": "/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_4621db00_fb22_49c7_9f7c_d7013f15921c-1280-light.png"
+ },
+ {
+  "route": "/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_4621db00_fb22_49c7_9f7c_d7013f15921c-1280-dark.png"
+ },
+ {
+  "route": "/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_4621db00_fb22_49c7_9f7c_d7013f15921c-375-light.png"
+ },
+ {
+  "route": "/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/4621db00-fb22-49c7-9f7c-d7013f15921c",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_4621db00_fb22_49c7_9f7c_d7013f15921c-375-dark.png"
+ }
+]
