@@ -1117,6 +1117,18 @@ describe("ChatPane waiting on monitors", () => {
     expect(screen.queryByText(/waiting on/i)).toBeNull()
   })
 
+  it("keeps the card visible while a turn streams", async () => {
+    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    setup({
+      messages: [userMessage("hi"), streamingMessage],
+      sessions: [session({ monitors: [runMonitor()], live_message_id: "m2" })],
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+    })
+
+    await screen.findByRole("button", { name: "Stop" })
+    expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
+  })
+
   it("counts monitors by kind in the header above one row each", async () => {
     setup({
       sessions: [
