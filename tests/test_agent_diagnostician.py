@@ -254,6 +254,23 @@ async def test_a_child_that_never_answers_yields_a_failed_delegation(
     assert "failed" in result["summary"]
 
 
+@respx.mock
+async def test_diagnose_run_refuses_a_live_run_without_delegating(
+    workdir: Path,
+) -> None:
+    respx.get(RUN_URL).mock(
+        return_value=httpx.Response(200, json={"run_id": RUN_ID, "status": "RUNNING"})
+    )
+    executor = RecordingExecutor()
+    with agent.override(model=FunctionModel(stream_function=_model)):
+        events = [e async for e in turn_events(_request(workdir), executor=executor)]
+
+    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
+    assert "still RUNNING" in result["summary"]
+    assert not [n for n, _ in events if n == "delegation-end"]
+    assert not executor.runs
+
+
 @pytest.mark.parametrize(
     ("exec_on", "project_on", "workflow", "visible"),
     [

@@ -15,7 +15,7 @@ from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
-from agent.project_dir import safe_path as _safe_path
+from agent.project_dir import safe_read_path as _safe_read_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.schemas import ExecConfig
 
@@ -121,23 +121,28 @@ async def snakemake_impl(
 
 
 # A run past one of these never moves again.
-_TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
 
 
 async def get_run_status_impl(
-    deps: TurnDeps, run_id: str, *, passive: bool = False
+    deps: TurnDeps,
+    run_id: str,
+    *,
+    log_lines: int = 0,
+    passive: bool = False,
 ) -> dict[str, Any]:
     """Fetch a dispatched run's status through the app.
 
-    A non-terminal status on a monitored run halts the turn, so the model never
-    polls it.
+    A non-terminal status on a monitored run gets one free read per turn, then
+    halts the turn, so the model never polls it.
     `passive` (a subagent's read) never halts.
     """
+    params = {"log_lines": log_lines} if log_lines else None
     try:
-        body = json_dict(await send(deps, "GET", f"/runs/{run_id}"))
+        body = json_dict(await send(deps, "GET", f"/runs/{run_id}", params=params))
     except BackChannelError as e:
         return await error_result(deps, e)
-    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+    if body.get("status") not in TERMINAL_RUN_STATUSES:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"
             return body
@@ -147,10 +152,16 @@ async def get_run_status_impl(
             (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
             None,
         )
-        if monitor is not None:
+        if monitor is None:
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+        elif server_run_id in deps.run_reads:
             halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
         else:
-            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+            deps.run_reads.add(server_run_id)
+            body["hint"] = (
+                "the run is still going; act on this now, "
+                "a second read of it ends the turn"
+            )
     return body
 
 
@@ -218,7 +229,7 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
 async def read_file_impl(deps: TurnDeps, path: str) -> str:
     """Read a project-dir file, capped at the configured output size."""
     exec_config, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_read_path(root, path)
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident

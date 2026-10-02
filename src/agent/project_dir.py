@@ -62,6 +62,20 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
+def safe_read_path(root: Path, user_path: str) -> Path:
+    """Resolve a read target, refusing the app's `.pypsa-app` control dir.
+
+    Other dot paths (`.snakemake/`) stay readable.
+    """
+    resolved = safe_path(root, user_path)
+    lexical = Path(user_path).parts
+    rel = resolved.relative_to(root.resolve()).parts
+    if ".pypsa-app" in (*lexical, *rel):
+        msg = f"Path {user_path!r} is app-internal and not readable."
+        raise ModelRetry(msg)
+    return resolved
+
+
 def safe_write_path(root: Path, user_path: str) -> Path:
     """Resolve a model-supplied write target, refusing dot-prefixed segments.
 

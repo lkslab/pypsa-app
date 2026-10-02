@@ -369,13 +369,22 @@ async def test_write_file_nests_and_read_file_still_reads_dot_paths(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
-    (path / ".pypsa-app").mkdir()
-    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+    (path / ".snakemake" / "log").mkdir(parents=True)
+    (path / ".snakemake" / "log" / "run.log").write_text("hello")
 
     await tools.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
 
     assert (path / "config/sub/file.yaml").read_text() == "a: 1"
-    assert await tools.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
+    assert await tools.read_file_impl(deps, ".snakemake/log/run.log") == "hello"
+
+
+async def test_read_file_refuses_the_app_control_dir(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    with pytest.raises(ModelRetry, match=r"\.pypsa-app"):
+        await tools.read_file_impl(deps, ".pypsa-app/project.json")
 
 
 class RecordingExecutor:
@@ -630,8 +639,79 @@ async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> Non
     )
 
     await tools.get_run_status_impl(deps, run_id)
+    await tools.get_run_status_impl(deps, run_id)
 
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+def _arm(deps: TurnDeps, *run_ids: str) -> None:
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id=f"mon-{i}",
+                kind="run",
+                subject_id=run_id,
+                name=f"config-{i}.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+            for i, run_id in enumerate(run_ids)
+        ]
+    )
+
+
+@respx.mock
+async def test_get_run_status_first_watched_read_is_free_then_halts(
+    deps: TurnDeps,
+) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    _arm(deps, run_id)
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    first = await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert first["hint"] == (
+        "the run is still going; act on this now, a second read of it ends the turn"
+    )
+
+    await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt == "monitor mon-0 armed on run config-0.yaml"
+
+
+@respx.mock
+async def test_get_run_status_each_watched_run_gets_one_free_read(
+    deps: TurnDeps,
+) -> None:
+    a = "11111111-2222-3333-4444-555555555555"
+    b = "66666666-2222-3333-4444-555555555555"
+    _arm(deps, a, b)
+    for run_id in (a, b):
+        respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+            return_value=httpx.Response(
+                200, json={"run_id": run_id, "status": "RUNNING"}
+            )
+        )
+
+    await tools.get_run_status_impl(deps, a)
+    await tools.get_run_status_impl(deps, b)
+
+    assert deps.halt is None
+    assert deps.run_reads == {a, b}
+
+
+@respx.mock
+async def test_get_run_status_forwards_log_lines(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    route = respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "FAILED"})
+    )
+
+    await tools.get_run_status_impl(deps, run_id, log_lines=40)
+
+    assert route.calls.last.request.url.params["log_lines"] == "40"
 
 
 @respx.mock
@@ -657,6 +737,7 @@ async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
         return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
     )
 
+    await tools.get_run_status_impl(deps, noncanonical)
     await tools.get_run_status_impl(deps, noncanonical)
 
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
@@ -1466,7 +1547,7 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     root = _project_path(deps)
     (root / "data.txt").symlink_to(outside)
     # simulate the race: the path check saw a regular file at this path
-    monkeypatch.setattr(exec_tools, "_safe_path", lambda _root, p: root / p)
+    monkeypatch.setattr(exec_tools, "_safe_read_path", lambda _root, p: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")

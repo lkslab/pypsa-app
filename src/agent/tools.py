@@ -506,12 +506,16 @@ async def snakemake(
 
 
 @core_toolset.tool(prepare=_exec_enabled)
-async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+async def get_run_status(
+    ctx: RunContext[TurnDeps], run_id: str, log_lines: int = 0
+) -> dict[str, Any]:
     """Fetch the status of a dispatched run by its id.
 
-    A failed run lists every failed job's exception and traceback.
+    A failed run lists every failed job's exception and traceback. A live run
+    also lists its running and recent jobs. `log_lines` (0-200) adds the
+    console tail. A watched live run allows one read per turn.
     """
-    return await get_run_status_impl(ctx.deps, run_id)
+    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
 
 
 @core_toolset.tool(prepare=_exec_enabled)
