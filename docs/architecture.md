@@ -185,6 +185,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.

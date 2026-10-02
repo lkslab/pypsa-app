@@ -821,11 +821,11 @@ export interface paths {
         };
         /**
          * Get Agent Run
-         * @description Status of a run linked to this turn's session, read from the DB only.
+         * @description Status of a run on this turn's project, read from the DB only.
          *
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so this never calls the backend. A run not linked to this session
-         *     is a 404, same as a missing one, to not leak it.
+         *     net), so this never calls the backend. A run on another project is a 404,
+         *     same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
@@ -2867,12 +2867,31 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** AgentRunJob */
+        AgentRunJob: {
+            /** Finished At */
+            finished_at?: string | null;
+            /** Rule */
+            rule: string;
+            /** Snakemake Job Id */
+            snakemake_job_id: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /** Wildcards */
+            wildcards?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** AgentRunStatusResponse */
         AgentRunStatusResponse: {
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            /** Dispatched By Session */
+            dispatched_by_session: boolean;
             /** Error */
             error?: string | null;
             /** Exit Code */
@@ -2882,6 +2901,10 @@ export interface components {
             failed_jobs?: components["schemas"]["RunJobFailure"][];
             /** Jobs Finished */
             jobs_finished?: number | null;
+            /** Log Tail */
+            log_tail?: string | null;
+            /** Recent Jobs */
+            recent_jobs?: components["schemas"]["AgentRunJob"][];
             /** Ref */
             readonly ref: string;
             /**
@@ -2889,6 +2912,8 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /** Running Jobs */
+            running_jobs?: components["schemas"]["AgentRunJob"][];
             /** Status */
             status: string;
             /** Status Reason */
@@ -6807,7 +6832,9 @@ export interface operations {
     };
     get_agent_run_api_v1_agent_runs__run_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                log_lines?: number;
+            };
             header: {
                 authorization: string;
             };

@@ -71,6 +71,7 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
+from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -2256,6 +2257,10 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "error": None,
         "failed_job": None,
         "failed_jobs": [],
+        "running_jobs": [],
+        "recent_jobs": [],
+        "log_tail": None,
+        "dispatched_by_session": True,
         "ref": f':run{{id="{run.id}"}}',
     }
 
@@ -2357,30 +2362,170 @@ def test_agent_run_status_lists_every_failed_job_capped(
     assert first["traceback"].endswith("FileExistsError: [Errno 17] File exists")
 
 
-def test_agent_run_status_of_another_session_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _, _ = _mint_turn_with_project(db, user)
-    _other_token, other_session, other_project = _mint_turn_with_project(db, user)
-    backend = _add_backend(agent_client.app, db)
+def _add_run(
+    db: Session, app: FastAPI, project: Project, session_id: uuid.UUID | None
+) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        backend_id=backend.id,
-        agent_session_id=other_session.id,
-        project_id=other_project.id,
+        backend_id=_add_backend(app, db).id,
+        agent_session_id=session_id,
+        project_id=project.id,
         workflow="x",
         status=RunStatus.RUNNING,
     )
     db.add(run)
     db.commit()
+    return run
 
-    r = agent_client.get(
+
+def _get_run(client: TestClient, token: str, run: Run, **params: int) -> httpx.Response:
+    return client.get(
         f"{AGENT_PREFIX}/runs/{run.id}",
+        params=params,
         headers={"Authorization": f"Bearer {token}"},
     )
 
+
+def test_agent_run_status_lists_running_jobs(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    started = datetime(2025, 1, 1, 10, 0, 0)  # noqa: DTZ001
+    db.add_all(
+        [
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=2,
+                rule="solve_network",
+                wildcards={"clusters": 37},
+                status=RunJobStatus.RUNNING,
+                started_at=started,
+            ),
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=1,
+                rule="base_network",
+                status=RunJobStatus.RUNNING,
+                started_at=started - timedelta(minutes=5),
+            ),
+            RunJob(run_id=run.id, snakemake_job_id=3, rule="queued_rule"),
+        ]
+    )
+    db.commit()
+
+    body = _get_run(agent_client, token, run).json()
+
+    assert [j["rule"] for j in body["running_jobs"]] == [
+        "base_network",
+        "solve_network",
+    ]
+    job = body["running_jobs"][1]
+    assert job["snakemake_job_id"] == 2
+    assert job["wildcards"] == {"clusters": 37}
+    assert job["status"] == "RUNNING"
+    assert job["started_at"] == started.isoformat()
+    assert body["recent_jobs"] == []
+    assert body["dispatched_by_session"] is True
+
+
+def test_agent_run_status_recent_jobs_capped_newest_first(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    db.add_all(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=jobid,
+            rule="r",
+            status=RunJobStatus.FAILED if jobid % 2 else RunJobStatus.COMPLETED,
+            finished_at=datetime(2025, 1, 1, 10, 0, jobid),  # noqa: DTZ001
+        )
+        for jobid in range(15)
+    )
+    db.commit()
+
+    body = _get_run(agent_client, token, run).json()
+
+    assert [j["snakemake_job_id"] for j in body["recent_jobs"]] == list(
+        range(14, 4, -1)
+    )
+
+
+def test_agent_run_status_log_tail(agent_client: TestClient, db: Session) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+
+    assert _get_run(agent_client, token, run, log_lines=3).json()["log_tail"] == ""
+
+    storage.append_console(run.id, "".join(f"line {i}\n" for i in range(10)))
+
+    assert _get_run(agent_client, token, run).json()["log_tail"] is None
+    tail = _get_run(agent_client, token, run, log_lines=3).json()["log_tail"]
+    assert tail.splitlines() == ["line 7", "line 8", "line 9"]
+
+
+def test_agent_run_status_reads_a_ui_started_run(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, None)
+
+    r = _get_run(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json()["dispatched_by_session"] is False
+
+
+def test_agent_run_status_reads_another_sessions_run_on_the_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    other = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(other)
+    db.commit()
+    run = _add_run(db, agent_client.app, project, other.id)
+
+    r = _get_run(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json()["dispatched_by_session"] is False
+
+
+def test_agent_run_status_of_another_project_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _other_token, other_session, other_project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, other_project, other_session.id)
+
+    r = _get_run(agent_client, token, run)
+
     assert r.status_code == 404
+    assert r.json()["detail"] == "Run not found"
+    assert _get_run(agent_client, token, run).json() == (
+        agent_client.get(
+            f"{AGENT_PREFIX}/runs/{uuid.uuid4()}",
+            headers={"Authorization": f"Bearer {token}"},
+        ).json()
+    )
+
+
+def test_agent_run_status_rejects_oversized_log_lines(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+
+    assert _get_run(agent_client, token, run, log_lines=201).status_code == 422
 
 
 def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
