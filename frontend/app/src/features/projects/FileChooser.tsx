@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Folder, GitBranch, Loader2, Square, SquareCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { ErrorState, Row } from "@/components/list-rows"
 import { useBrowseDirectory } from "@/lib/api/queries"
 import { useFileChooserStore } from "@/stores/file-chooser"
@@ -141,8 +142,9 @@ export const FileChooser = memo(function FileChooser(props: FileChooserProps) {
   }
 
   const footerPath = highlight?.path ?? shown?.path ?? ""
-  const footerText =
-    many && chosen.size > 0 ? `${chosen.size} ${chosen.size === 1 ? "file" : "files"} chosen` : footerPath
+  // The chosen count is prose, not a path, so it leaves the mono styling behind.
+  const showCount = many && chosen.size > 0
+  const footerText = showCount ? `${chosen.size} ${chosen.size === 1 ? "file" : "files"} chosen` : footerPath
 
   const fileIcon = (path: string) => {
     if (!many) return <FileText className="size-4 text-muted-foreground" />
@@ -218,7 +220,7 @@ export const FileChooser = memo(function FileChooser(props: FileChooserProps) {
       </div>
       <div className="flex shrink-0 flex-col-reverse gap-2 pt-1 md:flex-row md:items-center">
         <span
-          className="min-w-0 truncate font-mono text-xs text-muted-foreground md:mr-auto"
+          className={cn("min-w-0 truncate text-xs text-muted-foreground md:mr-auto", !showCount && "font-mono")}
           title={footerText}
         >
           {footerText}

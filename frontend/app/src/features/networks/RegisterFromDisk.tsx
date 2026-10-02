@@ -6,7 +6,7 @@
  * Without a `projectId`, the first submit creates a project named after the
  * first file and navigates to it, and a retry reuses that project.
  */
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Check, Circle, Loader2, X } from "lucide-react"
 import { useNavigate } from "react-router"
 import { IconButton } from "@/components/icon-button"
@@ -22,16 +22,21 @@ type Staged = { path: string; name: string }
 export function RegisterFromDisk({
   projectId,
   onClose,
+  onPicking,
   cancel,
 }: {
   projectId?: string
   /** Every file landed: the dialog can go. */
   onClose: () => void
+  /** Fires on step change: the host sizes the dialog for the picker only. */
+  onPicking?: (picking: boolean) => void
   /** The dialog's Cancel action, rendered in both steps' footers. */
   cancel: ReactNode
 }) {
   // null is the picker step; a list is the naming step.
   const [staged, setStaged] = useState<Staged[] | null>(null)
+  const picking = staged === null
+  useEffect(() => onPicking?.(picking), [picking, onPicking])
   const [outcomes, setOutcomes] = useState<Map<string, RegisterOutcome>>(() => new Map())
   const register = useRegisterNetworks()
   const createProject = useCreateProject()
@@ -105,8 +110,8 @@ export function RegisterFromDisk({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
-        <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-0 max-h-viewport-60 flex-col overflow-hidden rounded-lg border">
+        <div className="min-h-0 overflow-y-auto">
           {staged.map((s) => {
             const outcome = outcomes.get(s.path)
             return (

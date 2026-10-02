@@ -76,6 +76,10 @@ export function UploadNetworkDialog({
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(initialFile ?? null);
+  // Only the disk tab's picker step needs a tall dialog to browse in; the URL
+  // form and the naming step size to their content.
+  const [localTab, setLocalTab] = useState("disk");
+  const [picking, setPicking] = useState(true);
   const importNetwork = useImportNetwork();
   const createProject = useCreateProject();
 
@@ -143,7 +147,7 @@ export function UploadNetworkDialog({
   );
 
   const localTabs = (
-    <Tabs defaultValue="disk" className="flex min-h-0 flex-1 flex-col">
+    <Tabs value={localTab} onValueChange={setLocalTab} className="flex min-h-0 flex-1 flex-col">
       <TabsList className="grid w-full shrink-0 grid-cols-2">
         <TabsTrigger value="disk">
           <FolderOpen className="size-4" />
@@ -163,6 +167,7 @@ export function UploadNetworkDialog({
         <RegisterFromDisk
           projectId={projectId}
           onClose={() => onOpenChange(false)}
+          onPicking={setPicking}
           cancel={
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
               Cancel
@@ -178,10 +183,10 @@ export function UploadNetworkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* The picker needs height to browse in; the upload form does not. */}
+      {/* The picker needs height to browse in; the other steps do not. */}
       <DialogContent
         size={isLocal ? "lg" : "md"}
-        className={isLocal ? "flex h-viewport-80 flex-col" : undefined}
+        className={isLocal && localTab === "disk" && picking ? "flex h-viewport-80 flex-col" : undefined}
       >
         <DialogHeader>
           <DialogTitle>Import network</DialogTitle>

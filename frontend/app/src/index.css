@@ -322,6 +322,9 @@
 @utility h-viewport-85 {
   height: 85vh;
 }
+@utility max-h-viewport-60 {
+  max-height: 60vh;
+}
 @utility max-w-viewport-85 {
   max-width: 85vw;
 }
