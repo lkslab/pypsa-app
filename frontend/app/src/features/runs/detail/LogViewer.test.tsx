@@ -1,6 +1,7 @@
 /**
- * LogViewer: the truncation notice. The rest of the viewer (toolbar, filter,
- * autoscroll) is exercised indirectly through RunPage.
+ * LogViewer: the truncation notice and row identity across buffer drops. The
+ * rest of the viewer (toolbar, filter, autoscroll) is exercised indirectly
+ * through RunPage.
  */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
