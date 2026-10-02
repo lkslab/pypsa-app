@@ -24,10 +24,27 @@ describe("EChart", () => {
     await waitFor(() => expect(onInit).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
     await waitFor(() =>
       expect(setOption).toHaveBeenCalledWith(
-        { backgroundColor: "transparent", ...layoutOption({ series: [] }) },
+        { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption({ series: [] }) },
         true,
       ),
     )
+  })
+
+  it("enables the aria text alternative by default", async () => {
+    render(<EChart option={{ series: [] }} />)
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    const [applied] = setOption.mock.calls.at(-1) as [Record<string, unknown>]
+    expect(applied.aria).toEqual({ enabled: true })
+  })
+
+  it("lets an option carrying its own aria win over the default", async () => {
+    const aria = { enabled: true, label: { description: "Installed capacity by carrier" } }
+    render(<EChart option={{ aria, series: [] }} />)
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    const [applied] = setOption.mock.calls.at(-1) as [Record<string, unknown>]
+    expect(applied.aria).toEqual(aria)
   })
 
   it("runs the option through layoutOption before setOption, e.g. dropping title", async () => {
