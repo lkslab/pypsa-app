@@ -10,10 +10,10 @@ exist in the model's default config, the new value's type must match the
 default's, and the key must have a live consumer (grepped, never invented --
 the worst silent failure is a dead key that lets the run succeed while
 quietly ignoring the change). `justified_by` is resolved through
-referee.citations, the shared citation resolver. The cited recipe's
-`levers` must cover the changed key (WARN only -- a recipe key may record a
-parent path) and the cited rung must sit on the recipe's `boundary` ladder
-for this model (FAIL if the ladder omits it, WARN if the recipe carries no
+referee.citations, the shared citation resolver. The cited card's
+`levers` must cover the changed key (WARN only -- a card key may record a
+parent path) and the cited rung must sit on the card's `boundary` ladder
+for this model (FAIL if the ladder omits it, WARN if the card carries no
 ladder at all). method_payload changes are citation-checked the same way
 through load_method. Their payload materialization and patch application
 (zygon shells out to `patch`) are deferred to phase 4, so each emits a SKIP
@@ -21,7 +21,7 @@ finding naming that.
 
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
-citation_check, find_recipe). `fold` lives in bundle.py, shared with other
+citation_check, the carrier lookup). `fold` lives in bundle.py, shared with other
 checkers. Citation resolution lives in referee/citations.py, shared with
 network_asserts.py. Not ported: the kind-rung matrix half of
 citation_check (already enforced bundle-wide in bundle.py's
@@ -244,12 +244,12 @@ def _check_config_change(
         return
     lk = lever_covers(section.levers, key)
     if lk:
-        verdict.ok("lever-match", f"{addr}: '{key}' covered by recipe lever '{lk}'")
+        verdict.ok("lever-match", f"{addr}: '{key}' covered by card lever '{lk}'")
     else:
         verdict.warn(
             "not-in-levers",
-            f"{addr}: '{key}' not among the cited recipe's levers -- either "
-            "the recipe is incomplete or the citation is loose",
+            f"{addr}: '{key}' not among the cited card's levers -- either "
+            "the card is incomplete or the citation is loose",
         )
 
 
@@ -260,11 +260,11 @@ def _check_method_payload_change(
     knowledge_root: Path | None,
     verdict: Verdict,
 ) -> None:
-    if change.payload.method != change.justified_by.recipe:
+    if change.payload.method != change.justified_by.card:
         verdict.fail(
             "payload-method-mismatch",
             f"{addr}: method_payload materializes '{change.payload.method}' but "
-            f"cites '{change.justified_by.recipe}' -- they must be the same spec",
+            f"cites '{change.justified_by.card}' -- they must be the same spec",
         )
 
     if not knowledge_available(knowledge_root):
@@ -278,7 +278,7 @@ def _check_method_payload_change(
         addr, change.justified_by, model, cast("Path", knowledge_root), verdict
     )
     if section is not None:
-        verdict.ok("citation", f"{addr}: methods/{change.justified_by.recipe} resolves")
+        verdict.ok("citation", f"{addr}: methods/{change.justified_by.card} resolves")
     verdict.skip(
         "payload-deferred",
         f"{addr}: payload materialization and patch application for "

@@ -47,13 +47,13 @@ def _config_change(
     value: object,
     *,
     book: str = "generation_conversion",
-    recipe: str = "wind",
+    card: str = "wind",
     rung: str = "L1",
 ) -> ConfigChange:
     return ConfigChange(
         kind="config",
         payload=ConfigPayload(key=key, value=value),
-        justified_by=Justification(book=book, recipe=recipe, rung=rung),  # type: ignore[arg-type]
+        justified_by=Justification(book=book, card=card, rung=rung),  # type: ignore[arg-type]
     )
 
 
@@ -112,7 +112,7 @@ def test_key_present_but_ungrepped_fails_dead_key(model_root: Path) -> None:
     assert "dead-key" in _fail_codes(verdict)
 
 
-def test_citation_to_fixture_recipe_with_covering_lever_passes(
+def test_citation_to_fixture_card_with_covering_lever_passes(
     model_root: Path,
 ) -> None:
     bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
@@ -123,8 +123,8 @@ def test_citation_to_fixture_recipe_with_covering_lever_passes(
     assert "lever-match" in [f.code for f in verdict.findings if f.level == "pass"]
 
 
-def test_citation_to_missing_recipe_fails(model_root: Path) -> None:
-    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, recipe="no-such-recipe")])
+def test_citation_to_missing_card_fails(model_root: Path) -> None:
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, card="no-such-card")])
 
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
 
@@ -134,7 +134,7 @@ def test_citation_to_missing_recipe_fails(model_root: Path) -> None:
 def test_citation_of_a_non_carrier_book_fails_book_not_citable(
     model_root: Path,
 ) -> None:
-    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, book="recipes")])
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0, book="cards")])
 
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
 
@@ -177,7 +177,7 @@ def test_method_payload_change_defers_to_phase_4(model_root: Path) -> None:
     change = MethodPayloadChange(
         kind="method_payload",
         payload=MethodPayloadPayload(method="flat"),
-        justified_by=Justification(book="methods", recipe="flat", rung="L4"),
+        justified_by=Justification(book="methods", card="flat", rung="L4"),
     )
     bundle = _bundle([change])
 
@@ -200,7 +200,7 @@ def test_lever_match_on_real_shaped_card_passes(model_root: Path) -> None:
 
 def test_key_not_in_levers_warns_not_fails(model_root: Path) -> None:
     """Zygon semantics: an uncovered key WARNs, it never FAILs -- a lever may
-    record a parent path, or the recipe may simply be incomplete."""
+    record a parent path, or the card may simply be incomplete."""
     (model_root / "config" / "config.default.yaml").write_text(
         "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n    clip_p_max_pu: 0.01\n"
     )
@@ -255,7 +255,7 @@ def test_card_without_boundary_warns_ladder_missing(model_root: Path) -> None:
                 "renewable.hydro.carriers",
                 ["ror", "PHS"],
                 book="generation_conversion",
-                recipe="hydro",
+                card="hydro",
                 rung="L1",
             )
         ]
@@ -267,11 +267,11 @@ def test_card_without_boundary_warns_ladder_missing(model_root: Path) -> None:
     assert "ladder-missing" in [f.code for f in verdict.findings if f.level == "warn"]
 
 
-def test_method_payload_mismatched_recipe_fails(model_root: Path) -> None:
+def test_method_payload_mismatched_card_fails(model_root: Path) -> None:
     change = MethodPayloadChange(
         kind="method_payload",
         payload=MethodPayloadPayload(method="flat"),
-        justified_by=Justification(book="methods", recipe="other-method", rung="L4"),
+        justified_by=Justification(book="methods", card="other-method", rung="L4"),
     )
     bundle = _bundle([change])
 
@@ -301,7 +301,7 @@ def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
         kind="code",
         payload=CodePayload(file="scripts/x.py", content="x = 1"),
         justified_by=Justification(
-            book="generation_conversion", recipe="wind", rung="L2"
+            book="generation_conversion", card="wind", rung="L2"
         ),
     )
     bundle = _bundle([change])

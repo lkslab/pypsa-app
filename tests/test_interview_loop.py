@@ -10,7 +10,7 @@ project's local git repo.
 The fake pixi shim writes the fixture network to the run's PREPARED target
 only, never the solved one. wind.yaml's L1 boundary carries a solved-stage
 assert that always raises (a bogus DataFrame column, see
-test_referee_network_asserts.py), so a bundle citing that recipe can only
+test_referee_network_asserts.py), so a bundle citing that card can only
 settle "pass" when the picked network is the prepared one.
 """
 
@@ -86,7 +86,7 @@ BUNDLE_TEXT = yaml.safe_dump(
                         },
                         "justified_by": {
                             "book": "generation_conversion",
-                            "recipe": "wind",
+                            "card": "wind",
                             "rung": "L1",
                         },
                     }
@@ -331,7 +331,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         pre_bundle = await check_artifacts_impl(deps, "pre-bundle")
         assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-        # 4. a config-only bundle citing the fixture wind recipe at L1.
+        # 4. a config-only bundle citing the fixture wind card at L1.
         bundle_write = await write_artifact_impl(deps, "bundle.yaml", BUNDLE_TEXT)
         assert not any(
             f["level"] == "fail" for f in bundle_write["verdict"]["findings"]

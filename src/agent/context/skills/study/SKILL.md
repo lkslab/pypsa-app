@@ -40,7 +40,7 @@ only what the next step needs:
 5. The cited carrier's boundary rung routes the change: L0 and L1 route to
    a config change, and only config changes execute in this deployment.
    A bundle's `justified_by.book` is the carrier's book and
-   `justified_by.recipe` the carrier id (the bundle contract's field names).
+   `justified_by.card` the carrier id (the bundle contract's field names).
    When a question needs a rung this deployment cannot execute, say so
    plainly instead of attempting it.
 

@@ -66,7 +66,7 @@ def resolve_carrier_section(
     knowledge_root: Path,
     verdict: Verdict,
 ) -> CarrierSection | None:
-    """find_recipe, a thin wrapper over load_carrier + Carrier.section, plus
+    """The carrier lookup, a thin wrapper over load_carrier + Carrier.section, plus
     the boundary-ladder half of zygon's citation_check (the kind-rung matrix
     half is already enforced bundle-wide by bundle.py's kind-rung-mismatch
     check).
@@ -79,7 +79,7 @@ def resolve_carrier_section(
         )
         return None
     try:
-        carrier = knowledge.load_carrier(knowledge_root, jb.recipe, jb.book)
+        carrier = knowledge.load_carrier(knowledge_root, jb.card, jb.book)
         section = carrier.section(model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
@@ -89,7 +89,7 @@ def resolve_carrier_section(
     if not ladder:
         verdict.warn(
             "ladder-missing",
-            f"{addr}: carrier '{jb.recipe}' carries no boundary ladder for "
+            f"{addr}: carrier '{jb.card}' carries no boundary ladder for "
             f"{model} -- rung {jb.rung} is unverifiable",
         )
     elif jb.rung not in ladder:
@@ -117,7 +117,7 @@ def resolve_method_section(
         )
         return None
     try:
-        return knowledge.load_method(knowledge_root, jb.recipe).section(model)
+        return knowledge.load_method(knowledge_root, jb.card).section(model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None

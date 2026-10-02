@@ -6,7 +6,7 @@ to an agent whose context-tree config names the `bundle` toolset (today
 just study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the
 same as the other study-scoped toolsets. When the turn also carries a
 knowledge config, the call fetches the knowledge checkout first, because
-the gate resolves the bundle's cited recipes off the same shared volume.
+the gate resolves the bundle's cited cards off the same shared volume.
 """
 
 from typing import Any
