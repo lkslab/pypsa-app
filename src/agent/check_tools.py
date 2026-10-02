@@ -1,4 +1,4 @@
-"""The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+"""The check_artifacts tool, a read-only self-check over report.md and specs.yaml.
 
 Thin wrapper over the artifacts/check back-channel. Visible only to an
 agent whose context-tree config names the `check` toolset (today just
@@ -31,13 +31,13 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
 
 
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
-    """Run the report and tracker checks at stage through the back-channel."""
+    """Run the report and specs checks at stage through the back-channel."""
     try:
         response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)
-    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["tracker"])
+    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["specs"])
     return body
 
 
@@ -45,7 +45,7 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
 async def check_artifacts(
     ctx: RunContext[TurnDeps], stage: Stage = "scoping"
 ) -> dict[str, Any]:
-    """Check report.md and tracker.yaml against the referee's contract. Read-only.
+    """Check report.md and specs.yaml against the referee's contract. Read-only.
 
     Run at scoping after editing either artifact, at pre-bundle before
     submit_bundle, and at post-oracle before presenting results to the user

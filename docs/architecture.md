@@ -132,7 +132,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
 - `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
-- `tracker.py`: The tracker contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+- `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 
 ### src/pypsa_app/backend/schemas
@@ -140,7 +140,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, specs.yaml, bundle.yaml.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
@@ -174,7 +174,7 @@ Pydantic schemas for API request/response models.
 
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
-- `artifacts.py`: Artifact service: report.md (the session's report row), tracker.yaml, bundle.yaml (both session-dir files).
+- `artifacts.py`: Artifact service: report.md (the session's report row), specs.yaml, bundle.yaml (both session-dir files).
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
@@ -305,12 +305,12 @@ Background flows, their serving layer, and dispatch helpers.
 Agent service. Runs the assistant loop for pypsa-app.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
-- `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `artifact_tools.py`: Tools over the artifact back-channel: report.md, specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
-- `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+- `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.

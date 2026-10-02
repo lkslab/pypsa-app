@@ -136,13 +136,13 @@ async def test_read_artifact_surfaces_transport_error(
 async def test_write_artifact_posts_content_and_returns_verdict(
     deps: TurnDeps,
 ) -> None:
-    route = respx.put(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
+    route = respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(
             200,
             json={
-                "name": "tracker.yaml",
+                "name": "specs.yaml",
                 "verdict": {
-                    "checker": "tracker",
+                    "checker": "specs",
                     "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
                 },
             },
@@ -150,26 +150,26 @@ async def test_write_artifact_posts_content_and_returns_verdict(
     )
 
     result = await artifact_tools.write_artifact_impl(
-        deps, "tracker.yaml", "phases: []\n"
+        deps, "specs.yaml", "phases: []\n"
     )
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"content": "phases: []\n"}
-    assert result["name"] == "tracker.yaml"
-    assert result["verdict"]["checker"] == "tracker"
+    assert result["name"] == "specs.yaml"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock
 async def test_write_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=refusal(422, "unknown artifact: nope")
     )
 
     with pytest.raises(ModelRetry, match="unknown artifact: nope"):
-        await artifact_tools.write_artifact_impl(deps, "tracker.yaml", "x")
+        await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
 
 
 @respx.mock
@@ -221,14 +221,14 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
 async def test_edit_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml/edit").mock(
-        return_value=refusal(422, "old_string not found in tracker.yaml")
+    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
+        return_value=refusal(422, "old_string not found in specs.yaml")
     )
 
     with pytest.raises(
-        ModelRetry, match=re.escape("old_string not found in tracker.yaml")
+        ModelRetry, match=re.escape("old_string not found in specs.yaml")
     ):
-        await artifact_tools.edit_artifact_impl(deps, "tracker.yaml", "missing", "x")
+        await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
 
 
 @respx.mock

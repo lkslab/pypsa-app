@@ -3,7 +3,7 @@
 A thin wrapper over the bundle submit back-channel (task 5). Visibility is
 gated on a study being active, same as the artifact tools.
 When the turn also carries a knowledge config, the call fetches the
-knowledge checkout first, since the gate resolves the bundle's cited recipes
+knowledge checkout first, since the gate resolves the bundle's cited cards
 off the shared volume.
 """
 

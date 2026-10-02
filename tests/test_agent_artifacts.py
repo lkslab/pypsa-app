@@ -1,4 +1,4 @@
-"""Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
+"""Artifact back-channel: report.md, specs.yaml, bundle.yaml over turn tokens."""
 
 import uuid
 from pathlib import Path
@@ -66,7 +66,7 @@ iterations:
           value: 5
         justified_by:
           book: generation_conversion
-          recipe: some-recipe
+          card: some-card
           rung: L2
 """
 
@@ -154,7 +154,7 @@ def test_get_report_returns_scaffold_and_creates_no_report_row(
     assert session.report_id is None
 
 
-def test_get_tracker_scaffolds_and_creates_session_dir(
+def test_get_specs_scaffolds_and_creates_session_dir(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -162,11 +162,11 @@ def test_get_tracker_scaffolds_and_creates_session_dir(
     materialize(project)
     token, session = mint_turn(db, user, project)
 
-    r = _get(agent_client, token, "tracker.yaml")
+    r = _get(agent_client, token, "specs.yaml")
 
     assert r.status_code == 200, r.text
     assert 'schema_version: "1"' in r.json()["content"]
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
@@ -212,7 +212,7 @@ def test_put_corrupted_report_returns_failing_verdict_but_persists(
     assert _report_text(db, project, session) == "not a valid report at all"
 
 
-def test_put_valid_tracker_returns_zero_fails(
+def test_put_valid_specs_returns_zero_fails(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -220,11 +220,63 @@ def test_put_valid_tracker_returns_zero_fails(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _put(agent_client, token, "tracker.yaml", 'schema_version: "1"\nkeys: {}\n')
+    r = _put(agent_client, token, "specs.yaml", 'schema_version: "1"\nkeys: {}\n')
 
     assert r.status_code == 200, r.text
     findings = r.json()["verdict"]["findings"]
     assert not any(f["level"] == "fail" for f in findings)
+
+
+def test_put_specs_returns_a_specs_verdict(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _put(agent_client, token, "specs.yaml", 'schema_version: "1"\nkeys: {}\n')
+
+    assert r.json()["verdict"]["checker"] == "specs"
+
+
+def test_the_retired_tracker_artifact_name_is_unknown(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    # The retired name is kept on purpose: it must stay refused.
+    retired = "tracker.yaml"
+    assert _get(agent_client, token, retired).status_code == 422
+    assert _put(agent_client, token, retired, "x: 1\n").status_code == 422
+
+
+_RUNS_ENTRY = "  runs:\n    value: {value}\n    why: bundle runs\n"
+
+
+def test_put_specs_rewriting_runs_is_refused_and_leaves_the_file(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    head = 'schema_version: "1"\nkeys:\n'
+    first = head + _RUNS_ENTRY.format(value="[run-a]")
+    assert _put(agent_client, token, "specs.yaml", first).status_code == 200
+
+    appended = head + _RUNS_ENTRY.format(value="[run-a, run-b]")
+    assert _put(agent_client, token, "specs.yaml", appended).status_code == 200
+
+    rewritten = head + _RUNS_ENTRY.format(value="[run-b]")
+    r = _put(agent_client, token, "specs.yaml", rewritten)
+
+    assert r.status_code == 422
+    assert "runs" in r.json()["detail"]
+    assert (session_dir(project, session.id) / "specs.yaml").read_text() == appended
 
 
 def test_put_bundle_runs_bundle_and_config_static_checks(
@@ -295,7 +347,7 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
     agent_client: TestClient, db: Session
 ) -> None:
     """No clone has ever been materialized, but the session (created at
-    session-create) is all report.md/tracker.yaml need. Reading report.md
+    session-create) is all report.md/specs.yaml need. Reading report.md
     creates no report row, writing it does."""
     user = add_user(db)
     project = _add_project(db, user)
@@ -424,7 +476,7 @@ def _check(agent_client: TestClient, token: str, stage: str | None = None):
     )
 
 
-def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
+def test_check_at_scoping_scaffolds_specs_and_passes_without_a_report_row(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -440,10 +492,10 @@ def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
     assert body["run_prefix"] is None
     assert body["passed"] is True
     assert not any(f["level"] == "fail" for f in body["report"]["findings"])
-    assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
+    assert not any(f["level"] == "fail" for f in body["specs"]["findings"])
     db.refresh(session)
     assert session.report_id is None
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
@@ -462,11 +514,11 @@ def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    tracker_fail_codes = {
-        f["code"] for f in body["tracker"]["findings"] if f["level"] == "fail"
+    specs_fail_codes = {
+        f["code"] for f in body["specs"]["findings"] if f["level"] == "fail"
     }
     assert report_fail_codes
-    assert "key-missing" in tracker_fail_codes
+    assert "key-missing" in specs_fail_codes
 
 
 def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(

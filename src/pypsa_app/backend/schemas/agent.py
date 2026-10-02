@@ -412,12 +412,12 @@ class AgentWorkflowConfigsResponse(BaseModel):
 
 
 class AgentArtifactCheckResponse(BaseModel):
-    """The report and tracker checks' verdicts at one stage of the harness."""
+    """The report and specs checks' verdicts at one stage of the harness."""
 
     stage: Stage
     run_prefix: str | None
     report: Verdict
-    tracker: Verdict
+    specs: Verdict
     passed: bool
 
 
