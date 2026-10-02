@@ -32,10 +32,10 @@ export class ErrorBoundary extends Component<
     if (!error) return this.props.children
 
     return (
-      <div className="flex h-full flex-col gap-3 p-6">
+      <div className="flex h-full flex-col items-start gap-3 p-6">
         <p className="text-sm">This view could not be displayed.</p>
         <Collapsible>
-          <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+          <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="-ml-3" />}>
             Show details
           </CollapsibleTrigger>
           <CollapsibleContent>
