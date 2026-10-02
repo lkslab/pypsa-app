@@ -6,7 +6,7 @@
  * order, the absence of a filter or sort control, folding, the category
  * actions, the Runs badge, and focused-group active-row highlighting.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -772,6 +772,7 @@ describe("SidebarExplorer links", () => {
     await ready()
     act(() => row(/Rep one/).focus())
     await userEvent.tab()
+    await userEvent.tab()
     expect(screen.getAllByRole("button", { name: "Row actions" })[0]).toHaveFocus()
     expect(states()["Net two"]).toBe("fill")
   })
@@ -841,5 +842,138 @@ describe("SidebarExplorer links", () => {
     await userEvent.click(screen.getByRole("button", { name: "Networks" }))
     await userEvent.hover(screen.getByTitle("Rep one"))
     expect(screen.queryByText("Net one")).toBeNull()
+  })
+})
+
+describe("SidebarExplorer pins", () => {
+  const pinNetworks = [
+    { ...network("n1", "Net one"), source_run_id: null },
+    { ...network("n2", "Net two"), source_run_id: null },
+    { ...network("n3", "Net three"), source_run_id: null },
+  ]
+
+  beforeEach(() => {
+    useWorkspaceLayout.setState({ pins: {} })
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: pinNetworks })
+  })
+
+  const netTitles = () => titlesInOrder(["Net one", "Net two", "Net three"])
+  const rowOf = (title: string) => screen.getByTitle(title)
+  const pinOf = (title: string) => within(rowOf(title)).getByRole("button", { name: "Pin" })
+
+  it("pinning a network moves it to the top above a separator with a visible Unpin", async () => {
+    renderExplorer()
+    await screen.findByText("Net one")
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument()
+
+    await userEvent.click(pinOf("Net three"))
+
+    expect(netTitles()).toEqual(["Net three", "Net one", "Net two"])
+    expect(screen.getAllByRole("separator")).toHaveLength(1)
+    expect(within(rowOf("Net three")).getByRole("button", { name: "Unpin" })).toHaveAttribute("aria-pressed", "true")
+    expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
+  })
+
+  it("unpinning returns the row to its newest-first place and drops the separator", async () => {
+    renderExplorer()
+    await screen.findByText("Net one")
+    await userEvent.click(pinOf("Net three"))
+    await userEvent.click(within(rowOf("Net three")).getByRole("button", { name: "Unpin" }))
+
+    expect(netTitles()).toEqual(["Net one", "Net two", "Net three"])
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument()
+  })
+
+  it("keeps newest-first order between two pinned rows", async () => {
+    renderExplorer()
+    await screen.findByText("Net one")
+    await userEvent.click(pinOf("Net three"))
+    await userEvent.click(pinOf("Net two"))
+
+    expect(netTitles()).toEqual(["Net two", "Net three", "Net one"])
+  })
+
+  it("keeps pins per project and across a rehydrate", async () => {
+    renderExplorer()
+    await screen.findByText("Net one")
+    await userEvent.click(pinOf("Net two"))
+
+    const persisted = localStorage.getItem("pypsa-workspace-layout")!
+    useWorkspaceLayout.setState({ pins: {} })
+    localStorage.setItem("pypsa-workspace-layout", persisted)
+    await act(() => useWorkspaceLayout.persist.rehydrate())
+    expect(netTitles()[0]).toBe("Net two")
+
+    fetchStub.route("/api/v1/projects/B/contents", { ...EMPTY_CONTENTS, networks: pinNetworks })
+    cleanup()
+    renderExplorer("/projects/B")
+    await screen.findByText("Net one")
+    expect(netTitles()).toEqual(["Net one", "Net two", "Net three"])
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument()
+  })
+
+  it("does not render a pinned id missing from contents and prunes it from storage", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["gone", "n2"] } } })
+    renderExplorer()
+    await screen.findByText("Net one")
+
+    expect(netTitles()).toEqual(["Net two", "Net one", "Net three"])
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("pypsa-workspace-layout")!).state.pins).toEqual({ A: { network: ["n2"] } }),
+    )
+  })
+
+  it("lets a viewer pin and unpin", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    renderExplorer()
+    await screen.findByText("Net one")
+
+    await userEvent.click(pinOf("Net two"))
+    expect(netTitles()[0]).toBe("Net two")
+    await userEvent.click(within(rowOf("Net two")).getByRole("button", { name: "Unpin" }))
+    expect(netTitles()).toEqual(["Net one", "Net two", "Net three"])
+  })
+
+  it("keeps a pinned run in links: hovering it fills its networks", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ ...network("n1", "Net one"), source_run_id: "r1" }, { ...network("n2", "Net two"), source_run_id: null }],
+    })
+    useWorkspaceLayout.setState({ pins: { A: { run: ["r2"] } } })
+    renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
+    await screen.findByText("Net one")
+    await screen.findByTitle(/two.yaml/)
+    await userEvent.click(within(screen.getByTitle(/two.yaml/)).getByRole("button", { name: "Unpin" }))
+    await userEvent.click(within(screen.getByTitle(/one.yaml/)).getByRole("button", { name: "Pin" }))
+
+    await userEvent.hover(screen.getByTitle(/one.yaml/))
+    expect(screen.getByTitle("Net one")).toHaveAttribute("data-link", "fill")
+    expect(screen.getByTitle("Net two")).toHaveAttribute("data-link", "fade")
+  })
+
+  it("does not prune a pinned run when the runs list is truncated", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { run: ["old"] } } })
+    fetchStub.route("/api/v1/runs/", {
+      data: [runRow("r1", "config/one.yaml")],
+      meta: { ...LIST_META, total: 600, count: 1 },
+    })
+    renderExplorer("/projects/A", true, true)
+    await screen.findByTitle(/one.yaml/)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["old"] } })
+  })
+
+  it("keeps the row's link source when focus moves to its pin button", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ ...network("n1", "Net one"), source_run_id: null }, { ...network("n2", "Net two"), source_run_id: null }],
+      reports: [{ ...report("p1", "Rep one"), network_ids: ["n1"] }],
+    })
+    renderExplorer()
+    await screen.findByText("Net one")
+    act(() => screen.getByRole("button", { name: /Rep one/ }).focus())
+    act(() => within(screen.getByTitle("Rep one")).getByRole("button", { name: "Pin" }).focus())
+    expect(screen.getByTitle("Net one")).toHaveAttribute("data-link", "fill")
+    expect(screen.getByTitle("Net two")).toHaveAttribute("data-link", "fade")
   })
 })

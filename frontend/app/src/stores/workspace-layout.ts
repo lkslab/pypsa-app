@@ -7,6 +7,8 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
+import type { LinkKind } from "@/components/shell/explorer-links"
+
 export type LayoutPanel = "sidebar" | "chat"
 
 /** Recent-project list length. */
@@ -29,6 +31,8 @@ export interface WorkspaceLayoutState {
   activeSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
+  /** Per project id, per kind, pinned ids. Persisted. */
+  pins: Record<string, Partial<Record<LinkKind, string[]>>>
   toggle: (panel: LayoutPanel) => void
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
@@ -38,6 +42,9 @@ export interface WorkspaceLayoutState {
   /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
   setSizes: (surface: string, layout: unknown) => void
+  togglePin: (projectId: string, kind: LinkKind, id: string) => void
+  /** Drop pinned ids of `kind` not in `liveIds`. No-op (same state object) when nothing changes. */
+  prunePins: (projectId: string, kind: LinkKind, liveIds: ReadonlySet<string>) => void
 }
 
 /** The persisted half. Actions never reach storage. */
@@ -50,6 +57,7 @@ type LayoutData = Pick<
   | "currentProjectId"
   | "activeSessions"
   | "sizes"
+  | "pins"
 >
 
 const DEFAULTS: LayoutData = {
@@ -60,13 +68,40 @@ const DEFAULTS: LayoutData = {
   currentProjectId: "",
   activeSessions: {},
   sizes: {},
+  pins: {},
 }
+
+const PIN_KINDS: readonly LinkKind[] = ["network", "report", "run"]
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 
 /** String entries only, deduped, order preserved. */
 const cleanIds = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === "string"))] : []
+
+/** Known kinds with string ids only, empty entries dropped. */
+function cleanPins(v: unknown): LayoutData["pins"] {
+  const pins: LayoutData["pins"] = {}
+  if (!isRecord(v)) return pins
+  for (const [projectId, byKind] of Object.entries(v)) {
+    if (!isRecord(byKind)) continue
+    const entry: Partial<Record<LinkKind, string[]>> = {}
+    for (const kind of PIN_KINDS) {
+      const ids = cleanIds(byKind[kind])
+      if (ids.length) entry[kind] = ids
+    }
+    if (Object.keys(entry).length) pins[projectId] = entry
+  }
+  return pins
+}
+
+/** `pins` with `kind` of `projectId` set to `ids`, pruning emptied entries. */
+function withPins(pins: LayoutData["pins"], projectId: string, kind: LinkKind, ids: string[]): LayoutData["pins"] {
+  const { [projectId]: current, ...rest } = pins
+  const { [kind]: _old, ...other } = current ?? {}
+  const entry = ids.length ? { ...other, [kind]: ids } : other
+  return Object.keys(entry).length ? { ...rest, [projectId]: entry } : rest
+}
 
 /**
  * Rebuild a persisted payload into something this build understands. A layout is
@@ -89,6 +124,7 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
     currentProjectId: typeof p.currentProjectId === "string" ? p.currentProjectId : "",
     activeSessions,
     sizes: isRecord(p.sizes) ? p.sizes : {},
+    pins: cleanPins(p.pins),
   }
 }
 
@@ -129,6 +165,22 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         }),
 
       setSizes: (surface, layout) => set((s) => ({ sizes: { ...s.sizes, [surface]: layout } })),
+
+      togglePin: (projectId, kind, id) =>
+        set((s) => {
+          const ids = s.pins[projectId]?.[kind] ?? []
+          return {
+            pins: withPins(s.pins, projectId, kind, ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]),
+          }
+        }),
+
+      prunePins: (projectId, kind, liveIds) =>
+        set((s) => {
+          const ids = s.pins[projectId]?.[kind]
+          if (!ids) return s
+          const kept = ids.filter((id) => liveIds.has(id))
+          return kept.length === ids.length ? s : { pins: withPins(s.pins, projectId, kind, kept) }
+        }),
     }),
     {
       name: "pypsa-workspace-layout",
@@ -140,6 +192,7 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         currentProjectId,
         activeSessions,
         sizes,
+        pins,
       }) => ({
         sidebar,
         chat,
@@ -148,6 +201,7 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         currentProjectId,
         activeSessions,
         sizes,
+        pins,
       }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedLayout(persisted) }),
     },

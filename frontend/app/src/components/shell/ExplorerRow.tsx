@@ -1,5 +1,5 @@
 import { useRef, type ComponentProps, type FocusEvent } from "react"
-import { MoreHorizontal, type LucideIcon } from "lucide-react"
+import { MoreHorizontal, Pin, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -22,6 +22,7 @@ export interface RowMenuItem {
 export function ExplorerRow({
   menu,
   trailing,
+  pin,
   onLinkEnter,
   onLinkLeave,
   onLinkFocus,
@@ -29,6 +30,8 @@ export function ExplorerRow({
   ...row
 }: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onPointerUp" | "onPointerCancel" | "onFocus" | "onBlur"> & {
   menu?: RowMenuItem[]
+  /** A pin toggle, revealed on hover or focus and always visible while pinned. */
+  pin?: { pinned: boolean; onToggle: () => void }
   onLinkEnter?: () => void
   onLinkLeave?: () => void
   onLinkFocus?: () => void
@@ -57,17 +60,42 @@ export function ExplorerRow({
       if (!e.currentTarget.contains(e.relatedTarget)) onLinkBlur?.()
     },
   }
-  if (!menu?.length) return <Row trailing={trailing} {...linkProps} {...row} />
+  const pinButton = pin && (
+    <span
+      className={cn("flex", !pin.pinned && "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100")}
+    >
+      <IconButton
+      label={pin.pinned ? "Unpin" : "Pin"}
+      size="icon-xs"
+      aria-pressed={pin.pinned}
+      onClick={(e) => {
+        e.stopPropagation()
+        pin.onToggle()
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <Pin className={cn("size-3.5", pin.pinned && "fill-current")} />
+    </IconButton>
+    </span>
+  )
+  const withPin = (
+    <>
+      {trailing}
+      {pinButton}
+    </>
+  )
+  const rowClass = cn("group/row", row.className)
+  if (!menu?.length) return <Row {...linkProps} {...row} className={rowClass} trailing={withPin} />
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div />}>
         <Row
           {...linkProps}
           {...row}
-          className={cn("group/row", row.className)}
+          className={rowClass}
           trailing={
             <>
-              {trailing}
+              {withPin}
               {/* React events bubble out of the menu's portal and would open the row. */}
               <span
                 onClick={(e) => e.stopPropagation()}

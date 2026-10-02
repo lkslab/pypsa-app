@@ -5,7 +5,7 @@
  * follows the runs polling. Renders nothing off a project route or while the
  * sidebar is collapsed.
  */
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { EmptyList, Row } from "@/components/list-rows"
@@ -13,6 +13,7 @@ import { DateTime } from "@/components/date-time"
 import { RunStatusDot } from "@/components/run-status"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import {
   createProjectReport,
@@ -31,7 +32,7 @@ import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescri
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
-import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
+import { buildLinkIndex, rowLinkState, type LinkKind, type LinkRef, type LinkSource } from "./explorer-links"
 
 /**
  * A foldable explorer category. The heading toggles the fold, shared across
@@ -129,6 +130,16 @@ const linkRefOf = (d: TabDescriptor): LinkRef =>
 
 const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id === b.id
 
+/** Pinned items first, then the rest, each keeping the API's newest-first order. */
+function splitPinned<T>(items: T[], pinned: ReadonlySet<string>, idOf: (item: T) => string) {
+  return {
+    pinnedItems: items.filter((i) => pinned.has(idOf(i))),
+    rest: items.filter((i) => !pinned.has(idOf(i))),
+  }
+}
+
+const NO_IDS: string[] = []
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
@@ -142,9 +153,26 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const [hovered, setHovered] = useState<LinkRef | null>(null)
   const [focused, setFocused] = useState<LinkRef | null>(null)
+  const pins = useWorkspaceLayout((s) => (projectId ? s.pins[projectId] : undefined))
+  const togglePin = useWorkspaceLayout((s) => s.togglePin)
+  const prunePins = useWorkspaceLayout((s) => s.prunePins)
   const linkNetworks = data?.networks
   const linkReports = data?.reports
   const index = useMemo(() => buildLinkIndex(linkNetworks ?? [], linkReports ?? []), [linkNetworks, linkReports])
+
+  // Prune only from a settled source, so a loading or failed query never wipes pins.
+  // Runs prune only from a complete list: a truncated one hides older runs, not deletes them.
+  const runsList = runsQuery.data
+  const runsComplete = !!runsList && runsList.meta.total <= runsList.data.length
+  useEffect(() => {
+    if (!projectId || !linkNetworks || !linkReports) return
+    prunePins(projectId, "network", new Set(linkNetworks.map((n) => n.id)))
+    prunePins(projectId, "report", new Set(linkReports.map((r) => r.id)))
+  }, [projectId, linkNetworks, linkReports, prunePins])
+  useEffect(() => {
+    if (!projectId || !runsEnabled || !runsQuery.isSuccess || !runsList || !runsComplete) return
+    prunePins(projectId, "run", new Set(runsList.data.map((r) => r.id)))
+  }, [projectId, runsEnabled, runsQuery.isSuccess, runsList, runsComplete, prunePins])
 
   if (!expanded || !projectId) return null
 
@@ -167,6 +195,40 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     onLinkBlur: () => setFocused((f) => (sameRef(f, ref) ? null : f)),
   })
 
+  const pinnedSet = (kind: LinkKind) => new Set(pins?.[kind] ?? NO_IDS)
+  const pinProps = (kind: LinkKind, id: string, pinned: boolean) => ({
+    pin: { pinned, onToggle: () => togglePin(projectId, kind, id) },
+  })
+  const section = <T,>(
+    kind: LinkKind,
+    items: T[],
+    idOf: (item: T) => string,
+    renderRow: (item: T, pin: ReturnType<typeof pinProps>) => ReactNode,
+    between: ReactNode = null,
+  ) => {
+    const { pinnedItems, rest } = splitPinned(items, pinnedSet(kind), idOf)
+    return (
+      <>
+        {pinnedItems.map((i) => renderRow(i, pinProps(kind, idOf(i), true)))}
+        {pinnedItems.length > 0 && rest.length > 0 && <Separator className="my-0.5" />}
+        {between}
+        {rest.map((i) => renderRow(i, pinProps(kind, idOf(i), false)))}
+      </>
+    )
+  }
+
+  const pendingRows = pending.map((p) => (
+    <Row
+      key={p.key}
+      disabled
+      link={rowLinkState(source, index, { kind: "network", id: p.key })}
+      icon={<Spinner delay={0} className="size-3.5" />}
+      label={p.label}
+      subtitle="Importing…"
+      title={p.label}
+    />
+  ))
+
   const editable = !!project && canEdit(project.effective_role)
 
   return (
@@ -187,13 +249,14 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         }
       >
-        {reports.map((r) => {
+        {section("report", reports, (r) => r.id, (r, pin) => {
           const desc: TabDescriptor = { kind: "report", reportId: r.id }
           const key = tabKey(desc)
           return (
             <ExplorerRow
               key={key}
               {...linkProps({ kind: "report", id: r.id })}
+              {...pin}
               active={key === activeKey}
               onClick={() => open(desc)}
               trailing={
@@ -228,18 +291,11 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         }
       >
-        {pending.map((p) => (
-          <Row
-            key={p.key}
-            disabled
-            link={rowLinkState(source, index, { kind: "network", id: p.key })}
-            icon={<Spinner delay={0} className="size-3.5" />}
-            label={p.label}
-            subtitle="Importing…"
-            title={p.label}
-          />
-        ))}
-        {networks.map((n) => {
+        {section(
+          "network",
+          networks,
+          (n) => n.id,
+          (n, pin) => {
           const desc: TabDescriptor = { kind: "network", networkId: n.id }
           const key = tabKey(desc)
           const label = n.name ?? n.id
@@ -247,6 +303,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
             <ExplorerRow
               key={key}
               {...linkProps({ kind: "network", id: n.id })}
+              {...pin}
               active={key === activeKey}
               onClick={() => open(desc)}
               menu={
@@ -259,7 +316,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               title={label}
             />
           )
-        })}
+        },
+          pendingRows,
+        )}
       </Category>
 
       {runsEnabled && (
@@ -273,13 +332,14 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           ) : runsQuery.isSuccess && runs.length === 0 ? (
             <EmptyList>The assistant starts runs.</EmptyList>
           ) : (
-            runs.map(({ run, label }) => {
+            section("run", runs, ({ run }) => run.id, ({ run, label }, pin) => {
               const desc: TabDescriptor = { kind: "run", runId: run.id }
               const key = tabKey(desc)
               return (
                 <ExplorerRow
                   key={key}
                   {...linkProps({ kind: "run", id: run.id })}
+                  {...pin}
                   active={key === activeKey}
                   // The list is this project's own runs, so no membership check.
                   onClick={() => openTab(desc)}
