@@ -124,6 +124,14 @@ async def snakemake_impl(
 TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
 
 
+async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
+    """Cancel a run this session dispatched. Never halts the turn."""
+    try:
+        return json_dict(await send(deps, "POST", f"/runs/{run_id}/cancel"))
+    except BackChannelError as e:
+        return await error_result(deps, e)
+
+
 async def get_run_status_impl(
     deps: TurnDeps,
     run_id: str,

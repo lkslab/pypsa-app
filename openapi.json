@@ -933,6 +933,30 @@
     "title": "AgentReportResponse",
     "type": "object"
    },
+   "AgentRunCancelResponse": {
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     },
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "cancelled"
+    ],
+    "title": "AgentRunCancelResponse",
+    "type": "object"
+   },
    "AgentRunCreate": {
     "properties": {
      "backend": {
@@ -10232,6 +10256,59 @@
      }
     },
     "summary": "Get Agent Run",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/runs/{run_id}/cancel": {
+   "post": {
+    "description": "Cancel a run this session dispatched.\n\nSettles the row, the job stop and callback run after the response. A run\nalready settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
+    "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentRunCancelResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Agent Run",
     "tags": [
      "agent"
     ]

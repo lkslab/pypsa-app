@@ -1551,3 +1551,34 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")
+
+
+@respx.mock
+async def test_cancel_run_returns_the_body_and_never_halts(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    route = respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
+        return_value=httpx.Response(
+            200, json={"run_id": run_id, "status": "CANCELLED", "cancelled": True}
+        )
+    )
+
+    result = await tools.cancel_run(run_context(deps), run_id)
+
+    assert route.called
+    assert result["cancelled"] is True
+    assert deps.halt is None
+    assert "write_file" in await tool_names(deps)
+    assert "cancel_run" in await tool_names(deps)
+
+
+@respx.mock
+async def test_cancel_run_refusal_comes_back_as_an_error(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
+        return_value=httpx.Response(403, json={"detail": "not yours"})
+    )
+
+    result = await tools.cancel_run(run_context(deps), run_id)
+
+    assert result == {"error": "not yours"}
+    assert deps.halt is None

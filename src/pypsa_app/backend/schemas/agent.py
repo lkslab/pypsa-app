@@ -315,6 +315,13 @@ class AgentRunCreatedResponse(BaseModel):
         return run_ref(self.run_id)
 
 
+class AgentRunCancelResponse(BaseModel):
+    run_id: UUID
+    status: str
+    # False when the run had already settled.
+    cancelled: bool
+
+
 class AgentRunJob(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

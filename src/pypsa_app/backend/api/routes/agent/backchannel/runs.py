@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_backend_registry, get_db
@@ -15,13 +15,16 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 )
 from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
+    AgentRunCancelResponse,
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
+from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -106,3 +109,33 @@ def get_agent_run(
     """
     run = get_project_run(db, context.project, run_id)
     return build_run_view(run, session_id=context.turn.session.id, log_lines=log_lines)
+
+
+@router.post("/runs/{run_id}/cancel")
+def cancel_agent_run(
+    run_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(require_editor)],
+) -> AgentRunCancelResponse:
+    """Cancel a run this session dispatched.
+
+    Settles the row, the job stop and callback run after the response. A run
+    already settled answers ``cancelled: false``. A run the user or another
+    session started is a 403, the same 404 scope as the status read.
+    """
+    run = get_project_run(db, context.project, run_id)
+    outcome = control.cancel_session_run(db, run, context.turn.session.id)
+    if outcome is not None:
+        background_tasks.add_task(
+            control.stop_cancelled_run,
+            run.id,
+            prefect_cancel=outcome.prefect_cancel,
+        )
+        if outcome.callback is not None:
+            background_tasks.add_task(send_pending, outcome.callback)
+    db.refresh(run)
+    logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
+    return AgentRunCancelResponse(
+        run_id=run.id, status=run.status, cancelled=outcome is not None
+    )

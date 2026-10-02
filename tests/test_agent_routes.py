@@ -71,7 +71,7 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
-from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -3288,3 +3288,126 @@ def test_post_monitor_passed_timeout_sets_the_deadline(
         delta = monitor.deadline - monitors_module.utcnow()
         assert delta <= timedelta(seconds=60)
         assert delta > timedelta(seconds=55)
+
+
+def _cancel(client: TestClient, token: str, run: Run) -> httpx.Response:
+    return client.post(
+        f"{AGENT_PREFIX}/runs/{run.id}/cancel",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+@pytest.fixture
+def stopped_runs(monkeypatch) -> list[uuid.UUID]:
+    """Record the background job stops instead of reaching a backend."""
+    stopped: list[uuid.UUID] = []
+    monkeypatch.setattr(
+        control,
+        "stop_cancelled_run",
+        lambda run_id, *, prefect_cancel: stopped.append(run_id),
+    )
+    return stopped
+
+
+def test_agent_run_cancel_settles_own_queued_run(
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    run.status = RunStatus.QUEUED
+    db.commit()
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": str(run.id),
+        "status": "CANCELLED",
+        "cancelled": True,
+    }
+    db.refresh(run)
+    assert run.status is RunStatus.CANCELLED
+    assert stopped_runs == [run.id]
+
+
+def test_agent_run_cancel_refuses_a_ui_started_run(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, None)
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 403
+    assert r.json()["detail"] == (
+        f"run {run.id} was not started by this session; "
+        "the user must cancel it from the run page"
+    )
+    db.refresh(run)
+    assert run.status is RunStatus.RUNNING
+
+
+def test_agent_run_cancel_refuses_another_sessions_run(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    other = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(other)
+    db.commit()
+    run = _add_run(db, agent_client.app, project, other.id)
+
+    assert _cancel(agent_client, token, run).status_code == 403
+    db.refresh(run)
+    assert run.status is RunStatus.RUNNING
+
+
+def test_agent_run_cancel_of_another_project_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+    _t, other_session, other_project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, other_project, other_session.id)
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Run not found"
+
+
+def test_agent_run_cancel_viewer_token_is_403(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    _token, session, project = _mint_turn_with_project(db, owner)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    viewer_token = _mint_turn(db, viewer, project)
+    run = _add_run(db, agent_client.app, project, session.id)
+
+    assert _cancel(agent_client, viewer_token, run).status_code == 403
+    db.refresh(run)
+    assert run.status is RunStatus.RUNNING
+
+
+def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    run.status = RunStatus.COMPLETED
+    db.commit()
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": str(run.id),
+        "status": "COMPLETED",
+        "cancelled": False,
+    }
+    assert stopped_runs == []

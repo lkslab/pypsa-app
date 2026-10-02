@@ -44,6 +44,7 @@ from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps, halt_turn, json_dict, json_list
 from agent.errors import ErrorCode
 from agent.exec_tools import (
+    cancel_run_impl,
     edit_file_impl,
     get_run_status_impl,
     read_file_impl,
@@ -516,6 +517,16 @@ async def get_run_status(
     console tail. A watched live run allows one read per turn.
     """
     return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
+
+
+@core_toolset.tool(prepare=_exec_enabled)
+async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+    """Cancel a run you started in this session by its id.
+
+    Refused for a run the user or another session started. A run that already
+    finished answers `cancelled: false` with its status.
+    """
+    return await cancel_run_impl(ctx.deps, run_id)
 
 
 @core_toolset.tool(prepare=_exec_enabled)

@@ -836,6 +836,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Agent Run
+         * @description Cancel a run this session dispatched.
+         *
+         *     Settles the row, the job stop and callback run after the response. A run
+         *     already settled answers ``cancelled: false``. A run the user or another
+         *     session started is a 403, the same 404 scope as the status read.
+         */
+        post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/": {
         parameters: {
             query?: never;
@@ -2834,6 +2858,18 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** AgentRunCancelResponse */
+        AgentRunCancelResponse: {
+            /** Cancelled */
+            cancelled: boolean;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Status */
+            status: string;
         };
         /** AgentRunCreate */
         AgentRunCreate: {
@@ -6852,6 +6888,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRunStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_agent_run_api_v1_agent_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunCancelResponse"];
                 };
             };
             /** @description Validation Error */
