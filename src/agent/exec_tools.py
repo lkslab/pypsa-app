@@ -13,6 +13,7 @@ from pydantic_ai import ModelRetry
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
+from agent.project_dir import live_run as _live_run
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
@@ -265,10 +266,29 @@ async def _write_through_executor(
         raise ModelRetry(e.detail) from e
 
 
+async def _live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
+    """An error result when a run is live, since a write would race it."""
+    run = await _live_run(deps)
+    if run is None:
+        return None
+    label = f"{run.name} ({run.run_id})" if run.name else run.run_id
+    head = f"Run {label} is {run.status}, so project files cannot be changed now: "
+    if run.cancellable:
+        tail = f"call cancel_run({run.run_id}) first or wait for it to finish."
+    else:
+        tail = (
+            "the assistant cannot cancel it; ask the user to cancel it from "
+            "the run page or wait."
+        )
+    return {"error": head + tail}
+
+
 async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
+    if refusal := await _live_run_refusal(deps):
+        return refusal
     await _write_through_executor(deps, root, target, content)
     return {"path": path, "bytes_written": len(content.encode())}
 
@@ -279,6 +299,8 @@ async def edit_file_impl(
     """Replace the single occurrence of old_string in a project-dir file."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
+    if refusal := await _live_run_refusal(deps):
+        return refusal
     try:
         with _open_verified(target) as handle:
             content = handle.read().decode()

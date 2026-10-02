@@ -10,13 +10,13 @@ consultant `Agent`). Nothing here imports `agent.tools`.
 import os
 import stat
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.back_channel import workflow_not_ready
-from agent.deps import TurnDeps
+from agent.back_channel import send, workflow_not_ready
+from agent.deps import TurnDeps, json_dict
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 
@@ -143,3 +143,29 @@ async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
         result = await workflow_not_ready(deps)
         raise ModelRetry(result["error"])
     return deps.exec_config, root
+
+
+class LiveRun(NamedTuple):
+    """The project's live run, as the back channel reports it."""
+
+    run_id: str
+    status: str
+    name: str | None
+    cancellable: bool
+
+
+async def live_run(deps: TurnDeps) -> LiveRun | None:
+    """The project's live run, or None when idle.
+
+    A back-channel failure raises `BackChannelFailure`, so a caller guarding
+    a write fails closed.
+    """
+    body = json_dict(await send(deps, "GET", "/workdir/live-run"))
+    if body.get("run_id") is None:
+        return None
+    return LiveRun(
+        run_id=str(body["run_id"]),
+        status=str(body["status"]),
+        name=body.get("name"),
+        cancellable=bool(body["cancellable"]),
+    )

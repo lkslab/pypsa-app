@@ -173,6 +173,12 @@ async def _run(
     workdir: Path, executor: RecordingExecutor
 ) -> list[tuple[str, dict[str, Any]]]:
     respx.get(RUN_URL).mock(return_value=httpx.Response(200, json=FAILED_RUN))
+    respx.get(RUN_URL.rsplit("/runs", 1)[0] + "/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
     with agent.override(model=FunctionModel(stream_function=_model)):
         return [e async for e in turn_events(_request(workdir), executor=executor)]
 

@@ -11,7 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools
-from agent.back_channel import workflow_not_ready
+from agent.back_channel import BackChannelFailure, workflow_not_ready
 from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
@@ -25,7 +25,21 @@ WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
+LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
+IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
+LIVE_ID = "22222222-2222-2222-2222-222222222222"
+
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture(autouse=True)
+def live_route():
+    """Every test starts with no live run, so the write guard passes."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(LIVE_RUN_BACKCHANNEL).mock(
+            return_value=httpx.Response(200, json=IDLE)
+        )
+        yield router
 
 
 @pytest.fixture
@@ -1582,3 +1596,82 @@ async def test_cancel_run_refusal_comes_back_as_an_error(deps: TurnDeps) -> None
 
     assert result == {"error": "not yours"}
     assert deps.halt is None
+
+
+def _live(*, cancellable: bool) -> httpx.Response:
+    body = {
+        "run_id": LIVE_ID,
+        "status": "RUNNING",
+        "name": "base",
+        "cancellable": cancellable,
+    }
+    return httpx.Response(200, json=body)
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_file_writes_refuse_while_a_run_is_live(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    (_project_path(deps) / "a.txt").write_text("old")
+    executor = RecordingWriteExecutor()
+    deps.executor = executor
+
+    if tool == "write_file":
+        result = await tools.write_file_impl(deps, "a.txt", "new")
+    else:
+        result = await tools.edit_file_impl(deps, "a.txt", "old", "new")
+
+    assert LIVE_ID in result["error"]
+    assert "RUNNING" in result["error"]
+    assert f"cancel_run({LIVE_ID})" in result["error"]
+    assert executor.writes == []
+    assert (_project_path(deps) / "a.txt").read_text() == "old"
+
+
+async def test_live_run_refusal_differs_when_not_cancellable(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=False))
+
+    result = await tools.write_file_impl(deps, "a.txt", "new")
+
+    assert LIVE_ID in result["error"]
+    assert "cancel_run" not in result["error"]
+    assert "cannot cancel it" in result["error"]
+
+
+async def test_idle_writes_go_through(deps: TurnDeps) -> None:
+    result = await tools.write_file_impl(deps, "a.txt", "new")
+
+    assert result["bytes_written"] == 3
+    assert (_project_path(deps) / "a.txt").read_text() == "new"
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_a_live_run_5xx_fails_the_write(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "boom"})
+    )
+    (_project_path(deps) / "a.txt").write_text("old")
+
+    call = (
+        tools.write_file_impl(deps, "a.txt", "new")
+        if tool == "write_file"
+        else tools.edit_file_impl(deps, "a.txt", "old", "new")
+    )
+    with pytest.raises(BackChannelFailure):
+        await call
+    assert (_project_path(deps) / "a.txt").read_text() == "old"
+
+
+class RecordingWriteExecutor:
+    """Records write_text calls without touching disk."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, str]] = []
+
+    async def write_text(self, rel: str, content: str, root: Path) -> None:
+        self.writes.append((rel, content))
