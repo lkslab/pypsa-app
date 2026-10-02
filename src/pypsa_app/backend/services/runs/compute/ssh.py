@@ -3,7 +3,9 @@ login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
 `services/runs/compute/slurm_ssh.py` owns one of these per backend and
 drives it for control-file polling, byte-range tailing, and pushing or
-pulling the workdir. Nothing here knows about jobs or workdirs.
+pulling the workdir. Nothing here knows about jobs or workdirs. Fields the
+spec leaves unset (`user`, `key_path`, `known_hosts`) are left to ssh's own
+config and default known_hosts.
 """
 
 from __future__ import annotations
@@ -55,18 +57,23 @@ class SshSession:
 
     @property
     def target(self) -> str:
+        if self._spec.user is None:
+            return self._spec.host
         return f"{self._spec.user}@{self._spec.host}"
 
     def ssh_options(self) -> list[str]:
+        options = ["-o", "BatchMode=yes"]
+        if self._spec.known_hosts is not None:
+            options += [
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                f"UserKnownHostsFile={self._spec.known_hosts}",
+            ]
+        if self._spec.key_path is not None:
+            options += ["-i", self._spec.key_path]
         return [
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            f"UserKnownHostsFile={self._spec.known_hosts}",
-            "-i",
-            self._spec.key_path,
+            *options,
             "-o",
             "ControlMaster=auto",
             # Not a fixed `mux` name, and not `%C` (ssh's own 40-hex-char
