@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 # claim it.
 RESERVED_LOCAL_NAME = "local"
 
+# Where a slurm-ssh backend mirrors workdirs when the entry names no root.
+# Resolved against the login node's home at first use.
+DEFAULT_REMOTE_ROOT = "~/pypsa-app"
+
 _ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -46,6 +50,26 @@ def _expand_env_refs(value: str) -> str:
     return _ENV_REF_RE.sub(_replace, value)
 
 
+def _expand_optional(value: str | None) -> str | None:
+    return None if value is None else _expand_env_refs(value)
+
+
+def _expand_local_path(value: str | None) -> str | None:
+    """`${NAME}` expansion plus a leading `~` on the app host."""
+    if value is None:
+        return None
+    return str(Path(_expand_env_refs(value)).expanduser())
+
+
+def _check_remote_path(field: str, value: str) -> str:
+    """A remote path is absolute or `~`-rooted. The `~` is resolved later,
+    host-side, never left for the remote shell."""
+    if value == "~" or value.startswith(("/", "~/")):
+        return value
+    msg = f"{field} must be an absolute path or start with ~/, got {value!r}"
+    raise ValueError(msg)
+
+
 class BackendsFileError(DomainError):
     """The backends file is malformed. The detail names the file and entry."""
 
@@ -55,12 +79,13 @@ class BackendsFileError(DomainError):
 class SlurmSshBackendSpec(BaseModel):
     """A Slurm cluster reached over SSH.
 
-    `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `profile`
-    and every element of `snakemake_args` and
-    `pull_exclude` may reference `${NAME}` environment variables, expanded
-    from `os.environ` once the file is parsed. `key_path` and `known_hosts`
-    also expand a leading `~` on the app host. `remote_root` must be
-    absolute, since every command the app sends to the login node quotes it.
+    Only `host` is needed. `user`, `key_path` and `known_hosts` are
+    optional and, when absent, ssh's own config decides. Every string field
+    may reference `${NAME}` environment variables, expanded from
+    `os.environ` once the file is parsed. `key_path` and `known_hosts` also
+    expand a leading `~` on the app host. `remote_root` and `pixi_cache_dir`
+    are remote paths, absolute or starting with `~`, the latter resolved
+    against the login node's home at first use.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -68,10 +93,11 @@ class SlurmSshBackendSpec(BaseModel):
     name: str = Field(min_length=1)
     type: Literal["slurm-ssh"]
     host: str
-    user: str
-    key_path: str
-    known_hosts: str
-    remote_root: str
+    user: str | None = None
+    key_path: str | None = None
+    known_hosts: str | None = None
+    remote_root: str = DEFAULT_REMOTE_ROOT
+    pixi_cache_dir: str | None = None
     profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
     pull_exclude: list[str] = Field(default_factory=list)
@@ -79,13 +105,16 @@ class SlurmSshBackendSpec(BaseModel):
     @model_validator(mode="after")
     def _expand_env_references(self) -> Self:
         self.host = _expand_env_refs(self.host)
-        self.user = _expand_env_refs(self.user)
-        self.key_path = str(Path(_expand_env_refs(self.key_path)).expanduser())
-        self.known_hosts = str(Path(_expand_env_refs(self.known_hosts)).expanduser())
-        self.remote_root = _expand_env_refs(self.remote_root)
-        if not self.remote_root.startswith("/"):
-            msg = f"remote_root must be an absolute path, got {self.remote_root!r}"
-            raise ValueError(msg)
+        self.user = _expand_optional(self.user)
+        self.key_path = _expand_local_path(self.key_path)
+        self.known_hosts = _expand_local_path(self.known_hosts)
+        self.remote_root = _check_remote_path(
+            "remote_root", _expand_env_refs(self.remote_root)
+        )
+        if self.pixi_cache_dir is not None:
+            self.pixi_cache_dir = _check_remote_path(
+                "pixi_cache_dir", _expand_env_refs(self.pixi_cache_dir)
+            )
         self.profile = _expand_env_refs(self.profile)
         self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
         self.pull_exclude = [_expand_env_refs(arg) for arg in self.pull_exclude]
@@ -179,6 +208,7 @@ def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
 
 
 __all__ = [
+    "DEFAULT_REMOTE_ROOT",
     "BackendSpec",
     "BackendsFileError",
     "LocalBackendSpec",
