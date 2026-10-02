@@ -13,7 +13,7 @@ from pydantic_ai import ModelRetry
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
-from agent.project_dir import live_run as _live_run
+from agent.project_dir import live_run_or_error
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
@@ -40,11 +40,12 @@ async def _run_exec(
     `timeout` defaults to the tool-call timeout.
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
-    try:
-        # per call, so a run starting or cancelling takes effect on the next one
-        live = await _live_run(deps)
-    except BackChannelError as e:
-        return await error_result(deps, e)
+    # looked up before the executor queues, so the mode is as of call queue
+    # time: a run dispatched while this call waits on the lock or admission
+    # does not flip it (in-flight calls keep their mode)
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        return live
     try:
         result = await deps.executor.run(
             argv,
@@ -274,10 +275,9 @@ async def _write_through_executor(
 
 async def _live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
     """An error result when a run is live, since a write would race it."""
-    try:
-        run = await _live_run(deps)
-    except BackChannelError as e:
-        return await error_result(deps, e)
+    run = await live_run_or_error(deps)
+    if isinstance(run, dict):
+        return run
     if run is None:
         return None
     label = f"{run.name} ({run.run_id})" if run.name else run.run_id

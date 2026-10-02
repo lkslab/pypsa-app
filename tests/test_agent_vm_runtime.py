@@ -24,7 +24,7 @@ pytest.importorskip("microsandbox")
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
 import agent.vm as vm_module
-from agent.executor import WriteRefusedError
+from agent.executor import ExecutorError, WriteRefusedError
 from agent.runtime import RuntimeUnavailableError
 from agent.settings import AgentSettings
 from agent.vm import MicroVMRuntime
@@ -427,6 +427,53 @@ def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
         assert (cwd / name).is_dir()
     assert volumes[str(cwd / ".git")].readonly is True
     assert volumes[str(cwd / APP_DIR)].readonly is False
+
+
+def test_tool_volumes_workdir_readonly_refuses_a_symlinked_sub_dir(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (cwd / ".pixi").symlink_to(target)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    with pytest.raises(ExecutorError, match=r"\.pixi.*plain directory"):
+        vm_module.tool_volumes(
+            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        )
+
+
+def test_tool_volumes_workdir_readonly_refuses_a_dangling_symlink_sub_dir(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    (cwd / ".snakemake").symlink_to(tmp_path / "missing")
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    with pytest.raises(ExecutorError, match="plain directory"):
+        vm_module.tool_volumes(
+            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        )
+
+
+def test_tool_volumes_workdir_readonly_refuses_a_regular_file_sub_dir(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    (cwd / ".snakemake").write_text("x")
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    with pytest.raises(ExecutorError, match=r"\.snakemake.*plain directory"):
+        vm_module.tool_volumes(
+            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        )
 
 
 def test_tool_volumes_defaults_keep_the_workdir_writable_with_no_sub_binds(

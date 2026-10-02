@@ -10,12 +10,17 @@ consultant `Agent`). Nothing here imports `agent.tools`.
 import os
 import stat
 from pathlib import Path
-from typing import BinaryIO, NamedTuple
+from typing import Any, BinaryIO, NamedTuple
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.back_channel import send, workflow_not_ready
+from agent.back_channel import (
+    BackChannelError,
+    error_result,
+    send,
+    workflow_not_ready,
+)
 from agent.deps import TurnDeps, json_dict
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -169,3 +174,14 @@ async def live_run(deps: TurnDeps) -> LiveRun | None:
         name=body.get("name"),
         cancellable=bool(body["cancellable"]),
     )
+
+
+async def live_run_or_error(deps: TurnDeps) -> LiveRun | dict[str, Any] | None:
+    """`live_run`, or the `{"error": ...}` result a failed lookup gives.
+
+    A dict return means the caller must hand it back as the tool result.
+    """
+    try:
+        return await live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)

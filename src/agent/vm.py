@@ -53,6 +53,7 @@ from agent.executor import (
     _DRAIN_TIMEOUT,  # the same deadline-vs-drain bound LocalExecutor.stream uses
     STREAM_LINE_CAP,
     ExecResult,
+    ExecutorError,
     JobClass,
     VmStartError,
     WriteRefusedError,
@@ -170,7 +171,15 @@ def tool_volumes(
     if workdir_readonly:
         for name in _LIVE_WRITABLE_DIRS:
             sub = cwd / name
-            sub.mkdir(exist_ok=True)
+            with contextlib.suppress(FileExistsError):
+                sub.mkdir()
+            # microsandbox resolves a bind source host-side, so a planted
+            # symlink (or file) here would become an arbitrary RW host bind
+            if sub.is_symlink() or not sub.is_dir():
+                msg = f"{name} in the project is not a plain directory"
+                raise ExecutorError(msg)
+            # each sub-bind carries the full quota, so read-only mode allows
+            # up to ~3x workdir_quota_mib of writes in total
             volumes[str(sub)] = workdir_mount(str(sub), workdir_quota_mib)
     for scratch in writable_paths:
         volumes[str(scratch)] = workdir_mount(str(scratch), workdir_quota_mib)
