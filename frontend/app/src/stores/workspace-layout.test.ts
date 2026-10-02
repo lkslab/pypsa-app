@@ -184,7 +184,6 @@ describe("persistence", () => {
       recentProjects: [],
       foldedCategories: [],
       currentProjectId: "",
-      explorerSort: "newest",
     })
   })
 
@@ -299,33 +298,16 @@ describe("persistence", () => {
 
 })
 
-describe("explorer sort", () => {
-  const store = () => useWorkspaceLayout.getState()
-  const stored = () => JSON.parse(localStorage.getItem("pypsa-workspace-layout")!)
-
-  const rehydrateWith = async (payload: string) => {
+describe("stale explorerSort", () => {
+  it("rehydrates a persisted payload still carrying explorerSort without it", async () => {
     useWorkspaceLayout.setState(useWorkspaceLayout.getInitialState())
-    localStorage.setItem("pypsa-workspace-layout", payload)
+    localStorage.setItem(
+      "pypsa-workspace-layout",
+      JSON.stringify({ state: { explorerSort: "name", foldedCategories: ["Runs"] }, version: 0 }),
+    )
     await useWorkspaceLayout.persist.rehydrate()
-  }
 
-  beforeEach(() => {
-    useWorkspaceLayout.setState({ explorerSort: "newest" })
-    localStorage.clear()
-  })
-
-  it("defaults to newest", () => {
-    expect(useWorkspaceLayout.getInitialState().explorerSort).toBe("newest")
-  })
-
-  it("setExplorerSort round-trips and lands in the partialized payload", () => {
-    store().setExplorerSort("name")
-    expect(store().explorerSort).toBe("name")
-    expect(stored().state.explorerSort).toBe("name")
-  })
-
-  it("mergePersistedLayout falls back to newest for a bogus value", async () => {
-    await rehydrateWith(JSON.stringify({ state: { explorerSort: "bogus" }, version: 0 }))
-    expect(store().explorerSort).toBe("newest")
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual(["Runs"])
+    expect("explorerSort" in useWorkspaceLayout.getState()).toBe(false)
   })
 })

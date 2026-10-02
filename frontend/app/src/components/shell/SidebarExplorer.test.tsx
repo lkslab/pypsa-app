@@ -1,10 +1,10 @@
 /**
- * The project explorer. A filter box with a sort menu, three foldable
- * categories (Networks and Reports fed by a project's contents, Runs by the
- * project's runs list), all uncapped, with hover-revealed category actions and
- * highlighted filter matches. These tests pin the fixed category set (no
- * Overview row), the sort orders, folding, filtering, the category actions,
- * the Runs badge, and focused-group active-row highlighting.
+ * The project explorer. Three foldable categories (Reports and Networks fed by
+ * a project's contents, Runs by the project's runs list), all uncapped and
+ * listed in API order, newest created first, with hover-revealed category
+ * actions. These tests pin the fixed category set (no Overview row), the row
+ * order, the absence of a filter or sort control, folding, the category
+ * actions, the Runs badge, and focused-group active-row highlighting.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -90,7 +90,7 @@ let fetchStub: FetchStub
 beforeEach(() => {
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
-  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {}, explorerSort: "newest" })
+  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
@@ -126,18 +126,18 @@ function renderWithRuns(runs: ReturnType<typeof runRow>[]) {
   return renderExplorer("/projects/A", true, true)
 }
 
-/** The title attributes of a category's rows, in DOM order, so a sort order can be asserted. */
+/** The title attributes of a category's rows, in DOM order, so a row order can be asserted. */
 const titlesInOrder = (titles: string[]): string[] =>
   [...document.querySelectorAll("[title]")]
     .map((el) => el.getAttribute("title") ?? "")
     .filter((t) => titles.includes(t))
 
 describe("SidebarExplorer categories", () => {
-  it("renders the Networks, Reports and Runs headings in that order, no Overview row", async () => {
+  it("renders the Reports, Networks and Runs headings in that order, no Overview row", async () => {
     renderWithRuns([])
 
     const headings = await screen.findAllByRole("button", { name: /^(Networks|Reports|Runs)$/ })
-    expect(headings.map((h) => h.textContent)).toEqual(["Networks", "Reports", "Runs"])
+    expect(headings.map((h) => h.textContent)).toEqual(["Reports", "Networks", "Runs"])
     expect(screen.queryByRole("button", { name: "Overview" })).not.toBeInTheDocument()
   })
 
@@ -218,141 +218,40 @@ describe("SidebarExplorer categories", () => {
   })
 })
 
-describe("SidebarExplorer sort", () => {
-  it("orders newest first by default", async () => {
+describe("SidebarExplorer row order", () => {
+  it("lists each section in API order, newest created first, with no client sort", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       networks: [
-        network("n1", "Alpha", "2024-01-01T00:00:00Z"),
-        network("n2", "Beta", "2024-06-01T00:00:00Z"),
-        network("n3", "Gamma", "2024-03-01T00:00:00Z"),
+        network("n2", "Zulu net", "2024-06-01T00:00:00Z"),
+        network("n3", "Mike net", "2024-03-01T00:00:00Z"),
+        network("n1", "Alpha net", "2024-01-01T00:00:00Z"),
       ],
-    })
-    renderExplorer()
-
-    await screen.findByText("Alpha")
-    expect(titlesInOrder(["Beta", "Gamma", "Alpha"])).toEqual(["Beta", "Gamma", "Alpha"])
-  })
-
-  it("picking Name reorders alphabetically, numeric-aware, and writes explorerSort to the store", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "base_s_128"), network("n2", "base_s_39"), network("n3", "Base_s_2")],
-    })
-    renderExplorer()
-
-    await screen.findByText("base_s_128")
-    await userEvent.click(screen.getByRole("button", { name: "Sort" }))
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Name" }))
-
-    expect(useWorkspaceLayout.getState().explorerSort).toBe("name")
-    expect(titlesInOrder(["Base_s_2", "base_s_39", "base_s_128"])).toEqual(["Base_s_2", "base_s_39", "base_s_128"])
-  })
-
-  it("Recently modified orders reports by updated_at and networks by created_at", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "Older", "2024-01-01T00:00:00Z"), network("n2", "Newer", "2024-04-01T00:00:00Z")],
       reports: [
-        report("r1", "Touched recently", "2024-01-01T00:00:00Z", "2024-05-01T00:00:00Z"),
-        report("r2", "Made recently", "2024-04-01T00:00:00Z", "2024-02-01T00:00:00Z"),
+        report("r2", "Zulu report", "2024-05-01T00:00:00Z", "2024-01-01T00:00:00Z"),
+        report("r1", "Alpha report", "2024-02-01T00:00:00Z", "2024-09-01T00:00:00Z"),
       ],
     })
-    renderExplorer()
+    renderWithRuns([
+      runRow("j2", "config/zulu.yaml", "2026-03-01T00:00:00Z"),
+      runRow("j1", "config/alpha.yaml", "2026-01-01T00:00:00Z"),
+    ])
 
-    await screen.findByText("Older")
-    await userEvent.click(screen.getByRole("button", { name: "Sort" }))
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Recently modified" }))
-
-    expect(useWorkspaceLayout.getState().explorerSort).toBe("modified")
-    // Networks have no modifiedAt accessor, so they fall back to created_at, same as newest.
-    expect(titlesInOrder(["Newer", "Older"])).toEqual(["Newer", "Older"])
-    // Reports order by updated_at, the opposite of their created_at order.
-    expect(titlesInOrder(["Touched recently", "Made recently"])).toEqual(["Touched recently", "Made recently"])
-  })
-})
-
-describe("SidebarExplorer filter", () => {
-  it("narrows both categories to case-insensitive matches, highlighted, and force-folds a zero-match category", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "lv1-scenario"), network("n2", "Base case")],
-      reports: [report("r1", "Other report")],
-    })
-    renderExplorer()
-
-    await screen.findByText("Base case")
-    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
-
-    expect(screen.getByTitle("lv1-scenario")).toBeInTheDocument()
-    expect(screen.queryByText("Base case")).not.toBeInTheDocument()
-    const marks = document.querySelectorAll("mark")
-    expect(marks.length).toBeGreaterThan(0)
-    expect([...marks].some((m) => m.textContent?.toLowerCase() === "lv1")).toBe(true)
-
-    const reportsHeading = screen.getByRole("button", { name: "Reports" })
-    expect(reportsHeading).toHaveAttribute("aria-expanded", "false")
-    expect(reportsHeading.parentElement).toHaveTextContent("Reports0")
-    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
+    await screen.findByText("Alpha net")
+    await screen.findByText("alpha.yaml")
+    const order = ["Zulu report", "Alpha report", "Zulu net", "Mike net", "Alpha net", "zulu.yaml", "alpha.yaml"]
+    expect(titlesInOrder(order)).toEqual(order)
   })
 
-  it("clicking a filter-forced-shut heading does not write to the stored fold", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "lv1-scenario")],
-    })
-    renderExplorer()
-
-    await screen.findByText("lv1-scenario")
-    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
-
-    const reportsHeading = screen.getByRole("button", { name: "Reports" })
-    expect(reportsHeading).toHaveAttribute("aria-expanded", "false")
-    await userEvent.click(reportsHeading)
-
-    // Still visually folded (the filter still matches nothing) and the store
-    // never recorded the click, so clearing the filter leaves Reports open.
-    expect(reportsHeading).toHaveAttribute("aria-expanded", "false")
-    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
-  })
-
-  it("/ focuses the filter and Escape clears it", async () => {
+  it("has no filter box and no sort menu, and a bare / moves no focus", async () => {
     renderExplorer()
     await screen.findByText("Networks")
 
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Sort" })).not.toBeInTheDocument()
+
     await userEvent.keyboard("/")
-    const input = screen.getByLabelText("Filter project")
-    expect(input).toHaveFocus()
-
-    await userEvent.type(input, "lv1")
-    expect(input).toHaveValue("lv1")
-
-    await userEvent.keyboard("{Escape}")
-    expect(input).toHaveValue("")
-    expect(input).not.toHaveFocus()
-  })
-
-  it("a bare / typed inside another input stays there instead of stealing focus", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
-    renderExplorer()
-    await screen.findByText("Base case")
-
-    document.body.insertAdjacentHTML("beforeend", '<input aria-label="Other field" />')
-    const other = screen.getByLabelText("Other field")
-    other.focus()
-    await userEvent.keyboard("/")
-
-    expect(other).toHaveFocus()
-    expect(screen.getByLabelText("Filter project")).not.toHaveFocus()
-    other.remove()
-  })
-
-  it("leaves a modified / (e.g. Cmd+/) alone, not stealing focus for the filter", async () => {
-    renderExplorer()
-    await screen.findByText("Networks")
-
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true }))
-    expect(screen.getByLabelText("Filter project")).not.toHaveFocus()
+    expect(document.body).toHaveFocus()
   })
 })
 
@@ -528,29 +427,6 @@ describe("SidebarExplorer pending imports", () => {
     queryClient.clear()
   })
 
-  it("filters pending rows by the query, like resolved networks", async () => {
-    const mutation = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: NETWORK_IMPORT_KEY,
-      mutationFn: () => new Promise(() => {}),
-    })
-    void mutation.execute({ file: new File(["x"], "other.nc"), projectId: "A" })
-
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={queryClient}>
-          <SidebarExplorer expanded />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(screen.getAllByText("other.nc").length).toBeGreaterThan(0))
-    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
-    expect(screen.queryByText("other.nc")).not.toBeInTheDocument()
-
-    queryClient.getMutationCache().clear()
-    queryClient.clear()
-  })
-
   it("shows a spinner row labelled with the file name, counted toward the folded Networks count", async () => {
     fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
     const mutation = queryClient.getMutationCache().build(queryClient, {
@@ -579,8 +455,7 @@ describe("SidebarExplorer pending imports", () => {
 })
 
 describe("SidebarExplorer runs", () => {
-  it("lists runs newest first by config basename with a relative time, ignoring the Name sort", async () => {
-    useWorkspaceLayout.setState({ explorerSort: "name" })
+  it("lists runs newest first by config basename with a relative time", async () => {
     renderWithRuns([
       runRow("r2", "config/zeta.yaml", "2026-03-01T00:00:00Z"),
       runRow("r1", "config/alpha.yaml", "2026-01-01T00:00:00Z"),
@@ -611,20 +486,6 @@ describe("SidebarExplorer runs", () => {
 
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:r1"])
     expect(screen.getByRole("button", { name: /a\.yaml/ })).toHaveAttribute("aria-current", "true")
-  })
-
-  it("narrows runs by the filter and folds the category on zero matches", async () => {
-    renderWithRuns([runRow("r1", "config/alpha.yaml"), runRow("r2", "config/beta.yaml")])
-    await screen.findByText("alpha.yaml")
-
-    const filter = screen.getByRole("textbox", { name: "Filter project" })
-    await userEvent.type(filter, "bet")
-    await waitFor(() => expect(screen.queryByTitle("alpha.yaml")).not.toBeInTheDocument())
-    expect(screen.getByTitle("beta.yaml")).toBeInTheDocument()
-
-    await userEvent.clear(filter)
-    await userEvent.type(filter, "nomatch")
-    await waitFor(() => expect(screen.getByRole("button", { name: "Runs" })).toHaveAttribute("aria-expanded", "false"))
   })
 
   it("badges the heading with the active count", async () => {
