@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { CloudOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -104,23 +105,31 @@ function IndexRoute() {
   return <Navigate to="/projects" replace />
 }
 
-/** The route table, exported for tests — BrowserRouter is the app's own concern. */
+/**
+ * The route table, exported for tests — BrowserRouter is the app's own concern.
+ * The boundary sits here, not around the Suspense in App(), so it also catches
+ * a lazy route chunk that fails to load (the rejection surfaces at the lazy
+ * element, below the Suspense); without it any render throw outside editor
+ * tabs unmounts the whole tree to a blank document.
+ */
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/setup" element={<SetupPage />} />
-      <Route element={<RootLayout />}>
-        <Route index element={<IndexRoute />} />
-        <Route path="projects" element={<ProjectsListPage />} />
-        <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="admin" element={<Navigate to="/admin/users" replace />} />
-        <Route path="admin/:resource" element={<AdminPage />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <ErrorBoundary>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+        <Route element={<RootLayout />}>
+          <Route index element={<IndexRoute />} />
+          <Route path="projects" element={<ProjectsListPage />} />
+          <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="admin" element={<Navigate to="/admin/users" replace />} />
+          <Route path="admin/:resource" element={<AdminPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </ErrorBoundary>
   )
 }
 
