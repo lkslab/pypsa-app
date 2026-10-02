@@ -284,7 +284,18 @@ export function useSendAgentMessage(sessionId: string) {
           body: { content },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      // The pane that sent may be gone by now: a session's first message opens
+      // its Context tab, and the workspace frame then mounts the chat in a
+      // different tree, so the sending pane unmounts mid-send and its own
+      // `mutate` callback never runs. The session detail is the one discovery
+      // path every pane reads on mount, so the turn's id goes there at once,
+      // and a refetch confirms it from the server. The events stream replays
+      // its whole buffer, so a late attach loses nothing.
+      qc.setQueryData<AgentSessionResponse>(keys.agentSession(sessionId), (cur) =>
+        cur ? { ...cur, live_message_id: result.message_id } : cur,
+      )
+      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
     },
     onError: showApiError,

@@ -93,6 +93,8 @@ interface SetupOptions {
   initialMessage?: string
   onInitialSent?: () => void
   permissions?: string[]
+  /** A query client to share with an earlier render, as the app's one pane remount does. */
+  client?: QueryClient
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -119,6 +121,7 @@ const setup = ({
   initialMessage,
   onInitialSent,
   permissions,
+  client: shared,
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
@@ -135,7 +138,7 @@ const setup = ({
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   http.route(MESSAGES_PATH, messages, 200)
 
-  const client = testQueryClient()
+  const client = shared ?? testQueryClient()
   const Wrapper = wrapper(client)
   const view = render(
     <Wrapper>
@@ -227,6 +230,33 @@ describe("ChatPane first message", () => {
 
     await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
     await waitFor(() => expect(tabsOf()).toEqual([{ kind: "context", sessionId: "s1" }]))
+  })
+
+  it("attaches to the turn when the pane remounts while its first message is in flight", async () => {
+    // Opening the Context tab moves the chat to another tree, so the pane that
+    // sent is unmounted before the server answers; the next one must still
+    // find the turn.
+    project()
+    holdBack(MESSAGES_PATH, 150, "POST")
+    const first = setup({ projectId: PROJECT_ID, initialMessage: "Model Europe" })
+    // Routes are per path, so this answers both the held-back send and the
+    // messages list the next mount reads; setup's own list route is replaced.
+    await screen.findByPlaceholderText(/ask/i)
+    // The send is in flight (held back) and the pane goes before it lands.
+    first.view.unmount()
+    expect(ScriptedEventSource.instances).toEqual([])
+
+    setup({ projectId: PROJECT_ID, client: first.client })
+    // Set after the second mount, whose setup registers its own routes: the
+    // held-back send gets its id, and from here the server reports the turn
+    // as the session's live one.
+    http.route(MESSAGES_PATH, (r: RecordedRequest) => (r.method === "POST" ? { message_id: "m9" } : []), 200)
+    http.route(SESSION_PATH, session({ live_message_id: "m9" }), 200)
+
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
+    await waitFor(() =>
+      expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=m9"))).toBe(true),
+    )
   })
 
   it("leaves the tabs alone on a later message", async () => {
