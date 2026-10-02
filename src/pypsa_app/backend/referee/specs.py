@@ -610,17 +610,21 @@ def settled_value(text: str, key_id: str) -> Any | None:
 def runs_rewrite(old_text: str, new_text: str) -> str | None:
     """A message when the settled `runs` list is rewritten rather than appended to.
 
-    The old list must be a prefix of the new one. Unparsable or unsettled gives None.
+    With a non-empty settled list in the old text, the new text must parse and
+    carry a settled list that starts with the old one; an unparsable text or a
+    dropped `runs` or `keys` is a rewrite too. An unparsable, unsettled or
+    empty old side gives None.
     """
     old = settled_value(old_text, "runs")
-    new = settled_value(new_text, "runs")
-    if not isinstance(old, list) or not isinstance(new, list):
+    if not isinstance(old, list) or not old:
         return None
-    if new[: len(old)] == old:
+    new = settled_value(new_text, "runs")
+    if isinstance(new, list) and new[: len(old)] == old:
         return None
     return (
         f"runs is append-only: {old} must stay, in order, at the start of the "
-        f"list, got {new} -- add new run ids at the end"
+        f"list, got {new if isinstance(new, list) else 'no runs list'} "
+        "-- add new run ids at the end"
     )
 
 

@@ -342,6 +342,17 @@ def test_specs_citation_of_an_unsettled_key_fails(model_root: Path) -> None:
     assert "specs-key-unsettled" in _fail_codes(verdict)
 
 
+def test_specs_citation_of_a_key_settled_to_null_passes(model_root: Path) -> None:
+    bundle = _bundle([_specs_change("emissions_target")])
+
+    verdict = check_config_static(
+        bundle, model_root, KNOWLEDGE_ROOT, specs={"emissions_target": None}
+    )
+
+    assert "specs-key-unsettled" not in _fail_codes(verdict)
+    assert "specs-citation" in _codes(verdict, "pass")
+
+
 def test_specs_citation_of_an_unknown_key_fails(model_root: Path) -> None:
     bundle = _bundle([_specs_change("no_such_key")])
 
@@ -552,6 +563,82 @@ def test_open_root_with_named_properties_admits_a_key_the_default_has(
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
 
     assert "key-not-in-schema" not in _fail_codes(verdict)
+
+
+_OPEN_KNOB_DEFAULT = (
+    "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n"
+    "extra:\n  knob: 1\n  nested:\n    leaf: 1\n"
+)
+
+
+def test_open_door_key_is_type_checked_against_the_default(model_root: Path) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(_OPEN_KNOB_DEFAULT)
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['knob']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.knob", "text")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "type-mismatch" in _fail_codes(verdict)
+
+
+def test_open_door_rejects_a_deeper_segment_the_default_lacks(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(_OPEN_KNOB_DEFAULT)
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['typo']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.nested.typo", 1)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" in _fail_codes(verdict)
+
+
+def test_schema_const_branch_with_a_type_does_not_admit_other_strings(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n    n: 5\n"
+    )
+    (model_root / "scripts" / "n.py").write_text("a = cfg['n']\n")
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "properties": {
+                "renewable": {
+                    "type": "object",
+                    "properties": {
+                        "onwind": {
+                            "type": "object",
+                            "properties": {
+                                "n": {
+                                    "anyOf": [
+                                        {"type": "integer"},
+                                        {"const": "all", "type": "string"},
+                                    ]
+                                }
+                            },
+                        }
+                    },
+                }
+            },
+        },
+    )
+    bad = check_config_static(
+        _bundle([_config_change("renewable.onwind.n", "x")]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+    good = check_config_static(
+        _bundle([_config_change("renewable.onwind.n", "all")]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+
+    assert "type-mismatch" in _fail_codes(bad)
+    assert "type-mismatch" not in _fail_codes(good)
 
 
 def test_corrupt_schema_fails_as_unparseable_not_missing(model_root: Path) -> None:

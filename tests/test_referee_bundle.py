@@ -357,13 +357,11 @@ def test_misplaced_invocation_in_iteration_names_its_home() -> None:
     )
 
 
-_OLD_FIELD = "rec" + "ipe"
-
-
-def test_justified_by_old_field_is_refused_with_card_hint() -> None:
+# The retired field name is kept on purpose: it must stay refused.
+def test_justified_by_recipe_is_refused_with_card_hint() -> None:
     text = VALID_BUNDLE.replace(
-        "          card: heat-pumps\n", f"          {_OLD_FIELD}: heat-pumps\n", 1
+        "          card: heat-pumps\n", "          recipe: heat-pumps\n", 1
     )
     msgs = _failures(text)
-    assert any("unknown key '" + _OLD_FIELD + "'" in m and "card" in m for m in msgs)
+    assert any("unknown key 'recipe'" in m and "card" in m for m in msgs)
     assert any("card" in m and "Field required" in m for m in msgs)

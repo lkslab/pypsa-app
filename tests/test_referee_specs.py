@@ -565,7 +565,19 @@ def test_runs_reorder_drop_and_replace_return_a_message(new: str) -> None:
     assert "runs" in message
 
 
-def test_runs_rewrite_is_silent_when_either_side_is_unparsable_or_unsettled() -> None:
+def test_runs_rewrite_is_silent_when_the_old_side_has_no_settled_runs() -> None:
     assert runs_rewrite("keys: [unclosed", _runs("a")) is None
-    assert runs_rewrite(_runs("a", "b"), "keys: [unclosed") is None
-    assert runs_rewrite(_runs("a", "b"), specs_scaffold()) is None
+    assert runs_rewrite(specs_scaffold(), specs_scaffold()) is None
+    assert runs_rewrite(_runs(), _runs("a")) is None
+
+
+@pytest.mark.parametrize(
+    "new", ["keys: [unclosed", specs_scaffold(), 'schema_version: "1"\n', "x: 1\n"]
+)
+def test_runs_dropped_or_unparsable_after_recording_returns_a_message(
+    new: str,
+) -> None:
+    message = runs_rewrite(_runs("a", "b"), new)
+
+    assert message is not None
+    assert "runs" in message

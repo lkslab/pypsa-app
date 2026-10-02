@@ -106,7 +106,7 @@ def resolve_specs_citation(
             "specs-key-unknown",
             f"{addr}: '{jb.card}' is not a specs key (keys: {sorted(_SPECS_KEY_IDS)})",
         )
-    elif settled.get(jb.card) is None:
+    elif jb.card not in settled:
         verdict.fail(
             "specs-key-unsettled",
             f"{addr}: cites specs key '{jb.card}' which is not settled -- "

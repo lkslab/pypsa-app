@@ -184,6 +184,10 @@ def check_network_asserts(
     for addr, change in changes:
         jb = change.justified_by
         if jb.book not in CARRIER_BOOKS:
+            verdict.skip(
+                "not-a-carrier-citation",
+                f"{addr}: {jb.book}/{jb.card} carries no network asserts",
+            )
             continue
         cited.setdefault((jb.book, jb.card, jb.rung), (addr, change))
 

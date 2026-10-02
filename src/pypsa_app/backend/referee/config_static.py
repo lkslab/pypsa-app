@@ -71,6 +71,8 @@ _JSON_TYPES: dict[str, tuple[type, ...]] = {
 }
 # Stands for an `additionalProperties: true` block, which admits every key below it.
 _OPEN: dict[str, Any] = {"additionalProperties": True}
+# Admitted through an open block by the default config alone: no schema type.
+_GATED: dict[str, Any] = {"additionalProperties": True}
 
 
 def type_compatible(default: Any, value: Any) -> bool:
@@ -168,10 +170,16 @@ _SCHEMA_REL = "config/schema.default.json"
 def _load_default_schema(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
     """The model's config JSON schema, None when absent or unreadable.
 
-    An unreadable one also fails `schema-unparseable`.
+    An absent one records `schema-skip`, an unreadable one fails
+    `schema-unparseable`.
     """
     candidate = model_root / _SCHEMA_REL
     if not candidate.is_file():
+        verdict.skip(
+            "schema-skip",
+            f"no {_SCHEMA_REL} in the model checkout -- keys "
+            "checked against config.default.yaml instead",
+        )
         return None
     try:
         doc = json.loads(candidate.read_text())
@@ -213,6 +221,27 @@ def _branches(schema: dict[str, Any], node: dict[str, Any]) -> list[dict[str, An
     return out
 
 
+def _child_node(
+    schema: dict[str, Any],
+    branch: dict[str, Any],
+    part: str,
+    dotted: str,
+    default_cfg: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The node one segment of the dotted key lands on under one branch."""
+    props = branch.get("properties")
+    extra = branch.get("additionalProperties")
+    if isinstance(props, dict) and part in props:
+        return _resolve_ref(schema, props[part])
+    if isinstance(extra, dict):
+        return _resolve_ref(schema, extra)
+    if extra is not True:
+        return None
+    if props and default_cfg is not None:
+        return _GATED if _deep_get(default_cfg, dotted) is not _MISSING else None
+    return _OPEN
+
+
 def _schema_nodes(
     schema: dict[str, Any],
     dotted: str,
@@ -221,30 +250,19 @@ def _schema_nodes(
     """The schema nodes a dotted key lands on, empty when not admitted.
 
     An `additionalProperties: true` block that also names properties admits
-    only segments present in the default config.
+    only a key whose full dotted path is in the default config, and returns
+    `_GATED`: the schema says nothing about its value, so the caller falls
+    back to the default's type.
     """
     frontier: list[dict[str, Any]] = [schema]
-    parts = dotted.split(".")
-    for i, part in enumerate(parts):
+    for part in dotted.split("."):
         nxt: list[dict[str, Any]] = []
         for node in frontier:
+            if node is _GATED:
+                nxt.append(_GATED)
+                continue
             for branch in _branches(schema, node):
-                props = branch.get("properties")
-                extra = branch.get("additionalProperties")
-                if isinstance(props, dict) and part in props:
-                    child = _resolve_ref(schema, props[part])
-                elif isinstance(extra, dict):
-                    child = _resolve_ref(schema, extra)
-                elif extra is True:
-                    if (
-                        props
-                        and default_cfg is not None
-                        and _deep_get(default_cfg, ".".join(parts[: i + 1])) is _MISSING
-                    ):
-                        continue
-                    child = _OPEN
-                else:
-                    continue
+                child = _child_node(schema, branch, part, dotted, default_cfg)
                 if child is not None:
                     nxt.append(child)
         if not nxt:
@@ -253,27 +271,39 @@ def _schema_nodes(
     return frontier
 
 
+def _branch_allows(branch: dict[str, Any], value: Any) -> bool:
+    """Whether one resolved anyOf/oneOf branch accepts `value`."""
+    if "const" in branch:
+        return bool(branch["const"] == value)
+    if "enum" in branch:
+        return value in branch["enum"]
+    types = branch.get("type")
+    for name in types if isinstance(types, list) else [types]:
+        accepted = _JSON_TYPES.get(str(name), ())
+        if isinstance(value, bool):
+            if bool in accepted:
+                return True
+        elif accepted and isinstance(value, accepted) and bool not in accepted:
+            return True
+    return False
+
+
 def _schema_allows(
     schema: dict[str, Any], nodes: list[dict[str, Any]], value: Any
 ) -> bool:
-    """Whether some anyOf/oneOf branch of the nodes accepts `value`'s JSON type."""
+    """Whether some anyOf/oneOf branch of the nodes accepts `value`.
+
+    A branch's `const` or `enum` decides before its `type`.
+    """
     for node in nodes:
         if node is _OPEN:
             return True
+        if node is _GATED:
+            continue
         for alt in node.get("anyOf") or node.get("oneOf") or []:
             branch = _resolve_ref(schema, alt)
-            if branch is None:
-                continue
-            if "const" in branch and branch["const"] == value:
+            if branch is not None and _branch_allows(branch, value):
                 return True
-            types = branch.get("type")
-            for name in types if isinstance(types, list) else [types]:
-                accepted = _JSON_TYPES.get(str(name), ())
-                if isinstance(value, bool):
-                    if bool in accepted:
-                        return True
-                elif accepted and isinstance(value, accepted) and bool not in accepted:
-                    return True
     return False
 
 
@@ -496,12 +526,6 @@ def check_config_static(
 
     default_cfg = _load_default_config(model_root, verdict) if config_changes else None
     schema = _load_default_schema(model_root, verdict) if config_changes else None
-    if config_changes and schema is None and not (model_root / _SCHEMA_REL).is_file():
-        verdict.skip(
-            "schema-skip",
-            "no config/schema.default.json in the model checkout -- keys "
-            "checked against config.default.yaml instead",
-        )
 
     ctx = _Context(
         model_root,

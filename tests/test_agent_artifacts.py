@@ -240,7 +240,7 @@ def test_put_specs_returns_a_specs_verdict(
     assert r.json()["verdict"]["checker"] == "specs"
 
 
-def test_the_retired_artifact_name_is_unknown(
+def test_the_retired_tracker_artifact_name_is_unknown(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -248,7 +248,8 @@ def test_the_retired_artifact_name_is_unknown(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    retired = "track" + "er.yaml"
+    # The retired name is kept on purpose: it must stay refused.
+    retired = "tracker.yaml"
     assert _get(agent_client, token, retired).status_code == 422
     assert _put(agent_client, token, retired, "x: 1\n").status_code == 422
 

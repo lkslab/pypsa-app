@@ -511,11 +511,11 @@ def test_gate_bundle_failing_specs_gate_fails(
         gate_bundle(db, session)
 
 
-def _specs_citing_bundle() -> str:
+def _specs_citing_bundle(card: str = "emissions_target") -> str:
     doc = _bundle_doc()
     doc["iterations"][0]["changes"][0]["justified_by"] = {
         "book": "specs",
-        "card": "emissions_target",
+        "card": card,
         "rung": "L0",
     }
     return yaml.safe_dump(doc, sort_keys=False)
@@ -530,7 +530,7 @@ def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    _write_passing_session(db, project, session, _specs_citing_bundle())
+    _write_passing_session(db, project, session, _specs_citing_bundle("assumptions"))
 
     with pytest.raises(BundleError, match="specs-key-unsettled"):
         gate_bundle(db, session)

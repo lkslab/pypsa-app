@@ -188,3 +188,12 @@ def test_non_carrier_citation_is_skipped_not_refused() -> None:
 
     assert "book-not-citable" not in _codes(verdict, "fail")
     assert not _codes(verdict, "fail")
+
+
+def test_non_carrier_citation_is_skipped_with_a_record() -> None:
+    bundle = _bundle([_config_change(book="specs", card="emissions_target")])
+
+    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT)
+
+    assert "not-a-carrier-citation" in _codes(verdict, "skip")
+    assert verdict.failed is False
