@@ -26,8 +26,8 @@ vi.mock("@/features/settings/SettingsPage", () => ({
   },
 }))
 
-// A route chunk whose hash no longer exists after a deploy: the dynamic
-// import itself rejects. A throwing factory makes the import reject.
+// A throwing factory makes the lazy import reject, the stale-chunk failure a
+// deploy leaves behind.
 vi.mock("@/features/admin/AdminPage", () => {
   throw new Error("Failed to fetch dynamically imported module: /assets/AdminPage-0a1b2c3d.js")
 })

@@ -107,10 +107,8 @@ function IndexRoute() {
 
 /**
  * The route table, exported for tests — BrowserRouter is the app's own concern.
- * The boundary sits here, not around the Suspense in App(), so it also catches
- * a lazy route chunk that fails to load (the rejection surfaces at the lazy
- * element, below the Suspense); without it any render throw outside editor
- * tabs unmounts the whole tree to a blank document.
+ * The boundary sits below App()'s Suspense, where a rejected lazy chunk import
+ * surfaces, so a stale chunk after a deploy is caught too.
  */
 export function AppRoutes() {
   return (
