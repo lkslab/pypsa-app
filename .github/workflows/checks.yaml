@@ -12,6 +12,11 @@ concurrency:
 permissions:
   contents: read
 
+# Every uv sync/run fails on a uv.lock that disagrees with pyproject.toml
+# instead of re-resolving, so CI tests exactly what the image ships.
+env:
+  UV_LOCKED: "1"
+
 jobs:
   frontend:
     name: Frontend
