@@ -81,7 +81,7 @@ export function Row({
         !disabled && "hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-6",
         active && "bg-accent text-accent-foreground",
-        link === "fill" && "bg-list-item-hover",
+        link === "fill" && !active && "bg-list-item-hover",
         link === "fade" && "opacity-45",
         disabled && "opacity-50",
         className,

@@ -127,6 +127,8 @@ const linkRefOf = (d: TabDescriptor): LinkRef =>
       ? { kind: "report", id: d.reportId }
       : { kind: "run", id: d.runId }
 
+const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id === b.id
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
@@ -139,6 +141,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const [hovered, setHovered] = useState<LinkRef | null>(null)
+  const [focused, setFocused] = useState<LinkRef | null>(null)
   const linkNetworks = data?.networks
   const linkReports = data?.reports
   const index = useMemo(() => buildLinkIndex(linkNetworks ?? [], linkReports ?? []), [linkNetworks, linkReports])
@@ -149,15 +152,19 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const reports = data?.reports ?? []
   const runs = (runsQuery.data?.data ?? []).map((r) => ({ run: r, label: runLabel(r.configfile, r.workflow) }))
 
-  const source: LinkSource | null = hovered
-    ? { ...hovered, mode: "hover" }
+  // Pointer wins over keyboard focus, which wins over the active tab.
+  const live = hovered ?? focused
+  const source: LinkSource | null = live
+    ? { ...live, mode: "hover" }
     : activeDesc
       ? { ...linkRefOf(activeDesc), mode: "tab" }
       : null
   const linkProps = (ref: LinkRef) => ({
     link: rowLinkState(source, index, ref),
     onLinkEnter: () => setHovered(ref),
-    onLinkLeave: () => setHovered((h) => (h?.kind === ref.kind && h.id === ref.id ? null : h)),
+    onLinkLeave: () => setHovered((h) => (sameRef(h, ref) ? null : h)),
+    onLinkFocus: () => setFocused(ref),
+    onLinkBlur: () => setFocused((f) => (sameRef(f, ref) ? null : f)),
   })
 
   const editable = !!project && canEdit(project.effective_role)

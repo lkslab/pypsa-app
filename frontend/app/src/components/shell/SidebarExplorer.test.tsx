@@ -641,7 +641,7 @@ describe("SidebarExplorer links", () => {
   const linkReport = (id: string, name: string, network_ids: string[]) => ({ ...report(id, name), network_ids })
 
   /** Runs r1/r2; networks n1 (r1), n2 (r2), n3 (no run); report p1 uses n1+n2, p2 uses none. */
-  function setup(opts: { tabs?: "network" | "none" } = {}) {
+  function setup(opts: { tabs?: "network" | "none"; role?: "owner" | "editor" | "viewer" } = {}) {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       networks: [linkNetwork("n1", "Net one", "r1"), linkNetwork("n2", "Net two", "r2"), linkNetwork("n3", "Net three", null)],
@@ -658,7 +658,7 @@ describe("SidebarExplorer links", () => {
         activeProjectId: "A",
       })
     }
-    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", opts.role ?? "editor"))
     return renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
   }
 
@@ -736,6 +736,27 @@ describe("SidebarExplorer links", () => {
     expect(states()["Rep two"]).toBe("fill")
     act(() => row(/Rep two/).blur())
     expect(Object.values(states()).every((v) => v === null)).toBe(true)
+  })
+
+  it("pointer leaving another row keeps the link source keyboard focus holds", async () => {
+    setup()
+    await ready()
+    act(() => row(/Rep one/).focus())
+    await userEvent.hover(screen.getByTitle("Rep two"))
+    expect(states()["Rep two"]).toBe("fill")
+    await userEvent.unhover(screen.getByTitle("Rep two"))
+    expect(states()["Rep one"]).toBe("fill")
+    expect(states()["Net two"]).toBe("fill")
+    expect(states()["Net three"]).toBe("fade")
+  })
+
+  it("hovering a report as a viewer lights its networks", async () => {
+    setup({ role: "viewer" })
+    await ready()
+    await userEvent.hover(screen.getByTitle("Rep one"))
+    expect(states()["Rep one"]).toBe("fill")
+    expect(states()["Net one"]).toBe("fill")
+    expect(states()["Net three"]).toBe("fade")
   })
 
   it("blur into the row's own actions button keeps the source", async () => {

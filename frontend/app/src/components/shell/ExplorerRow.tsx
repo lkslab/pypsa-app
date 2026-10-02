@@ -24,19 +24,23 @@ export function ExplorerRow({
   trailing,
   onLinkEnter,
   onLinkLeave,
+  onLinkFocus,
+  onLinkBlur,
   ...row
 }: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"> & {
   menu?: RowMenuItem[]
   onLinkEnter?: () => void
   onLinkLeave?: () => void
+  onLinkFocus?: () => void
+  onLinkBlur?: () => void
 }) {
   const linkProps = {
     onPointerEnter: onLinkEnter,
     onPointerLeave: onLinkLeave,
-    onFocus: onLinkEnter,
+    onFocus: onLinkFocus,
     // Focus moving to a child of the row, like its actions button, is still the same row.
     onBlur: (e: FocusEvent<HTMLElement>) => {
-      if (!e.currentTarget.contains(e.relatedTarget)) onLinkLeave?.()
+      if (!e.currentTarget.contains(e.relatedTarget)) onLinkBlur?.()
     },
   }
   if (!menu?.length) return <Row trailing={trailing} {...linkProps} {...row} />
