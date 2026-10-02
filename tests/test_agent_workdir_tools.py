@@ -11,7 +11,7 @@ from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools
-from agent.back_channel import BackChannelFailure, workflow_not_ready
+from agent.back_channel import workflow_not_ready
 from agent.errors import ErrorCode
 from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
@@ -1662,8 +1662,8 @@ async def test_a_live_run_5xx_fails_the_write(
         if tool == "write_file"
         else tools.edit_file_impl(deps, "a.txt", "old", "new")
     )
-    with pytest.raises(BackChannelFailure):
-        await call
+    result = await call
+    assert "error" in result
     assert (_project_path(deps) / "a.txt").read_text() == "old"
 
 

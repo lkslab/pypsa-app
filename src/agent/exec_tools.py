@@ -268,7 +268,10 @@ async def _write_through_executor(
 
 async def _live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
     """An error result when a run is live, since a write would race it."""
-    run = await _live_run(deps)
+    try:
+        run = await _live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)
     if run is None:
         return None
     label = f"{run.name} ({run.run_id})" if run.name else run.run_id
