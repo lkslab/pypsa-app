@@ -210,9 +210,7 @@ class SlurmSshComputeBackend:
     def _resolve_remote(self, path: str) -> str:
         """`path` with a leading `~` replaced by the login node's `$HOME`.
 
-        Resolved host-side so every remote command keeps quoting the path
-        verbatim. Exit 255 is a 503, anything else that fails to yield a
-        home is a 500.
+        Exit 255 is a 503, anything else that yields no home is a 500.
         """
         if not path.startswith("~"):
             return path
@@ -585,7 +583,6 @@ class SlurmSshComputeBackend:
         pid_path = str(rctl / control.PID_FILE)
         cancelled_path = str(rctl / control.CANCELLED_FILE)
 
-        # Without a configured user, the login node's own $USER is the account.
         user = '"$USER"' if self._spec.user is None else shlex.quote(self._spec.user)
         term_result = self._session.run(
             f"squeue --user={user} --noheader "

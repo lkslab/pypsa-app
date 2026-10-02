@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 # claim it.
 RESERVED_LOCAL_NAME = "local"
 
-# Where a slurm-ssh backend mirrors workdirs when the entry names no root.
 # Resolved against the login node's home at first use.
 DEFAULT_REMOTE_ROOT = "~/pypsa-app"
 
@@ -62,8 +61,7 @@ def _expand_local_path(value: str | None) -> str | None:
 
 
 def _check_remote_path(field: str, value: str) -> str:
-    """A remote path is absolute or `~`-rooted. The `~` is resolved later,
-    host-side, never left for the remote shell."""
+    """Accept an absolute or `~`-rooted remote path, `~` resolved host-side later."""
     if value == "~" or value.startswith(("/", "~/")):
         return value
     msg = f"{field} must be an absolute path or start with ~/, got {value!r}"

@@ -19,8 +19,7 @@ import yaml
 from runner.control import APP_DIR, REASON_FILE
 
 ENV_MARKER_FILE = "env-lock.sha256"
-# Node-local by default: rattler's package cache locks hang on BeeGFS-style
-# shared filesystems. Unquoted in the script so `$USER` expands on the node.
+# Left unquoted in the script so `$USER` expands on the compute node.
 DEFAULT_PIXI_CACHE_DIR = "/tmp/pypsa-app-pixi-cache-$USER"  # noqa: S108
 
 MSG_PIXI_READY = "[pypsa-app] pixi {version} ready at {path}"
@@ -210,7 +209,7 @@ if [ -d .pixi/envs ] && [ "$(cat {marker} 2>/dev/null)" = "$WANT" ]; then
 fi
 
 echo {shlex.quote(MSG_ENV_INSTALL)}
-# Package cache defaults to node-local /tmp: rattler's file locks hang on BeeGFS.
+# Package cache defaults to node-local /tmp, rattler's file locks hang on BeeGFS.
 {make_cache}srun {srun} env PIXI_CACHE_DIR={cache} \\
     "$PIXI" install --locked
 INSTALL_EXIT=$?
