@@ -153,9 +153,15 @@ services:
 
   # Orchestrates the background flows. State lives in its own `prefect` database
   # on the shared Postgres; finished flow runs are vacuumed so it stays bounded
-  # (durable history lives in the app DB).
+  # (durable history lives in the app DB). Runs from the app image so the server
+  # is the prefect uv.lock pins for its clients, never a separately bumped tag.
   prefect-server:
-    image: prefecthq/prefect:3.8.4-python3.12@sha256:6c0dc14195cae814eddeb66104a8333810a0a9886a5d7f0c45443136f167b3e0
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+      args:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-prefect-server
     restart: unless-stopped
     command: ["prefect", "server", "start", "--host", "0.0.0.0"]

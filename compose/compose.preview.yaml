@@ -82,6 +82,8 @@ services:
     ports: !reset []
 
   prefect-server:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     ports: !reset []
 
