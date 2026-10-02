@@ -78,7 +78,7 @@ MODEL = "pypsa-eur"
 COMPOSED_TARGET = "resources/test/networks/composed_2050.nc"
 RENDERED_TARGET = "results/test/networks/solved_2050.nc"
 
-GOOD_TRACKER = """
+GOOD_SPECS = """
 schema_version: "1"
 keys:
   question:
@@ -87,24 +87,42 @@ keys:
   model:
     value: pypsa-eur
     why: "geography is Germany, in scope for eur"
-  country:
-    value: DE
-    why: "study country confirmed by the user"
+  countries:
+    value: [DE]
+    why: "the user narrowed the study to Germany"
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
+  sectors:
+    value: all
+    why: "the model's default coupling, kept"
+  carriers:
+    value: [air-source-heat-pump]
+    why: "the technology the question hinges on"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
+  spatial_resolution:
+    value: 5
+    why: "five nodes keep the solve laptop-sized"
+  temporal_resolution:
+    value: 168h
+    why: "weekly averaging, the question is not about time"
   emissions_target:
     value: null
-    why: "no target agreed yet, explicit absence"
+    why: "the user wants an uncapped run"
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  scenarios:
+    value: null
+    why: "one case: the question asks for a level, not a comparison"
+  policy:
+    value: "the 2040 heat decarbonisation target, no subsidy in scope"
+    why: "the user named the target; subsidies are out of scope"
 """
 
 
@@ -177,11 +195,11 @@ def _write_passing_session(
     session: AgentSession,
     bundle_text: str | None = None,
 ) -> None:
-    """tracker.yaml/bundle.yaml as session-dir files, report.md as the
+    """specs.yaml/bundle.yaml as session-dir files, report.md as the
     session's own report row (lazily created, same as a real write_artifact
     call would)."""
     sdir = create_session_dir(project, session.id)
-    (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
+    (sdir / "specs.yaml").write_text(GOOD_SPECS)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
     report = ensure_session_report(db, session, name="Battery sizing for GB 2035")
@@ -470,7 +488,7 @@ def test_gate_bundle_unresolvable_refs_fails(
         gate_bundle(db, session)
 
 
-def test_gate_bundle_failing_tracker_gate_fails(
+def test_gate_bundle_failing_specs_gate_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
@@ -481,13 +499,13 @@ def test_gate_bundle_failing_tracker_gate_fails(
     db.commit()
     sdir = create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
-    tracker_text = GOOD_TRACKER.replace(
+    specs_text = GOOD_SPECS.replace(
         "  foresight:\n"
         "    value: overnight\n"
         '    why: "single-year is the default, no pathway cited"\n',
         "",
     )
-    (sdir / "tracker.yaml").write_text(tracker_text)
+    (sdir / "specs.yaml").write_text(specs_text)
 
     with pytest.raises(BundleError, match="key-missing"):
         gate_bundle(db, session)

@@ -4,7 +4,7 @@ description: "The guided study of the user's own case: a structured interview th
 allowed-tools: [artifact, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
-two typed artifacts, report.md and tracker.yaml, read and changed only
+two typed artifacts, report.md and specs.yaml, read and changed only
 through `read_artifact`, `write_artifact` and `edit_artifact`.
 
 Artifacts. report.md has five sections, always in this order: Problem
@@ -15,7 +15,7 @@ prose. Confirmed content lands in its section the turn it is confirmed,
 except Results, which waits for a run; Problem Statement stays a living
 list, rewritten as agreement sharpens, never an append log. Each slot
 carries one visible `*TODO (id): ...*` line; filling a slot means deleting
-its TODO line. tracker.yaml settles the same agreements as typed keys,
+its TODO line. specs.yaml settles the same agreements as typed keys,
 {value, why}, written the same turn as the report bullet, never a proposal
 and never a silent default. After every artifact edit, call
 `check_artifacts("scoping")` and fix every [FAIL] finding before moving on;
@@ -95,5 +95,5 @@ run. Present the updated result the same way, and close only when the user
 says they have what they need.
 
 .pypsa-app/ inside the project directory is app state, not workflow content;
-report.md, tracker.yaml and bundle.yaml there are managed through the
+report.md, specs.yaml and bundle.yaml there are managed through the
 artifact tools, direct writes under .pypsa-app/ remain off limits.

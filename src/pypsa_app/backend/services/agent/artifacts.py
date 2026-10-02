@@ -1,4 +1,4 @@
-"""Artifact service: report.md (the session's report row), tracker.yaml,
+"""Artifact service: report.md (the session's report row), specs.yaml,
 bundle.yaml (both session-dir files).
 
 Each artifact is read, written, and edited through the back-channel. Every
@@ -20,7 +20,7 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
-from pypsa_app.backend.referee.tracker import check_tracker, tracker_scaffold
+from pypsa_app.backend.referee.specs import check_specs, specs_scaffold
 from pypsa_app.backend.services.agent.session_report import (
     ensure_session_report,
     session_report,
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.referee.verdict import Stage, Verdict
 
-ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "tracker.yaml", "bundle.yaml"})
+ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "specs.yaml", "bundle.yaml"})
 
 # The referee stage these back-channel checks run at. Later phases add
 # pre-bundle/post-oracle callers -- this service only ever writes during scoping.
@@ -77,7 +77,7 @@ def _report_text(db: Session, session: AgentSession) -> str:
 
 
 def read_artifact(db: Session, session: AgentSession, name: str) -> str:
-    """Read an artifact, scaffolding tracker.yaml on first read.
+    """Read an artifact, scaffolding specs.yaml on first read.
 
     report.md's scaffold is never written anywhere -- it exists only until
     the session's first write creates its report row. bundle.yaml has no
@@ -93,7 +93,7 @@ def read_artifact(db: Session, session: AgentSession, name: str) -> str:
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = tracker_scaffold()
+    scaffold = specs_scaffold()
     path.write_text(scaffold)
     return scaffold
 
@@ -102,7 +102,7 @@ def peek_artifact(db: Session, session: AgentSession, name: str) -> str:
     """Read an artifact without scaffolding.
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
-    session's report/tracker.yaml stay unwritten, so a read leaves no
+    session's report/specs.yaml stay unwritten, so a read leaves no
     trace. Raises ArtifactNotFoundError for a name outside ARTIFACT_NAMES or
     one that has never been written.
     """
@@ -131,8 +131,8 @@ def _check(db: Session, session: AgentSession, name: str, text: str) -> Verdict:
             entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
         )
     sdir = session_dir(session.project, session.id)
-    if name == "tracker.yaml":
-        return check_tracker(sdir, _STAGE)
+    if name == "specs.yaml":
+        return check_specs(sdir, _STAGE)
     bundle, verdict = check_bundle(text)
     if bundle is not None:
         verdict.merge(
@@ -208,9 +208,9 @@ def check_artifacts(
     db: Session, session: AgentSession, stage: Stage
 ) -> dict[str, Verdict]:
     """Run the report and tracker checks at stage. Read-only, scaffolds
-    tracker.yaml on first read. report.md's scaffold is never written."""
+    specs.yaml on first read. report.md's scaffold is never written."""
     report_text = read_artifact(db, session, "report.md")
-    read_artifact(db, session, "tracker.yaml")
+    read_artifact(db, session, "specs.yaml")
     sdir = session_dir(session.project, session.id)
     return {
         "report.md": check_report(
@@ -219,5 +219,5 @@ def check_artifacts(
             knowledge_root=settings.knowledge_path,
             entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
         ),
-        "tracker.yaml": check_tracker(sdir, stage),
+        "specs.yaml": check_specs(sdir, stage),
     }

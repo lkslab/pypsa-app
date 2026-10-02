@@ -1,4 +1,4 @@
-"""Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
+"""Artifact back-channel: report.md, specs.yaml, bundle.yaml over turn tokens."""
 
 import uuid
 from pathlib import Path
@@ -162,11 +162,11 @@ def test_get_tracker_scaffolds_and_creates_session_dir(
     materialize(project)
     token, session = mint_turn(db, user, project)
 
-    r = _get(agent_client, token, "tracker.yaml")
+    r = _get(agent_client, token, "specs.yaml")
 
     assert r.status_code == 200, r.text
     assert 'schema_version: "1"' in r.json()["content"]
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
@@ -220,7 +220,7 @@ def test_put_valid_tracker_returns_zero_fails(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _put(agent_client, token, "tracker.yaml", 'schema_version: "1"\nkeys: {}\n')
+    r = _put(agent_client, token, "specs.yaml", 'schema_version: "1"\nkeys: {}\n')
 
     assert r.status_code == 200, r.text
     findings = r.json()["verdict"]["findings"]
@@ -295,7 +295,7 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
     agent_client: TestClient, db: Session
 ) -> None:
     """No clone has ever been materialized, but the session (created at
-    session-create) is all report.md/tracker.yaml need. Reading report.md
+    session-create) is all report.md/specs.yaml need. Reading report.md
     creates no report row, writing it does."""
     user = add_user(db)
     project = _add_project(db, user)
@@ -443,7 +443,7 @@ def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
     assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
     db.refresh(session)
     assert session.report_id is None
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(

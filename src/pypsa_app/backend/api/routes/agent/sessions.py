@@ -275,7 +275,7 @@ def check_session_artifacts(
     )
     verdicts = check_artifacts(db, session, stage)
     report = verdicts["report.md"]
-    tracker = verdicts["tracker.yaml"]
+    tracker = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefix=run_prefix,

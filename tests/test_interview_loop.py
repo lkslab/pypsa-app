@@ -99,7 +99,7 @@ BUNDLE_TEXT = yaml.safe_dump(
     sort_keys=False,
 )
 
-GOOD_TRACKER = """
+GOOD_SPECS = """
 schema_version: "1"
 keys:
   question:
@@ -108,24 +108,42 @@ keys:
   model:
     value: pypsa-eur
     why: "geography is Germany, in scope for eur"
-  country:
-    value: DE
-    why: "study country confirmed by the user"
+  countries:
+    value: [DE]
+    why: "the user narrowed the study to Germany"
   topic_card:
     value: heat-decarbonisation
     why: "the one topic card the study runs on"
+  sectors:
+    value: all
+    why: "the model's default coupling, kept"
+  carriers:
+    value: [air-source-heat-pump]
+    why: "the technology the question hinges on"
   foresight:
     value: overnight
     why: "single-year is the default, no pathway cited"
   planning_horizons:
     value: [2040]
     why: "single target year, matches overnight foresight"
+  spatial_resolution:
+    value: 5
+    why: "five nodes keep the solve laptop-sized"
+  temporal_resolution:
+    value: 168h
+    why: "weekly averaging, the question is not about time"
   emissions_target:
     value: null
-    why: "no target agreed yet, explicit absence"
+    why: "the user wants an uncapped run"
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  scenarios:
+    value: null
+    why: "one case: the question asks for a level, not a comparison"
+  policy:
+    value: "the 2040 heat decarbonisation target, no subsidy in scope"
+    why: "the user named the target; subsidies are out of scope"
 """
 
 
@@ -276,7 +294,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
         assert coal_row["source_url"]
 
-        # 2. report.md and tracker.yaml, filled to pre-bundle content.
+        # 2. report.md and specs.yaml, filled to pre-bundle content.
         report_text = (await read_artifact_impl(deps, "report.md"))["content"]
         report_text = _fill_todo(
             report_text, "problem-statement", _filled_bullets(3, "problem")
@@ -304,7 +322,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             f["level"] == "fail" for f in write_result["verdict"]["findings"]
         )
 
-        tracker_write = await write_artifact_impl(deps, "tracker.yaml", GOOD_TRACKER)
+        tracker_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
         assert not any(
             f["level"] == "fail" for f in tracker_write["verdict"]["findings"]
         )

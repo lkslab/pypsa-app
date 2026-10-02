@@ -36,7 +36,7 @@ from pypsa_app.backend.referee.network_asserts import (
     check_network_asserts,
 )
 from pypsa_app.backend.referee.report import check_report
-from pypsa_app.backend.referee.tracker import check_tracker
+from pypsa_app.backend.referee.specs import check_specs
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
@@ -159,7 +159,7 @@ def gate_bundle(db: Session, session: AgentSession) -> Bundle:
             entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
         )
     )
-    verdict.merge(check_tracker(sdir, "pre-bundle"))
+    verdict.merge(check_specs(sdir, "pre-bundle"))
 
     if verdict.failed:
         raise BundleError(verdict.fail_lines())

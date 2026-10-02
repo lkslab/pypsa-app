@@ -1,7 +1,7 @@
 """The submit_bundle tool, the turn's only way to run a verified bundle.
 
 The tool takes no parameters. Model, variant and every input the run needs
-come from the session's own `bundle.yaml` and `tracker.yaml`. Visible only
+come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
 to an agent whose context-tree config names the `bundle` toolset (today
 just study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the
 same as the other study-scoped toolsets. When the turn also carries a

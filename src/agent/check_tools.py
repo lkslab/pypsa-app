@@ -1,4 +1,4 @@
-"""The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+"""The check_artifacts tool, a read-only self-check over report.md and specs.yaml.
 
 Thin wrapper over the artifacts/check back-channel. Visible only to an
 agent whose context-tree config names the `check` toolset (today just
@@ -45,7 +45,7 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
 async def check_artifacts(
     ctx: RunContext[TurnDeps], stage: Stage = "scoping"
 ) -> dict[str, Any]:
-    """Check report.md and tracker.yaml against the referee's contract. Read-only.
+    """Check report.md and specs.yaml against the referee's contract. Read-only.
 
     Run at scoping after editing either artifact, at pre-bundle before
     submit_bundle, and at post-oracle before presenting results to the user
