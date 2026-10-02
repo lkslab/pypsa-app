@@ -6,6 +6,7 @@ import pytest
 
 from pypsa_app.backend.referee.specs import (
     check_specs,
+    runs_rewrite,
     settled_entries,
     settled_value,
     specs_scaffold,
@@ -381,6 +382,56 @@ def test_scenarios_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
     assert "key-missing" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
+def test_malformed_country_code_is_named_in_the_message(tmp_path: Path) -> None:
+    _write(tmp_path, GOOD_SPECS.replace("value: [DE]", "value: [DEU]"))
+
+    verdict = check_specs(tmp_path, "pre-bundle")
+
+    assert any(f.code == "key-shape" and "'DEU'" in f.msg for f in verdict.findings)
+
+
+def test_emissions_fraction_above_one_and_a_half_is_refused(tmp_path: Path) -> None:
+    text = GOOD_SPECS.replace(UNCAPPED, 'value: {2040: 1.6}\n    why: "cap"')
+    _write(tmp_path, text)
+
+    assert "key-shape" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
+
+
+def test_unsettled_cross_key_inputs_do_not_trigger_cross_checks(
+    tmp_path: Path,
+) -> None:
+    text = GOOD_SPECS.replace("value: [DE]", "value: [DE, AT, FR]").replace(
+        "value: 5\n", "value: five\n"
+    )
+    _write(tmp_path, text)
+
+    codes = _fail_codes(check_specs(tmp_path, "pre-bundle"))
+
+    assert "key-shape" in codes
+    assert "nodes-below-countries" not in codes
+
+
+def test_missing_specs_file_fails_specs_missing(tmp_path: Path) -> None:
+    assert "specs-missing" in _fail_codes(check_specs(tmp_path, "scoping"))
+
+
+def test_unparseable_specs_fails_specs_unparseable(tmp_path: Path) -> None:
+    _write(tmp_path, "keys: [unclosed\n")
+
+    assert "specs-unparseable" in _fail_codes(check_specs(tmp_path, "scoping"))
+
+
+def test_other_schema_version_warns_specs_version(tmp_path: Path) -> None:
+    _write(tmp_path, 'schema_version: "2"\nkeys: {}\n')
+
+    verdict = check_specs(tmp_path, "scoping")
+
+    assert verdict.failed is False
+    assert any(
+        f.level == "warn" and f.code == "specs-version" for f in verdict.findings
+    )
+
+
 def test_non_mapping_keys_fails_specs_shape(tmp_path: Path) -> None:
     _write(tmp_path, 'schema_version: "1"\nkeys: []\n')
 
@@ -483,3 +534,50 @@ def test_a_pathway_may_settle_several_horizons(tmp_path: Path) -> None:
     _write(tmp_path, text)
 
     assert "horizons-foresight" not in _fail_codes(check_specs(tmp_path, "scoping"))
+
+
+# ── append-only runs ─────────────────────────────────────────────────────────
+
+
+def _runs(*ids: str) -> str:
+    body = "".join(f"      - {i}\n" for i in ids)
+    return (
+        f'schema_version: "1"\nkeys:\n  runs:\n    value:\n{body}    why: oracle runs\n'
+    )
+
+
+def test_runs_append_passes() -> None:
+    assert runs_rewrite(_runs("a", "b"), _runs("a", "b", "c")) is None
+
+
+def test_runs_first_settlement_and_unchanged_pass() -> None:
+    assert runs_rewrite(specs_scaffold(), _runs("a")) is None
+    assert runs_rewrite(_runs("a"), _runs("a")) is None
+
+
+@pytest.mark.parametrize(
+    "new", [_runs("b", "a"), _runs("a"), _runs("a", "x"), _runs("x", "b")]
+)
+def test_runs_reorder_drop_and_replace_return_a_message(new: str) -> None:
+    message = runs_rewrite(_runs("a", "b"), new)
+
+    assert message is not None
+    assert "runs" in message
+
+
+def test_runs_rewrite_is_silent_when_the_old_side_has_no_settled_runs() -> None:
+    assert runs_rewrite("keys: [unclosed", _runs("a")) is None
+    assert runs_rewrite(specs_scaffold(), specs_scaffold()) is None
+    assert runs_rewrite(_runs(), _runs("a")) is None
+
+
+@pytest.mark.parametrize(
+    "new", ["keys: [unclosed", specs_scaffold(), 'schema_version: "1"\n', "x: 1\n"]
+)
+def test_runs_dropped_or_unparsable_after_recording_returns_a_message(
+    new: str,
+) -> None:
+    message = runs_rewrite(_runs("a", "b"), new)
+
+    assert message is not None
+    assert "runs" in message

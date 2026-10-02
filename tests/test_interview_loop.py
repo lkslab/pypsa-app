@@ -80,11 +80,7 @@ COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
 
 def _bundle_text() -> str:
-    doc = _bundle_doc()
-    lever = doc["iterations"][0]["changes"][-1]
-    # The pre-rename key: a stored bundle must still submit.
-    lever["justified_by"]["recipe"] = lever["justified_by"].pop("card")
-    return yaml.safe_dump(doc, sort_keys=False)
+    return yaml.safe_dump(_bundle_doc(), sort_keys=False)
 
 
 @pytest.fixture

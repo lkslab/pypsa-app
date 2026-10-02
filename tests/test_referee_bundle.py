@@ -379,16 +379,37 @@ def test_fold_drops_superseded_code_change() -> None:
     assert addrs == {"2/0"}
 
 
-def test_pre_rename_recipe_key_still_loads_as_card() -> None:
-    """Bundles written before the carriers rename cite `recipe:`; they keep
-    loading, and the parsed citation reads as `card`."""
-    bundle, verdict = check_bundle(
-        VALID_BUNDLE.replace("card: heat-pumps", "recipe: heat-pumps")
+def _failures(text: str) -> list[str]:
+    _, verdict = check_bundle(text)
+    return [c.msg for c in verdict.findings if c.code == "schema"]
+
+
+def test_unknown_key_in_iteration_fails_schema_and_names_it() -> None:
+    text = VALID_BUNDLE.replace(
+        "    extraction: []\n", "    bogus: 1\n    extraction: []\n", 1
+    )
+    bundle, _ = check_bundle(text)
+    assert bundle is None
+    assert any("unknown key 'bogus'" in m for m in _failures(text))
+
+
+def test_misplaced_invocation_in_iteration_names_its_home() -> None:
+    text = VALID_BUNDLE.replace(
+        "    extraction: []\n", "    invocation: {}\n    extraction: []\n", 1
+    )
+    assert any(
+        "unknown key 'invocation'" in m and "top level" in m for m in _failures(text)
     )
 
-    assert bundle is not None
-    assert verdict.failed is False
-    assert bundle.iterations[0].changes[0].justified_by.card == "heat-pumps"
+
+# The retired field name is kept on purpose: it must stay refused.
+def test_justified_by_recipe_is_refused_with_card_hint() -> None:
+    text = VALID_BUNDLE.replace(
+        "          card: heat-pumps\n", "          recipe: heat-pumps\n", 1
+    )
+    msgs = _failures(text)
+    assert any("unknown key 'recipe'" in m and "card" in m for m in msgs)
+    assert any("card" in m and "Field required" in m for m in msgs)
 
 
 def test_justification_dumps_the_card_key() -> None:

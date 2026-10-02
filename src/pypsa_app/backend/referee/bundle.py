@@ -13,18 +13,15 @@ import re
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
+from pypsa_app.backend.referee.specs import SCENARIO_SLUG_RE
 from pypsa_app.backend.referee.verdict import Verdict
 
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 ModelName = Literal["pypsa-eur", "pypsa-earth"]
 
-# A scenario name is a `run.name` entry, the `{run}` wildcard value in every
-# per-scenario path and a top-level key of the submission's scenarios file,
-# so it is a plain slug.
-SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
 # The run name of a study that declares no scenarios.
 DEFAULT_SCENARIO = "study"
 
@@ -41,9 +38,7 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
 
 
 class _Strict(BaseModel):
-    """Every contract model refuses keys it does not declare, so a block in
-    the wrong place (an `invocation` inside an iteration) fails the schema
-    check instead of being dropped on the floor."""
+    """Contract models refuse undeclared keys, so a misplaced block fails the check."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -52,12 +47,11 @@ class Justification(_Strict):
     """The knowledge grounding: which card and rung justify a change.
 
     `card` is a carrier card id under `book`, or a method id when book is
-    `methods`. Bundles written before the carriers rename say `recipe`; the
-    alias keeps every bundle.yaml in a live project loading.
+    `methods`.
     """
 
     book: str = Field(min_length=1)
-    card: str = Field(min_length=1, validation_alias=AliasChoices("card", "recipe"))
+    card: str = Field(min_length=1)
     rung: Rung
 
 
@@ -137,6 +131,7 @@ class VerifyNetwork(_Strict):
 
 class Invocation(_Strict):
     """Extra workflow heads a bundle's run must build, beyond the model
+
     profile. `targets`/`replace_verify_networks` REPLACE the profile's own
     lists, for mode flips that make the profile's heads unbuildable.
     `extra_targets`/`verify_networks` EXTEND them, the default whenever the
@@ -241,9 +236,7 @@ def _loc_path(error: ErrorDetails) -> str:
 
 
 def _schema_message(error: ErrorDetails) -> str:
-    """One validation error as a finding. An unknown key names the place it
-    was found and, for the blocks the Runner tends to misplace, where the
-    contract wants it instead."""
+    """One validation error as a finding, hinting where a misplaced key belongs."""
     loc = _loc_path(error)
     if error["type"] != "extra_forbidden":
         return f"{loc}: {error['msg']}" if loc else error["msg"]
@@ -257,8 +250,12 @@ def _schema_message(error: ErrorDetails) -> str:
 _MISPLACED_HINTS: dict[str, str] = {
     "invocation": "invocation belongs at the bundle's top level, beside methods",
     "methods": "methods belongs at the bundle's top level, beside invocation",
+    "version_anchor": "version_anchor belongs at the bundle's top level",
     "scenarios": "scenarios belongs on an iteration, beside its changes",
     "changes": "changes belongs on an iteration or a scenario",
+    "extraction": "extraction belongs on an iteration, beside its changes",
+    "trigger": "trigger belongs on an iteration, beside its changes",
+    "recipe": "justified_by names a card (a carrier or method id); recipe is gone",
 }
 
 

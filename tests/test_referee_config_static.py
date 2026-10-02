@@ -26,6 +26,7 @@ from pypsa_app.backend.referee.bundle import (
     VersionAnchor,
 )
 from pypsa_app.backend.referee.config_static import check_config_static
+from pypsa_app.backend.referee.verdict import Verdict
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
@@ -81,9 +82,13 @@ def model_root(tmp_path: Path) -> Path:
         "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n"
         "solving:\n  options:\n    load_shedding: false\n"
     )
+    # The root mirrors pypsa-eur's own schema: open (additionalProperties
+    # true) beside named properties, so a key the schema does not name is
+    # admitted only when the default config carries it.
     (root / "config" / "schema.default.json").write_text(
         json.dumps(
             {
+                "additionalProperties": True,
                 "properties": {
                     "clustering": {
                         "properties": {
@@ -99,7 +104,7 @@ def model_root(tmp_path: Path) -> Path:
                             }
                         }
                     }
-                }
+                },
             }
         )
     )
@@ -306,7 +311,9 @@ def test_non_mapping_default_config_warns_and_skips_key_checks(
     warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
     assert "config-default-shape" in warn_codes
     assert "key-not-in-schema" not in _fail_codes(verdict)
-    assert "key-exists" not in [f.code for f in verdict.findings if f.level == "pass"]
+    # The schema still admits the key (open root); with no usable default
+    # there is no type check to run.
+    assert "type-mismatch" not in _fail_codes(verdict)
 
 
 def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
@@ -509,3 +516,271 @@ def test_anchor_mismatch_warns_when_the_checkout_differs(model_root: Path) -> No
     assert "anchor-mismatch" not in [
         f.code for f in matching.findings if f.level == "warn"
     ]
+
+
+# --- the schema walk (ported from main's #365 suite) -----------------------
+
+
+def _codes(verdict: Verdict, level: str) -> list[str]:
+    return [f.code for f in verdict.findings if f.level == level]
+
+
+def _write_schema(model_root: Path, schema: dict[str, object]) -> None:
+    (model_root / "config" / "schema.default.json").write_text(json.dumps(schema))
+
+
+def test_schema_decides_key_not_in_schema(model_root: Path) -> None:
+    _write_schema(
+        model_root,
+        {"type": "object", "properties": {"renewable": {"type": "object"}}},
+    )
+    bundle = _bundle([_config_change("renewable.onwind.capacity_per_sqkm", 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" in _fail_codes(verdict)
+    assert "schema-skip" not in _codes(verdict, "skip")
+
+
+def test_schema_resolves_refs_and_admits_keys_the_default_lacks(
+    model_root: Path,
+) -> None:
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "$defs": {
+                "onwind": {
+                    "type": "object",
+                    "properties": {
+                        "capacity_per_sqkm": {"type": "number"},
+                        "only_in_schema": {"type": "integer"},
+                    },
+                }
+            },
+            "properties": {
+                "renewable": {
+                    "type": "object",
+                    "properties": {"onwind": {"$ref": "#/$defs/onwind"}},
+                }
+            },
+        },
+    )
+    (model_root / "scripts" / "other.py").write_text("x = cfg['only_in_schema']\n")
+    bundle = _bundle([_config_change("renewable.onwind.only_in_schema", "text")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" not in _fail_codes(verdict)
+    assert "type-mismatch" not in _fail_codes(verdict)
+
+
+def test_key_under_open_additional_properties_passes(model_root: Path) -> None:
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "properties": {
+                "renewable": {
+                    "type": "object",
+                    "properties": {
+                        "onwind": {
+                            "type": "object",
+                            "additionalProperties": True,
+                        }
+                    },
+                }
+            },
+        },
+    )
+    bundle = _bundle([_config_change("renewable.onwind.capacity_per_sqkm.deep", 1)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" not in _fail_codes(verdict)
+
+
+def test_no_schema_skips_and_falls_back_to_the_default_config(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "schema.default.json").unlink()
+    bundle = _bundle([_config_change("renewable.onwind.no_such_key", 1)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "schema-skip" in _codes(verdict, "skip")
+    assert "key-not-in-schema" in _fail_codes(verdict)
+
+
+def test_schema_anyof_branch_admits_a_string_over_a_false_default(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n    averaging: false\n"
+    )
+    (model_root / "scripts" / "avg.py").write_text("a = cfg['averaging']\n")
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "properties": {
+                "renewable": {
+                    "type": "object",
+                    "properties": {
+                        "onwind": {
+                            "type": "object",
+                            "properties": {
+                                "averaging": {
+                                    "anyOf": [{"type": "boolean"}, {"type": "string"}]
+                                }
+                            },
+                        }
+                    },
+                }
+            },
+        },
+    )
+    bundle = _bundle([_config_change("renewable.onwind.averaging", "24h")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "type-mismatch" not in _fail_codes(verdict)
+
+
+_OPEN_ROOT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {"renewable": {"type": "object"}},
+}
+
+
+def test_open_root_with_named_properties_rejects_a_typo_in_the_default(
+    model_root: Path,
+) -> None:
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("renewablee.onwind.capacity_per_sqkm", 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" in _fail_codes(verdict)
+
+
+def test_open_root_with_named_properties_admits_a_key_the_default_has(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\nextra:\n  knob: 1\n"
+    )
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['knob']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.knob", 2)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" not in _fail_codes(verdict)
+
+
+_OPEN_KNOB_DEFAULT = (
+    "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n"
+    "extra:\n  knob: 1\n  nested:\n    leaf: 1\n"
+)
+
+
+def test_open_door_key_is_type_checked_against_the_default(model_root: Path) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(_OPEN_KNOB_DEFAULT)
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['knob']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.knob", "text")])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "type-mismatch" in _fail_codes(verdict)
+
+
+def test_open_door_rejects_a_deeper_segment_the_default_lacks(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(_OPEN_KNOB_DEFAULT)
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['typo']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.nested.typo", 1)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" in _fail_codes(verdict)
+
+
+def test_schema_const_branch_with_a_type_does_not_admit_other_strings(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\n    n: 5\n"
+    )
+    (model_root / "scripts" / "n.py").write_text("a = cfg['n']\n")
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "properties": {
+                "renewable": {
+                    "type": "object",
+                    "properties": {
+                        "onwind": {
+                            "type": "object",
+                            "properties": {
+                                "n": {
+                                    "anyOf": [
+                                        {"type": "integer"},
+                                        {"const": "all", "type": "string"},
+                                    ]
+                                }
+                            },
+                        }
+                    },
+                }
+            },
+        },
+    )
+    bad = check_config_static(
+        _bundle([_config_change("renewable.onwind.n", "x")]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+    good = check_config_static(
+        _bundle([_config_change("renewable.onwind.n", "all")]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+
+    assert "type-mismatch" in _fail_codes(bad)
+    assert "type-mismatch" not in _fail_codes(good)
+
+
+def test_corrupt_schema_fails_as_unparseable_not_missing(model_root: Path) -> None:
+    (model_root / "config" / "schema.default.json").write_text("{not json")
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "schema-unparseable" in _fail_codes(verdict)
+    assert "schema-skip" not in _codes(verdict, "skip")
+
+
+EUR_ROOT = Path(__file__).parent.parent / "workflows" / "pypsa-eur"
+
+
+@pytest.mark.skipif(
+    not (EUR_ROOT / "config" / "schema.default.json").is_file(),
+    reason="pypsa-eur submodule not checked out",
+)
+def test_real_pypsa_eur_schema_rejects_top_level_typos() -> None:
+    bundle = _bundle(
+        [
+            _config_change("countriess", ["DE"]),
+            _config_change("electrcity.co2limit", 1.0),
+        ]
+    )
+
+    verdict = check_config_static(bundle, EUR_ROOT, KNOWLEDGE_ROOT)
+
+    assert _fail_codes(verdict).count("key-not-in-schema") == 2

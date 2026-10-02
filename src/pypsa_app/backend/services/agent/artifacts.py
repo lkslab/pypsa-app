@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
-from pypsa_app.backend.referee.specs import check_specs, specs_scaffold
+from pypsa_app.backend.referee.specs import check_specs, runs_rewrite, specs_scaffold
 from pypsa_app.backend.services.agent.overlay import (
     empty_overlay,
     needs_overlay,
@@ -164,9 +164,16 @@ def write_artifact(
 
     Persists even on a failing verdict. The stage is the study's current
     one (see `services.agent.stage`), so specs written once every scoping
-    key is settled are judged by the pre-bundle rules.
+    key is settled are judged by the pre-bundle rules. The one refusal is a
+    specs.yaml write that rewrites the append-only `runs`: it raises
+    ArtifactError before anything persists, since a persisted rewrite would
+    erase the history.
     """
     _require_known(name)
+    if name == SPECS:
+        refusal = runs_rewrite(read_artifact(session, name), content)
+        if refusal is not None:
+            raise ArtifactError(refusal)
     (session_dir(session.project, session.id) / name).write_text(content)
     return _check(session, name, content, stage)
 

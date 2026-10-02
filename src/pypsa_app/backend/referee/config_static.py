@@ -79,6 +79,10 @@ _JSON_TYPES: dict[str, tuple[type, ...]] = {
     "object": (dict,),
     "null": (type(None),),
 }
+# Stands for an `additionalProperties: true` block, which admits every key below it.
+_OPEN: dict[str, Any] = {"additionalProperties": True}
+# Admitted through an open block by the default config alone: no schema type.
+_GATED: dict[str, Any] = {"additionalProperties": True}
 
 
 def type_compatible(default: Any, value: Any) -> bool:
@@ -179,57 +183,145 @@ def _load_default_config(
     return None
 
 
-def _load_default_schema(model_root: Path) -> dict[str, Any] | None:
-    """The model's JSON schema for its config, when it ships one. Best
-    effort: an absent or unreadable schema only loses the anyOf leniency."""
-    candidate = model_root / "config" / "schema.default.json"
+_SCHEMA_REL = "config/schema.default.json"
+
+
+def _load_default_schema(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
+    """The model's config JSON schema, None when absent or unreadable.
+
+    An absent one records `schema-skip`, an unreadable one fails
+    `schema-unparseable`.
+    """
+    candidate = model_root / _SCHEMA_REL
     if not candidate.is_file():
+        verdict.skip(
+            "schema-skip",
+            f"no {_SCHEMA_REL} in the model checkout -- keys "
+            "checked against config.default.yaml instead",
+        )
         return None
     try:
         doc = json.loads(candidate.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: {e}")
         return None
-    return doc if isinstance(doc, dict) else None
+    if not isinstance(doc, dict):
+        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: top level is not an object")
+        return None
+    return doc
 
 
-def _schema_node(schema: dict[str, Any], dotted: str) -> dict[str, Any] | None:
-    """The schema node for a dotted key, walking `properties` (and
-    `additionalProperties` for map-shaped blocks such as per-year caps)."""
-    node: Any = schema
-    for part in dotted.split("."):
+def _resolve_ref(schema: dict[str, Any], node: Any) -> dict[str, Any] | None:
+    """The node with its local `$ref` chain followed, or None when it is not
+    a schema object or the ref does not resolve."""
+    for _ in range(32):
         if not isinstance(node, dict):
             return None
-        props = node.get("properties")
-        if isinstance(props, dict) and part in props:
-            node = props[part]
-            continue
-        extra = node.get("additionalProperties")
-        if isinstance(extra, dict):
-            node = extra
-            continue
+        ref = node.get("$ref")
+        if not isinstance(ref, str):
+            return node
+        target: Any = schema
+        for part in ref.removeprefix("#/").split("/"):
+            if not isinstance(target, dict) or part not in target:
+                return None
+            target = target[part]
+        node = target
+    return None
+
+
+def _branches(schema: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]]:
+    """The node plus its anyOf/oneOf alternatives, refs resolved, nested
+    alternatives flattened."""
+    out = [node]
+    for alt in node.get("anyOf") or node.get("oneOf") or []:
+        resolved = _resolve_ref(schema, alt)
+        if resolved is not None:
+            out.extend(_branches(schema, resolved))
+    return out
+
+
+def _child_node(
+    schema: dict[str, Any],
+    branch: dict[str, Any],
+    part: str,
+    dotted: str,
+    default_cfg: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The node one segment of the dotted key lands on under one branch."""
+    props = branch.get("properties")
+    extra = branch.get("additionalProperties")
+    if isinstance(props, dict) and part in props:
+        return _resolve_ref(schema, props[part])
+    if isinstance(extra, dict):
+        return _resolve_ref(schema, extra)
+    if extra is not True:
         return None
-    return node if isinstance(node, dict) else None
+    if props and default_cfg is not None:
+        return _GATED if _deep_get(default_cfg, dotted) is not _MISSING else None
+    return _OPEN
 
 
-def _schema_allows(node: dict[str, Any], value: Any) -> bool:
-    """Whether some branch of the node's anyOf/oneOf names `value`'s JSON
-    type. Only the branch alternatives are consulted: a key whose default is
-    `false` but whose schema also admits a string (`averaging: 24h`) passes
-    here where `type_compatible` cannot know."""
-    branches = node.get("anyOf") or node.get("oneOf") or []
-    for branch in branches:
-        if not isinstance(branch, dict):
-            continue
-        if "const" in branch and branch["const"] == value:
+def _schema_nodes(
+    schema: dict[str, Any],
+    dotted: str,
+    default_cfg: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """The schema nodes a dotted key lands on, empty when not admitted.
+
+    An `additionalProperties: true` block that also names properties admits
+    only a key whose full dotted path is in the default config, and returns
+    `_GATED`: the schema says nothing about its value, so the caller falls
+    back to the default's type.
+    """
+    frontier: list[dict[str, Any]] = [schema]
+    for part in dotted.split("."):
+        nxt: list[dict[str, Any]] = []
+        for node in frontier:
+            if node is _GATED:
+                nxt.append(_GATED)
+                continue
+            for branch in _branches(schema, node):
+                child = _child_node(schema, branch, part, dotted, default_cfg)
+                if child is not None:
+                    nxt.append(child)
+        if not nxt:
+            return []
+        frontier = nxt
+    return frontier
+
+
+def _branch_allows(branch: dict[str, Any], value: Any) -> bool:
+    """Whether one resolved anyOf/oneOf branch accepts `value`."""
+    if "const" in branch:
+        return bool(branch["const"] == value)
+    if "enum" in branch:
+        return value in branch["enum"]
+    types = branch.get("type")
+    for name in types if isinstance(types, list) else [types]:
+        accepted = _JSON_TYPES.get(str(name), ())
+        if isinstance(value, bool):
+            if bool in accepted:
+                return True
+        elif accepted and isinstance(value, accepted) and bool not in accepted:
             return True
-        types = branch.get("type")
-        names = types if isinstance(types, list) else [types]
-        for name in names:
-            accepted = _JSON_TYPES.get(str(name), ())
-            if isinstance(value, bool):
-                if bool in accepted:
-                    return True
-            elif accepted and isinstance(value, accepted) and bool not in accepted:
+    return False
+
+
+def _schema_allows(
+    schema: dict[str, Any], nodes: list[dict[str, Any]], value: Any
+) -> bool:
+    """Whether some anyOf/oneOf branch of the nodes accepts `value`.
+
+    A branch's `const` or `enum` decides before its `type`.
+    """
+    for node in nodes:
+        if node is _OPEN:
+            return True
+        if node is _GATED:
+            continue
+        for alt in node.get("anyOf") or node.get("oneOf") or []:
+            branch = _resolve_ref(schema, alt)
+            if branch is not None and _branch_allows(branch, value):
                 return True
     return False
 
@@ -310,29 +402,17 @@ class _Model:
         self.root = model_root
         self.overlay: Mapping[str, str] = overlay or {}
         self.default_cfg = _load_default_config(model_root, verdict, self.overlay)
-        self.schema = _load_default_schema(model_root)
+        self.schema = _load_default_schema(model_root, verdict)
 
     def check_key(self, addr: str, key: str, value: Any, verdict: Verdict) -> None:
-        if self.default_cfg is not None:
-            default = _deep_get(self.default_cfg, key)
-            if default is _MISSING:
-                verdict.fail(
-                    "key-not-in-schema",
-                    f"{addr}: '{key}' does not exist in the model's default "
-                    "config -- never introduce a new key",
-                )
-            else:
-                verdict.ok(
-                    "key-exists", f"{addr}: '{key}' found (default: {default!r})"
-                )
-                if not type_compatible(default, value) and not self._schema_ok(
-                    key, value
-                ):
-                    verdict.fail(
-                        "type-mismatch",
-                        f"{addr}: '{key}' default is {type(default).__name__} but "
-                        f"new value {value!r} is {type(value).__name__}",
-                    )
+        """The key exists and its value fits.
+
+        The schema decides existence, except that under named properties
+        beside `additionalProperties: true` the default config decides too.
+        Without a schema the default config decides. A key the default lacks
+        gets no type check.
+        """
+        self._check_existence(addr, key, value, verdict)
 
         if self.root.is_dir() or self.overlay:
             leaf = key.rsplit(".", maxsplit=1)[-1] if key else ""
@@ -354,11 +434,43 @@ class _Model:
                 f"{addr}: model checkout absent -- consumer check skipped",
             )
 
-    def _schema_ok(self, key: str, value: Any) -> bool:
-        if self.schema is None:
-            return False
-        node = _schema_node(self.schema, key)
-        return node is not None and _schema_allows(node, value)
+    def _check_existence(
+        self, addr: str, key: str, value: Any, verdict: Verdict
+    ) -> None:
+        default = (
+            _MISSING if self.default_cfg is None else _deep_get(self.default_cfg, key)
+        )
+        nodes: list[dict[str, Any]] = []
+        if self.schema is not None:
+            nodes = _schema_nodes(self.schema, key, self.default_cfg)
+            if not nodes:
+                verdict.fail(
+                    "key-not-in-schema",
+                    f"{addr}: '{key}' is not in the model's config schema -- "
+                    "never introduce a new key",
+                )
+                return
+            verdict.ok("key-exists", f"{addr}: '{key}' found in the config schema")
+        elif self.default_cfg is not None:
+            if default is _MISSING:
+                verdict.fail(
+                    "key-not-in-schema",
+                    f"{addr}: '{key}' does not exist in the model's default "
+                    "config -- never introduce a new key",
+                )
+                return
+            verdict.ok("key-exists", f"{addr}: '{key}' found (default: {default!r})")
+
+        if default is _MISSING:
+            return
+        if not type_compatible(default, value) and not (
+            self.schema is not None and _schema_allows(self.schema, nodes, value)
+        ):
+            verdict.fail(
+                "type-mismatch",
+                f"{addr}: '{key}' default is {type(default).__name__} but "
+                f"new value {value!r} is {type(value).__name__}",
+            )
 
 
 def _check_citation(

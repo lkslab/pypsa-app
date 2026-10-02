@@ -26,6 +26,7 @@ from agent.schemas import (
     TurnRequest,
 )
 from tests.helpers.agent import tool_names
+from tests.helpers.back_channel import refusal
 
 ARTIFACTS_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -196,7 +197,7 @@ async def test_write_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=httpx.Response(422, json={"detail": "unknown artifact: nope"})
+        return_value=refusal(422, "unknown artifact: nope")
     )
 
     with pytest.raises(ModelRetry, match="unknown artifact: nope"):
@@ -253,9 +254,7 @@ async def test_edit_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
     respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "old_string not found in specs.yaml"}
-        )
+        return_value=refusal(422, "old_string not found in specs.yaml")
     )
 
     with pytest.raises(

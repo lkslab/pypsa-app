@@ -100,6 +100,12 @@ PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
 
+
+def _protect(pattern: str) -> str:
+    """`pattern` as an rsync protect rule, a `dir/` covering its contents too."""
+    return f"{pattern.rstrip('/')}/***" if pattern.endswith("/") else pattern
+
+
 REASON_PROFILE_MISSING = (
     "Snakemake profile {name!r} not found on {host}: add"
     " ~/.config/snakemake/{name}/config.yaml under the cluster account"
@@ -336,6 +342,9 @@ class SlurmSshComputeBackend:
                 "-a",
                 "--delete",
                 *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
+                # Protect, not exclude: hub files still push, but `--delete`
+                # keeps what the cluster made under paths that never pull back.
+                *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
                 f"{workdir}/",
                 f"{self._session.target}:{mirror}/",
             ]
@@ -538,7 +547,9 @@ class SlurmSshComputeBackend:
         term_result = self._session.run(
             f"squeue --user={shlex.quote(self._spec.user)} --noheader "
             "--format='%i %Z' | "
-            f"awk -v d={shlex.quote(mirror)} '$2==d {{print $1}}' | "
+            # Slurm records the resolved WorkDir, so a symlinked remote_root
+            # (zecm's /scratch -> /beegfs/scratch) only matches once resolved.
+            f"awk -v d=\"$(readlink -f {shlex.quote(mirror)})\" '$2==d {{print $1}}' | "
             "xargs -r scancel; "
             f"kill -TERM -- -$(cat {shlex.quote(pid_path)}) 2>/dev/null || true",
             check=False,

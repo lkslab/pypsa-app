@@ -1,20 +1,7 @@
-"""The specs contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+"""The specs contract: settled study framing as typed keys, value plus a one-line why.
 
-specs.yaml is the interview's settled study framing as typed, confirmed-only
-keys: value plus a one-line why per entry. `KEYS` transcribes the schema's key
-vocabulary (order, type, stage requiredness) so it exists exactly once,
-`specs_scaffold` renders the skeleton a fresh session starts from, and
+`KEYS` is the key vocabulary, `specs_scaffold` renders a fresh session's skeleton, and
 `check_specs` is the pure oracle (session dir plus stage in, `Verdict` out).
-
-Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
-schema with the KEYS spec below and the print-based Report with Verdict.
-
-Not ported: the runs id pattern WARN (it encodes zygon's own runspace
-conventions), everything about zygon's baseline run and its baseline.txt
-sentinel (this app runs no reference config: the study frame is settled
-here as spatial_resolution and temporal_resolution and goes into the bundle
-like every other key), and the --init/--repair CLI (callers own writing
-specs_scaffold()'s output to disk).
 """
 
 import re
@@ -26,7 +13,6 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.referee.bundle import SCENARIO_SLUG_RE
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 _SCHEMA_VERSION = "1"
@@ -39,19 +25,17 @@ _SCAFFOLD_NOTE = (
     "questions live in the conversation, not here."
 )
 
-# The value of a list-typed frame key that means every member the model
-# covers: the key stays at the model default and the bundle sets nothing.
+# A list-typed frame key set to this keeps the model default, the bundle sets nothing.
 ALL = "all"
 
-# pypsa-eur clusters need at least one node per country per synchronous
-# area; for its full country set that floor is 40 (config.default.yaml at
-# the a6c45e5a anchor lists 34 countries).
+# pypsa-eur needs a cluster per country per synchronous area, 40 for its full set.
 _EUR_ALL_COUNTRIES_MIN_CLUSTERS = 40
 _ISO2_RE = r"^[A-Z]{2}$"
+# A scenario case name, slugged because it names the run and the bundle entry.
+SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
 
-# pypsa-eur's `sector.<toggle>` switches, the sectors a study can couple; the
-# shipped default has every one on. Power only is spelled ["electricity"].
+# pypsa-eur's `sector.<toggle>` switches. Power only is spelled ["electricity"].
 SECTORS: tuple[str, ...] = (
     "transport",
     "heating",
@@ -64,12 +48,11 @@ SECTORS: tuple[str, ...] = (
 )
 ELECTRICITY_ONLY = "electricity"
 
-# An emissions target is pypsa-eur's co2_budget.upper: per planning year, the
-# cap as a fraction of the 1990 emissions of the study's countries and sectors.
+# An emissions target is pypsa-eur's co2_budget.upper, a fraction of 1990 emissions
+# per planning year.
 _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
-# Types whose null is a legal settled value (an explicit decision, the why
-# says why) rather than an empty entry.
+# Types whose null is a legal settled value, not an empty entry.
 _NULLABLE = frozenset(
     {"str-or-null", "list-str-or-null", "scenarios-or-null", "co2-fractions-or-null"}
 )
@@ -362,7 +345,7 @@ def _scenario_case_error(case: Any, spec: KeySpec) -> str | None:
 
 
 def _shape_error_scenarios(value: Any, spec: KeySpec) -> str | None:
-    """Null (one central case), or two or more {name, varies} cases, reference first."""
+    """Null for one central case, else two or more {name, varies} cases."""
     if value is None:
         return None
     if not isinstance(value, list):
@@ -428,11 +411,7 @@ def _shape_error(value: Any, spec: KeySpec) -> str | None:
 
 
 def _is_empty(value: Any, spec: KeySpec) -> bool:
-    """A confirmed key carries substance.
-
-    null is legal only where the type says so (explicit absence, the why
-    says why).
-    """
+    """Whether a confirmed key lacks substance, null passing only for nullable types."""
     if value is None:
         return spec.type not in _NULLABLE
     if isinstance(value, str):
@@ -565,17 +544,7 @@ def _check_stage_requirements(
 
 
 def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
-    """Agreements that have to hold between keys, on the legal values only.
-
-    Two checks. The horizons against the foresight: pypsa-eur solves one
-    year overnight and refuses several while building the DAG, so an
-    overnight study settles exactly one horizon (several years are several
-    scenarios, or a cited pathway method). The node count against the
-    countries: pypsa-eur refuses to cluster below one node per country per
-    synchronous area, so a study of N countries needs at least N nodes, and
-    the full default set needs 40; a specs file that settles less would fail
-    in cluster_network after the build pipeline has run.
-    """
+    """Cross-key agreements: one horizon when overnight, a node per country."""
     horizons = entries.get("planning_horizons")
     if (
         entries.get("foresight") == "overnight"
@@ -616,11 +585,7 @@ def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
 
 
 def settled_entries(text: str) -> dict[str, Any]:
-    """Every settled key's value by id, empty when unparsable.
-
-    Lenient by design. The strict shape check is `check_specs`'s job.
-    This is a plain lookup for callers that just need the values.
-    """
+    """Every settled key's value by id, empty when unparsable. Lenient by design."""
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -640,6 +605,27 @@ def settled_entries(text: str) -> dict[str, Any]:
 def settled_value(text: str, key_id: str) -> Any | None:
     """One settled key's value, or None when unsettled or unparsable."""
     return settled_entries(text).get(key_id)
+
+
+def runs_rewrite(old_text: str, new_text: str) -> str | None:
+    """A message when the settled `runs` list is rewritten rather than appended to.
+
+    With a non-empty settled list in the old text, the new text must parse and
+    carry a settled list that starts with the old one; an unparsable text or a
+    dropped `runs` or `keys` is a rewrite too. An unparsable, unsettled or
+    empty old side gives None.
+    """
+    old = settled_value(old_text, "runs")
+    if not isinstance(old, list) or not old:
+        return None
+    new = settled_value(new_text, "runs")
+    if isinstance(new, list) and new[: len(old)] == old:
+        return None
+    return (
+        f"runs is append-only: {old} must stay, in order, at the start of the "
+        f"list, got {new if isinstance(new, list) else 'no runs list'} "
+        "-- add new run ids at the end"
+    )
 
 
 def check_specs(sdir: Path, stage: Stage) -> Verdict:

@@ -246,9 +246,13 @@ _DEFAULT_CONFIG = {
     "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
     "solving": {"options": {"load_shedding": False}, "solver": {"name": "gurobi"}},
 }
+# Open at the root like pypsa-eur's own schema: a key the schema does not
+# name is admitted only when the default config carries it.
 _DEFAULT_SCHEMA = {
+    "additionalProperties": True,
     "properties": {
         "clustering": {
+            "additionalProperties": True,
             "properties": {
                 "temporal": {
                     "properties": {
@@ -260,9 +264,9 @@ _DEFAULT_SCHEMA = {
                         }
                     }
                 }
-            }
+            },
         }
-    }
+    },
 }
 _CONSUMERS = """
 countries = cfg["countries"]
