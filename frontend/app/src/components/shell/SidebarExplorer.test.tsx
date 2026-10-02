@@ -6,7 +6,7 @@
  * order, the absence of a filter or sort control, folding, the category
  * actions, the Runs badge, and focused-group active-row highlighting.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -633,5 +633,184 @@ describe("SidebarExplorer runs across a project switch", () => {
     await userEvent.click(screen.getByRole("button", { name: "go" }))
 
     await waitFor(() => expect(screen.queryByText("a.yaml")).not.toBeInTheDocument())
+  })
+})
+
+describe("SidebarExplorer links", () => {
+  const linkNetwork = (id: string, name: string, source_run_id: string | null) => ({ ...network(id, name), source_run_id })
+  const linkReport = (id: string, name: string, network_ids: string[]) => ({ ...report(id, name), network_ids })
+
+  /** Runs r1/r2; networks n1 (r1), n2 (r2), n3 (no run); report p1 uses n1+n2, p2 uses none. */
+  function setup(opts: { tabs?: "network" | "none" } = {}) {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [linkNetwork("n1", "Net one", "r1"), linkNetwork("n2", "Net two", "r2"), linkNetwork("n3", "Net three", null)],
+      reports: [linkReport("p1", "Rep one", ["n1", "n2"]), linkReport("p2", "Rep two", [])],
+    })
+    if (opts.tabs === "network") {
+      useTabStore.setState({
+        projects: {
+          A: {
+            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", networkId: "n1" }, state: {} }], activeKey: "network:n1" }],
+            focusedGroupId: "g1",
+          },
+        },
+        activeProjectId: "A",
+      })
+    }
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    return renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
+  }
+
+  const row = (name: RegExp | string) => screen.getByRole("button", { name })
+  const states = () =>
+    Object.fromEntries(
+      ["Net one", "Net two", "Net three", "Rep one", "Rep two", "one.yaml", "two.yaml"].map((n) => [
+        n,
+        screen.getByTitle(new RegExp(n)).getAttribute("data-link"),
+      ]),
+    )
+  const ready = async () => {
+    await screen.findByText("Net one")
+    await screen.findByTitle(/two.yaml/)
+  }
+
+  it("hovering a run fills it and its networks, fades the other networks", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle(/one.yaml/))
+    expect(states()).toEqual({
+      "Net one": "fill", "Net two": "fade", "Net three": "fade",
+      "Rep one": null, "Rep two": null, "one.yaml": "fill", "two.yaml": null,
+    })
+  })
+
+  it("hovering a report fills it and its networks, fades the other networks", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle("Rep one"))
+    expect(states()).toEqual({
+      "Net one": "fill", "Net two": "fill", "Net three": "fade",
+      "Rep one": "fill", "Rep two": null, "one.yaml": null, "two.yaml": null,
+    })
+  })
+
+  it("hovering a network fills it, its run and reports, fades the other runs and reports", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle("Net one"))
+    expect(states()).toEqual({
+      "Net one": "fill", "Net two": null, "Net three": null,
+      "Rep one": "fill", "Rep two": "fade", "one.yaml": "fill", "two.yaml": "fade",
+    })
+  })
+
+  it("hovering a row with no links fills only that row and fades nothing", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle("Net three"))
+    expect(states()).toEqual({
+      "Net one": null, "Net two": null, "Net three": "fill",
+      "Rep one": null, "Rep two": null, "one.yaml": null, "two.yaml": null,
+    })
+  })
+
+  it("leaving a row clears the highlight", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle("Net one"))
+    await userEvent.unhover(screen.getByTitle("Net one"))
+    expect(Object.values(states()).every((v) => v === null)).toBe(true)
+  })
+
+  it("keyboard focus matches hover and blur clears it", async () => {
+    setup()
+    await ready()
+    act(() => row(/Rep one/).focus())
+    expect(row(/Rep one/)).toHaveFocus()
+    expect(states()["Net two"]).toBe("fill")
+    expect(states()["Net three"]).toBe("fade")
+    act(() => row(/Rep two/).focus())
+    expect(row(/Rep two/)).toHaveFocus()
+    expect(states()["Net two"]).toBeNull()
+    expect(states()["Rep two"]).toBe("fill")
+    act(() => row(/Rep two/).blur())
+    expect(Object.values(states()).every((v) => v === null)).toBe(true)
+  })
+
+  it("blur into the row's own actions button keeps the source", async () => {
+    setup()
+    await ready()
+    act(() => row(/Rep one/).focus())
+    await userEvent.tab()
+    expect(screen.getAllByRole("button", { name: "Row actions" })[0]).toHaveFocus()
+    expect(states()["Net two"]).toBe("fill")
+  })
+
+  it("a focused network tab fills its linked rows and fades nothing", async () => {
+    setup({ tabs: "network" })
+    await ready()
+    expect(states()).toEqual({
+      "Net one": "fill", "Net two": null, "Net three": null,
+      "Rep one": "fill", "Rep two": null, "one.yaml": "fill", "two.yaml": null,
+    })
+  })
+
+  it("hovering another row overrides the tab source and leaving restores it", async () => {
+    setup({ tabs: "network" })
+    await ready()
+    await userEvent.hover(screen.getByTitle("Net three"))
+    expect(states()["Net one"]).toBeNull()
+    expect(states()["Net three"]).toBe("fill")
+    await userEvent.unhover(screen.getByTitle("Net three"))
+    expect(states()["Net one"]).toBe("fill")
+    expect(states()["Net three"]).toBeNull()
+    await userEvent.hover(screen.getByTitle("Net two"))
+    expect(states()["Rep two"]).toBe("fade")
+    expect(states()["Net one"]).toBeNull()
+    await userEvent.unhover(screen.getByTitle("Net two"))
+    expect(states()["Rep two"]).toBeNull()
+    expect(states()["Net one"]).toBe("fill")
+  })
+
+  it("only the focused group's tab counts in a split", async () => {
+    setup()
+    useTabStore.setState({
+      projects: {
+        A: {
+          groups: [
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", networkId: "n1" }, state: {} }], activeKey: "network:n1" },
+            { id: "g2", entries: [], activeKey: null },
+          ],
+          focusedGroupId: "g2",
+        },
+      },
+      activeProjectId: "A",
+    })
+    await ready()
+    expect(Object.values(states()).every((v) => v === null)).toBe(true)
+  })
+
+  it("a network without a source run links to no run", async () => {
+    setup()
+    await ready()
+    await userEvent.hover(screen.getByTitle("Net three"))
+    expect(states()["one.yaml"]).toBeNull()
+    expect(states()["two.yaml"]).toBeNull()
+  })
+
+  it("shows the network count on a report, nothing at zero", async () => {
+    setup()
+    await ready()
+    expect(within(row(/Rep one/)).getByLabelText("2 networks")).toHaveTextContent("2")
+    expect(within(row(/Rep two/)).queryByLabelText(/networks/)).toBeNull()
+  })
+
+  it("keeps a folded section folded while a linked row is hovered", async () => {
+    setup()
+    await ready()
+    await userEvent.click(screen.getByRole("button", { name: "Networks" }))
+    await userEvent.hover(screen.getByTitle("Rep one"))
+    expect(screen.queryByText("Net one")).toBeNull()
   })
 })

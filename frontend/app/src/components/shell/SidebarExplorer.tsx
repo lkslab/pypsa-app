@@ -5,7 +5,7 @@
  * follows the runs polling. Renders nothing off a project route or while the
  * sidebar is collapsed.
  */
-import type { ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { EmptyList, Row } from "@/components/list-rows"
@@ -31,6 +31,7 @@ import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescri
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
+import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
 
 /**
  * A foldable explorer category. The heading toggles the fold, shared across
@@ -119,6 +120,13 @@ const runMenu = (id: string, status: string, label: string): RowMenuItem[] => [
   deleteItem(() => showDialog({ kind: "deleteRun", id, label })),
 ]
 
+const linkRefOf = (d: TabDescriptor): LinkRef =>
+  d.kind === "network"
+    ? { kind: "network", id: d.networkId }
+    : d.kind === "report"
+      ? { kind: "report", id: d.reportId }
+      : { kind: "run", id: d.runId }
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
@@ -129,12 +137,28 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const runsQuery = useProjectRuns(projectId, runsEnabled)
   const open = useOpenInProject(projectId)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
+  const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
+  const [hovered, setHovered] = useState<LinkRef | null>(null)
+  const linkNetworks = data?.networks
+  const linkReports = data?.reports
+  const index = useMemo(() => buildLinkIndex(linkNetworks ?? [], linkReports ?? []), [linkNetworks, linkReports])
 
   if (!expanded || !projectId) return null
 
   const networks = data?.networks ?? []
   const reports = data?.reports ?? []
   const runs = (runsQuery.data?.data ?? []).map((r) => ({ run: r, label: runLabel(r.configfile, r.workflow) }))
+
+  const source: LinkSource | null = hovered
+    ? { ...hovered, mode: "hover" }
+    : activeDesc
+      ? { ...linkRefOf(activeDesc), mode: "tab" }
+      : null
+  const linkProps = (ref: LinkRef) => ({
+    link: rowLinkState(source, index, ref),
+    onLinkEnter: () => setHovered(ref),
+    onLinkLeave: () => setHovered((h) => (h?.kind === ref.kind && h.id === ref.id ? null : h)),
+  })
 
   const editable = !!project && canEdit(project.effective_role)
 
@@ -162,8 +186,16 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           return (
             <ExplorerRow
               key={key}
+              {...linkProps({ kind: "report", id: r.id })}
               active={key === activeKey}
               onClick={() => open(desc)}
+              trailing={
+                r.network_ids.length > 0 && (
+                  <span aria-label={`${r.network_ids.length} networks`} className="text-2xs text-muted-foreground">
+                    {r.network_ids.length}
+                  </span>
+                )
+              }
               menu={
                 editable
                   ? [deleteItem(() => showDialog({ kind: "deleteReport", id: r.id, label: r.name }))]
@@ -193,6 +225,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           <Row
             key={p.key}
             disabled
+            link={rowLinkState(source, index, { kind: "network", id: p.key })}
             icon={<Spinner delay={0} className="size-3.5" />}
             label={p.label}
             subtitle="Importing…"
@@ -206,6 +239,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           return (
             <ExplorerRow
               key={key}
+              {...linkProps({ kind: "network", id: n.id })}
               active={key === activeKey}
               onClick={() => open(desc)}
               menu={
@@ -238,6 +272,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               return (
                 <ExplorerRow
                   key={key}
+                  {...linkProps({ kind: "run", id: run.id })}
                   active={key === activeKey}
                   // The list is this project's own runs, so no membership check.
                   onClick={() => openTab(desc)}

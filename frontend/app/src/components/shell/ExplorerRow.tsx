@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, FocusEvent } from "react"
 import { MoreHorizontal, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
@@ -19,12 +19,32 @@ export interface RowMenuItem {
 }
 
 /** Row plus a hover trailing button and right-click context menu over the same items. */
-export function ExplorerRow({ menu, trailing, ...row }: ComponentProps<typeof Row> & { menu?: RowMenuItem[] }) {
-  if (!menu?.length) return <Row trailing={trailing} {...row} />
+export function ExplorerRow({
+  menu,
+  trailing,
+  onLinkEnter,
+  onLinkLeave,
+  ...row
+}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"> & {
+  menu?: RowMenuItem[]
+  onLinkEnter?: () => void
+  onLinkLeave?: () => void
+}) {
+  const linkProps = {
+    onPointerEnter: onLinkEnter,
+    onPointerLeave: onLinkLeave,
+    onFocus: onLinkEnter,
+    // Focus moving to a child of the row, like its actions button, is still the same row.
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) onLinkLeave?.()
+    },
+  }
+  if (!menu?.length) return <Row trailing={trailing} {...linkProps} {...row} />
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div />}>
         <Row
+          {...linkProps}
           {...row}
           className={cn("group/row", row.className)}
           trailing={
