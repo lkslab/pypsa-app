@@ -93,9 +93,15 @@ def make_backend(
     shim_dir: Path, tmp_path: Path
 ) -> Callable[..., SlurmSshComputeBackend]:
     def _make(
-        pull_exclude: list[str] | None = None, **pixi_kwargs: object
+        pull_exclude: list[str] | None = None,
+        *,
+        symlinked_root: bool = False,
+        **pixi_kwargs: object,
     ) -> SlurmSshComputeBackend:
         remote_root = tmp_path / "remote"
+        if symlinked_root:
+            (tmp_path / "real-remote").mkdir()
+            remote_root.symlink_to(tmp_path / "real-remote")
         pixi_dir = Path(pixi_binary_path(str(remote_root))).parent
         pixi_dir.mkdir(parents=True, exist_ok=True)
         write_fake_pixi(pixi_dir, **pixi_kwargs)
@@ -355,6 +361,22 @@ def test_cancel_logs_scancel_for_ids_matching_the_mirror(
     calls = (shim_dir / "calls.log").read_text()
     assert "scancel 12345" in calls
     assert "67890" not in calls
+
+
+def test_cancel_matches_the_resolved_workdir_under_a_symlinked_root(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    shim_dir: Path,
+) -> None:
+    backend = make_backend(sleep=30.0, symlinked_root=True)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    resolved = os.path.realpath(backend.mirror(str(workdir)))
+    assert resolved != backend.mirror(str(workdir))
+    (shim_dir / "squeue.txt").write_text(f"12345 {resolved}\n")
+
+    backend.cancel(JOB_ID, str(workdir))
+
+    assert "scancel 12345" in (shim_dir / "calls.log").read_text()
 
 
 def test_delete_removes_remote_and_hub_control_dirs(

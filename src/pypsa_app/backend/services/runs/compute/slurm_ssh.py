@@ -538,7 +538,9 @@ class SlurmSshComputeBackend:
         term_result = self._session.run(
             f"squeue --user={shlex.quote(self._spec.user)} --noheader "
             "--format='%i %Z' | "
-            f"awk -v d={shlex.quote(mirror)} '$2==d {{print $1}}' | "
+            # Slurm records the resolved WorkDir, so a symlinked remote_root
+            # (zecm's /scratch -> /beegfs/scratch) only matches once resolved.
+            f"awk -v d=\"$(readlink -f {shlex.quote(mirror)})\" '$2==d {{print $1}}' | "
             "xargs -r scancel; "
             f"kill -TERM -- -$(cat {shlex.quote(pid_path)}) 2>/dev/null || true",
             check=False,
