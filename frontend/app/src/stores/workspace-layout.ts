@@ -7,9 +7,10 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
-import type { LinkKind } from "@/components/shell/explorer-links"
-
 export type LayoutPanel = "sidebar" | "chat"
+
+/** The explorer item kinds that link to one another and can be pinned. */
+export type LinkKind = "network" | "report" | "run"
 
 /** Recent-project list length. */
 const RECENT_CAP = 5

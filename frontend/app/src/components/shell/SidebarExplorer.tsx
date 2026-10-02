@@ -30,9 +30,9 @@ import { runLabel } from "@/lib/run-label"
 import { useAuth } from "@/stores/auth"
 import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useWorkspaceLayout, type LinkKind } from "@/stores/workspace-layout"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
-import { buildLinkIndex, rowLinkState, type LinkKind, type LinkRef, type LinkSource } from "./explorer-links"
+import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
 
 /**
  * A foldable explorer category. The heading toggles the fold, shared across
@@ -130,14 +130,6 @@ const linkRefOf = (d: TabDescriptor): LinkRef =>
 
 const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id === b.id
 
-/** Pinned items first, then the rest, each keeping the API's newest-first order. */
-function splitPinned<T>(items: T[], pinned: ReadonlySet<string>, idOf: (item: T) => string) {
-  return {
-    pinnedItems: items.filter((i) => pinned.has(idOf(i))),
-    rest: items.filter((i) => !pinned.has(idOf(i))),
-  }
-}
-
 const NO_IDS: string[] = []
 
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
@@ -204,13 +196,16 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     items: T[],
     idOf: (item: T) => string,
     renderRow: (item: T, pin: ReturnType<typeof pinProps>) => ReactNode,
-    between: ReactNode = null,
+    between: ReactNode[] = [],
   ) => {
-    const { pinnedItems, rest } = splitPinned(items, pinnedSet(kind), idOf)
+    // Pinned items first, then the rest, each keeping the API's newest-first order.
+    const pinned = pinnedSet(kind)
+    const pinnedItems = items.filter((i) => pinned.has(idOf(i)))
+    const rest = items.filter((i) => !pinned.has(idOf(i)))
     return (
       <>
         {pinnedItems.map((i) => renderRow(i, pinProps(kind, idOf(i), true)))}
-        {pinnedItems.length > 0 && rest.length > 0 && <Separator className="my-0.5" />}
+        {pinnedItems.length > 0 && (rest.length > 0 || between.length > 0) && <Separator className="my-0.5" />}
         {between}
         {rest.map((i) => renderRow(i, pinProps(kind, idOf(i), false)))}
       </>

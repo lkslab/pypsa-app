@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps, type FocusEvent } from "react"
+import type { ComponentProps, FocusEvent } from "react"
 import { MoreHorizontal, Pin, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
@@ -18,6 +18,15 @@ export interface RowMenuItem {
   onSelect: () => void
 }
 
+// The last input modality, tracked document-wide: a pointer or touch press focuses a row
+// without it being a keyboard focus, and a drag-out release leaves no row-local state behind.
+// (`:focus-visible` would say the same, but jsdom never matches it.)
+let keyboardModality = true
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", () => (keyboardModality = false), true)
+  document.addEventListener("keydown", () => (keyboardModality = true), true)
+}
+
 /** Row plus a hover trailing button and right-click context menu over the same items. */
 export function ExplorerRow({
   menu,
@@ -28,7 +37,7 @@ export function ExplorerRow({
   onLinkFocus,
   onLinkBlur,
   ...row
-}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onPointerUp" | "onPointerCancel" | "onFocus" | "onBlur"> & {
+}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"> & {
   menu?: RowMenuItem[]
   /** A pin toggle, revealed on hover or focus and always visible while pinned. */
   pin?: { pinned: boolean; onToggle: () => void }
@@ -37,23 +46,13 @@ export function ExplorerRow({
   onLinkFocus?: () => void
   onLinkBlur?: () => void
 }) {
-  // A click focuses the row too, but only keyboard focus is a link source: the pointer
-  // already drives hover, and a click-focus would outlive the pointer leaving.
-  const pointerDown = useRef(false)
   const linkProps = {
     onPointerEnter: onLinkEnter,
     onPointerLeave: onLinkLeave,
-    onPointerDown: () => {
-      pointerDown.current = true
-    },
-    onPointerUp: () => {
-      pointerDown.current = false
-    },
-    onPointerCancel: () => {
-      pointerDown.current = false
-    },
+    // Only keyboard focus is a link source: the pointer already drives hover, and a
+    // click- or tap-focus would outlive the pointer leaving.
     onFocus: () => {
-      if (!pointerDown.current) onLinkFocus?.()
+      if (keyboardModality) onLinkFocus?.()
     },
     // Focus moving to a child of the row, like its actions button, is still the same row.
     onBlur: (e: FocusEvent<HTMLElement>) => {

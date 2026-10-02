@@ -1,6 +1,7 @@
 /** Pure link index between a project's networks, reports and runs, and the per-row highlight it drives. */
 
-export type LinkKind = "network" | "report" | "run"
+import type { LinkKind } from "@/stores/workspace-layout"
+
 export interface LinkRef {
   kind: LinkKind
   id: string

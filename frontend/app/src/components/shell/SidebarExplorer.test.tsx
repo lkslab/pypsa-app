@@ -88,6 +88,8 @@ const AUTH: AuthState = {
 let fetchStub: FetchStub
 
 beforeEach(() => {
+  // Modality is document-wide state: start each test as if the user last pressed a key.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }))
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
   useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
@@ -746,6 +748,15 @@ describe("SidebarExplorer links", () => {
     expect(Object.values(states()).some((v) => v === "fade")).toBe(false)
   })
 
+  it("a press released off the row does not stop the next keyboard focus from linking", async () => {
+    setup()
+    await ready()
+    await userEvent.pointer([{ keys: "[MouseLeft>]", target: screen.getByTitle("Rep one") }, { target: document.body }, { keys: "[/MouseLeft]" }])
+    await userEvent.keyboard("{Tab}")
+    act(() => row(/Rep one/).focus())
+    expect(states()["Net two"]).toBe("fill")
+  })
+
   it("pointer leaving another row keeps the link source keyboard focus holds", async () => {
     setup()
     await ready()
@@ -961,6 +972,52 @@ describe("SidebarExplorer pins", () => {
     await screen.findByTitle(/one.yaml/)
     await new Promise((r) => setTimeout(r, 50))
     expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["old"] } })
+  })
+
+  it("separates an all-pinned network list from a pending import", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: NETWORK_IMPORT_KEY,
+      mutationFn: () => new Promise(() => {}),
+    })
+    void mutation.execute({ file: new File(["x"], "importing.nc"), projectId: "A" })
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={queryClient}>
+          <SidebarExplorer expanded />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    await screen.findByText("Net one")
+    await waitFor(() => expect(screen.getAllByText("importing.nc").length).toBeGreaterThan(0))
+    expect(screen.getAllByRole("separator")).toHaveLength(1)
+    queryClient.getMutationCache().clear()
+    queryClient.clear()
+  })
+
+  it("keeps network and report pins while contents are loading", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
+    fetchStub.route("/api/v1/projects/A/contents", () => new Promise<never>(() => {}))
+    renderExplorer()
+    await screen.findByText("Networks")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
+  })
+
+  it("keeps network and report pins when contents fail to load", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
+    fetchStub.route("/api/v1/projects/A/contents", { detail: "boom" }, 500)
+    renderExplorer()
+    await screen.findByText("Networks")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
+  })
+
+  it("prunes a dead run pin from a complete runs list", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { run: ["dead", "r1"] } } })
+    renderWithRuns([runRow("r1", "config/one.yaml")])
+    await screen.findByTitle(/one.yaml/)
+    await waitFor(() => expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["r1"] } }))
   })
 
   it("keeps the row's link source when focus moves to its pin button", async () => {
