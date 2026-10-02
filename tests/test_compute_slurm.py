@@ -10,6 +10,7 @@ Runs against the fake `ssh`/`scancel`/`squeue`/`sinfo` shim
 
 from __future__ import annotations
 
+import getpass
 import os
 import re
 import shutil
@@ -437,7 +438,7 @@ def test_cancel_without_a_user_asks_squeue_for_the_login_nodes_user(
     backend.cancel(JOB_ID, str(workdir))
 
     # The shim runs the remote command locally, so "$USER" is this process's.
-    local_user = os.environ.get("USER") or os.getlogin()
+    local_user = os.environ.get("USER") or getpass.getuser()
     assert f"squeue --user={local_user} " in (shim_dir / "calls.log").read_text()
 
 

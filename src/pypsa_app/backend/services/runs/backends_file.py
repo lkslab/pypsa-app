@@ -49,10 +49,6 @@ def _expand_env_refs(value: str) -> str:
     return _ENV_REF_RE.sub(_replace, value)
 
 
-def _expand_optional(value: str | None) -> str | None:
-    return None if value is None else _expand_env_refs(value)
-
-
 def _expand_local_path(value: str | None) -> str | None:
     """`${NAME}` expansion plus a leading `~` on the app host."""
     if value is None:
@@ -103,7 +99,8 @@ class SlurmSshBackendSpec(BaseModel):
     @model_validator(mode="after")
     def _expand_env_references(self) -> Self:
         self.host = _expand_env_refs(self.host)
-        self.user = _expand_optional(self.user)
+        if self.user is not None:
+            self.user = _expand_env_refs(self.user)
         self.key_path = _expand_local_path(self.key_path)
         self.known_hosts = _expand_local_path(self.known_hosts)
         self.remote_root = _check_remote_path(
