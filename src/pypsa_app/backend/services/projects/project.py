@@ -120,8 +120,7 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 
 
 def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
-    """`project_contents` as the API reports it, each report carrying the
-    ids of the project networks it draws on (computed on read)."""
+    """`project_contents` as the API reports it, with report network links."""
     contents = project_contents(db, project)
     linked = report_network_ids(
         project, contents.reports, {n.id for n in contents.networks}

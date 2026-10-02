@@ -160,13 +160,7 @@ def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
 
 
 def parse_figure_directives(text: str) -> list[tuple[int, str]]:
-    """`(offset, id)` of every `::figure{...}` directive line carrying an
-    `id="..."`, in order, duplicates kept; other attributes (caption, width,
-    ...) may sit before or after it.
-
-    Line-anchored like the referee's directive grammar, so a directive quoted
-    mid-sentence or inside prose never counts.
-    """
+    """`(offset, id)` of each line-anchored `::figure{...}` directive carrying an id."""
     return [(m.start(), m.group(1)) for m in _FIGURE_DIRECTIVE_RE.finditer(text)]
 
 
@@ -178,9 +172,7 @@ def parse_figure_ids(text: str) -> list[str]:
 def read_bundle_metas(
     project: "Project", figure_ids: Iterable[str]
 ) -> dict[str, FigureMeta]:
-    """One `meta.json` read per id. A missing bundle is skipped silently, an
-    unparseable meta is skipped with a warning (fault isolation, like
-    `list_bundles`)."""
+    """Read each bundle's `meta.json` once, skipping missing or unparseable bundles."""
     metas: dict[str, FigureMeta] = {}
     for figure_id in figure_ids:
         if not project_figure_dir(project, figure_id).is_dir():

@@ -91,13 +91,7 @@ def _uuid_or_none(raw: str) -> uuid.UUID | None:
 def report_network_ids(
     project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """Per report id, the project networks it draws on.
-
-    The union, in first-appearance order, of the embedded figures'
-    `meta.networks` and the inline `:network{id=...}` refs. Ids outside
-    `network_ids` (other projects' or deleted networks, malformed ids) drop
-    out. Each body is read once and each figure bundle once per call.
-    """
+    """Per report id, the project networks it draws on, in order of appearance."""
     bodies = {r.id: read_report_file(project, r.id) for r in reports}
     figure_ids = {fid for body in bodies.values() for fid in parse_figure_ids(body)}
     metas = read_bundle_metas(project, figure_ids)
