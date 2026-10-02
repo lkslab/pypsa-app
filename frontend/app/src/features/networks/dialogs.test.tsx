@@ -42,7 +42,7 @@ const setup = () => {
   return { onOpenChange }
 }
 
-const importButton = () => screen.getByRole("button", { name: "Import" })
+const importButton = () => screen.getByRole("button", { name: "Import network" })
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
 function LocationProbe() {
@@ -71,7 +71,6 @@ const stemProject = (name: string) =>
 describe("UploadNetworkDialog", () => {
   it("closes as soon as a URL import starts, rather than waiting it out", async () => {
     const { onOpenChange } = setup()
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
     await userEvent.click(importButton())
 
@@ -153,9 +152,6 @@ describe("UploadNetworkDialog", () => {
   it("keeps Import disabled until a source is chosen", async () => {
     setup()
     expect(importButton()).toBeDisabled()
-
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
-    expect(importButton()).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
     expect(importButton()).toBeEnabled()
   })
@@ -217,7 +213,6 @@ describe("UploadNetworkDialog with no project", () => {
   it("names the project after a URL's last segment stem, dropping the extension", async () => {
     const { onOpenChange } = setupNoProject()
     http.route("/api/v1/projects/", stemProject("grid"), 201)
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     await userEvent.type(
       screen.getByLabelText(/url to network file/i),
       "https://example.org/data/grid.nc",
@@ -248,7 +243,6 @@ describe("UploadNetworkDialog with no project", () => {
   it("leaves the project unnamed when a URL reduces to nothing but slashes", async () => {
     const { onOpenChange } = setupNoProject()
     http.route("/api/v1/projects/", stemProject("Untitled project 1"), 201)
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     const input = screen.getByLabelText(/url to network file/i)
     await userEvent.type(input, "///")
     // The field's own `type="url"` validation would block a click-triggered
@@ -265,7 +259,6 @@ describe("UploadNetworkDialog with no project", () => {
   it("leaves the project unnamed for a host-only URL, never naming it after the host", async () => {
     const { onOpenChange } = setupNoProject()
     http.route("/api/v1/projects/", stemProject("Untitled project 1"), 201)
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org")
     await userEvent.click(importButton())
 
@@ -279,7 +272,6 @@ describe("UploadNetworkDialog with no project", () => {
   it("decodes a URL segment's percent-encoding for the project name", async () => {
     const { onOpenChange } = setupNoProject()
     http.route("/api/v1/projects/", stemProject("My Grid"), 201)
-    await userEvent.click(screen.getByRole("tab", { name: /from url/i }))
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/My%20Grid.nc")
     await userEvent.click(importButton())
 

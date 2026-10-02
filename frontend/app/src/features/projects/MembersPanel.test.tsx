@@ -81,7 +81,7 @@ describe("MembersPanel roles", () => {
     expect(screen.getByText("Viewer")).toBeInTheDocument()
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /remove/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add member" })).not.toBeInTheDocument()
   })
 
   it("marks the viewer's own row with a You badge, beside their role", async () => {
@@ -148,7 +148,7 @@ describe("MembersPanel add flow with lookup on", () => {
     })
 
     await userEvent.click(await screen.findByRole("option", { name: "carol" }))
-    await userEvent.click(screen.getByRole("button", { name: "Add" }))
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }))
 
     await waitFor(() => {
       const post = http.requests.find(
@@ -167,7 +167,7 @@ describe("MembersPanel add flow with lookup off", () => {
 
     const input = screen.getByLabelText("Username or email")
     await userEvent.type(input, "carol")
-    await userEvent.click(screen.getByRole("button", { name: "Add" }))
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }))
 
     await waitFor(() => {
       const lookups = http.requests.filter(
@@ -191,7 +191,7 @@ describe("MembersPanel add flow with lookup off", () => {
 
     const input = screen.getByLabelText("Username or email")
     await userEvent.type(input, "carol")
-    await userEvent.click(screen.getByRole("button", { name: "Add" }))
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Boom"))
     expect(
@@ -206,7 +206,7 @@ describe("MembersPanel add flow with lookup off", () => {
 
     const input = screen.getByLabelText("Username or email")
     await userEvent.type(input, "nobody")
-    await userEvent.click(screen.getByRole("button", { name: "Add" }))
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No user with that name or email"))
     expect(

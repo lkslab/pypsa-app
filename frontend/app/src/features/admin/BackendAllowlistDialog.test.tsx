@@ -106,7 +106,7 @@ describe("BackendAllowlistDialog", () => {
     const { onOpenChange } = setup(["u1", "u2"])
     await screen.findByText("alice")
 
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }))
+    await userEvent.click(screen.getByRole("button", { name: "Clear all" }))
     expect(screen.getByRole("checkbox", { name: /alice/i })).not.toBeChecked()
     expect(screen.getByRole("checkbox", { name: /bob/i })).not.toBeChecked()
 

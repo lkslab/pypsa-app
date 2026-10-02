@@ -146,14 +146,14 @@ function FeedbackDetail({
         if (!next) onClose()
       }}
     >
-      <SheetContent className="flex flex-col gap-0 overflow-y-auto">
-        <SheetHeader>
+      <SheetContent className="gap-0">
+        <SheetHeader className="border-b">
           <SheetTitle>{humanize(shown.kind)}</SheetTitle>
           <SheetDescription>
             {shown.username} · <DateTime value={shown.created_at} />
           </SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-3 px-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
           {chips.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {chips.map((label) => (
@@ -170,13 +170,14 @@ function FeedbackDetail({
               <SnapshotTurns snapshot={snapshot} />
             </>
           ) : (
-            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <dl className="flex flex-col text-sm">
               {Object.entries(shown.context).map(([key, value]) => (
-                <div key={key}>
-                  {humanize(key)}: {String(value)}
+                <div key={key} className="grid grid-cols-fields gap-4 border-b py-2 last:border-b-0">
+                  <dt className="text-muted-foreground">{humanize(key)}</dt>
+                  <dd className="min-w-0 text-right wrap-anywhere">{String(value)}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           )}
         </div>
       </SheetContent>

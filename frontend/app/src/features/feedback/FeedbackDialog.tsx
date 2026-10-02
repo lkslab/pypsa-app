@@ -1,15 +1,24 @@
 /**
  * The "Send feedback" dialog, reached from the sidebar footer in every mode.
  * Assembles its own context (route, app version, deployment mode, browser,
- * and the active chat session, if any). Send posts to /api/v1/feedback and
- * only renders in server mode, the GitHub fallback works everywhere.
+ * and the active chat session, if any). Send posts to /api/v1/feedback in
+ * server mode. Local mode has no inbox, so its primary opens a GitHub issue.
  */
 import { useState, type FormEvent } from "react"
-import { Loader2 } from "lucide-react"
+import { ChevronDown, ExternalLink, Loader2 } from "lucide-react"
 import { useLocation } from "react-router"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -23,6 +32,11 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 const COMMENT_MAX = 4000
 
 const KIND_LABEL: Record<ReportKind, string> = { bug: "Bug", idea: "Idea", other: "Other" }
+const KIND_PROMPT: Record<ReportKind, string> = {
+  bug: "What happened?",
+  idea: "What would help?",
+  other: "What is on your mind?",
+}
 const KINDS: ReportKind[] = ["bug", "idea", "other"]
 
 function isReportKind(value: string): value is ReportKind {
@@ -68,28 +82,31 @@ export function FeedbackDialog({
   )
   const [kind, setKind] = useState<ReportKind>("bug")
   const [comment, setComment] = useState("")
+  // Version and mode go along even with details off, the report is unreadable without them.
+  const [diagnostics, setDiagnostics] = useState(true)
+  const [preview, setPreview] = useState(false)
   const send = useSendFeedback()
+  const server = mode === "server"
 
   const appVersion = version?.version ?? "unknown"
-  const userAgent = navigator.userAgent
-  const ctx: IssueContext = { route, appVersion, mode, userAgent, sessionId }
+  const userAgent = diagnostics ? navigator.userAgent : ""
+  const shownRoute = diagnostics ? route : ""
+  const shownSession = diagnostics ? sessionId : undefined
+  const ctx: IssueContext = { route: shownRoute, appVersion, mode, userAgent, sessionId: shownSession }
   const apiContext = {
-    route,
+    route: shownRoute,
     app_version: appVersion,
     mode,
     user_agent: userAgent,
-    ...(sessionId ? { session_id: sessionId } : {}),
+    ...(shownSession ? { session_id: shownSession } : {}),
   }
   const valid = comment.trim().length > 0
 
   const reset = () => {
     setKind("bug")
     setComment("")
-  }
-
-  const close = () => {
-    onOpenChange(false)
-    reset()
+    setDiagnostics(true)
+    setPreview(false)
   }
 
   const openIssue = () => {
@@ -101,6 +118,12 @@ export function FeedbackDialog({
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!valid) return
+    if (!server) {
+      openIssue()
+      onOpenChange(false)
+      reset()
+      return
+    }
     send.mutate(
       { kind, comment: comment.trim(), context: apiContext },
       {
@@ -113,9 +136,15 @@ export function FeedbackDialog({
     )
   }
 
-  // A no-break space before each separator keeps it on the segment it follows.
-  const sessionLabel = sessionId ? `\u00a0· chat ${sessionId.slice(0, 8)}` : ""
-  const contextLine = `Attached: ${route}\u00a0· v${appVersion}\u00a0· ${mode}\u00a0· ${browserName(userAgent)}${sessionLabel}`
+  const previewLines = [
+    `Version ${appVersion} · Mode ${mode}`,
+    ...(diagnostics
+      ? [
+          `Route ${route}`,
+          `Browser ${browserName(navigator.userAgent)}${sessionId ? ` · Chat ${sessionId.slice(0, 8)}` : ""}`,
+        ]
+      : []),
+  ]
 
   return (
     <Dialog
@@ -125,55 +154,80 @@ export function FeedbackDialog({
         if (!next) reset()
       }}
     >
-      <DialogContent className="md:max-w-lg">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
+          {!server && (
+            <DialogDescription>Opens a prefilled GitHub issue. Nothing is sent from this app.</DialogDescription>
+          )}
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <Field>
             <FieldLabel>Type</FieldLabel>
             <ToggleGroup
               aria-label="Type"
-              variant="outline"
+              variant="segmented"
               value={[kind]}
               onValueChange={(v) => {
                 const next = v[0]
                 if (next && isReportKind(next)) setKind(next)
               }}
-              className="w-full"
             >
               {KINDS.map((k) => (
-                <ToggleGroupItem key={k} value={k} className="flex-1">
+                <ToggleGroupItem key={k} value={k}>
                   {KIND_LABEL[k]}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
           </Field>
           <Field>
-            <FieldLabel htmlFor="feedback-comment">What happened, or what would help?</FieldLabel>
+            <FieldLabel htmlFor="feedback-comment">{KIND_PROMPT[kind]}</FieldLabel>
             <Textarea
               id="feedback-comment"
               autoFocus
               required
+              rows={4}
               maxLength={COMMENT_MAX}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
             />
           </Field>
-          <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{contextLine}</p>
-          <DialogFooter className="flex-wrap">
-            <Button type="button" variant="link" onClick={openIssue} disabled={!valid}>
-              Open a GitHub issue instead
-            </Button>
-            <Button type="button" variant="outline" className="min-w-24" onClick={() => close()}>
-              Cancel
-            </Button>
-            {mode === "server" && (
-              <Button type="submit" className="min-w-24" disabled={!valid || send.isPending}>
-                {send.isPending && <Loader2 className="size-4 animate-spin" />}
-                Send
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={diagnostics} onCheckedChange={setDiagnostics} />
+                Include page and browser details
+              </label>
+              <Button
+                type="button"
+                variant="muted"
+                size="xs"
+                aria-expanded={preview}
+                onClick={() => setPreview(!preview)}
+              >
+                {preview ? "Hide" : "Preview"}
+                <ChevronDown data-icon="inline-end" className={preview ? "rotate-180" : undefined} />
+              </Button>
+            </div>
+            {preview && (
+              <pre className="rounded-md bg-muted px-3 py-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                {previewLines.join("\n")}
+              </pre>
+            )}
+          </div>
+          <DialogFooter>
+            {server && (
+              <Button type="button" variant="muted" className="md:mr-auto" onClick={openIssue} disabled={!valid}>
+                <ExternalLink data-icon="inline-start" />
+                GitHub issue instead
               </Button>
             )}
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <Button type="submit" className="min-w-24" disabled={!valid || send.isPending}>
+              {send.isPending && <Loader2 className="size-4 animate-spin" />}
+              {!server && <ExternalLink data-icon="inline-start" />}
+              {server ? "Send feedback" : "Open GitHub issue"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

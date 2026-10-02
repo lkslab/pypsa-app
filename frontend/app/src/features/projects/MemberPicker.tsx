@@ -5,27 +5,30 @@
  * Add button; the plain field's `onPick` fires immediately once it resolves
  * the typed text.
  */
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Input } from "@/components/ui/input"
 import type { UserPublicResponse } from "@/lib/api/client"
 import { lookupMember, showApiError, useMemberLookup } from "@/lib/api/queries"
+import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 
 export interface MemberPickerProps {
   projectId: string
   onPick: (user: UserPublicResponse) => void
   disabled?: boolean
+  /** Rendered between the input and its Add button when lookup is off. */
+  beforeAdd?: ReactNode
 }
 
-export function MemberPicker({ projectId, onPick, disabled }: MemberPickerProps) {
+export function MemberPicker({ projectId, onPick, disabled, beforeAdd }: MemberPickerProps) {
   const { sharing } = useAuth()
   return sharing.memberLookup ? (
     <LookupPicker projectId={projectId} onPick={onPick} disabled={disabled} />
   ) : (
-    <PlainPicker projectId={projectId} onPick={onPick} disabled={disabled} />
+    <PlainPicker projectId={projectId} onPick={onPick} disabled={disabled} beforeAdd={beforeAdd} />
   )
 }
 
@@ -55,13 +58,13 @@ function LookupPicker({ projectId, onPick, disabled }: MemberPickerProps) {
       emptyText={query.trim().length < 2 ? "Type to search…" : "No users found."}
       aria-label="Add member"
       disabled={disabled}
-      className={disabled ? "opacity-50" : undefined}
+      className={cn("w-full", disabled && "opacity-50")}
     />
   )
 }
 
 /** Lookup off: no list to browse, so the caller types the exact identity. */
-function PlainPicker({ projectId, onPick, disabled }: MemberPickerProps) {
+function PlainPicker({ projectId, onPick, disabled, beforeAdd }: MemberPickerProps) {
   const [text, setText] = useState("")
   const [pending, setPending] = useState(false)
 
@@ -99,8 +102,9 @@ function PlainPicker({ projectId, onPick, disabled }: MemberPickerProps) {
           }
         }}
       />
+      {beforeAdd}
       <Button type="button" variant="outline" disabled={disabled || pending || !text.trim()} onClick={() => void add()}>
-        Add
+        Add member
       </Button>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,7 +14,7 @@ import {
 import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Separator } from "@/components/ui/separator"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useCreateProject, useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { stemOf } from "@/lib/stem"
@@ -49,7 +49,7 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
 }
 
 /**
- * `initialFile` preloads the file tab, which is what a drop onto the list starts.
+ * `initialFile` preloads the dropzone's pick, which is what a drop onto the list starts.
  * `projectId` files the new network under that project when opened inside a
  * workspace. Without one, the dialog creates a project of its own, named
  * after the picked file or URL's stem, and imports into that instead.
@@ -93,92 +93,72 @@ export function UploadNetworkDialog({
     })()
   }
 
-  const submitFile = (e: FormEvent) => {
+  // One form, two sources, and picking either clears the other.
+  const source = file ? { file } : url.trim() ? { url: url.trim() } : null
+  const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (file) start({ file })
+    if (source) start(source)
   }
-
-  const submitUrl = (e: FormEvent) => {
-    e.preventDefault()
-    if (url.trim()) start({ url: url.trim() })
-  }
-
-  const urlForm = (
-    <form onSubmit={submitUrl} className="flex flex-col gap-3">
-      <Field>
-        <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
-        <Input
-          id="nc-url"
-          type="url"
-          autoFocus
-          placeholder="https://example.org/network.nc"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        {/* Local mode has no sharing to speak of. */}
-        {!isLocal && <FieldDescription>Uploads are private until you share them.</FieldDescription>}
-      </Field>
-      <DialogFooter>
-        <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-          Cancel
-        </DialogClose>
-        <Button type="submit" className="min-w-24" disabled={!url.trim() || createProject.isPending}>
-          Import
-        </Button>
-      </DialogFooter>
-    </form>
-  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Import network</DialogTitle>
-          <DialogDescription>
-            {isLocal
-              ? "Import a network from a URL. For a file on this machine use Open from disk."
-              : "Import a PyPSA network from a .nc, .h5 or .xlsx file, or a URL."}
-          </DialogDescription>
+          {isLocal && (
+            <DialogDescription>
+              Import a network from a URL. For a file on this machine use Open from disk.
+            </DialogDescription>
+          )}
         </DialogHeader>
-        {isLocal ? (
-          urlForm
-        ) : (
-          <Tabs defaultValue="file">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="file">
-                <FileUp className="size-4" />
-                Upload file
-              </TabsTrigger>
-              <TabsTrigger value="url">
-                <LinkIcon className="size-4" />
-                From URL
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="file" className="mt-4">
-              <form onSubmit={submitFile} className="flex flex-col gap-3">
-                <Field>
-                  <FieldLabel>Network file (.nc, .h5, .xlsx)</FieldLabel>
-                  <Dropzone accept=".nc,.h5,.xlsx" onFiles={(files) => setFile(files[0] ?? null)} />
-                  {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-                  <FieldDescription>Uploads are private until you share them.</FieldDescription>
-                </Field>
-                <DialogFooter>
-                  <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-                    Cancel
-                  </DialogClose>
-                  {/* Enabled with nothing chosen, the click used to be a silent
-                      no-op, which reads as a broken button. */}
-                  <Button type="submit" className="min-w-24" disabled={!file || createProject.isPending}>
-                    Import
-                  </Button>
-                </DialogFooter>
-              </form>
-            </TabsContent>
-            <TabsContent value="url" className="mt-4">
-              {urlForm}
-            </TabsContent>
-          </Tabs>
-        )}
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          {!isLocal && (
+            <>
+              <Field>
+                <Dropzone
+                  accept=".nc, .h5, .xlsx"
+                  onFiles={(files) => {
+                    setFile(files[0] ?? null)
+                    setUrl("")
+                  }}
+                />
+                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+              </Field>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <Separator className="flex-1" />
+                or
+                <Separator className="flex-1" />
+              </div>
+            </>
+          )}
+          <Field>
+            <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
+            <Input
+              id="nc-url"
+              type="url"
+              autoFocus={isLocal}
+              placeholder="https://example.org/network.nc"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value)
+                if (e.target.value) setFile(null)
+              }}
+            />
+          </Field>
+          {/* Local mode has no sharing to speak of. */}
+          {!isLocal && (
+            <p className="text-xs text-muted-foreground">Imported networks are private until you share them.</p>
+          )}
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            {/* Enabled with nothing chosen, the click used to be a silent
+                no-op, which reads as a broken button. */}
+            <Button type="submit" className="min-w-24" disabled={!source || createProject.isPending}>
+              {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
+              Import network
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

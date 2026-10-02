@@ -16,8 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Input } from "@/components/ui/input"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { DialogBody } from "@/components/DialogBody"
+import { SearchInput } from "@/components/list-controls"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { requestNewChat } from "@/features/assistant"
@@ -69,7 +70,7 @@ export function InsertFigureDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-md">
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Insert figure</DialogTitle>
           <DialogDescription>Pick one of this project's figures to insert.</DialogDescription>
@@ -81,7 +82,8 @@ export function InsertFigureDialog({
         ) : sorted.length === 0 ? (
           <Empty className="border-0 py-0">
             <EmptyHeader>
-              <EmptyTitle>No figures yet. Ask the assistant to create one.</EmptyTitle>
+              <EmptyTitle>No figures yet</EmptyTitle>
+              <EmptyDescription>Ask the assistant to create one.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
               <Button variant="outline" size="sm" onClick={askAssistant}>
@@ -90,28 +92,31 @@ export function InsertFigureDialog({
             </EmptyContent>
           </Empty>
         ) : (
-          <div className="flex flex-col gap-2">
-            <Input
-              placeholder="Filter by title or subtitle…"
+          <>
+            <SearchInput
+              aria-label="Filter figures"
+              placeholder="Filter by title or subtitle"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
               autoFocus
             />
-            <div className="flex max-h-72 flex-col overflow-y-auto">
-              {filtered.map((f) => (
-                <Row
-                  key={f.figure_id}
-                  label={f.title}
-                  subtitle={f.subtitle ?? undefined}
-                  trailing={
-                    <span className="text-2xs text-muted-foreground">{networksLabel(f.networks)}</span>
-                  }
-                  onClick={() => pick(f.figure_id)}
-                />
-              ))}
-              {filtered.length === 0 && <EmptyList>No figures match.</EmptyList>}
-            </div>
-          </div>
+            <DialogBody className="max-h-80">
+              <div className="-mx-2 flex flex-col">
+                {filtered.map((f) => (
+                  <Row
+                    key={f.figure_id}
+                    label={f.title}
+                    subtitle={f.subtitle ?? undefined}
+                    trailing={
+                      <span className="text-2xs text-muted-foreground">{networksLabel(f.networks)}</span>
+                    }
+                    onClick={() => pick(f.figure_id)}
+                  />
+                ))}
+                {filtered.length === 0 && <EmptyList>No figures match.</EmptyList>}
+              </div>
+            </DialogBody>
+          </>
         )}
       </DialogContent>
     </Dialog>

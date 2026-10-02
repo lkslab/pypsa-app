@@ -162,7 +162,7 @@ describe("InsertFigureDialog", () => {
     const { onOpenChange } = renderDialog()
 
     await waitFor(() =>
-      expect(screen.getByText("No figures yet. Ask the assistant to create one.")).toBeTruthy(),
+      expect(screen.getByText("No figures yet")).toBeTruthy(),
     )
 
     await userEvent.click(screen.getByRole("button", { name: "Ask the assistant" }))

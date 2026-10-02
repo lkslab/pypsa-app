@@ -67,7 +67,7 @@ describe("EditProjectDialog", () => {
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
     expect(
-      await screen.findByRole("switch", { name: "Visible to everyone on this instance" }),
+      await screen.findByRole("switch", { name: "Visible to everyone" }),
     ).toBeInTheDocument()
   })
 
@@ -91,7 +91,7 @@ describe("EditProjectDialog", () => {
 
     await screen.findByLabelText("Name")
     expect(
-      screen.queryByRole("switch", { name: "Visible to everyone on this instance" }),
+      screen.queryByRole("switch", { name: "Visible to everyone" }),
     ).not.toBeInTheDocument()
   })
 
@@ -219,7 +219,7 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -236,7 +236,7 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => {
       const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
@@ -257,7 +257,7 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     // The first register fails, so the dialog stays open rather than closing.
     await waitFor(() => expect(registerNetworkPost(http)).toBeDefined())
@@ -265,7 +265,7 @@ describe("OpenLocalDialog", () => {
 
     // Retry, this time the register succeeds.
     http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(
@@ -293,14 +293,14 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
     await waitFor(() =>
       expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
     )
 
     // A different file, picked in the same dialog instance.
     await userEvent.click(screen.getByRole("option", { name: /other\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => {
       const registers = http.requests.filter(
