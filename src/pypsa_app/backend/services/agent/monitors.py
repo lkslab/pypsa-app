@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -65,6 +65,9 @@ logger = logging.getLogger(__name__)
 
 TASK_DEFAULT_TIMEOUT = timedelta(minutes=30)
 MONITOR_MAX_TIMEOUT = timedelta(hours=2)
+# Sorts a FAILED job with no `finished_at` first-never, as in `failed_jobs_of`.
+_EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
@@ -233,10 +236,11 @@ def active_monitors(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[MonitorResponse]]:
     """Every armed or pending monitor for ``session_ids`` (see
-    ``_ARMED_OR_PENDING``; a pending early-failure sibling is left out, its
-    run's own armed row already shows), one query left-joined to ``runs.status`` so a
-    run-kind monitor's row carries its subject's current status, grouped by
-    session and ordered by arming time. A cleared or
+    ``_ARMED_OR_PENDING``; a pending early-failure sibling is left out while
+    its run's own armed row shows, and listed once that row is gone so the
+    client keeps polling for its resume turn), one query left-joined to
+    ``runs.status`` so a run-kind monitor's row carries its subject's current
+    status, grouped by session and ordered by arming time. A cleared or
     delivered row never appears.
     """
     if not session_ids:
@@ -250,9 +254,18 @@ def active_monitors(
         )
         .order_by(AgentMonitor.created_at)
     ).all()
+    armed_subjects = {
+        (m.session_id, m.subject_id, m.kind)
+        for m, _ in rows
+        if m.state == MonitorState.ARMED
+    }
     by_session: dict[uuid.UUID, list[MonitorResponse]] = {}
     for monitor, run_status in rows:
-        if (monitor.outcome or {}).get("early_failure"):
+        if (monitor.outcome or {}).get("early_failure") and (
+            monitor.session_id,
+            monitor.subject_id,
+            monitor.kind,
+        ) in armed_subjects:
             continue
         by_session.setdefault(monitor.session_id, []).append(
             to_response(monitor, run_status)
@@ -414,7 +427,9 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
         first_failed = db.scalar(
             select(RunJob.snakemake_job_id)
             .where(RunJob.run_id == run.id, RunJob.status == RunJobStatus.FAILED)
-            .order_by(RunJob.snakemake_job_id)
+            .order_by(
+                func.coalesce(RunJob.finished_at, _EPOCH), RunJob.snakemake_job_id
+            )
             .limit(1)
         )
         if first_failed is not None:
@@ -755,21 +770,22 @@ def _run_early_failure_text(
 
     Renders at delivery time, which can be after the run ended (the sibling
     and the terminal row claimed together), so a terminal run drops the
-    cancel and wake-again lines.
+    cancel and wake-again lines and shrinks to a head line (the terminal row
+    carries the failures and logs).
     """
-    ended = run.status in RUN_FIRE_STATUSES
+    ended = run.status not in (RunStatus.QUEUED, RunStatus.RUNNING)
+    label = f"Run {run.id} ({run.configfile or run.workflow})"
     if ended:
-        head = (
-            f"Run {run.id} ({run.configfile or run.workflow}): a job failed "
-            f"while the run was {recorded_status}; it has since ended with "
-            f"status {run.status.value}."
+        outcome = (
+            "it was since cancelled"
+            if run.status is RunStatus.CANCELLED
+            else f"it has since ended with status {run.status.value}"
         )
-    else:
-        head = (
-            f"Run {run.id} ({run.configfile or run.workflow}): a job failed, "
-            f"the run is still {recorded_status}."
-        )
-    lines = [head]
+        head = f"{label}: a job failed while the run was {recorded_status}; {outcome}."
+        if run.status is RunStatus.CANCELLED:
+            return head
+        return f"{head}\n\nThe run's final result follows."
+    lines = [f"{label}: a job failed, the run is still {recorded_status}."]
     block = failed_jobs_block(run.project, failed_jobs_of(run))
     if block is not None:
         lines += ["", block]
@@ -781,20 +797,17 @@ def _run_early_failure_text(
         _log_tail(run),
         "",
     ]
-    if ended:
-        lines.append("The run's final result follows.")
-    elif cancellable:
+    if cancellable:
         lines.append(
             "It keeps going under keep-going. "
             f"Call cancel_run({run.id}) to stop it, or tell the user and wait."
         )
-        lines.append("You will be woken again when it ends.")
     else:
         lines.append(
             "This session did not start it, so the assistant cannot cancel it; "
             "the user can cancel it from the run page."
         )
-        lines.append("You will be woken again when it ends.")
+    lines.append("You will be woken again when it ends.")
     return "\n".join(lines)
 
 

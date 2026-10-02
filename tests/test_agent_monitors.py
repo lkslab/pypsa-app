@@ -1900,6 +1900,54 @@ async def test_early_sibling_delivered_with_terminal_row_drops_cancel_lines(
     assert "finished with status FAILED" in text
 
 
+async def test_early_sibling_of_a_cancelled_run_says_so(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    run.agent_session_id = session.id
+    db.commit()
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    run.status = RunStatus.CANCELLED
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    (sibling,) = _siblings(db, run, monitor)
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    text = monitors_module._run_outcome_text(db, sibling)
+    assert "since cancelled" in text
+    assert "cancel_run" not in text
+    assert "woken again" not in text
+    assert "final result follows" not in text
+    assert "Recent logs" not in text
+
+
+async def test_early_sibling_listed_once_main_row_is_not_armed(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+    (sibling,) = _siblings(db, run, monitor)
+
+    monitor.state = MonitorState.CLEARED
+    db.commit()
+
+    listed = monitors_module.active_monitors(db, [session.id])[session.id]
+    assert [m.id for m in listed] == [sibling.id]
+
+
 async def test_pending_early_sibling_is_not_an_active_monitor(
     app: FastAPI, db: Session
 ) -> None:
