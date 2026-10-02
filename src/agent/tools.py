@@ -23,8 +23,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any
+from typing import Annotated, Any
 
+from pydantic import Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
@@ -508,7 +509,9 @@ async def snakemake(
 
 @core_toolset.tool(prepare=_exec_enabled)
 async def get_run_status(
-    ctx: RunContext[TurnDeps], run_id: str, log_lines: int = 0
+    ctx: RunContext[TurnDeps],
+    run_id: str,
+    log_lines: Annotated[int, Field(ge=0, le=200)] = 0,
 ) -> dict[str, Any]:
     """Fetch the status of a dispatched run by its id.
 

@@ -73,6 +73,19 @@ class WorkflowNotReadyError(DomainError):
         super().__init__(detail)
 
 
+def run_label(run: Run) -> str:
+    """A client-safe name for a run: its configfile, never an absolute path.
+
+    A registered project stores its directory in ``Run.workflow``, so an
+    absolute value falls back to a neutral label.
+    """
+    if run.configfile:
+        return run.configfile
+    if run.workflow.startswith("/"):
+        return "workflow"
+    return run.workflow
+
+
 class RunInProgressError(DomainError):
     """A workdir write was refused while a run is live on the project."""
 
@@ -82,7 +95,7 @@ class RunInProgressError(DomainError):
     def __init__(self, run: Run) -> None:
         self.run_id = run.id
         super().__init__(
-            f"run {run.id} ({run.configfile or run.workflow}) is {run.status.value} "
+            f"run {run.id} ({run_label(run)}) is {run.status.value} "
             "on this project; workdir edits are refused until it finishes "
             "or is cancelled"
         )

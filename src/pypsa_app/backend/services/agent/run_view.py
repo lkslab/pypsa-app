@@ -8,7 +8,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Project, Run, RunJob, RunJobStatus
+from pypsa_app.backend.models import Project, Run, RunJobStatus
 from pypsa_app.backend.schemas.agent import AgentRunJob, AgentRunStatusResponse
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import status_failed_jobs
@@ -34,16 +34,12 @@ def get_project_run(db: Session, project: Project, run_id: uuid.UUID) -> Run:
     return run
 
 
-def _jobs_of(run: Run, status: RunJobStatus) -> list[RunJob]:
-    return [job for job in run.jobs if job.status == status]
-
-
 def build_run_view(
     run: Run, *, session_id: uuid.UUID, log_lines: int
 ) -> AgentRunStatusResponse:
     """The run's status with its running and recent jobs and an optional log tail."""
     running = sorted(
-        _jobs_of(run, RunJobStatus.RUNNING),
+        [job for job in run.jobs if job.status == RunJobStatus.RUNNING],
         key=lambda job: (job.started_at is None, job.started_at, job.snakemake_job_id),
     )
     done = [

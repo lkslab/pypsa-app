@@ -75,7 +75,7 @@ def safe_read_path(root: Path, user_path: str) -> Path:
     resolved = safe_path(root, user_path)
     lexical = Path(user_path).parts
     rel = resolved.relative_to(root.resolve()).parts
-    if ".pypsa-app" in (*lexical, *rel):
+    if any(part.casefold() == ".pypsa-app" for part in (*lexical, *rel)):
         msg = f"Path {user_path!r} is app-internal and not readable."
         raise ModelRetry(msg)
     return resolved

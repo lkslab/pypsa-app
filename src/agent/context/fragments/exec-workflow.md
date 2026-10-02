@@ -11,7 +11,8 @@ confirmation before redispatching. While any run on the project is queued
 or running, edits, uploads and `promote_network` are refused with
 run_in_progress, and the refusal says whether you can cancel it. You may
 `cancel_run` only a run this session dispatched; then fix the config and
-redispatch in the same turn. Once a run has solved a network,
+redispatch in the same turn only when the user already asked for that;
+after a failed run, still wait for confirmation. Once a run has solved a network,
 `promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
 network in the app. `attach_figure` shows a `.png` or `.svg` file from the
 project directory in the chat as a static image; a chart instead follows

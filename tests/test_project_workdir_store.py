@@ -1192,6 +1192,24 @@ def test_write_is_refused_while_live_and_the_detail_names_no_path(
     assert not (project_dir(project) / "a.txt").exists()
 
 
+def test_live_run_detail_hides_an_absolute_workflow_path(store_env) -> None:
+    db, _user, project = store_env
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="/home/me/study",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    with pytest.raises(RunInProgressError) as exc:
+        write_workdir_file(db, project, "a.txt", [b"x"], max_bytes=10)
+
+    assert "/home/me" not in exc.value.detail
+    assert f"run {run.id} (workflow) is RUNNING" in exc.value.detail
+
+
 def test_promotion_is_refused_while_live(promote_env) -> None:
     db, _user, project, _source = promote_env
     _live(db, project, RunStatus.RUNNING)

@@ -23,6 +23,7 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
@@ -30,6 +31,7 @@ from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
 
     from sqlalchemy.orm import Session
 
@@ -161,6 +163,18 @@ def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
     if won is None:
         return None
     return CancelOutcome(won.callback, prefect_cancel=was_queued)
+
+
+def schedule_cancel_followup(
+    add_task: Callable[..., object], run_id: uuid.UUID, outcome: CancelOutcome
+) -> None:
+    """Queue the job stop and the completion callback behind a won cancel.
+
+    ``add_task`` is a ``BackgroundTasks.add_task``.
+    """
+    add_task(stop_cancelled_run, run_id, prefect_cancel=outcome.prefect_cancel)
+    if outcome.callback is not None:
+        add_task(send_pending, outcome.callback)
 
 
 class RunNotCancellableError(DomainError):

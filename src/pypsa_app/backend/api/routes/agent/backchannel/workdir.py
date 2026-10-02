@@ -11,7 +11,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
 )
 from pypsa_app.backend.schemas.agent import AgentLiveRunResponse
-from pypsa_app.backend.services.projects.workdir import live_run
+from pypsa_app.backend.services.projects.workdir import live_run, run_label
 
 router = APIRouter()
 
@@ -30,6 +30,6 @@ def get_workdir_live_run(
     return AgentLiveRunResponse(
         run_id=run.id,
         status=run.status.value,
-        name=run.configfile or run.workflow,
+        name=run_label(run),
         cancellable=run.agent_session_id == context.turn.session.id,
     )

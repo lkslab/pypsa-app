@@ -52,6 +52,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.projects.workdir import run_label
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block
@@ -770,17 +771,14 @@ def _run_early_failure_text(
     Rendered at delivery, so a run that has since ended shrinks to a head line.
     """
     ended = run.status not in (RunStatus.QUEUED, RunStatus.RUNNING)
-    label = f"Run {run.id} ({run.configfile or run.workflow})"
+    label = f"Run {run.id} ({run_label(run)})"
     if ended:
         outcome = (
             "it was since cancelled"
             if run.status is RunStatus.CANCELLED
             else f"it has since ended with status {run.status.value}"
         )
-        head = f"{label}: a job failed while the run was {recorded_status}; {outcome}."
-        if run.status is RunStatus.CANCELLED:
-            return head
-        return f"{head}\n\nThe run's final result follows."
+        return f"{label}: a job failed while the run was {recorded_status}; {outcome}."
     lines = [f"{label}: a job failed, the run is still {recorded_status}."]
     block = failed_jobs_block(run.project, failed_jobs_of(run))
     if block is not None:

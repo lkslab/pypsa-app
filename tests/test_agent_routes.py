@@ -3373,19 +3373,19 @@ def _cancel(client: TestClient, token: str, run: Run) -> httpx.Response:
 
 
 @pytest.fixture
-def stopped_runs(monkeypatch) -> list[uuid.UUID]:
+def stopped_runs(monkeypatch) -> list[tuple[uuid.UUID, bool]]:
     """Record the background job stops instead of reaching a backend."""
-    stopped: list[uuid.UUID] = []
+    stopped: list[tuple[uuid.UUID, bool]] = []
     monkeypatch.setattr(
         control,
         "stop_cancelled_run",
-        lambda run_id, *, prefect_cancel: stopped.append(run_id),
+        lambda run_id, *, prefect_cancel: stopped.append((run_id, prefect_cancel)),
     )
     return stopped
 
 
 def test_agent_run_cancel_settles_own_queued_run(
-    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -3403,7 +3403,7 @@ def test_agent_run_cancel_settles_own_queued_run(
     }
     db.refresh(run)
     assert run.status is RunStatus.CANCELLED
-    assert stopped_runs == [run.id]
+    assert stopped_runs == [(run.id, True)]
 
 
 def test_agent_run_cancel_refuses_a_ui_started_run(
@@ -3469,7 +3469,7 @@ def test_agent_run_cancel_viewer_token_is_403(
 
 
 def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
-    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)

@@ -24,7 +24,6 @@ from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -127,15 +126,8 @@ def cancel_agent_run(
     run = get_project_run(db, context.project, run_id)
     outcome = control.cancel_session_run(db, run, context.turn.session.id)
     if outcome is not None:
-        background_tasks.add_task(
-            control.stop_cancelled_run,
-            run.id,
-            prefect_cancel=outcome.prefect_cancel,
-        )
-        if outcome.callback is not None:
-            background_tasks.add_task(send_pending, outcome.callback)
-    db.refresh(run)
-    logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
+        control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
+        logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
     return AgentRunCancelResponse(
         run_id=run.id, status=run.status, cancelled=outcome is not None
     )

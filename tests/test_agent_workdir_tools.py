@@ -401,6 +401,17 @@ async def test_read_file_refuses_the_app_control_dir(deps: TurnDeps) -> None:
         await tools.read_file_impl(deps, ".pypsa-app/project.json")
 
 
+async def test_read_file_refuses_the_app_control_dir_in_any_case(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    with pytest.raises(ModelRetry, match=r"app-internal"):
+        await tools.read_file_impl(deps, ".PYPSA-APP/project.json")
+
+
 class RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
