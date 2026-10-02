@@ -96,6 +96,7 @@ def make_backend(
         pull_exclude: list[str] | None = None,
         *,
         symlinked_root: bool = False,
+        alias_only: bool = False,
         **pixi_kwargs: object,
     ) -> SlurmSshComputeBackend:
         remote_root = tmp_path / "remote"
@@ -105,20 +106,24 @@ def make_backend(
         pixi_dir = Path(pixi_binary_path(str(remote_root))).parent
         pixi_dir.mkdir(parents=True, exist_ok=True)
         write_fake_pixi(pixi_dir, **pixi_kwargs)
-        key_path = tmp_path / "id_ed25519"
-        known_hosts = tmp_path / "known_hosts"
-        key_path.touch()
-        known_hosts.touch()
-        spec = SlurmSshBackendSpec(
-            name="cluster",
-            type="slurm-ssh",
-            host="cluster",
-            user="u",
-            key_path=str(key_path),
-            known_hosts=str(known_hosts),
-            remote_root=str(remote_root),
-            pull_exclude=pull_exclude or [],
-        )
+        fields: dict[str, object] = {
+            "name": "cluster",
+            "type": "slurm-ssh",
+            "host": "cluster",
+            "remote_root": str(remote_root),
+            "pull_exclude": pull_exclude or [],
+        }
+        if not alias_only:
+            key_path = tmp_path / "id_ed25519"
+            known_hosts = tmp_path / "known_hosts"
+            key_path.touch()
+            known_hosts.touch()
+            fields |= {
+                "user": "u",
+                "key_path": str(key_path),
+                "known_hosts": str(known_hosts),
+            }
+        spec = SlurmSshBackendSpec.model_validate(fields)
         session = SshSession(spec, tmp_path / "ssh")
         return SlurmSshComputeBackend(spec, session)
 
@@ -297,6 +302,51 @@ def test_one_workdir_maps_to_one_mirror_across_calls_and_instances(
     assert first.mirror(str(workdir)) == second.mirror(str(workdir))
 
 
+def test_tilde_remote_root_resolves_once_against_the_login_nodes_home(
+    shim_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    spec = _make_spec(tmp_path, remote_root="~/remote")
+    backend = SlurmSshComputeBackend(spec, SshSession(spec, tmp_path / "ssh"))
+
+    first = backend.mirror(str(tmp_path / "a" / "study"))
+    second = backend.mirror(str(tmp_path / "a" / "study"))
+
+    assert first == second
+    assert first.startswith(f"{tmp_path / 'remote'}/study-")
+    assert backend.pixi_path == pixi_binary_path(str(tmp_path / "remote"))
+    calls = (shim_dir / "calls.log").read_text().splitlines()
+    assert calls.count('ssh printf %s "$HOME"') == 1
+
+
+def test_tilde_pixi_cache_dir_resolves_the_same_way(
+    shim_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    spec = _make_spec(tmp_path, pixi_cache_dir="~/.cache/pixi")
+    backend = SlurmSshComputeBackend(spec, SshSession(spec, tmp_path / "ssh"))
+
+    assert backend.pixi_cache_dir == f"{tmp_path}/.cache/pixi"
+
+
+def test_home_resolution_failure_is_a_500_naming_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = tmp_path / "broken-shim"
+    broken.mkdir()
+    (broken / "ssh").write_text("#!/bin/bash\nexit 1\n")
+    (broken / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{broken}:{os.environ['PATH']}")
+    spec = _make_spec(tmp_path, remote_root="~/remote")
+    backend = SlurmSshComputeBackend(spec, SshSession(spec, tmp_path / "ssh"))
+
+    with pytest.raises(ComputeError) as exc:
+        _ = backend.remote_root
+
+    assert exc.value.status_code == 500
+    assert "cluster" in exc.value.detail
+
+
 def test_create_pushes_the_snakefile_and_runs_pixi_in_the_mirror(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
@@ -361,6 +411,34 @@ def test_cancel_logs_scancel_for_ids_matching_the_mirror(
     calls = (shim_dir / "calls.log").read_text()
     assert "scancel 12345" in calls
     assert "67890" not in calls
+
+
+def test_cancel_asks_squeue_for_the_configured_user(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    shim_dir: Path,
+) -> None:
+    backend = make_backend(sleep=30.0)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    backend.cancel(JOB_ID, str(workdir))
+
+    assert "squeue --user=u " in (shim_dir / "calls.log").read_text()
+
+
+def test_cancel_without_a_user_asks_squeue_for_the_login_nodes_user(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    shim_dir: Path,
+) -> None:
+    backend = make_backend(sleep=30.0, alias_only=True)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    backend.cancel(JOB_ID, str(workdir))
+
+    # The shim runs the remote command locally, so "$USER" is this process's.
+    local_user = os.environ.get("USER") or os.getlogin()
+    assert f"squeue --user={local_user} " in (shim_dir / "calls.log").read_text()
 
 
 def test_cancel_matches_the_resolved_workdir_under_a_symlinked_root(
@@ -874,6 +952,8 @@ def test_create_without_a_profile_refuses_422_and_pushes_nothing(
     assert exc.value.detail == REASON_PROFILE_MISSING.format(
         name="slurm", host="cluster"
     )
+    assert exc.value.detail.startswith("Snakemake profile 'slurm' not found")
+    assert "executor: slurm" in exc.value.detail
     assert not Path(backend.mirror(str(workdir))).exists()
 
 

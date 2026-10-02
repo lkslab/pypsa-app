@@ -19,6 +19,9 @@ import yaml
 from runner.control import APP_DIR, REASON_FILE
 
 ENV_MARKER_FILE = "env-lock.sha256"
+# Node-local by default: rattler's package cache locks hang on BeeGFS-style
+# shared filesystems. Unquoted in the script so `$USER` expands on the node.
+DEFAULT_PIXI_CACHE_DIR = "/tmp/pypsa-app-pixi-cache-$USER"  # noqa: S108
 
 MSG_PIXI_READY = "[pypsa-app] pixi {version} ready at {path}"
 MSG_PIXI_INSTALL = "[pypsa-app] installing pixi {version} to {path}"
@@ -130,11 +133,13 @@ def build_env_setup(
     release_base: str,
     marker_path: str,
     srun_args: list[str],
+    pixi_cache_dir: str | None = None,
 ) -> str:
     """Return the bash setup fragment for `build_wrapper_script(setup_script=...)`.
 
     Each failure writes its reason to `$CTL/reason` and `return`s non-zero,
-    never `exit`.
+    never `exit`. `pixi_cache_dir` moves the install job's package cache off
+    node-local `/tmp` onto a shared path the cluster's filesystem can lock.
     """
     pixi = shlex.quote(pixi_path)
     version = shlex.quote(pixi_version)
@@ -153,6 +158,12 @@ def build_env_setup(
         f' > "$CTL/{REASON_FILE}"; return 1'
     )
     srun = " ".join(shlex.quote(a) for a in srun_args)
+    if pixi_cache_dir is None:
+        cache = f'"{DEFAULT_PIXI_CACHE_DIR}"'
+        make_cache = ""
+    else:
+        cache = shlex.quote(pixi_cache_dir)
+        make_cache = f"mkdir -p {cache}\n"
     return f"""\
 PIXI={pixi}
 WANT_VERSION={version}
@@ -199,8 +210,8 @@ if [ -d .pixi/envs ] && [ "$(cat {marker} 2>/dev/null)" = "$WANT" ]; then
 fi
 
 echo {shlex.quote(MSG_ENV_INSTALL)}
-# Node-local package cache: rattler's file locks hang on BeeGFS-style home dirs.
-srun {srun} env PIXI_CACHE_DIR="/tmp/pypsa-app-pixi-cache-$USER" \\
+# Package cache defaults to node-local /tmp: rattler's file locks hang on BeeGFS.
+{make_cache}srun {srun} env PIXI_CACHE_DIR={cache} \\
     "$PIXI" install --locked
 INSTALL_EXIT=$?
 if [ "$INSTALL_EXIT" -ne 0 ]; then
