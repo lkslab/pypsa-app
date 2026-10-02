@@ -62,11 +62,13 @@ function renderMimeBundle(data: unknown, key: number) {
 
   const png = bundle["image/png"]
   if (typeof png === "string") {
-    return <img key={key} alt="" className="max-w-full" src={`data:image/png;base64,${png}`} />
+    return <img key={key} alt="Cell output" className="max-w-full" src={`data:image/png;base64,${png}`} />
   }
   const svg = bundle["image/svg+xml"]
   if (typeof svg === "string") {
-    return <img key={key} alt="" className="max-w-full" src={`data:image/svg+xml;base64,${textToBase64(svg)}`} />
+    return (
+      <img key={key} alt="Cell output" className="max-w-full" src={`data:image/svg+xml;base64,${textToBase64(svg)}`} />
+    )
   }
   const html = bundle["text/html"]
   if (typeof html === "string") {

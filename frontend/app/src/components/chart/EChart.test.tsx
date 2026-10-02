@@ -24,7 +24,7 @@ describe("EChart", () => {
     await waitFor(() => expect(onInit).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
     await waitFor(() =>
       expect(setOption).toHaveBeenCalledWith(
-        { backgroundColor: "transparent", ...layoutOption({ series: [] }) },
+        { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption({ series: [] }) },
         true,
       ),
     )

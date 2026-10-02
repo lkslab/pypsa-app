@@ -79,7 +79,12 @@ export function EChart({
     // not just when `option`/`isDark` themselves change afterwards.
     const chart = chartRef.current
     if (!chart) return
-    chart.setOption({ backgroundColor: "transparent", ...layoutOption(option) }, true)
+    // `aria` makes ECharts label the container (role="img" + a generated
+    // description) for screen readers; a spec carrying its own `aria` wins.
+    chart.setOption(
+      { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption(option) },
+      true,
+    )
     onOptionSetRef.current?.(chart)
   }, [option, isDark, echarts])
 
