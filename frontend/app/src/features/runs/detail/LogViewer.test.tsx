@@ -22,6 +22,34 @@ const renderInTab = (runId: string) =>
     </TabProvider>,
   )
 
+describe("LogViewer row identity across ring-buffer drops", () => {
+  it("keeps a surviving line in its own node when the buffer drops its head", () => {
+    sseState = {
+      lines: ["alpha", "bravo", "charlie", "delta", "echo"],
+      status: "open",
+      dropped: 0,
+      reconnect: vi.fn(),
+    }
+    const { rerender } = renderInTab("r1")
+    const bravoNode = screen.getByText("bravo")
+
+    sseState = {
+      lines: ["bravo", "charlie", "delta", "echo", "foxtrot"],
+      status: "open",
+      dropped: 1,
+      reconnect: vi.fn(),
+    }
+    rerender(
+      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} }} isFocused>
+        <LogViewer runId="r1" />
+      </TabProvider>,
+    )
+
+    expect(bravoNode.textContent).toBe("bravo")
+    expect(screen.getByText("foxtrot")).toBeInTheDocument()
+  })
+})
+
 describe("LogViewer truncation notice", () => {
   it("shows the notice when lines were dropped", () => {
     sseState = { lines: ["a"], status: "open", dropped: 120, reconnect: vi.fn() }
