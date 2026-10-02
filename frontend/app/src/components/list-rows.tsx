@@ -24,6 +24,9 @@ export function Row({
   link,
   onPointerEnter,
   onPointerLeave,
+  onPointerDown,
+  onPointerUp,
+  onPointerCancel,
   onFocus,
   onBlur,
 }: {
@@ -46,6 +49,9 @@ export function Row({
   link?: "fill" | "fade"
   onPointerEnter?: () => void
   onPointerLeave?: () => void
+  onPointerDown?: () => void
+  onPointerUp?: () => void
+  onPointerCancel?: () => void
   onFocus?: () => void
   onBlur?: (e: React.FocusEvent<HTMLElement>) => void
 }) {
@@ -70,6 +76,9 @@ export function Row({
       data-link={link}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onFocus={onFocus}
       onBlur={onBlur}
       // A colour change alone says nothing to a screen reader.

@@ -738,6 +738,14 @@ describe("SidebarExplorer links", () => {
     expect(Object.values(states()).every((v) => v === null)).toBe(true)
   })
 
+  it("a pointer click does not leave a link source behind after the pointer leaves", async () => {
+    setup()
+    await ready()
+    await userEvent.click(screen.getByTitle("Rep one"))
+    await userEvent.unhover(screen.getByTitle("Rep one"))
+    expect(Object.values(states()).some((v) => v === "fade")).toBe(false)
+  })
+
   it("pointer leaving another row keeps the link source keyboard focus holds", async () => {
     setup()
     await ready()

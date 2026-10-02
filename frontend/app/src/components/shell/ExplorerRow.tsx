@@ -1,4 +1,4 @@
-import type { ComponentProps, FocusEvent } from "react"
+import { useRef, type ComponentProps, type FocusEvent } from "react"
 import { MoreHorizontal, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
@@ -27,17 +27,31 @@ export function ExplorerRow({
   onLinkFocus,
   onLinkBlur,
   ...row
-}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"> & {
+}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onPointerUp" | "onPointerCancel" | "onFocus" | "onBlur"> & {
   menu?: RowMenuItem[]
   onLinkEnter?: () => void
   onLinkLeave?: () => void
   onLinkFocus?: () => void
   onLinkBlur?: () => void
 }) {
+  // A click focuses the row too, but only keyboard focus is a link source: the pointer
+  // already drives hover, and a click-focus would outlive the pointer leaving.
+  const pointerDown = useRef(false)
   const linkProps = {
     onPointerEnter: onLinkEnter,
     onPointerLeave: onLinkLeave,
-    onFocus: onLinkFocus,
+    onPointerDown: () => {
+      pointerDown.current = true
+    },
+    onPointerUp: () => {
+      pointerDown.current = false
+    },
+    onPointerCancel: () => {
+      pointerDown.current = false
+    },
+    onFocus: () => {
+      if (!pointerDown.current) onLinkFocus?.()
+    },
     // Focus moving to a child of the row, like its actions button, is still the same row.
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget)) onLinkBlur?.()
