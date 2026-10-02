@@ -4,8 +4,10 @@
  * whole tree to a blank document. The settings page stands in for the first,
  * the admin page's rejected dynamic import for the second.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { Suspense } from "react"
+import { useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import {
@@ -18,6 +20,7 @@ import {
   type FetchStub,
 } from "@/test/query-harness"
 import { AppRoutes } from "./App"
+import "@/test/jsdom-shims"
 
 // A page that breaks while rendering.
 vi.mock("@/features/settings/SettingsPage", () => ({
@@ -32,20 +35,6 @@ vi.mock("@/features/admin/AdminPage", () => {
   throw new Error("Failed to fetch dynamically imported module: /assets/AdminPage-0a1b2c3d.js")
 })
 
-// The shell scrolls inside a Base UI scroll area, which asks its viewport for
-// running animations on a timer. jsdom has no Web Animations.
-Element.prototype.getAnimations ??= () => []
-
-// The shell can open an EventSource, which jsdom does not implement.
-vi.stubGlobal(
-  "EventSource",
-  class {
-    close() {}
-    addEventListener() {}
-    removeEventListener() {}
-  },
-)
-
 let http: FetchStub
 
 beforeEach(() => {
@@ -59,19 +48,26 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The error surface replaces the whole route table, so back navigation needs a sibling. */
+function BackButton() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>go back</button>
+}
+
 /** Mirrors App(): the route table under a bare Suspense, no boundary outside it. */
-const setup = (path: string) => {
+const setup = (entries: string[]) => {
   http.route("/api/v1/version/", VERSION)
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
 
-  const Wrapper = wrapper(testQueryClient(), [path])
+  const Wrapper = wrapper(testQueryClient(), entries)
   return render(
     <Wrapper>
       <AuthProvider>
         <Suspense fallback={null}>
           <AppRoutes />
         </Suspense>
+        <BackButton />
       </AuthProvider>
     </Wrapper>,
   )
@@ -79,7 +75,7 @@ const setup = (path: string) => {
 
 describe("AppRoutes error containment", () => {
   it("shows the error surface instead of a blank page when a routed page throws during render", async () => {
-    const { container } = setup("/settings")
+    const { container } = setup(["/settings"])
 
     expect(
       await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 }),
@@ -88,11 +84,24 @@ describe("AppRoutes error containment", () => {
   })
 
   it("shows the error surface when a lazy route chunk fails to load", async () => {
-    const { container } = setup("/admin/users")
+    const { container } = setup(["/admin/users"])
 
     expect(
       await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(container).not.toBeEmptyDOMElement()
+  })
+
+  it("clears the error surface when navigating back to a healthy route", async () => {
+    setup(["/projects", "/settings"])
+    await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 })
+
+    await userEvent.click(screen.getByRole("button", { name: "go back" }))
+
+    await waitFor(
+      () => expect(screen.queryByText(/could not be displayed/i)).not.toBeInTheDocument(),
+      { timeout: 5000 },
+    )
+    expect(await screen.findByText(/projects/i, undefined, { timeout: 5000 })).toBeInTheDocument()
   })
 })

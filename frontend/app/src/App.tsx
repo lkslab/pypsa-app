@@ -108,11 +108,13 @@ function IndexRoute() {
 /**
  * The route table, exported for tests — BrowserRouter is the app's own concern.
  * The boundary sits below App()'s Suspense, where a rejected lazy chunk import
- * surfaces, so a stale chunk after a deploy is caught too.
+ * surfaces, so a stale chunk after a deploy is caught too; keyed by pathname so
+ * navigating away from a crashed route retries instead of pinning the surface.
  */
 export function AppRoutes() {
+  const { pathname } = useLocation()
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

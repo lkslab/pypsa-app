@@ -6,13 +6,25 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
  * Keeps the shell alive when a view throws. ECharts throws on data it
  * dislikes, and an unmounted React tree takes the tabs with it. The
  * exception text sits behind a disclosure since it's developer detail, not
- * something every user needs to see.
+ * something every user needs to see. A changed `resetKey` clears a caught
+ * error, so a boundary keyed by location retries on navigation.
  */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null }
+export class ErrorBoundary extends Component<
+  { children: ReactNode; resetKey?: unknown },
+  { error: Error | null; resetKey?: unknown }
+> {
+  state: { error: Error | null; resetKey?: unknown } = { error: null }
 
   static getDerivedStateFromError(error: Error) {
     return { error }
+  }
+
+  static getDerivedStateFromProps(
+    props: { resetKey?: unknown },
+    state: { error: Error | null; resetKey?: unknown },
+  ) {
+    if (props.resetKey !== state.resetKey) return { error: null, resetKey: props.resetKey }
+    return null
   }
 
   render() {
