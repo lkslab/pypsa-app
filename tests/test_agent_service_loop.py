@@ -655,9 +655,10 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
 
     assert received
     instructions = received[0][-1].instructions
-    assert "Armed monitors, already waking this session, never re-arm one:" in (
-        instructions
-    )
+    assert (
+        "Armed monitors, already waking this session, never re-arm one "
+        "(a listed live run allows one `get_run_status` read per turn):"
+    ) in instructions
     # A monitor's own kind renders, not a word hardcoded regardless of it, so
     # a task monitor is never read as a run.
     assert "run a.yaml, id run-1, monitor mon-1" in instructions
