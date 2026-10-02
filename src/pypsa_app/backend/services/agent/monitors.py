@@ -44,6 +44,7 @@ from pypsa_app.backend.models import (
     MonitorKind,
     MonitorState,
     Run,
+    RunJob,
     RunStatus,
     TaskOwner,
     utcnow,
@@ -405,7 +406,38 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
             now,
         )
         return
+    if monitor.early_fired_at is None:
+        failed = failed_jobs_of(run)
+        if failed:
+            _fire_early_failure(db, monitor, run, failed[0], now)
     _maybe_expire(monitor, {"status": run.status.value}, now)
+
+
+def _fire_early_failure(
+    db: Session, monitor: AgentMonitor, run: Run, job: RunJob, now: datetime
+) -> None:
+    """Deliver a live run's first failed job once, through a FIRED sibling row.
+
+    The watch itself stays armed for the terminal status, so the sibling rides
+    the ordinary claim/delivery/heal path unchanged.
+    """
+    monitor.early_fired_at = now
+    db.add(
+        AgentMonitor(
+            session_id=monitor.session_id,
+            subject_id=monitor.subject_id,
+            kind=monitor.kind,
+            name=monitor.name,
+            message=monitor.message,
+            state=MonitorState.FIRED,
+            outcome={
+                "early_failure": True,
+                "status": run.status.value,
+                "snakemake_job_id": job.snakemake_job_id,
+            },
+            settled_at=now,
+        )
+    )
 
 
 def _apply_task_decision(
@@ -703,6 +735,45 @@ def _run_fired_text(db: Session, run: Run) -> str:
     return "\n".join(lines)
 
 
+def _run_early_failure_text(
+    db: Session,  # noqa: ARG001 - same shape as _run_fired_text
+    run: Run,
+    *,
+    cancellable: bool,
+) -> str:
+    """A live run's first failed job: the failures, progress and log tail,
+    then whether the assistant may cancel it."""
+    lines = [
+        (
+            f"Run {run.id} ({run.configfile or run.workflow}): a job failed, "
+            f"the run is still {run.status.value}."
+        )
+    ]
+    block = failed_jobs_block(run.project, failed_jobs_of(run))
+    if block is not None:
+        lines += ["", block]
+    lines += [
+        "",
+        f"{run.jobs_finished or 0} of {run.total_job_count or 0} jobs finished.",
+        "",
+        "Recent logs:",
+        _log_tail(run),
+        "",
+    ]
+    if cancellable:
+        lines.append(
+            "It keeps going under keep-going. "
+            f"Call cancel_run({run.id}) to stop it, or tell the user and wait."
+        )
+    else:
+        lines.append(
+            "This session did not start it, so the assistant cannot cancel it; "
+            "the user can cancel it from the run page."
+        )
+    lines.append("You will be woken again when it ends.")
+    return "\n".join(lines)
+
+
 def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     outcome = monitor.outcome or {}
     if monitor.state == MonitorState.EXPIRED:
@@ -721,6 +792,10 @@ def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         return f"Run {monitor.name} ({monitor.subject_id}) is no longer available."
+    if outcome.get("early_failure"):
+        return _run_early_failure_text(
+            db, run, cancellable=run.agent_session_id == monitor.session_id
+        )
     return _run_fired_text(db, run)
 
 

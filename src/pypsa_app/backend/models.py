@@ -589,6 +589,9 @@ class AgentMonitor(Base):
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # Set on an armed run monitor once its one early wake (a sibling FIRED
+    # row) went out for the run's first failed job.
+    early_fired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     # The resume turn's event message this monitor's outcome was carried
     # into. No FK, it would be circular between agent_monitors and
