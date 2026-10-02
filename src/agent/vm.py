@@ -119,11 +119,19 @@ def dryrun_env(vm: "VmSettings") -> dict[str, str]:
     return guest_env(_dryrun_pixi_cache_dir(vm))
 
 
+# Sub-dirs of a read-only workdir that stay writable: pixi's env and
+# Snakemake's lock/metadata.
+_LIVE_WRITABLE_DIRS = (".pixi", ".snakemake")
+
+
 def tool_volumes(
     cwd: Path,
     shadow_root: Path,
     workdir_quota_mib: int,
     readonly_paths: Sequence[Path] = (),
+    *,
+    workdir_readonly: bool = False,
+    writable_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """The tool-call VM's mount table for one call, creating the scratch
     dirs it binds.
@@ -142,6 +150,12 @@ def tool_volumes(
     host path, guest path == host path; a path nested under the `.pypsa-app`
     shadow (a promoted network) still surfaces, since the run transport
     already relies on nested binds working the same way.
+
+    `workdir_readonly` (a run on the project is live) binds the workdir
+    read-only, leaving `.pixi` and `.snakemake` read-write sub-binds so a
+    dry-run (which only needs `.snakemake`) still works; both host dirs are
+    created when missing, since a slurm run leaves no local `.pixi`.
+    `writable_paths` are extra read-write binds (a call's host scratch dir).
     """
     app_dir_shadow = make_app_dir_shadow(shadow_root)
     git_dir = cwd / GIT_DIR
@@ -149,10 +163,17 @@ def tool_volumes(
         git_dir = shadow_root / "git"
         git_dir.mkdir()
     volumes = {
-        str(cwd): workdir_mount(str(cwd), workdir_quota_mib),
+        str(cwd): workdir_mount(str(cwd), workdir_quota_mib, readonly=workdir_readonly),
         str(cwd / APP_DIR): app_dir_shadow_mount(app_dir_shadow),
         str(cwd / GIT_DIR): readonly_mount(str(git_dir)),
     }
+    if workdir_readonly:
+        for name in _LIVE_WRITABLE_DIRS:
+            sub = cwd / name
+            sub.mkdir(exist_ok=True)
+            volumes[str(sub)] = workdir_mount(str(sub), workdir_quota_mib)
+    for scratch in writable_paths:
+        volumes[str(scratch)] = workdir_mount(str(scratch), workdir_quota_mib)
     for record_path in readonly_paths:
         volumes[str(record_path)] = readonly_mount(str(record_path))
     return volumes
@@ -163,6 +184,9 @@ def dryrun_volumes(
     shadow_root: Path,
     vm: "VmSettings",
     readonly_paths: Sequence[Path] = (),
+    *,
+    workdir_readonly: bool = False,
+    writable_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """The dry-run VM's mount table, `tool_volumes` plus the shared pixi
     cache (and, when set, the shared download and output caches).
@@ -175,7 +199,14 @@ def dryrun_volumes(
     (`vm.cache_dir` is `None`) skips the bind entirely, the same as an unset
     download cache.
     """
-    volumes = tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
+    volumes = tool_volumes(
+        cwd,
+        shadow_root,
+        vm.workdir_quota_mib,
+        readonly_paths,
+        workdir_readonly=workdir_readonly,
+        writable_paths=writable_paths,
+    )
     pixi_cache_dir = _dryrun_pixi_cache_dir(vm)
     volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
     if vm.download_cache_dir is not None:
@@ -196,12 +227,29 @@ def _job_volumes(
     vm: "VmSettings",
     job: JobClass,
     readonly_paths: Sequence[Path] = (),
+    *,
+    workdir_readonly: bool = False,
+    writable_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """`dryrun_volumes` for the `dryrun` job class, `tool_volumes` otherwise -
     the one call `_run_locked` and `_stream_locked` share."""
     if job == "dryrun":
-        return dryrun_volumes(cwd, shadow_root, vm, readonly_paths)
-    return tool_volumes(cwd, shadow_root, vm.workdir_quota_mib, readonly_paths)
+        return dryrun_volumes(
+            cwd,
+            shadow_root,
+            vm,
+            readonly_paths,
+            workdir_readonly=workdir_readonly,
+            writable_paths=writable_paths,
+        )
+    return tool_volumes(
+        cwd,
+        shadow_root,
+        vm.workdir_quota_mib,
+        readonly_paths,
+        workdir_readonly=workdir_readonly,
+        writable_paths=writable_paths,
+    )
 
 
 class MicroVMRuntime:
@@ -717,7 +765,7 @@ class MicroVMExecutor:
         self._runtime = runtime
         self._user_id = user_id
 
-    async def run(
+    async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -727,6 +775,8 @@ class MicroVMExecutor:
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -736,10 +786,20 @@ class MicroVMExecutor:
             self._runtime.admission.slot(self._user_id),
         ):
             return await self._run_locked(
-                argv, resolved_cwd, timeout, output_cap, job, readonly_paths, stage
+                argv,
+                resolved_cwd,
+                timeout,
+                output_cap,
+                job,
+                readonly_paths,
+                stage,
+                workdir_readonly=workdir_readonly,
+                writable_paths=writable_paths,
             )
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, workdir_readonly: bool = False
+    ) -> None:
         """Write one workdir-relative file through the VM's own filesystem.
 
         Boots the same tool-class VM as an exec call, with the same mount
@@ -752,9 +812,13 @@ class MicroVMExecutor:
             workdir_lock(resolved_cwd),
             self._runtime.admission.slot(self._user_id),
         ):
-            await self._write_text_locked(path, content, resolved_cwd)
+            await self._write_text_locked(
+                path, content, resolved_cwd, workdir_readonly=workdir_readonly
+            )
 
-    async def _write_text_locked(self, path: str, content: str, cwd: Path) -> None:
+    async def _write_text_locked(
+        self, path: str, content: str, cwd: Path, *, workdir_readonly: bool = False
+    ) -> None:
         runtime = self._runtime
         spec = self._vm_spec("tool")
         vm_name = f"write-{uuid4().hex[:12]}"
@@ -764,7 +828,12 @@ class MicroVMExecutor:
         started = loop.time()
         try:
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = tool_volumes(cwd, shadow_root, runtime.vm.workdir_quota_mib)
+            volumes = tool_volumes(
+                cwd,
+                shadow_root,
+                runtime.vm.workdir_quota_mib,
+                workdir_readonly=workdir_readonly,
+            )
             guest = await _create_vm(vm_name, spec, cwd, volumes, _WRITE_TEXT_TIMEOUT)
             try:
                 await _stage_into_guest(guest, cwd, {path: content})
@@ -821,7 +890,7 @@ class MicroVMExecutor:
             env=tool_env(),
         )
 
-    async def _run_locked(
+    async def _run_locked(  # noqa: PLR0913 mirrors run, one call per VM
         self,
         argv: list[str],
         cwd: Path,
@@ -830,6 +899,9 @@ class MicroVMExecutor:
         job: JobClass,
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        *,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> ExecResult:
         runtime = self._runtime
         vm = runtime.vm
@@ -849,7 +921,15 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
+            volumes = _job_volumes(
+                cwd,
+                shadow_root,
+                vm,
+                job,
+                readonly_paths,
+                workdir_readonly=workdir_readonly,
+                writable_paths=writable_paths,
+            )
             guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
 
             if stage:
@@ -919,7 +999,7 @@ class MicroVMExecutor:
             timed_out=timed_out,
         )
 
-    async def stream(
+    async def stream(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -929,6 +1009,8 @@ class MicroVMExecutor:
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> AsyncGenerator[str | ExecResult]:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -938,7 +1020,15 @@ class MicroVMExecutor:
             self._runtime.admission.slot(self._user_id),
         ):
             gen = self._stream_locked(
-                argv, resolved_cwd, timeout, output_cap, job, readonly_paths, stage
+                argv,
+                resolved_cwd,
+                timeout,
+                output_cap,
+                job,
+                readonly_paths,
+                stage,
+                workdir_readonly=workdir_readonly,
+                writable_paths=writable_paths,
             )
             # `async for` alone never closes an early-abandoned generator;
             # aclosing forces _stream_locked's own finally (guest.destroy)
@@ -947,7 +1037,7 @@ class MicroVMExecutor:
                 async for item in gen:
                     yield item
 
-    async def _stream_locked(
+    async def _stream_locked(  # noqa: PLR0913 mirrors stream, one call per VM
         self,
         argv: list[str],
         cwd: Path,
@@ -956,6 +1046,9 @@ class MicroVMExecutor:
         job: JobClass,
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        *,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> AsyncGenerator[str | ExecResult]:
         runtime = self._runtime
         vm = runtime.vm
@@ -978,7 +1071,15 @@ class MicroVMExecutor:
             # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = _job_volumes(cwd, shadow_root, vm, job, readonly_paths)
+            volumes = _job_volumes(
+                cwd,
+                shadow_root,
+                vm,
+                job,
+                readonly_paths,
+                workdir_readonly=workdir_readonly,
+                writable_paths=writable_paths,
+            )
             guest = await _create_vm(vm_name, spec, cwd, volumes, timeout)
 
             if stage:

@@ -417,6 +417,8 @@ class RecordingExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         self.calls.append(
             {
@@ -426,6 +428,7 @@ class RecordingExecutor:
                 "output_cap": output_cap,
                 "job": job,
                 "stage": dict(stage or {}),
+                "workdir_readonly": workdir_readonly,
             }
         )
         return ExecResult(
@@ -446,8 +449,59 @@ class BusyExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         raise VmBusyError("no VM slot available, try again shortly")
+
+
+async def test_run_shell_idle_passes_a_writable_workdir(deps: TurnDeps) -> None:
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.run_shell_impl(deps, "ls")
+
+    assert recorder.calls[0]["workdir_readonly"] is False
+
+
+async def test_run_shell_while_live_passes_a_read_only_workdir(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.run_shell_impl(deps, "ls")
+
+    assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_dry_run_while_live_passes_a_read_only_workdir(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.snakemake_impl(deps)
+
+    assert recorder.calls[0]["job"] == "dryrun"
+    assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_run_shell_reports_a_live_run_lookup_failure_as_an_error(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "boom"})
+    )
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.run_shell_impl(deps, "ls")
+
+    assert "error" in result
+    assert recorder.calls == []
 
 
 async def test_run_python_reports_executor_error_as_error_dict(

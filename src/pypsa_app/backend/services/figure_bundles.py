@@ -220,6 +220,7 @@ async def regenerate_bundle(
     user_id: str,
     exec_config: dict[str, Any],
     networks: list[dict[str, str]],
+    live_run_id: str | None = None,
 ) -> FigureMeta:
     """Rerun a bundle's stored script and re-validate its output.
 
@@ -240,6 +241,7 @@ async def regenerate_bundle(
             "workflow_url": project.workflow_url,
             "workdir": workdir,
             "networks": networks,
+            "live_run_id": live_run_id,
         },
     }
     result = await client.run_figure_script(payload)

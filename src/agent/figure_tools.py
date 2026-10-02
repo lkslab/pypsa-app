@@ -18,6 +18,7 @@ from agent.back_channel import BackChannelError, back_channel, error_result, sen
 from agent.deps import TurnDeps, json_dict
 from agent.figure_run import run_figure_script
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import live_run as _live_run
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
@@ -77,8 +78,16 @@ async def create_figure_impl(
     if deps.project is None:  # pragma: no cover, tool hidden without a project
         msg = "This session has no project."
         raise ModelRetry(msg)
+    try:
+        live = await _live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)
     result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
+        deps.executor,
+        script=script,
+        exec_config=exec_config,
+        project=deps.project,
+        workdir_readonly=live is not None,
     )
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))
@@ -112,8 +121,16 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         return await error_result(deps, e)
     script = json_dict(detail)["script"]
 
+    try:
+        live = await _live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)
     result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
+        deps.executor,
+        script=script,
+        exec_config=exec_config,
+        project=deps.project,
+        workdir_readonly=live is not None,
     )
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))

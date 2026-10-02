@@ -41,6 +41,11 @@ async def _run_exec(
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
     try:
+        # per call, so a run starting or cancelling takes effect on the next one
+        live = await _live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    try:
         result = await deps.executor.run(
             argv,
             root,
@@ -49,6 +54,7 @@ async def _run_exec(
             job=job,
             readonly_paths=readonly_paths,
             stage=stage,
+            workdir_readonly=live is not None,
         )
     except ExecutorError as e:
         return {"error": e.detail}

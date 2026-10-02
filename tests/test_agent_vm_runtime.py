@@ -406,6 +406,84 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
         assert mount.host_permissions == HostPermissions.MIRROR
 
 
+def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = vm_module.tool_volumes(
+        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+    )
+
+    assert volumes[str(cwd)].readonly is True
+    for name in (".pixi", ".snakemake"):
+        sub = volumes[str(cwd / name)]
+        assert sub.bind == str(cwd / name)
+        assert sub.readonly is False
+        assert sub.quota_mib == 512
+        assert (cwd / name).is_dir()
+    assert volumes[str(cwd / ".git")].readonly is True
+    assert volumes[str(cwd / APP_DIR)].readonly is False
+
+
+def test_tool_volumes_defaults_keep_the_workdir_writable_with_no_sub_binds(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+
+    assert volumes[str(cwd)].readonly is False
+    assert str(cwd / ".pixi") not in volumes
+    assert str(cwd / ".snakemake") not in volumes
+    assert not (cwd / ".snakemake").exists()
+
+
+def test_tool_volumes_writable_paths_add_read_write_binds(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    scratch = tmp_path / "scratch"
+
+    volumes = vm_module.tool_volumes(
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        workdir_readonly=True,
+        writable_paths=[scratch],
+    )
+
+    mount = volumes[str(scratch)]
+    assert mount.bind == str(scratch)
+    assert mount.readonly is False
+    assert mount.host_permissions == HostPermissions.MIRROR
+
+
+def test_dryrun_volumes_carry_the_workdir_readonly_flags(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    scratch = tmp_path / "scratch"
+    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
+
+    volumes = vm_module.dryrun_volumes(
+        cwd, shadow_root, vm, workdir_readonly=True, writable_paths=[scratch]
+    )
+
+    assert volumes[str(cwd)].readonly is True
+    assert volumes[str(cwd / ".snakemake")].readonly is False
+    assert volumes[str(cwd / ".pixi")].readonly is False
+    assert str(scratch) in volumes
+
+
 def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
@@ -752,6 +830,36 @@ async def test_stream_places_staged_files_in_the_guest_before_the_exec(
     assert vm.log[-2:] == [f"write:{tmp_path / rel}:{{}}", "exec"]
     assert not (tmp_path / ".pypsa-app").exists()
     assert vm.destroyed
+
+
+async def test_run_workdir_readonly_records_a_read_only_workdir_volume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch)
+    executor = runtime.executor_for("user-1")
+
+    await executor.run(
+        ["true"], tmp_path, timeout=5, output_cap=1024, workdir_readonly=True
+    )
+    await executor.run(["true"], tmp_path, timeout=5, output_cap=1024)
+
+    ro, rw = exec_sdk.create_calls
+    assert ro["volumes"][str(tmp_path)].readonly is True
+    assert rw["volumes"][str(tmp_path)].readonly is False
+
+
+async def test_write_text_threads_workdir_readonly_into_the_mount_table(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _patch_exec_sdk(monkeypatch)
+    executor = runtime.executor_for("user-1")
+
+    await executor.write_text("a.txt", "x", tmp_path, workdir_readonly=True)
+
+    [call] = exec_sdk.create_calls
+    assert call["volumes"][str(tmp_path)].readonly is True
 
 
 async def test_run_reports_a_staging_failure_as_a_result_not_a_raise(

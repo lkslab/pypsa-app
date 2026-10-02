@@ -25,6 +25,13 @@ from tests.helpers.back_channel import refusal
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 PROJECT_FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/project-figures"
+LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
+IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
+
+
+def _mock_idle() -> None:
+    respx.get(LIVE_RUN_BACKCHANNEL).mock(return_value=httpx.Response(200, json=IDLE))
+
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -170,6 +177,7 @@ async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> 
 
 @respx.mock
 async def test_create_figure_runs_script_and_posts_the_bundle(deps: TurnDeps) -> None:
+    _mock_idle()
     route = respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(
         return_value=httpx.Response(
             201,
@@ -218,6 +226,7 @@ async def test_create_figure_failing_script_is_retryable_and_never_posts(
     script = "import sys\nsys.stderr.write('boom')\nsys.exit(3)\n"
 
     with respx.mock:
+        _mock_idle()
         route = respx.post(PROJECT_FIGURES_BACKCHANNEL)
         with pytest.raises(ModelRetry, match="exited with 3"):
             await create_figure_impl(deps, script, "Broken chart")
@@ -226,6 +235,7 @@ async def test_create_figure_failing_script_is_retryable_and_never_posts(
 
 @respx.mock
 async def test_create_figure_422_is_model_retry_with_findings(deps: TurnDeps) -> None:
+    _mock_idle()
     findings = "option.series: at least one series is required"
     respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(return_value=refusal(422, findings))
 
@@ -238,6 +248,7 @@ async def test_create_figure_422_is_model_retry_with_findings(deps: TurnDeps) ->
 
 @respx.mock
 async def test_regenerate_figure_fetches_reruns_and_puts(deps: TurnDeps) -> None:
+    _mock_idle()
     figure_id = "deadbeef" * 4
     get_route = respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
         return_value=httpx.Response(
@@ -284,6 +295,7 @@ async def test_regenerate_figure_fetches_reruns_and_puts(deps: TurnDeps) -> None
 async def test_regenerate_figure_failing_script_is_retryable_and_never_puts(
     deps: TurnDeps,
 ) -> None:
+    _mock_idle()
     figure_id = "deadbeef" * 4
     script = "import sys\nsys.stderr.write('boom')\nsys.exit(3)\n"
     respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
@@ -317,6 +329,7 @@ async def test_regenerate_figure_failing_script_is_retryable_and_never_puts(
 async def test_regenerate_figure_422_is_model_retry_with_findings(
     deps: TurnDeps,
 ) -> None:
+    _mock_idle()
     figure_id = "deadbeef" * 4
     findings = "option.series: at least one series is required"
     respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(

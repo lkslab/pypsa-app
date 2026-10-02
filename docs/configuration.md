@@ -88,7 +88,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
-| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unconfined on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
+| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unconfined on the host, keep off shared or public deployments; disabled refuses every tool call. While a run is live on the project, microvm mounts the workdir read-only; unsafe-process cannot (the shell is unconfined), so there only the file tools and routes refuse writes. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |

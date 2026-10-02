@@ -398,6 +398,7 @@ def test_build_turn_request_project_maps_fields(
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
         "networks": [],
+        "live_run_id": None,
     }
 
 
@@ -825,6 +826,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": str(project_dir(project)),
         "networks": [],
+        "live_run_id": None,
     }
 
 

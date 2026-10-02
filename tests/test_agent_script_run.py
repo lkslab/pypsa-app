@@ -258,8 +258,18 @@ class _StageRecordingExecutor:
         job: str = "tool",
         readonly_paths: Any = (),
         stage: dict[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Any = (),
     ) -> ExecResult:
-        self.calls.append({"argv": argv, "cwd": cwd, "stage": dict(stage or {})})
+        self.calls.append(
+            {
+                "argv": argv,
+                "cwd": cwd,
+                "stage": dict(stage or {}),
+                "workdir_readonly": workdir_readonly,
+                "writable_paths": list(writable_paths),
+            }
+        )
         return ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
@@ -274,8 +284,18 @@ class _StageRecordingExecutor:
         job: str = "tool",
         readonly_paths: Any = (),
         stage: dict[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Any = (),
     ) -> Any:
-        self.calls.append({"argv": argv, "cwd": cwd, "stage": dict(stage or {})})
+        self.calls.append(
+            {
+                "argv": argv,
+                "cwd": cwd,
+                "stage": dict(stage or {}),
+                "workdir_readonly": workdir_readonly,
+                "writable_paths": list(writable_paths),
+            }
+        )
         yield ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
@@ -305,9 +325,9 @@ async def test_run_script_stages_the_script_and_writes_nothing_itself(
     assert staged == script
     assert call["argv"][0] == sys.executable
     assert call["argv"][1] == str(tmp_path / rel)
-    out_arg = call["argv"][2]
-    assert out_arg.startswith(str(tmp_path / ".script-"))
-    assert out_arg.endswith(".json")
+    out_arg = Path(call["argv"][2])
+    assert call["writable_paths"] == [out_arg.parent]
+    assert not out_arg.parent.is_relative_to(tmp_path)
     assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
 
 
@@ -358,3 +378,55 @@ async def test_stream_script_stages_script_and_input_and_writes_nothing_itself(
     assert call["argv"][1] == str(tmp_path / script_rel)
     assert call["argv"][2] == str(tmp_path / input_rel)
     assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+
+
+async def test_run_script_output_round_trips_through_a_scratch_dir_not_the_workdir(
+    tmp_path: Path,
+) -> None:
+    """The output lands in a host scratch dir, so a read-only workdir never
+    blocks it; the dir is gone afterwards and the workdir stays empty."""
+    seen: dict[str, Any] = {}
+
+    class _Writer(_StageRecordingExecutor):
+        async def run(self, argv: list[str], *args: Any, **kw: Any) -> ExecResult:
+            seen["scratch"] = Path(argv[2]).parent
+            seen["kw"] = kw
+            Path(argv[2]).write_text('{"ok": 1}')  # noqa: ASYNC240 cheap local write
+            return await super().run(argv, *args, **kw)
+
+    result = await run_script(
+        _Writer(),
+        script="pass\n",
+        exec_config=_exec_config(),
+        project=_project(tmp_path),
+        output_max_bytes=1024,
+        workdir_readonly=True,
+    )
+
+    assert result.ok is True
+    assert result.output == '{"ok": 1}'
+    assert seen["kw"]["workdir_readonly"] is True
+    assert seen["kw"]["writable_paths"] == [seen["scratch"]]
+    assert not seen["scratch"].exists()
+    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+
+
+async def test_stream_script_passes_workdir_readonly_to_the_executor(
+    tmp_path: Path,
+) -> None:
+    recorder = _StageRecordingExecutor()
+
+    _ = [
+        item
+        async for item in stream_script(
+            recorder,
+            script="pass\n",
+            input_text="{}",
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+            timeout=10,
+            workdir_readonly=True,
+        )
+    ]
+
+    assert recorder.calls[0]["workdir_readonly"] is True

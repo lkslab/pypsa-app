@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import Network, User
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.projects.workdir import live_run
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
@@ -140,6 +141,16 @@ def project_networks_payload(
     ]
 
 
+def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:
+    """The id of the run live on the project, or None when idle.
+
+    Its presence makes the agent mount the workdir read-only for the call.
+    """
+    project = db.get(Project, project_id)
+    run = live_run(db, project) if project is not None else None
+    return str(run.id) if run is not None else None
+
+
 def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
     """The backends the user may run on, the one a nameless run picks flagged."""
     user = db.get(User, user_id)
@@ -182,6 +193,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
             "workflow_url": spec.workflow_url,
             "workdir": str(spec.workdir),
             "networks": project_networks_payload(db, spec.project_id),
+            "live_run_id": live_run_id(db, spec.project_id),
         },
         knowledge={"root": str(settings.knowledge_path)},
         backends=backends_payload(db, spec.user_id),
@@ -195,6 +207,7 @@ __all__ = [
     "backends_payload",
     "build_turn_request",
     "exec_payload",
+    "live_run_id",
     "project_networks_payload",
     "resolve_app_url",
 ]

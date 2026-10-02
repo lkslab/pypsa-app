@@ -46,7 +46,7 @@ class ExecRuntime(Protocol):
 class DisabledExecutor:
     """The `disabled` runtime's executor: every call reports exec is off."""
 
-    async def run(
+    async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -56,6 +56,8 @@ class DisabledExecutor:
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
+        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
+        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
             stdout="",
@@ -65,7 +67,7 @@ class DisabledExecutor:
             timed_out=False,
         )
 
-    async def stream(
+    async def stream(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -75,6 +77,8 @@ class DisabledExecutor:
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
+        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
+        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
     ) -> AsyncGenerator[str | ExecResult]:
         yield ExecResult(
             stdout="",
@@ -89,13 +93,19 @@ class DisabledExecutor:
         path: str,  # noqa: ARG002 Executor protocol, unused when disabled
         content: str,  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
+        *,
+        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
     ) -> None:
         msg = "Code execution is disabled on this instance."
         raise ExecutorError(msg)
 
 
 class ProcessRuntime:
-    """`unsafe-process`: the existing unconfined host executor, unchanged."""
+    """`unsafe-process`: the existing unconfined host executor, unchanged.
+
+    The shell is unconfined here, so the read-only workdir held during a live
+    run is not enforced for exec; only the file tools and routes refuse.
+    """
 
     name: Runtime = "unsafe-process"
     exec_allowed = True
