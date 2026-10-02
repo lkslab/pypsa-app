@@ -265,7 +265,7 @@ export function ChatPane({
         </Conversation>
       </PlotDataProvider>
       <div className="px-6 pb-4">
-        {!streaming && <MonitorCard monitors={monitors} sessionId={sessionId} />}
+        <MonitorCard monitors={monitors} sessionId={sessionId} />
         {composer}
       </div>
     </div>
