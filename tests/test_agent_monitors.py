@@ -1855,12 +1855,68 @@ async def test_early_sibling_resume_turn_text(
     assert "4 of 10 jobs finished." in text
     assert "Recent logs:" in text
     assert "failing on purpose" in text
-    assert f"Call cancel_run({run.id}) to stop it" in text if dispatched else True
-    if not dispatched:
+    if dispatched:
+        assert f"Call cancel_run({run.id}) to stop it" in text
+        assert "the user can cancel it from the run page." not in text
+    else:
         assert "cancel_run" not in text
         assert "the user can cancel it from the run page." in text
     assert text.endswith("You will be woken again when it ends.")
     assert len(calls) == 1
+
+
+async def test_early_sibling_delivered_with_terminal_row_drops_cancel_lines(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    run.agent_session_id = session.id
+    db.commit()
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    run.status = RunStatus.FAILED
+    run.exit_code = 1
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    (delivery,) = monitors_module.claim_deliveries()
+    (sibling,) = _siblings(db, run, monitor)
+    assert set(delivery.monitor_ids) == {sibling.id, monitor.id}
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    db.expire_all()
+    event_msg = db.get(AgentSession, session.id).messages[0]
+    text = next(p["text"] for p in event_msg.parts["parts"] if p["type"] == "text")
+    assert "a job failed while the run was RUNNING" in text
+    assert "has since ended with status FAILED" in text
+    assert "the run is still" not in text
+    assert "Call cancel_run" not in text
+    assert "You will be woken again" not in text
+    assert "finished with status FAILED" in text
+
+
+async def test_pending_early_sibling_is_not_an_active_monitor(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    (sibling,) = _siblings(db, run, monitor)
+    assert sibling.delivered_at is None
+    listed = monitors_module.active_monitors(db, [session.id])[session.id]
+    assert [m.id for m in listed] == [monitor.id]
+    (delivery,) = monitors_module.claim_deliveries()
+    assert delivery.monitor_ids == [sibling.id]
 
 
 # --- task success text ----------------------------------------------------
