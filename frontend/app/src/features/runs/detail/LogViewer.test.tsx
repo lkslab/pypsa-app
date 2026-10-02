@@ -46,7 +46,7 @@ describe("LogViewer row identity across ring-buffer drops", () => {
       </TabProvider>,
     )
 
-    expect(bravoNode.textContent).toBe("bravo")
+    expect(screen.getByText("bravo")).toBe(bravoNode)
     expect(screen.getByText("foxtrot")).toBeInTheDocument()
   })
 })
