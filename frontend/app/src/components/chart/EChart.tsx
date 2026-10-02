@@ -79,8 +79,7 @@ export function EChart({
     // not just when `option`/`isDark` themselves change afterwards.
     const chart = chartRef.current
     if (!chart) return
-    // `aria` makes ECharts label the container (role="img" + a generated
-    // description) for screen readers; a spec carrying its own `aria` wins.
+    // The screen-reader default sits before the spread so a spec's own `aria` wins.
     chart.setOption(
       { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption(option) },
       true,

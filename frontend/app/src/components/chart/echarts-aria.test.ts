@@ -1,5 +1,4 @@
-// Pins the real ECharts aria mechanism the mocked seam in EChart.test.tsx
-// can't see: enabling `aria` makes ECharts label the container div itself.
+// Pins the real ECharts aria behavior the mocked seam in EChart.test.tsx cannot see.
 import * as echarts from "echarts"
 import { afterEach, describe, expect, it } from "vitest"
 
