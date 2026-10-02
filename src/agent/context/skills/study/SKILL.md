@@ -40,14 +40,16 @@ only what the next step needs:
 5. The cited carrier's boundary rung routes the change: L0 and L1 route to
    a config change, and only config changes execute in this deployment.
    A bundle's `justified_by.book` is the carrier's book and
-   `justified_by.card` the carrier id (the bundle contract's field names).
+   `justified_by.card` the carrier or method id (the bundle contract's field
+   names). For a settled specs key, cite book specs with the key as the card.
    When a question needs a rung this deployment cannot execute, say so
    plainly instead of attempting it.
 
-Pre-bundle invariants. Before a bundle, these all stand as tracker keys,
+Pre-bundle invariants. Before a bundle, these all stand as specs.yaml keys,
 each its own settled conversation, never assumed: the question, model,
-country, topic_card, foresight, planning_horizons, emissions_target,
-extraction.
+countries, topic_card, sectors, carriers, foresight, planning_horizons,
+spatial_resolution, temporal_resolution, scenarios, emissions_target,
+extraction, policy.
 
 Policy. Two slots are mandatory: Policy Context, filled the turn any policy
 fact is confirmed, and the closing bullets of Results, filled from the
@@ -59,7 +61,7 @@ link, [instrument or source name](source_url); track its id in an HTML
 text the user reads. Techno-economic assumptions the study hinges on
 (CAPEX, efficiency, lifetime) are signed off the same way: state the
 model's default and its source, ask the user to confirm or change it, then
-record the agreed value as a report bullet and under the tracker's
+record the agreed value as a report bullet and under specs.yaml's
 assumptions key.
 
 Validation stage. Put each due figure as one directive line in its slot: `render_plot`'s own
@@ -73,7 +75,7 @@ the turn right after submitting: the session resumes automatically once the
 run settles.
 
 Results flow. The resume message carries a line starting "Bundle verdict".
-On pass, append the run id to the tracker's runs key, promote the run's
+On pass, append the run id to specs.yaml's runs key, promote the run's
 solved output with `promote_network` (passing the run id, so the network
 records which run produced it), then put each due figure as one directive
 line drawn from that network; `create_figure`'s own networks=[...] argument

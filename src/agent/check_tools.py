@@ -31,13 +31,13 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
 
 
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
-    """Run the report and tracker checks at stage through the back-channel."""
+    """Run the report and specs checks at stage through the back-channel."""
     try:
         response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)
-    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["tracker"])
+    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["specs"])
     return body
 
 

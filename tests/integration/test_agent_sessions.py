@@ -1,7 +1,7 @@
 """Owner-facing session artifact routes over the public API.
 
 The routes under test give an observer (later, the eval harness) a read-only
-window onto a session's report.md/tracker.yaml and the referee's verdicts on
+window onto a session's report.md/specs.yaml and the referee's verdicts on
 them, without ever writing into the session dir itself.
 """
 

@@ -2,7 +2,7 @@
 
 `submit_bundle` gates a session's `bundle.yaml` against every static check the
 harness can run before dispatch (parse, config-static, extraction-static, the
-pre-bundle report/tracker gates), folds its config changes onto the model's
+pre-bundle report/specs gates), folds its config changes onto the model's
 profile, and dispatches a `kind="bundle"` run through the
 same pipeline every other run executes through. `gate_bundle` and
 `build_run_spec` are exposed as pure functions so the gate and the run spec
@@ -36,7 +36,7 @@ from pypsa_app.backend.referee.network_asserts import (
     check_network_asserts,
 )
 from pypsa_app.backend.referee.report import check_report
-from pypsa_app.backend.referee.specs import check_specs
+from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
@@ -131,7 +131,13 @@ def gate_bundle(db: Session, session: AgentSession) -> Bundle:
         raise BundleError(verdict.fail_lines())
 
     verdict.merge(
-        check_config_static(bundle, project_dir(project), settings.knowledge_path)
+        check_config_static(
+            bundle,
+            project_dir(project),
+            settings.knowledge_path,
+            specs=settled_entries(read_artifact(db, session, "specs.yaml")),
+            workflow_sha=project.workflow_sha,
+        )
     )
 
     for _addr, change in fold(bundle):

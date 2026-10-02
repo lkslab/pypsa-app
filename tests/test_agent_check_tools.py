@@ -23,8 +23,8 @@ PASSING_BODY = {
         "checker": "report",
         "findings": [{"level": "pass", "code": "title", "msg": "ok"}],
     },
-    "tracker": {
-        "checker": "tracker",
+    "specs": {
+        "checker": "specs",
         "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
     },
     "passed": True,
@@ -43,8 +43,8 @@ FAILING_BODY = {
             },
         ],
     },
-    "tracker": {
-        "checker": "tracker",
+    "specs": {
+        "checker": "specs",
         "findings": [
             {
                 "level": "fail",

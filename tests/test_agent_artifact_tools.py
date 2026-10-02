@@ -142,7 +142,7 @@ async def test_write_artifact_posts_content_and_returns_verdict(
             json={
                 "name": "specs.yaml",
                 "verdict": {
-                    "checker": "tracker",
+                    "checker": "specs",
                     "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
                 },
             },
@@ -157,7 +157,7 @@ async def test_write_artifact_posts_content_and_returns_verdict(
     body = json.loads(route.calls[0].request.content)
     assert body == {"content": "phases: []\n"}
     assert result["name"] == "specs.yaml"
-    assert result["verdict"]["checker"] == "tracker"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock

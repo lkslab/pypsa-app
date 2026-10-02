@@ -511,6 +511,52 @@ def test_gate_bundle_failing_specs_gate_fails(
         gate_bundle(db, session)
 
 
+def _specs_citing_bundle() -> str:
+    doc = _bundle_doc()
+    doc["iterations"][0]["changes"][0]["justified_by"] = {
+        "book": "specs",
+        "card": "emissions_target",
+        "rung": "L0",
+    }
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
+def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    _write_passing_session(db, project, session, _specs_citing_bundle())
+
+    with pytest.raises(BundleError, match="specs-key-unsettled"):
+        gate_bundle(db, session)
+
+
+def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    _write_passing_session(db, project, session, _specs_citing_bundle())
+    sdir = create_session_dir(project, session.id)
+    (sdir / "specs.yaml").write_text(
+        GOOD_SPECS.replace(
+            '    value: null\n    why: "the user wants an uncapped run"',
+            '    value: {2040: 0.5}\n    why: "half of 1990"',
+        )
+    )
+
+    gate_bundle(db, session)
+
+
 def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

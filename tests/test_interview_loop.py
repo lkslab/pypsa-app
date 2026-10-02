@@ -322,10 +322,8 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             f["level"] == "fail" for f in write_result["verdict"]["findings"]
         )
 
-        tracker_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
-        assert not any(
-            f["level"] == "fail" for f in tracker_write["verdict"]["findings"]
-        )
+        specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
+        assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
         # 3. pre-bundle passes.
         pre_bundle = await check_artifacts_impl(deps, "pre-bundle")
@@ -361,20 +359,18 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert "Bundle verdict: pass" in text
 
         # negative branch: Results has no content yet, so post-oracle fails
-        # on the missing result figure. The tracker's absent "runs" key is
-        # not required at any stage, so the tracker check still passes.
+        # on the missing result figure. The absent "runs" key is
+        # not required at any stage, so the specs check still passes.
         pre_results = await check_artifacts_impl(deps, "post-oracle")
         assert pre_results["passed"] is False
         report_fails = [
             f["code"] for f in pre_results["report"]["findings"] if f["level"] == "fail"
         ]
         assert "figures-results" in report_fails
-        tracker_fails = [
-            f["code"]
-            for f in pre_results["tracker"]["findings"]
-            if f["level"] == "fail"
+        specs_fails = [
+            f["code"] for f in pre_results["specs"]["findings"] if f["level"] == "fail"
         ]
-        assert tracker_fails == []
+        assert specs_fails == []
 
         # 7. Results: lead bullets, the four results figures, and a closing
         # policy-read paragraph.

@@ -3,9 +3,9 @@ bundle.yaml (both session-dir files).
 
 Each artifact is read, written, and edited through the back-channel. Every
 write runs the matching referee check, so the returned Verdict tells the
-caller whether the file it just wrote passes -- the write itself always
-persists, even on a failing verdict, so the agent can fix the file in a
-follow-up edit.
+caller whether the file it just wrote passes -- the write itself persists
+even on a failing verdict, so the agent can fix the file in a follow-up edit.
+The one refusal is a specs.yaml write that rewrites the append-only `runs`.
 """
 
 from __future__ import annotations
@@ -20,7 +20,12 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
-from pypsa_app.backend.referee.specs import check_specs, specs_scaffold
+from pypsa_app.backend.referee.specs import (
+    check_specs,
+    runs_rewrite,
+    settled_entries,
+    specs_scaffold,
+)
 from pypsa_app.backend.services.agent.session_report import (
     ensure_session_report,
     session_report,
@@ -137,7 +142,11 @@ def _check(db: Session, session: AgentSession, name: str, text: str) -> Verdict:
     if bundle is not None:
         verdict.merge(
             check_config_static(
-                bundle, project_dir(session.project), settings.knowledge_path
+                bundle,
+                project_dir(session.project),
+                settings.knowledge_path,
+                specs=settled_entries(read_artifact(db, session, "specs.yaml")),
+                workflow_sha=session.project.workflow_sha,
             )
         )
     return verdict
@@ -148,6 +157,8 @@ def write_artifact(
 ) -> Verdict:
     """Write an artifact and return its verdict. Persists even on a failing verdict.
 
+    A specs.yaml write that rewrites `runs` raises ArtifactError before
+    anything persists, since a persisted rewrite would erase the history.
     report.md's first write creates the session's report row (lazily);
     later writes update it.
     """
@@ -156,6 +167,10 @@ def write_artifact(
         report = ensure_session_report(db, session)
         save_report(db, report, name=None, markdown=content)
     else:
+        if name == "specs.yaml":
+            refusal = runs_rewrite(read_artifact(db, session, name), content)
+            if refusal is not None:
+                raise ArtifactError(refusal)
         (session_dir(session.project, session.id) / name).write_text(content)
     return _check(db, session, name, content)
 
@@ -207,7 +222,7 @@ def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
 def check_artifacts(
     db: Session, session: AgentSession, stage: Stage
 ) -> dict[str, Verdict]:
-    """Run the report and tracker checks at stage. Read-only, scaffolds
+    """Run the report and specs checks at stage. Read-only, scaffolds
     specs.yaml on first read. report.md's scaffold is never written."""
     report_text = read_artifact(db, session, "report.md")
     read_artifact(db, session, "specs.yaml")

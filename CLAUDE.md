@@ -327,7 +327,7 @@ tool call drops into chat, `.png`/`.svg` only — live under its own session dir
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
 (the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
-tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`clone_workflow`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

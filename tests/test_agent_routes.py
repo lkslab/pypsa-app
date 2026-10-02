@@ -617,7 +617,7 @@ def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
-    with no clone gate. report.md/tracker.yaml are usable from turn one."""
+    with no clone gate. report.md/specs.yaml are usable from turn one."""
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -2574,7 +2574,7 @@ def test_owner_artifact_check_reports_two_verdicts_and_passed(
     assert body["stage"] == "scoping"
     assert body["run_prefix"] is None
     assert isinstance(body["passed"], bool)
-    assert set(body) >= {"report", "tracker", "passed"}
+    assert set(body) >= {"report", "specs", "passed"}
 
 
 def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:

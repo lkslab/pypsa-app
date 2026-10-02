@@ -1,4 +1,4 @@
-"""The specs contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+"""The specs contract: typed Python spec for zygon's specs contract schema.
 
 specs.yaml is the interview's settled study framing as typed, confirmed-only
 keys: value plus a one-line why per entry. `KEYS` transcribes the schema's key
@@ -6,7 +6,7 @@ vocabulary (order, type, stage requiredness) so it exists exactly once,
 `specs_scaffold` renders the skeleton a fresh session starts from, and
 `check_specs` is the pure oracle (session dir plus stage in, `Verdict` out).
 
-Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
+Ported from zygon's specs checker, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
 
 Not ported: the runs id pattern WARN (it encodes zygon's own runspace

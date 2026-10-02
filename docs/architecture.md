@@ -132,7 +132,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
 - `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
-- `specs.py`: The specs contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+- `specs.py`: The specs contract: typed Python spec for zygon's specs contract schema.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 
 ### src/pypsa_app/backend/schemas
@@ -140,7 +140,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, specs.yaml, bundle.yaml.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
