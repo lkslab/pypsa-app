@@ -86,7 +86,15 @@ const setup = (messages: AgentMessage[], reportId: string | null = null) => {
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
     ...EMPTY_CONTENTS,
     reports: reportId
-      ? [{ id: reportId, name: "Findings", created_at: "2026-09-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z" }]
+      ? [
+          {
+            id: reportId,
+            name: "Findings",
+            created_at: "2026-09-01T00:00:00Z",
+            updated_at: "2026-09-01T00:00:00Z",
+            network_ids: [],
+          },
+        ]
       : [],
   })
   const Wrapper = wrapper(testQueryClient())

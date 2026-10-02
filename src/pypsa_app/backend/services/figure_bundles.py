@@ -8,7 +8,9 @@ project's records bound read-only.
 """
 
 import logging
+import re
 import uuid
+from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
@@ -27,6 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
     PROJECT_FIGURE_ID_RE,
     project_dir,
     project_figure_dir,
+    project_figure_file_path,
     project_figures_root,
     read_project_figure_file,
     write_project_figure_bundle,
@@ -40,6 +43,10 @@ if TYPE_CHECKING:
 # How much of a failing script's stderr rides along with its error text, so
 # a traceback stays legible without the flow's result growing unbounded.
 STDERR_TAIL_CHARS = 4000
+
+_FIGURE_DIRECTIVE_RE = re.compile(
+    r'^::figure\{.*?\bid="([0-9a-f]{32})".*\}\s*$', re.MULTILINE
+)
 
 BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
 
@@ -197,6 +204,32 @@ def list_session_bundles(project: "Project", session_id: UUID) -> list[FigureLis
     mine = [b for b in list_bundles(project) if b.meta.session_id == session_id]
     mine.sort(key=lambda item: item.meta.created_at)
     return mine
+
+
+def parse_figure_directives(text: str) -> list[tuple[int, str]]:
+    """`(offset, id)` of each line-anchored `::figure{...}` directive carrying an id."""
+    return [(m.start(), m.group(1)) for m in _FIGURE_DIRECTIVE_RE.finditer(text)]
+
+
+def read_bundle_metas(
+    project: "Project", figure_ids: Iterable[str]
+) -> dict[str, FigureMeta]:
+    """Read each bundle's `meta.json` once, skipping missing or unparsable bundles."""
+    metas: dict[str, FigureMeta] = {}
+    for figure_id in figure_ids:
+        if not project_figure_dir(project, figure_id).is_dir():
+            continue
+        try:
+            metas[figure_id] = FigureMeta.model_validate_json(
+                project_figure_file_path(project, figure_id, "meta.json").read_bytes()
+            )
+        except (OSError, ValidationError):
+            logger.warning(
+                "Skipping figure bundle with missing or invalid meta.json",
+                extra={"project_id": str(project.id), "figure_id": figure_id},
+                exc_info=True,
+            )
+    return metas
 
 
 def list_bundles(project: "Project") -> list[FigureListItem]:

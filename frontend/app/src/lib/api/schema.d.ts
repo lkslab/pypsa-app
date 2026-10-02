@@ -5319,6 +5319,8 @@ export interface components {
             id: string;
             /** Name */
             name?: string | null;
+            /** Source Run Id */
+            source_run_id?: string | null;
         };
         /**
          * ProjectRegisterRequest
@@ -5343,6 +5345,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Network Ids */
+            network_ids: string[];
             /**
              * Updated At
              * Format: date-time

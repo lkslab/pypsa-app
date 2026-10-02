@@ -66,7 +66,7 @@ from pypsa_app.backend.services.projects.project import (
     create_project,
     delete_project_cascade,
     list_projects_page,
-    project_contents,
+    project_contents_response,
     project_response,
     update_project,
 )
@@ -149,8 +149,7 @@ def get_project_contents(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
     """Everything the project holds, as the delete dialog and outline need it."""
-    contents = project_contents(db, auth.model)
-    return ProjectContentsResponse.model_validate(contents, from_attributes=True)
+    return project_contents_response(db, auth.model)
 
 
 @router.patch("/{project_id}")

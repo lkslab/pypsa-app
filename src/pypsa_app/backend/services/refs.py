@@ -6,6 +6,7 @@ injects to tell a written reference from a dangling one.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -28,6 +29,21 @@ def network_ref(network_id: UUID) -> str:
 
 def report_ref(report_id: UUID) -> str:
     return f':report{{id="{report_id}"}}'
+
+
+ENTITY_REF_KINDS: frozenset[str] = frozenset({"run", "network", "report"})
+EntityRef = tuple[str, str]  # (kind, id) as written
+_ENTITY_REF_RE = re.compile(
+    r":(" + "|".join(sorted(ENTITY_REF_KINDS)) + r')\{id="([^"\n]*)"\}'
+)
+
+
+def parse_entity_ref_offsets(text: str) -> list[tuple[int, EntityRef]]:
+    """`(offset, (kind, id))` of every `:run{id="..."}`/`:network{...}`/
+    `:report{...}` directive in text, in order, duplicates kept. `:task{id="x"}`
+    (an unknown kind) and `:run{}` (no id attribute) never match, they stay
+    literal text."""
+    return [(m.start(), (m[1], m[2])) for m in _ENTITY_REF_RE.finditer(text)]
 
 
 _MODELS: dict[str, type[Run | Network | Report]] = {

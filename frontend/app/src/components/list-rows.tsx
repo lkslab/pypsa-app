@@ -22,6 +22,14 @@ export function Row({
   ariaExpanded,
   disabled,
   className,
+  link,
+  onPointerEnter,
+  onPointerLeave,
+  onPointerDown,
+  onPointerUp,
+  onPointerCancel,
+  onFocus,
+  onBlur,
 }: {
   active?: boolean
   onClick?: () => void
@@ -40,6 +48,15 @@ export function Row({
   /** Greys the row out and drops its click handlers, e.g. an unpickable file. */
   disabled?: boolean
   className?: string
+  /** Cross-link highlight: "fill" for a linked row, "fade" for an unlinked one in a linked section. */
+  link?: "fill" | "fade"
+  onPointerEnter?: () => void
+  onPointerLeave?: () => void
+  onPointerDown?: () => void
+  onPointerUp?: () => void
+  onPointerCancel?: () => void
+  onFocus?: () => void
+  onBlur?: (e: React.FocusEvent<HTMLElement>) => void
 }) {
   return (
     // A div with role="button" by default, since the Item slots below are divs and
@@ -59,6 +76,14 @@ export function Row({
         }
       }}
       title={title}
+      data-link={link}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onFocus={onFocus}
+      onBlur={onBlur}
       // A colour change alone says nothing to a screen reader.
       aria-current={role === "button" && active ? "true" : undefined}
       aria-selected={ariaSelected}
@@ -69,6 +94,8 @@ export function Row({
         !disabled && "hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-6",
         active && "bg-accent text-accent-foreground",
+        link === "fill" && !active && "bg-list-item-hover",
+        link === "fade" && "opacity-45",
         disabled && "opacity-50",
         className,
       )}

@@ -36,9 +36,14 @@ from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.project import (
     AdminProjectListResponse,
     AdminProjectResponse,
+    ProjectContentsResponse,
     ProjectListMeta,
     ProjectListResponse,
+    ProjectNetworkRef,
+    ProjectReportRef,
     ProjectResponse,
+    ProjectRunRef,
+    ProjectSessionRef,
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
@@ -49,6 +54,7 @@ from pypsa_app.backend.services.projects.workdir import (
     delete_report_outputs,
     ensure_app_dir,
 )
+from pypsa_app.backend.services.report import report_network_ids
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
 
@@ -110,6 +116,29 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
                 select(AgentSession).where(AgentSession.project_id == project.id)
             ).all()
         ),
+    )
+
+
+def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
+    """`project_contents` as the API reports it, with report network links."""
+    contents = project_contents(db, project)
+    linked = report_network_ids(
+        project, contents.reports, {n.id for n in contents.networks}
+    )
+    return ProjectContentsResponse(
+        networks=[ProjectNetworkRef.model_validate(n) for n in contents.networks],
+        runs=[ProjectRunRef.model_validate(r) for r in contents.runs],
+        reports=[
+            ProjectReportRef(
+                id=r.id,
+                name=r.name,
+                created_at=r.created_at,
+                updated_at=r.updated_at,
+                network_ids=linked[r.id],
+            )
+            for r in contents.reports
+        ],
+        sessions=[ProjectSessionRef.model_validate(s) for s in contents.sessions],
     )
 
 
