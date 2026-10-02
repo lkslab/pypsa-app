@@ -2575,6 +2575,81 @@ def test_agent_promote_creates_network_with_provenance(
     assert body["ref"] == f':network{{id="{network.id}"}}'
 
 
+def _live_run_get(client: TestClient, token: str) -> httpx.Response:
+    return client.get(
+        f"{AGENT_PREFIX}/workdir/live-run",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_agent_live_run_is_null_when_idle(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, _ = _mint_turn_with_project(db, user)
+
+    r = _live_run_get(agent_client, token)
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": None,
+        "status": None,
+        "name": None,
+        "cancellable": False,
+    }
+
+
+def test_agent_live_run_reports_an_own_dispatch_as_cancellable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+
+    r = _live_run_get(agent_client, token)
+
+    assert r.json() == {
+        "run_id": str(run.id),
+        "status": "RUNNING",
+        "name": "x",
+        "cancellable": True,
+    }
+
+
+def test_agent_live_run_reports_a_ui_run_as_not_cancellable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, None)
+
+    r = _live_run_get(agent_client, token)
+
+    assert r.json()["run_id"] == str(run.id)
+    assert r.json()["cancellable"] is False
+
+
+def test_agent_promote_is_409_while_a_run_is_live(
+    agent_client: TestClient, db: Session, nc_file: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, None)
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/net.nc"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "run_in_progress"
+    assert r.json()["run_id"] == str(run.id)
+
+
 def _promote_with_run(
     agent_client: TestClient, db: Session, nc_file: Path, kind: str
 ) -> AgentSession:

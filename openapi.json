@@ -346,6 +346,57 @@
     "title": "AgentLLMSettingsUpdate",
     "type": "object"
    },
+   "AgentLiveRunResponse": {
+    "description": "The run currently blocking workdir writes, all null when idle.",
+    "properties": {
+     "cancellable": {
+      "title": "Cancellable",
+      "type": "boolean"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "name",
+     "cancellable"
+    ],
+    "title": "AgentLiveRunResponse",
+    "type": "object"
+   },
    "AgentMessageCreate": {
     "properties": {
      "content": {
@@ -11005,6 +11056,49 @@
     "summary": "Rate",
     "tags": [
      "feedback"
+    ]
+   }
+  },
+  "/api/v1/agent/workdir/live-run": {
+   "get": {
+    "description": "The run blocking workdir writes on the session's project, if any.",
+    "operationId": "get_workdir_live_run_api_v1_agent_workdir_live_run_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentLiveRunResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Workdir Live Run",
+    "tags": [
+     "agent"
     ]
    }
   },

@@ -430,6 +430,15 @@ class AgentFigureCreatedResponse(BaseModel):
     media_type: str
 
 
+class AgentLiveRunResponse(BaseModel):
+    """The run currently blocking workdir writes, all null when idle."""
+
+    run_id: UUID | None
+    status: str | None
+    name: str | None
+    cancellable: bool
+
+
 class AgentWorkflowConfigsResponse(BaseModel):
     """The workflow clone's own config files, workdir-relative POSIX paths."""
 

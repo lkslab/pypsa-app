@@ -1077,6 +1077,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/workdir/live-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Workdir Live Run
+         * @description The run blocking workdir writes on the session's project, if any.
+         */
+        get: operations["get_workdir_live_run_api_v1_agent_workdir_live_run_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/workflow": {
         parameters: {
             query?: never;
@@ -2633,6 +2653,20 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
+        };
+        /**
+         * AgentLiveRunResponse
+         * @description The run currently blocking workdir writes, all null when idle.
+         */
+        AgentLiveRunResponse: {
+            /** Cancellable */
+            cancellable: boolean;
+            /** Name */
+            name: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Status */
+            status: string | null;
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
@@ -7377,6 +7411,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentLiveRunResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

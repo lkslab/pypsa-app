@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -20,13 +21,14 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Project, Run, User
+from pypsa_app.backend.models import Project, Run, RunStatus, User
 from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     SNAKEMAKE_CACHE_DIR,
+    RunInProgressError,
     WorkdirEntry,
     WorkflowNotReadyError,
     app_dir,
@@ -37,9 +39,11 @@ from pypsa_app.backend.services.projects.workdir import (
     ensure_app_dir,
     exclude_app_dir,
     list_workdir,
+    live_run,
     next_bundle_run_index,
     project_dir,
     promote_network,
+    require_workdir_writable,
     resolve_workdir_file,
     session_dir,
     snakemake_cache_dir,
@@ -622,11 +626,11 @@ def test_write_over_a_nul_target_pseudo_symlink_unlinks_it_first(store_env) -> N
     writes through into a file still carrying the link xattr instead of
     replacing it.
     """
-    _db, _user, project = store_env
+    db, _user, project = store_env
     pseudo_link_with_nul_target(project, "results/nul.txt")
 
     entry = write_workdir_file(
-        project, "results/nul.txt", [b"new bytes"], max_bytes=100
+        db, project, "results/nul.txt", [b"new bytes"], max_bytes=100
     )
 
     assert entry == WorkdirEntry("nul.txt", "results/nul.txt", "file", 9)
@@ -638,12 +642,12 @@ def test_write_over_a_nul_target_pseudo_symlink_unlinks_it_first(store_env) -> N
 def test_write_to_a_pseudo_symlink_replaces_it_without_touching_the_cache(
     store_env,
 ) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     pseudo_link(project, "results/shared.txt", str(cache_file))
 
     entry = write_workdir_file(
-        project, "results/shared.txt", [b"new bytes"], max_bytes=100
+        db, project, "results/shared.txt", [b"new bytes"], max_bytes=100
     )
 
     assert entry == WorkdirEntry("shared.txt", "results/shared.txt", "file", 9)
@@ -840,10 +844,10 @@ def test_list_of_a_missing_workdir_is_empty(app_factory) -> None:
 
 
 def test_write_creates_parents_and_reports_the_entry(store_env) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
 
     entry = write_workdir_file(
-        project, "data/sub/new.txt", [b"ab", b"cd"], max_bytes=100
+        db, project, "data/sub/new.txt", [b"ab", b"cd"], max_bytes=100
     )
 
     assert entry == WorkdirEntry("new.txt", "data/sub/new.txt", "file", 4)
@@ -852,17 +856,17 @@ def test_write_creates_parents_and_reports_the_entry(store_env) -> None:
 
 
 def test_write_accepts_a_networks_key_as_repo_content(store_env) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
 
-    entry = write_workdir_file(project, "networks/n.nc", [b"x"], max_bytes=100)
+    entry = write_workdir_file(db, project, "networks/n.nc", [b"x"], max_bytes=100)
 
     assert entry == WorkdirEntry("n.nc", "networks/n.nc", "file", 1)
 
 
 def test_write_lands_in_a_registered_directory(registered_env) -> None:
-    _db, _user, project = registered_env
+    db, _user, project = registered_env
 
-    entry = write_workdir_file(project, "data/new.txt", [b"abcd"], max_bytes=100)
+    entry = write_workdir_file(db, project, "data/new.txt", [b"abcd"], max_bytes=100)
 
     assert entry == WorkdirEntry("new.txt", "data/new.txt", "file", 4)
     assert (Path(project.path) / "data" / "new.txt").read_bytes() == b"abcd"
@@ -877,29 +881,29 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
         db.refresh(project)
 
         with pytest.raises(WorkflowNotReadyError):
-            write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
+            write_workdir_file(db, project, "config.yaml", [b"x"], max_bytes=100)
 
         # Nothing was created, so a later clone still finds an empty target.
         assert not project_dir(project).exists()
 
 
 def test_write_refuses_escapes(store_env) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
 
     with pytest.raises(InvalidPathError):
-        write_workdir_file(project, "../evil.txt", [b"x"], max_bytes=100)
+        write_workdir_file(db, project, "../evil.txt", [b"x"], max_bytes=100)
 
 
 def test_write_to_a_cache_symlink_replaces_it_without_touching_the_cache(
     store_env,
 ) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     link = link_cached_output(project, "results/shared.txt", cache_file)
     assert link.is_symlink()
 
     entry = write_workdir_file(
-        project, "results/shared.txt", [b"new bytes"], max_bytes=100
+        db, project, "results/shared.txt", [b"new bytes"], max_bytes=100
     )
 
     assert entry == WorkdirEntry("shared.txt", "results/shared.txt", "file", 9)
@@ -910,10 +914,10 @@ def test_write_to_a_cache_symlink_replaces_it_without_touching_the_cache(
 
 
 def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
-    _db, _user, project = store_env
+    db, _user, project = store_env
 
     with pytest.raises(PayloadTooLargeError, match="too large"):
-        write_workdir_file(project, "data/big.bin", [b"x" * 6], max_bytes=5)
+        write_workdir_file(db, project, "data/big.bin", [b"x" * 6], max_bytes=5)
 
     assert not (project_dir(project) / "data" / "big.bin").exists()
 
@@ -1007,6 +1011,7 @@ def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
         id=uuid.uuid4(),
         project_id=project.id,
         workflow="https://example.com/wf",
+        status=RunStatus.COMPLETED,
     )
     db.add(run)
     db.commit()
@@ -1136,3 +1141,60 @@ def test_deleting_a_promoted_network_removes_its_record(promote_env) -> None:
     delete_network_and_record(network, db)
 
     assert not record_path.exists()
+
+
+# --- live-run guard -------------------------------------------------------
+
+
+def _live(db, project, status: RunStatus) -> Run:
+    run = Run(id=uuid.uuid4(), project_id=project.id, workflow="wf", status=status)
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_live_run_is_none_when_idle_or_terminal(store_env) -> None:
+    db, _user, project = store_env
+    assert live_run(db, project) is None
+
+    _live(db, project, RunStatus.COMPLETED)
+
+    assert live_run(db, project) is None
+    require_workdir_writable(db, project)
+
+
+def test_live_run_picks_the_oldest_live_run(store_env) -> None:
+    db, _user, project = store_env
+    older = _live(db, project, RunStatus.RUNNING)
+    older.created_at = datetime(2020, 1, 1)  # noqa: DTZ001
+    newer = _live(db, project, RunStatus.QUEUED)
+    newer.created_at = datetime(2021, 1, 1)  # noqa: DTZ001
+    db.commit()
+
+    assert live_run(db, project).id == older.id
+
+
+def test_write_is_refused_while_live_and_the_detail_names_no_path(
+    store_env,
+) -> None:
+    db, _user, project = store_env
+    run = _live(db, project, RunStatus.QUEUED)
+
+    with pytest.raises(RunInProgressError) as exc:
+        write_workdir_file(db, project, "a.txt", [b"x"], max_bytes=10)
+
+    assert exc.value.status_code == 409
+    assert exc.value.body()["run_id"] == str(run.id)
+    assert exc.value.detail == (
+        f"run {run.id} (wf) is QUEUED on this project; workdir edits are "
+        "refused until it finishes or is cancelled"
+    )
+    assert not (project_dir(project) / "a.txt").exists()
+
+
+def test_promotion_is_refused_while_live(promote_env) -> None:
+    db, _user, project, _source = promote_env
+    _live(db, project, RunStatus.RUNNING)
+
+    with pytest.raises(RunInProgressError):
+        promote_network(db, project, "results/net.nc")
