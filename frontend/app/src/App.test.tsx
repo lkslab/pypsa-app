@@ -525,7 +525,7 @@ const POPULATED_PROJECT = {
 }
 
 const POPULATED_CONTENTS = {
-  networks: [{ id: "n1", name: "Base network" }],
+  networks: [{ id: "n1", name: "Base network", source_run_id: null }],
   runs: [
     {
       id: "j1",
@@ -541,6 +541,7 @@ const POPULATED_CONTENTS = {
       name: "Findings",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
+      network_ids: [],
     },
   ],
   sessions: [],

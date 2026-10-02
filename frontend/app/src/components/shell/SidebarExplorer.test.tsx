@@ -40,13 +40,14 @@ const projectList = (id: string, name: string, effective_role: "owner" | "editor
   meta: { ...LIST_META, total: 1, count: 1 },
 })
 
-const network = (id: string, name: string, created_at = "2026-01-01T00:00:00Z") => ({ id, name, created_at })
+const network = (id: string, name: string, created_at = "2026-01-01T00:00:00Z") => ({ id, name, created_at, source_run_id: null })
 
 const report = (id: string, name: string, created_at = "2026-01-01T00:00:00Z", updated_at = created_at) => ({
   id,
   name,
   created_at,
   updated_at,
+  network_ids: [],
 })
 
 const run = (id: string, configfile: string, created_at = "2026-01-01T00:00:00Z") => ({

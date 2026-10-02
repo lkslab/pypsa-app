@@ -10,11 +10,17 @@ dependency/response wiring.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report, utcnow
+from pypsa_app.backend.referee.report import parse_entity_refs
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.figure_bundles import (
+    parse_figure_ids,
+    read_bundle_metas,
+)
 from pypsa_app.backend.services.projects.workdir import (
     delete_report_file,
     delete_report_outputs,
@@ -23,6 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
 
     from sqlalchemy.orm import Session
@@ -71,6 +78,40 @@ def report_response(report: Report, access: Access) -> ReportResponse:
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
+
+
+def _uuid_or_none(raw: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
+def report_network_ids(
+    project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Per report id, the project networks it draws on.
+
+    The union, in first-appearance order, of the embedded figures'
+    `meta.networks` and the inline `:network{id=...}` refs. Ids outside
+    `network_ids` (other projects' or deleted networks, malformed ids) drop
+    out. Each body is read once and each figure bundle once per call.
+    """
+    bodies = {r.id: read_report_file(project, r.id) for r in reports}
+    figure_ids = {fid for body in bodies.values() for fid in parse_figure_ids(body)}
+    metas = read_bundle_metas(project, figure_ids)
+    result: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for report_id, body in bodies.items():
+        found: list[uuid.UUID] = []
+        for figure_id in parse_figure_ids(body):
+            meta = metas.get(figure_id)
+            if meta is not None and meta.networks != "custom":
+                found.extend(meta.networks)
+        for kind, raw in parse_entity_refs(body):
+            if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
+                found.append(parsed)
+        result[report_id] = [nid for nid in dict.fromkeys(found) if nid in network_ids]
+    return result
 
 
 def is_current(report: Report, token: datetime) -> bool:

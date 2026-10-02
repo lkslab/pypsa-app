@@ -334,6 +334,9 @@ ignore_imports = [
     # reaches runs.access through the turn payload's backends list.
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.backend_registry",
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.report_runs",
+    # The contents response computes each report's network links through
+    # services/report.py, which reaches runs.access via report_runs.
+    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.report",
     # backend.models is shared ORM infrastructure below all five packages.
     # Run's failed_job property imports runs.record lazily (see its
     # docstring) to avoid a cycle the other way, which still makes every

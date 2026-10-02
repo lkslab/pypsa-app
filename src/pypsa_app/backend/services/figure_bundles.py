@@ -8,7 +8,9 @@ project's records bound read-only.
 """
 
 import logging
+import re
 import uuid
+from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
@@ -40,6 +42,8 @@ if TYPE_CHECKING:
 # How much of a failing script's stderr rides along with its error text, so
 # a traceback stays legible without the flow's result growing unbounded.
 STDERR_TAIL_CHARS = 4000
+
+_FIGURE_DIRECTIVE_RE = re.compile(r'^::figure\{id="([0-9a-f]{32})"\}\s*$', re.MULTILINE)
 
 BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
 
@@ -150,6 +154,38 @@ def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
         read_project_figure_file(project, figure_id, "meta.json")
     )
     return FigureBundle(figure_id=figure_id, script=script, meta=meta)
+
+
+def parse_figure_ids(text: str) -> list[str]:
+    """Ids of every `::figure{id="..."}` directive line, in order, deduplicated.
+
+    Line-anchored like the referee's directive grammar, so a directive quoted
+    mid-sentence or inside prose never counts.
+    """
+    return list(dict.fromkeys(_FIGURE_DIRECTIVE_RE.findall(text)))
+
+
+def read_bundle_metas(
+    project: "Project", figure_ids: Iterable[str]
+) -> dict[str, FigureMeta]:
+    """One `meta.json` read per id. A missing bundle is skipped silently, an
+    unparseable meta is skipped with a warning (fault isolation, like
+    `list_bundles`)."""
+    metas: dict[str, FigureMeta] = {}
+    for figure_id in figure_ids:
+        if not project_figure_dir(project, figure_id).is_dir():
+            continue
+        try:
+            metas[figure_id] = FigureMeta.model_validate_json(
+                read_project_figure_file(project, figure_id, "meta.json")
+            )
+        except (OSError, ValidationError):
+            logger.warning(
+                "Skipping figure bundle with missing or invalid meta.json",
+                extra={"project_id": str(project.id), "figure_id": figure_id},
+                exc_info=True,
+            )
+    return metas
 
 
 def list_bundles(project: "Project") -> list[FigureListItem]:

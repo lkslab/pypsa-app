@@ -4823,6 +4823,18 @@
        }
       ],
       "title": "Name"
+     },
+     "source_run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Run Id"
      }
     },
     "required": [
@@ -4862,6 +4874,14 @@
       "title": "Name",
       "type": "string"
      },
+     "network_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Network Ids",
+      "type": "array"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -4872,7 +4892,8 @@
      "id",
      "name",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "network_ids"
     ],
     "title": "ProjectReportRef",
     "type": "object"
