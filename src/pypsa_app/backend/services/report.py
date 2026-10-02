@@ -19,7 +19,6 @@ from pypsa_app.backend.referee.report import parse_entity_ref_offsets
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.figure_bundles import (
     parse_figure_directives,
-    parse_figure_ids,
     read_bundle_metas,
 )
 from pypsa_app.backend.services.projects.workdir import (
@@ -93,12 +92,13 @@ def report_network_ids(
 ) -> dict[uuid.UUID, list[uuid.UUID]]:
     """Per report id, the project networks it draws on, in order of appearance."""
     bodies = {r.id: read_report_file(project, r.id) for r in reports}
-    figure_ids = {fid for body in bodies.values() for fid in parse_figure_ids(body)}
+    directives = {rid: parse_figure_directives(body) for rid, body in bodies.items()}
+    figure_ids = {fid for ds in directives.values() for _, fid in ds}
     metas = read_bundle_metas(project, figure_ids)
     result: dict[uuid.UUID, list[uuid.UUID]] = {}
     for report_id, body in bodies.items():
         found: list[tuple[int, uuid.UUID]] = []
-        for offset, figure_id in parse_figure_directives(body):
+        for offset, figure_id in directives[report_id]:
             meta = metas.get(figure_id)
             if meta is not None and meta.networks != "custom":
                 found.extend((offset, nid) for nid in meta.networks)

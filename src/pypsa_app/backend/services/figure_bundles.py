@@ -164,11 +164,6 @@ def parse_figure_directives(text: str) -> list[tuple[int, str]]:
     return [(m.start(), m.group(1)) for m in _FIGURE_DIRECTIVE_RE.finditer(text)]
 
 
-def parse_figure_ids(text: str) -> list[str]:
-    """Ids of every figure directive line, in order, deduplicated."""
-    return list(dict.fromkeys(fid for _, fid in parse_figure_directives(text)))
-
-
 def read_bundle_metas(
     project: "Project", figure_ids: Iterable[str]
 ) -> dict[str, FigureMeta]:
