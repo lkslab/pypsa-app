@@ -6,7 +6,7 @@
  * Without a `projectId`, the first submit creates a project named after the
  * first file and navigates to it, and a retry reuses that project.
  */
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Check, Circle, Loader2, X } from "lucide-react"
 import { useNavigate } from "react-router"
 import { IconButton } from "@/components/icon-button"
@@ -22,16 +22,21 @@ type Staged = { path: string; name: string }
 export function RegisterFromDisk({
   projectId,
   onClose,
+  onPicking,
   cancel,
 }: {
   projectId?: string
   /** Every file landed: the dialog can go. */
   onClose: () => void
+  /** Fires on step change: the host sizes the dialog for the picker only. */
+  onPicking?: (picking: boolean) => void
   /** The dialog's Cancel action, rendered in both steps' footers. */
   cancel: ReactNode
 }) {
   // null is the picker step; a list is the naming step.
   const [staged, setStaged] = useState<Staged[] | null>(null)
+  const picking = staged === null
+  useEffect(() => onPicking?.(picking), [picking, onPicking])
   const [outcomes, setOutcomes] = useState<Map<string, RegisterOutcome>>(() => new Map())
   const register = useRegisterNetworks()
   const createProject = useCreateProject()
@@ -104,54 +109,54 @@ export function RegisterFromDisk({
   const label = failed > 0 && !register.isPending ? `Retry ${failed} failed` : importLabel(pending.length)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {staged.map((s) => {
-          const outcome = outcomes.get(s.path)
-          return (
-            <div key={s.path} className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0">
-              <StatusGlyph outcome={outcome} running={running === s.path} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <Input
-                  aria-label={`Name for ${basename(s.path)}`}
-                  aria-invalid={!s.name.trim() || undefined}
-                  value={s.name}
-                  onChange={(e) => rename(s.path, e.target.value)}
-                  disabled={register.isPending || outcome?.ok === true}
-                />
-                <span className="truncate font-mono text-2xs text-muted-foreground" title={s.path}>
-                  {s.path}
-                </span>
-                {outcome && !outcome.ok && <span className="text-xs text-destructive">{outcome.error}</span>}
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex min-h-0 max-h-viewport-60 flex-col overflow-hidden rounded-lg border">
+        <div className="min-h-0 overflow-y-auto">
+          {staged.map((s) => {
+            const outcome = outcomes.get(s.path)
+            return (
+              <div key={s.path} className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0">
+                <StatusGlyph outcome={outcome} running={running === s.path} />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <Input
+                    aria-label={`Name for ${basename(s.path)}`}
+                    aria-invalid={!s.name.trim() || undefined}
+                    value={s.name}
+                    onChange={(e) => rename(s.path, e.target.value)}
+                    disabled={register.isPending || outcome?.ok === true}
+                  />
+                  <span className="truncate font-mono text-2xs text-muted-foreground" title={s.path}>
+                    {s.path}
+                  </span>
+                  {outcome && !outcome.ok && <span className="text-xs text-destructive">{outcome.error}</span>}
+                </div>
+                <IconButton
+                  label={`Remove ${basename(s.path)}`}
+                  size="icon-xs"
+                  disabled={register.isPending}
+                  onClick={() => remove(s.path)}
+                >
+                  <X className="size-3.5" />
+                </IconButton>
               </div>
-              <IconButton
-                label={`Remove ${basename(s.path)}`}
-                size="icon-xs"
-                disabled={register.isPending}
-                onClick={() => remove(s.path)}
-              >
-                <X className="size-3.5" />
-              </IconButton>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
+        {register.isPending && (
+          <Progress value={(settled / staged.length) * 100} className="shrink-0 border-t px-3 py-2">
+            <ProgressLabel className="text-xs">
+              Importing {Math.min(settled + 1, staged.length)} of {staged.length}…
+            </ProgressLabel>
+            <ProgressValue className="text-xs" />
+          </Progress>
+        )}
       </div>
-      {register.isPending && (
-        <Progress value={(settled / staged.length) * 100} className="shrink-0 px-3 py-2">
-          <ProgressLabel className="text-xs">
-            Importing {Math.min(settled + 1, staged.length)} of {staged.length}…
-          </ProgressLabel>
-          <ProgressValue className="text-xs" />
-        </Progress>
-      )}
-      <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
-        <Button variant="outline" size="sm" disabled={register.isPending} onClick={back}>
+      <div className="flex shrink-0 flex-col-reverse gap-2 pt-1 md:flex-row md:items-center">
+        <Button variant="outline" className="md:mr-auto" disabled={register.isPending} onClick={back}>
           Back
         </Button>
-        <span className="flex-1" />
         {cancel}
         <Button
-          size="sm"
           className="min-w-24"
           disabled={register.isPending || pending.length === 0 || blank}
           onClick={submit}

@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input"
  * confirmed twice and the words stay up until the server has answered.
  *
  * `confirmPhrase` adds a type-it-out gate, for the deletes that take more with
- * them than the thing named in the title.
+ * them than the thing named in the title. `children` lists what goes with it.
  */
 export function ConfirmDialog({
   title,
@@ -32,6 +32,8 @@ export function ConfirmDialog({
   destructive = true,
   confirmPhrase,
   disabled = false,
+  size = "sm",
+  children,
   onConfirm,
   onOpenChange,
 }: {
@@ -45,6 +47,9 @@ export function ConfirmDialog({
   confirmPhrase?: string
   /** Holds the confirm shut while the caller is still fetching its subject. */
   disabled?: boolean
+  size?: "sm" | "md"
+  /** Shown between the description and the confirm phrase. */
+  children?: React.ReactNode
   onConfirm: () => Promise<unknown> | void
   onOpenChange: (open: boolean) => void
 }) {
@@ -74,20 +79,26 @@ export function ConfirmDialog({
 
   return (
     <AlertDialog open onOpenChange={(open) => !pending && onOpenChange(open)}>
-      <AlertDialogContent>
+      <AlertDialogContent size={size}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
+        {children}
         {confirmPhrase && (
           <Field>
             <FieldLabel htmlFor={inputId}>
-              Type <span className="font-mono font-medium">{confirmPhrase}</span> to confirm
+              Type{" "}
+              <span className="rounded-sm bg-muted px-1 font-mono text-xs font-medium">
+                {confirmPhrase}
+              </span>{" "}
+              to confirm
             </FieldLabel>
             <Input
               id={inputId}
               autoFocus
               autoComplete="off"
+              className="font-mono"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
             />
@@ -99,7 +110,7 @@ export function ConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             className="min-w-24"
-            variant={destructive ? "destructive" : "default"}
+            variant={destructive ? "danger" : "default"}
             disabled={gated || disabled || pending}
             onClick={confirm}
           >
@@ -109,5 +120,31 @@ export function ConfirmDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+/** Names shown per group before the rest collapse into a count. */
+const LIST_NAMES = 3
+
+/** What a cascading delete takes with it, one counted row per kind with the first few names. */
+export function ConsequenceList({ groups }: { groups: { label: string; items: string[] }[] }) {
+  return (
+    <ul className="grid grid-cols-fields divide-y rounded-lg border px-3">
+      {groups.map((g) => {
+        const rest = g.items.length - LIST_NAMES
+        const names = g.items.slice(0, LIST_NAMES).join(", ") + (rest > 0 ? `, +${rest} more` : "")
+        return (
+          <li key={g.label} className="col-span-2 grid grid-cols-subgrid gap-3 py-2 text-sm">
+            <span className="font-medium">
+              {g.items.length} {g.label}
+              {g.items.length === 1 ? "" : "s"}
+            </span>
+            <span className="min-w-0 truncate text-muted-foreground" title={g.items.join(", ")}>
+              {names}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

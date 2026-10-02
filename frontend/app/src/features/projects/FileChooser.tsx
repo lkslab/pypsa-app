@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Folder, GitBranch, Loader2, Square, SquareCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { ErrorState, Row } from "@/components/list-rows"
 import { useBrowseDirectory } from "@/lib/api/queries"
 import { useFileChooserStore } from "@/stores/file-chooser"
@@ -141,8 +142,9 @@ export const FileChooser = memo(function FileChooser(props: FileChooserProps) {
   }
 
   const footerPath = highlight?.path ?? shown?.path ?? ""
-  const footerText =
-    many && chosen.size > 0 ? `${chosen.size} ${chosen.size === 1 ? "file" : "files"} chosen` : footerPath
+  // The chosen count is prose, not a path, so it leaves the mono styling behind.
+  const showCount = many && chosen.size > 0
+  const footerText = showCount ? `${chosen.size} ${chosen.size === 1 ? "file" : "files"} chosen` : footerPath
 
   const fileIcon = (path: string) => {
     if (!many) return <FileText className="size-4 text-muted-foreground" />
@@ -154,72 +156,77 @@ export const FileChooser = memo(function FileChooser(props: FileChooserProps) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PathBar path={shown?.path ?? cwd ?? ""} onNavigate={navigate} />
-      <div className="h-px shrink-0 overflow-hidden bg-border">
-        {isFetching && <div className="h-full w-full animate-pulse bg-primary" />}
-      </div>
-      {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
-      <div
-        ref={listRef}
-        role="listbox"
-        aria-label="Files"
-        aria-multiselectable={many || undefined}
-        tabIndex={0}
-        onKeyDown={onListKeyDown}
-        className="min-h-0 flex-1 overflow-y-auto outline-none"
-      >
-        {shown && entries.length === 0 && !error && (
-          <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
-        )}
-        {entries.map((entry) => {
-          const disabled = !selectable(entry.kind)
-          const isHighlighted = highlight?.path === entry.path
-          const pick: ChooserPick = { path: entry.path, kind: entry.kind }
-          return (
-            <div
-              key={entry.path}
-              ref={(el) => {
-                if (el) rowRefs.current.set(entry.path, el)
-                else rowRefs.current.delete(entry.path)
-              }}
-            >
-              <Row
-                role="option"
-                // In a multiselectable listbox "selected" means ticked; the
-                // highlight is then only the keyboard cursor.
-                ariaSelected={many ? chosen.has(entry.path) : isHighlighted}
-                disabled={disabled}
-                icon={
-                  entry.kind === "dir" ? <Folder className="size-4 text-muted-foreground" /> : fileIcon(entry.path)
-                }
-                label={entry.name}
-                title={entry.path}
-                active={isHighlighted}
-                onClick={() => {
-                  highlightRow(pick)
-                  if (many && entry.kind === "file") toggleChosen(entry.path)
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
+        <PathBar path={shown?.path ?? cwd ?? ""} onNavigate={navigate} />
+        <div className="h-px shrink-0 overflow-hidden bg-border">
+          {isFetching && <div className="h-full w-full animate-pulse bg-primary" />}
+        </div>
+        {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label="Files"
+          aria-multiselectable={many || undefined}
+          tabIndex={0}
+          onKeyDown={onListKeyDown}
+          className="min-h-0 flex-1 overflow-y-auto outline-none"
+        >
+          {shown && entries.length === 0 && !error && (
+            <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
+          )}
+          {entries.map((entry) => {
+            const disabled = !selectable(entry.kind)
+            const isHighlighted = highlight?.path === entry.path
+            const pick: ChooserPick = { path: entry.path, kind: entry.kind }
+            return (
+              <div
+                key={entry.path}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(entry.path, el)
+                  else rowRefs.current.delete(entry.path)
                 }}
-                onDoubleClick={() => activate(pick)}
-                trailing={
-                  entry.is_git_repo ? (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <GitBranch className="size-3" />
-                      repo
-                    </span>
-                  ) : undefined
-                }
-              />
-            </div>
-          )
-        })}
+              >
+                <Row
+                  role="option"
+                  // In a multiselectable listbox "selected" means ticked; the
+                  // highlight is then only the keyboard cursor.
+                  ariaSelected={many ? chosen.has(entry.path) : isHighlighted}
+                  disabled={disabled}
+                  icon={
+                    entry.kind === "dir" ? <Folder className="size-4 text-muted-foreground" /> : fileIcon(entry.path)
+                  }
+                  label={entry.name}
+                  title={entry.path}
+                  active={isHighlighted}
+                  onClick={() => {
+                    highlightRow(pick)
+                    if (many && entry.kind === "file") toggleChosen(entry.path)
+                  }}
+                  onDoubleClick={() => activate(pick)}
+                  trailing={
+                    entry.is_git_repo ? (
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <GitBranch className="size-3" />
+                        repo
+                      </span>
+                    ) : undefined
+                  }
+                />
+              </div>
+            )
+          })}
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={footerText}>
+      <div className="flex shrink-0 flex-col-reverse gap-2 pt-1 md:flex-row md:items-center">
+        <span
+          className={cn("min-w-0 truncate text-xs text-muted-foreground md:mr-auto", !showCount && "font-mono")}
+          title={footerText}
+        >
           {footerText}
         </span>
         {footerStart}
-        <Button size="sm" className="min-w-24" disabled={busy || !canConfirm} onClick={confirm}>
+        <Button className="min-w-24" disabled={busy || !canConfirm} onClick={confirm}>
           {busy && <Loader2 className="size-4 animate-spin" />}
           {confirmLabel}
         </Button>

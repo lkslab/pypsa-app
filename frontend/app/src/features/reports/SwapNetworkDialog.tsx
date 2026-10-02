@@ -79,7 +79,7 @@ export function SwapNetworkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Swap network</DialogTitle>
           <DialogDescription>
@@ -87,7 +87,12 @@ export function SwapNetworkDialog({
           </DialogDescription>
         </DialogHeader>
         {referenced.length === 0 ? (
-          <p className="text-sm text-muted-foreground">This report has no plots to swap.</p>
+          <>
+            <p className="text-sm text-muted-foreground">This report has no plots to swap.</p>
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" className="min-w-24" />}>Close</DialogClose>
+            </DialogFooter>
+          </>
         ) : (
           <form
             onSubmit={(e) => {
@@ -137,7 +142,7 @@ export function SwapNetworkDialog({
             <DialogFooter>
               <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
               <Button type="submit" className="min-w-24" disabled={!canApply}>
-                Swap
+                Swap network
               </Button>
             </DialogFooter>
           </form>

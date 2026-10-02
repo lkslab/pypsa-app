@@ -99,7 +99,7 @@ describe("SwapNetworkDialog, wired to the report's live editor", () => {
 
     await waitFor(() => expect(screen.getByRole("combobox", { name: "From network" })).toHaveTextContent("Base"))
 
-    const applyButton = screen.getByRole("button", { name: "Swap" })
+    const applyButton = screen.getByRole("button", { name: "Swap network" })
     expect(applyButton).toBeDisabled()
 
     await userEvent.click(screen.getByRole("combobox", { name: "To network" }))

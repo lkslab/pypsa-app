@@ -4,6 +4,9 @@
  * that list (or clearing it back to empty) and PUTting it atomically.
  */
 import { useEffect, useState } from "react"
+import { Loader2 } from "lucide-react"
+import { DialogBody } from "@/components/DialogBody"
+import { SearchInput } from "@/components/list-controls"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
@@ -15,7 +18,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { useAdminBackends, useAdminUsers, useSetBackendAllowlist } from "@/lib/api/queries"
 
@@ -73,59 +75,69 @@ export function BackendAllowlistDialog({
 
   const loading = backendsLoading || usersLoading || checked === null
 
+  const count = checked?.size ?? 0
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Edit access to “{label}”</DialogTitle>
-          <DialogDescription>Empty list: every member may use this backend.</DialogDescription>
+          <DialogTitle>Access to “{label}”</DialogTitle>
+          <DialogDescription>
+            Only checked members can run on this backend. With nobody checked, every member can.
+          </DialogDescription>
         </DialogHeader>
         {loading ? (
           <Spinner className="py-8" />
         ) : (
-          <div className="flex flex-col gap-3">
-            <Input
-              placeholder="Search by username or email…"
+          <>
+            <SearchInput
+              aria-label="Search users"
+              placeholder="Search by username or email"
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={setFilter}
             />
-            <ul className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
-              {filteredUsers.map((u) => (
-                <li key={u.id}>
-                  <label className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
+            <DialogBody className="max-h-80">
+              <div className="flex flex-col gap-0.5">
+                {filteredUsers.map((u) => (
+                  <label
+                    key={u.id}
+                    className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+                  >
                     <Checkbox
                       aria-label={u.username}
                       checked={checked?.has(u.id) ?? false}
                       onCheckedChange={(isChecked) => toggle(u.id, isChecked)}
                     />
                     <span className="flex-1 truncate font-medium">{u.username}</span>
-                    {u.email && (
-                      <span className="truncate text-xs text-muted-foreground">{u.email}</span>
-                    )}
+                    {u.email && <span className="truncate text-xs text-muted-foreground">{u.email}</span>}
                   </label>
-                </li>
-              ))}
-              {filteredUsers.length === 0 && (
-                <li className="py-4 text-center text-sm text-muted-foreground">No users match.</li>
-              )}
-            </ul>
-          </div>
+                ))}
+                {filteredUsers.length === 0 && (
+                  <p className="py-4 text-center text-sm text-muted-foreground">No users match.</p>
+                )}
+              </div>
+            </DialogBody>
+          </>
         )}
-        <DialogFooter className="md:justify-between">
-          <Button type="button" variant="outline" onClick={() => setChecked(new Set())} disabled={loading}>
-            Clear
-          </Button>
-          <div className="flex flex-col-reverse gap-2 md:flex-row">
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+        <DialogFooter>
+          <div className="flex items-center gap-2 md:mr-auto">
             <Button
               type="button"
-              className="min-w-24"
-              disabled={loading || setAllowlist.isPending}
-              onClick={save}
+              variant="muted"
+              onClick={() => setChecked(new Set())}
+              disabled={loading || count === 0}
             >
-              Save
+              Clear all
             </Button>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {count === 0 ? "Everyone" : `${count} selected`}
+            </span>
           </div>
+          <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+          <Button type="button" className="min-w-24" disabled={loading || setAllowlist.isPending} onClick={save}>
+            {setAllowlist.isPending && <Loader2 className="size-4 animate-spin" />}
+            Save
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
