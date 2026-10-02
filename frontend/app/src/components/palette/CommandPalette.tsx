@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
-import { NETWORK_NAME_LOOKUP, useNetworks, useProjectContents, useProjects, useRuns } from "@/lib/api/queries"
+import { useProjectContents, useProjectRuns, useProjects } from "@/lib/api/queries"
 import { isMac, isTypingTarget } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
@@ -20,6 +20,7 @@ import {
   groupedCommands,
   networkCommands,
   projectCommands,
+  reportCommands,
   runCommands,
   sessionCommands,
   type CommandCtx,
@@ -32,15 +33,14 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const pathname = useLocation().pathname
   const inWorkspace = pathname.startsWith("/projects/")
   const { runsEnabled, canAdminister, deploymentMode } = useAuth()
-  const { data } = useNetworks(NETWORK_NAME_LOOKUP)
-  // Same params as the runs list page, so this shares that query rather than adding one.
-  const { data: runs } = useRuns({ limit: 50, sort_by: "created_at", sort_dir: "desc" }, runsEnabled)
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
   // Same params as the sidebar, so this shares its cache entry rather than adding one.
   const { data: contents } = useProjectContents(activeProjectId || undefined)
+  // Same params as the sidebar, so this shares its cache entry and every run it lists.
+  const { data: runs } = useProjectRuns(activeProjectId || undefined, runsEnabled)
   const [query, setQuery] = useState("")
 
   const ctx: CommandCtx = {
@@ -57,12 +57,17 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   // Not memoized: Editor predicates read live store state, so a cached list would
   // show stale enabled-ness. Building ~150 command objects per render is cheap.
   const groups = searchCommandGroups(
-    groupedCommands(ctx, [
-      ...networkCommands(data?.data ?? []),
-      ...runCommands(runs?.data ?? []),
-      ...projectCommands(projects?.data ?? []),
-      ...(activeProjectId ? sessionCommands(contents?.sessions ?? [], activeProjectId) : []),
-    ]),
+    groupedCommands(
+      ctx,
+      activeProjectId
+        ? [
+            ...networkCommands(contents?.networks ?? [], activeProjectId),
+            ...reportCommands(contents?.reports ?? [], activeProjectId),
+            ...runCommands(runs?.data ?? [], activeProjectId),
+            ...sessionCommands(contents?.sessions ?? [], activeProjectId),
+          ]
+        : projectCommands(projects?.data ?? []),
+    ),
     query,
   )
 

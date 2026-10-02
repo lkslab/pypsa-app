@@ -6,11 +6,14 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { MemoryRouter, useLocation } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
 import { useTabStore } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
-import { EMPTY_CONTENTS, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { CommandPalette } from "./CommandPalette"
 
 const setup = () => {
@@ -144,5 +147,131 @@ describe("Chat sessions in the palette", () => {
     await user.type(screen.getByPlaceholderText(/type a command/i), "Grid tweaks")
 
     expect(await screen.findByRole("option", { name: "Grid tweaks" })).toBeInTheDocument()
+  })
+})
+
+const AUTH: AuthState = {
+  mode: "authenticated",
+  deploymentMode: "server",
+  user: null,
+  version: null,
+  runsEnabled: true,
+  agent: "unavailable",
+  agentModels: [],
+  execEnabled: false,
+  setupRequired: false,
+  registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null,
+  isAdmin: false,
+  canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
+}
+
+function Path() {
+  return <div data-testid="path">{useLocation().pathname}</div>
+}
+
+const REF = { created_at: "2026-01-01T00:00:00Z" }
+
+const runRow = (id: string, projectId: string, configfile: string) => ({
+  ...RUN,
+  id,
+  project_id: projectId,
+  configfile,
+})
+
+/** Serves project A's contents and runs, plus another project's rows on the global endpoints. */
+const setupScoped = () => {
+  const http = stubFetch()
+  render(
+    <AuthContext.Provider value={AUTH}>
+      <MemoryRouter initialEntries={["/"]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <CommandPalette />
+          <Path />
+        </QueryClientProvider>
+      </MemoryRouter>
+    </AuthContext.Provider>,
+  )
+  http.route("/api/v1/projects/", projectList("A", "editor"))
+  http.route("/api/v1/projects/A/contents", {
+    ...EMPTY_CONTENTS,
+    networks: [{ id: "na", name: "Alpha grid", ...REF }],
+    reports: [{ id: "ra", name: "Alpha summary", network_ids: [], updated_at: REF.created_at, ...REF }],
+    sessions: [{ id: "sa", name: "Alpha chat" }],
+  })
+  // A function body opts out of the schema check: only the other project's name matters here.
+  http.route("/api/v1/networks/", () => ({
+    data: [{ id: "nb", name: "Beta grid", project_id: "B" }],
+    meta: LIST_META,
+  }))
+  http.route("/api/v1/runs/", (req) => {
+    const mine = req.url.includes("%22A%22") || req.url.includes('"A"')
+    const rows = mine
+      ? Array.from({ length: 60 }, (_, i) => runRow(`run${i + 1}`, "A", `config/alpha-${i + 1}.yaml`))
+      : [runRow("runb", "B", "config/beta.yaml")]
+    return { data: rows, meta: { ...LIST_META, total: rows.length, count: rows.length } }
+  })
+  return http
+}
+
+const search = async (text: string) => {
+  const user = userEvent.setup()
+  await user.keyboard("{Control>}k{/Control}")
+  await user.type(screen.getByPlaceholderText(/type a command/i), text)
+  return user
+}
+
+describe("Project-scoped palette", () => {
+  it("finds the open project's network, report, run and session", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+
+    await search("Alpha")
+    expect(await screen.findByRole("option", { name: "Alpha grid" })).toBeInTheDocument()
+    expect(await screen.findByRole("option", { name: "Alpha summary" })).toBeInTheDocument()
+    expect(await screen.findByRole("option", { name: "Alpha chat" })).toBeInTheDocument()
+    expect(await screen.findByRole("option", { name: "alpha-1.yaml" })).toBeInTheDocument()
+  })
+
+  it("reaches every run of the project, past the old 50-run cap", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+
+    await search("alpha-60.yaml")
+    expect(await screen.findByRole("option", { name: "alpha-60.yaml" })).toBeInTheDocument()
+  })
+
+  it("never lists another project's networks or runs", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+
+    await search("Beta")
+    await screen.findByText("No results found.")
+    expect(screen.queryByRole("option", { name: "Beta grid" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "beta.yaml" })).not.toBeInTheDocument()
+  })
+
+  it("offers projects and static commands, but no project entries, with no project open", async () => {
+    setupScoped()
+
+    const user = userEvent.setup()
+    await user.keyboard("{Control>}k{/Control}")
+    expect(await screen.findByRole("option", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Settings" })).toBeInTheDocument()
+    for (const name of ["Alpha grid", "Beta grid", "Alpha summary", "Alpha chat", "beta.yaml"]) {
+      expect(screen.queryByRole("option", { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it("opens a picked report at its project report path", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+
+    const user = await search("Alpha summary")
+    await user.click(await screen.findByRole("option", { name: "Alpha summary" }))
+    await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/projects/A/reports/ra"))
   })
 })

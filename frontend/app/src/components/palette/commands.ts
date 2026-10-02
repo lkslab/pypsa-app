@@ -292,15 +292,23 @@ export const commands: Command[] = [
   },
 ]
 
-export function networkCommands(
-  networks: { id: string; name?: string | null; filename: string; project_id: string }[],
-): Command[] {
+export function networkCommands(networks: { id: string; name?: string | null }[], projectId: string): Command[] {
   return networks.map((n) => ({
     id: `network.${n.id}`,
-    label: n.name || n.filename,
+    label: n.name ?? n.id,
     group: "Open network",
     icon: Network,
-    run: (c) => c.navigate(projectPath(n.project_id, { kind: "network", networkId: n.id })),
+    run: (c) => c.navigate(projectPath(projectId, { kind: "network", networkId: n.id })),
+  }))
+}
+
+export function reportCommands(reports: { id: string; name: string }[], projectId: string): Command[] {
+  return reports.map((r) => ({
+    id: `report.${r.id}`,
+    label: r.name,
+    group: "Open report",
+    icon: FileText,
+    run: (c) => c.navigate(projectPath(projectId, { kind: "report", reportId: r.id })),
   }))
 }
 
@@ -315,14 +323,15 @@ export function projectCommands(projects: { id: string; name: string }[]): Comma
 }
 
 export function runCommands(
-  runs: { id: string; workflow: string; configfile?: string | null; project_id: string }[],
+  runs: { id: string; workflow: string; configfile?: string | null }[],
+  projectId: string,
 ): Command[] {
   return runs.map((r) => ({
     id: `run.${r.id}`,
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(runPath(r.project_id, r.id)),
+    run: (c) => c.navigate(runPath(projectId, r.id)),
   }))
 }
 

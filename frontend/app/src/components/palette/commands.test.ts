@@ -13,6 +13,7 @@ import {
   groupedCommands,
   networkCommands,
   projectCommands,
+  reportCommands,
   runCommands,
   sessionCommands,
   type CommandCtx,
@@ -131,7 +132,7 @@ describe("groupedCommands", () => {
   })
 
   it("appends dynamic commands into their group", () => {
-    const dynamic = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc", project_id: "p1" }])
+    const dynamic = networkCommands([{ id: "n1", name: "Grid" }], "p1")
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
   })
@@ -194,17 +195,20 @@ describe("create.report", () => {
 })
 
 describe("dynamic command builders", () => {
-  it("labels a network by name, falling back to its filename", () => {
-    const [named, unnamed] = networkCommands([
-      { id: "a", name: "Grid", filename: "grid.nc", project_id: "p1" },
-      { id: "b", name: null, filename: "other.nc", project_id: "p1" },
-    ])
+  it("labels a network by name, falling back to its id", () => {
+    const [named, unnamed] = networkCommands(
+      [
+        { id: "a", name: "Grid" },
+        { id: "b", name: null },
+      ],
+      "p1",
+    )
     expect(named?.label).toContain("Grid")
-    expect(unnamed?.label).toContain("other.nc")
+    expect(unnamed?.label).toBe("b")
   })
 
   it("navigates a network to its in-project path", () => {
-    const [cmd] = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc", project_id: "p1" }])
+    const [cmd] = networkCommands([{ id: "n1", name: "Grid" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(routes).toEqual(["/projects/p1/networks/n1"])
@@ -223,27 +227,43 @@ describe("dynamic command builders", () => {
 
   it("gives every command a distinct id so the palette can key on it", () => {
     const built = [
-      ...networkCommands([
-        { id: "a", name: "A", filename: "a.nc", project_id: "p1" },
-        { id: "b", name: "B", filename: "b.nc", project_id: "p1" },
-      ]),
-      ...runCommands([{ id: "r1", workflow: "wf", project_id: "p1" }]),
+      ...networkCommands(
+        [
+          { id: "a", name: "A" },
+          { id: "b", name: "B" },
+        ],
+        "p1",
+      ),
+      ...reportCommands([{ id: "r1", name: "R" }], "p1"),
+      ...runCommands([{ id: "r1", workflow: "wf" }], "p1"),
       ...projectCommands([{ id: "p1", name: "P" }]),
     ]
     expect(new Set(built.map((c) => c.id)).size).toBe(built.length)
   })
 
   it("labels a run by its config basename, falling back to the repo name", () => {
-    const [withConfig, withoutConfig] = runCommands([
-      { id: "r1", workflow: "https://github.com/org/wf.git", configfile: "config/test.yaml", project_id: "p1" },
-      { id: "r2", workflow: "https://github.com/org/wf.git", configfile: null, project_id: "p1" },
-    ])
+    const [withConfig, withoutConfig] = runCommands(
+      [
+        { id: "r1", workflow: "https://github.com/org/wf.git", configfile: "config/test.yaml" },
+        { id: "r2", workflow: "https://github.com/org/wf.git", configfile: null },
+      ],
+      "p1",
+    )
     expect(withConfig?.label).toBe("test.yaml")
     expect(withoutConfig?.label).toBe("wf")
   })
 
+  it("opens a report at its in-project report path, grouped as Open report", () => {
+    const [cmd] = reportCommands([{ id: "rp1", name: "Summary" }], "p1")
+    expect(cmd.label).toBe("Summary")
+    expect(cmd.group).toBe("Open report")
+    const routes: string[] = []
+    cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/projects/p1/reports/rp1"])
+  })
+
   it("navigates a run to its in-project run path", () => {
-    const [cmd] = runCommands([{ id: "r1", workflow: "wf", project_id: "p1" }])
+    const [cmd] = runCommands([{ id: "r1", workflow: "wf" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(routes).toEqual(["/projects/p1/runs/r1"])
