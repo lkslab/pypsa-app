@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Report,
     Run,
+    RunStatus,
     User,
     UserStatus,
     utcnow,
@@ -816,6 +817,7 @@ def _promote_run(
     session.skills = ["study"]
     run = add_run(db, add_project(db, owner) if foreign else project)
     run.kind = kind
+    run.status = RunStatus.COMPLETED
     run.agent_session_id = session.id
     db.commit()
     dest = project_dir(project) / "results" / "net.nc"
