@@ -40,9 +40,7 @@ async def _run_exec(
     `timeout` defaults to the tool-call timeout.
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
-    # looked up before the executor queues, so the mode is as of call queue
-    # time: a run dispatched while this call waits on the lock or admission
-    # does not flip it (in-flight calls keep their mode)
+    # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live

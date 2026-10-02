@@ -173,15 +173,11 @@ def tool_volumes(
             sub = cwd / name
             with contextlib.suppress(FileExistsError):
                 sub.mkdir()
-            # microsandbox resolves a bind source host-side, so a planted
-            # symlink (or file) here would become an arbitrary RW host bind
-            # (a live run's own RW guest could still swap it between this check
-            # and the bind: a narrow window we accept)
+            # Bind sources resolve host-side, so a symlink becomes an RW host bind.
             if sub.is_symlink() or not sub.is_dir():
                 msg = f"{name} in the project is not a plain directory"
                 raise ExecutorError(msg)
-            # each sub-bind carries the full quota, so read-only mode allows
-            # up to ~3x workdir_quota_mib of writes in total
+            # Each sub-bind carries the full quota, so total writes can reach ~3x.
             volumes[str(sub)] = workdir_mount(str(sub), workdir_quota_mib)
     for scratch in writable_paths:
         volumes[str(scratch)] = workdir_mount(str(scratch), workdir_quota_mib)

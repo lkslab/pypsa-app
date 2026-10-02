@@ -101,10 +101,9 @@ class DisabledExecutor:
 
 
 class ProcessRuntime:
-    """`unsafe-process`: the existing unconfined host executor, unchanged.
+    """`unsafe-process`: the unconfined host executor.
 
-    The shell is unconfined here, so the read-only workdir held during a live
-    run is not enforced for exec; only the file tools and routes refuse.
+    A live run's read-only workdir is not enforced for exec here.
     """
 
     name: Runtime = "unsafe-process"

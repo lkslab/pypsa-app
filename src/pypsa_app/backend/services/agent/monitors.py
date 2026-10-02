@@ -765,13 +765,9 @@ def _run_early_failure_text(
     recorded_status: str,
     cancellable: bool,
 ) -> str:
-    """A live run's first failed job: the failures, progress and log tail,
-    then whether the assistant may cancel it.
+    """Wake text for a live run's first failed job.
 
-    Renders at delivery time, which can be after the run ended (the sibling
-    and the terminal row claimed together), so a terminal run drops the
-    cancel and wake-again lines and shrinks to a head line (the terminal row
-    carries the failures and logs).
+    Rendered at delivery, so a run that has since ended shrinks to a head line.
     """
     ended = run.status not in (RunStatus.QUEUED, RunStatus.RUNNING)
     label = f"Run {run.id} ({run.configfile or run.workflow})"

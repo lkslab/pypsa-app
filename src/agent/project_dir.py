@@ -177,10 +177,7 @@ async def live_run(deps: TurnDeps) -> LiveRun | None:
 
 
 async def live_run_or_error(deps: TurnDeps) -> LiveRun | dict[str, Any] | None:
-    """`live_run`, or the `{"error": ...}` result a failed lookup gives.
-
-    A dict return means the caller must hand it back as the tool result.
-    """
+    """`live_run`, or the `{"error": ...}` tool result when the lookup fails."""
     try:
         return await live_run(deps)
     except BackChannelError as e:
