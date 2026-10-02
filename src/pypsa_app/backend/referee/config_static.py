@@ -163,16 +163,24 @@ def _load_default_config(model_root: Path, verdict: Verdict) -> dict[str, Any] |
     return None
 
 
-def _load_default_schema(model_root: Path) -> dict[str, Any] | None:
-    """The model's JSON schema for its config, when it ships a readable one."""
-    candidate = model_root / "config" / "schema.default.json"
+_SCHEMA_REL = "config/schema.default.json"
+
+
+def _load_default_schema(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
+    """The model's JSON schema for its config. None when it ships none or an
+    unreadable one; the latter fails `schema-unparseable` here."""
+    candidate = model_root / _SCHEMA_REL
     if not candidate.is_file():
         return None
     try:
         doc = json.loads(candidate.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: {e}")
         return None
-    return doc if isinstance(doc, dict) else None
+    if not isinstance(doc, dict):
+        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: top level is not an object")
+        return None
+    return doc
 
 
 def _resolve_ref(schema: dict[str, Any], node: Any) -> dict[str, Any] | None:
@@ -204,13 +212,21 @@ def _branches(schema: dict[str, Any], node: dict[str, Any]) -> list[dict[str, An
     return out
 
 
-def _schema_nodes(schema: dict[str, Any], dotted: str) -> list[dict[str, Any]]:
+def _schema_nodes(
+    schema: dict[str, Any],
+    dotted: str,
+    default_cfg: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """The schema nodes a dotted key can land on, empty when the schema does
     not admit it. Each segment goes through `properties` of the node and of
     its anyOf/oneOf branches, else into an `additionalProperties` schema; an
-    `additionalProperties: true` block admits everything below it."""
+    `additionalProperties: true` block with no named properties (free-form)
+    admits everything below it. One that also names properties leaves the
+    door open without vouching for a key, so a segment outside them must
+    exist in the default config (when there is one) to pass."""
     frontier: list[dict[str, Any]] = [schema]
-    for part in dotted.split("."):
+    parts = dotted.split(".")
+    for i, part in enumerate(parts):
         nxt: list[dict[str, Any]] = []
         for node in frontier:
             for branch in _branches(schema, node):
@@ -221,6 +237,12 @@ def _schema_nodes(schema: dict[str, Any], dotted: str) -> list[dict[str, Any]]:
                 elif isinstance(extra, dict):
                     child = _resolve_ref(schema, extra)
                 elif extra is True:
+                    if (
+                        props
+                        and default_cfg is not None
+                        and _deep_get(default_cfg, ".".join(parts[: i + 1])) is _MISSING
+                    ):
+                        continue
                     child = _OPEN
                 else:
                     continue
@@ -309,7 +331,7 @@ def _check_key(
     default = _MISSING if default_cfg is None else _deep_get(default_cfg, key)
     nodes: list[dict[str, Any]] = []
     if schema is not None:
-        nodes = _schema_nodes(schema, key)
+        nodes = _schema_nodes(schema, key, default_cfg)
         if not nodes:
             verdict.fail(
                 "key-not-in-schema",
@@ -474,8 +496,8 @@ def check_config_static(
         return verdict
 
     default_cfg = _load_default_config(model_root, verdict) if config_changes else None
-    schema = _load_default_schema(model_root) if config_changes else None
-    if config_changes and schema is None:
+    schema = _load_default_schema(model_root, verdict) if config_changes else None
+    if config_changes and schema is None and not (model_root / _SCHEMA_REL).is_file():
         verdict.skip(
             "schema-skip",
             "no config/schema.default.json in the model checkout -- keys "

@@ -27,6 +27,7 @@ from pypsa_app.backend.referee.bundle import (
     VersionAnchor,
 )
 from pypsa_app.backend.referee.config_static import check_config_static
+from pypsa_app.backend.referee.verdict import Verdict
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
@@ -72,8 +73,8 @@ def model_root(tmp_path: Path) -> Path:
     return root
 
 
-def _fail_codes(verdict: object) -> list[str]:
-    return [f.code for f in verdict.findings if f.level == "fail"]  # type: ignore[attr-defined]
+def _fail_codes(verdict: Verdict) -> list[str]:
+    return [f.code for f in verdict.findings if f.level == "fail"]
 
 
 def test_consumed_key_with_compatible_value_passes(model_root: Path) -> None:
@@ -314,12 +315,8 @@ def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
     assert "no-config-changes" in skip_codes
 
 
-def _warn_codes(verdict: object) -> list[str]:
-    return [f.code for f in verdict.findings if f.level == "warn"]  # type: ignore[attr-defined]
-
-
-def _codes(verdict: object, level: str) -> list[str]:
-    return [f.code for f in verdict.findings if f.level == level]  # type: ignore[attr-defined]
+def _codes(verdict: Verdict, level: str) -> list[str]:
+    return [f.code for f in verdict.findings if f.level == level]
 
 
 def _specs_change(card: str) -> ConfigChange:
@@ -382,7 +379,7 @@ def test_mismatched_anchor_warns(model_root: Path) -> None:
         bundle, model_root, KNOWLEDGE_ROOT, workflow_sha="ffffffff00"
     )
 
-    assert "anchor-mismatch" in _warn_codes(verdict)
+    assert "anchor-mismatch" in _codes(verdict, "warn")
 
 
 @pytest.mark.parametrize("sha", ["308c7397", "308c739712345678", "308c"])
@@ -391,7 +388,7 @@ def test_matching_or_prefix_anchor_is_silent(model_root: Path, sha: str) -> None
 
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT, workflow_sha=sha)
 
-    assert "anchor-mismatch" not in _warn_codes(verdict)
+    assert "anchor-mismatch" not in _codes(verdict, "warn")
 
 
 def test_unknown_workflow_sha_skips_the_anchor_check(model_root: Path) -> None:
@@ -399,7 +396,7 @@ def test_unknown_workflow_sha_skips_the_anchor_check(model_root: Path) -> None:
 
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
 
-    assert "anchor-mismatch" not in _warn_codes(verdict)
+    assert "anchor-mismatch" not in _codes(verdict, "warn")
 
 
 def _write_schema(model_root: Path, schema: dict[str, object]) -> None:
@@ -522,3 +519,66 @@ def test_schema_anyof_branch_admits_a_string_over_a_false_default(
 
     assert "type-mismatch" not in _fail_codes(verdict)
     assert verdict.failed is False
+
+
+_OPEN_ROOT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {"renewable": {"type": "object"}},
+}
+
+
+def test_open_root_with_named_properties_rejects_a_typo_in_the_default(
+    model_root: Path,
+) -> None:
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("renewablee.onwind.capacity_per_sqkm", 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" in _fail_codes(verdict)
+
+
+def test_open_root_with_named_properties_admits_a_key_the_default_has(
+    model_root: Path,
+) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "renewable:\n  onwind:\n    capacity_per_sqkm: 3.0\nextra:\n  knob: 1\n"
+    )
+    (model_root / "scripts" / "knob.py").write_text("k = cfg['knob']\n")
+    _write_schema(model_root, _OPEN_ROOT_SCHEMA)
+    bundle = _bundle([_config_change("extra.knob", 2)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "key-not-in-schema" not in _fail_codes(verdict)
+
+
+def test_corrupt_schema_fails_as_unparseable_not_missing(model_root: Path) -> None:
+    (model_root / "config" / "schema.default.json").write_text("{not json")
+    bundle = _bundle([_config_change(CONSUMED_KEY, 4.0)])
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "schema-unparseable" in _fail_codes(verdict)
+    assert "schema-skip" not in _codes(verdict, "skip")
+
+
+EUR_ROOT = Path(__file__).parent.parent / "workflows" / "pypsa-eur"
+
+
+@pytest.mark.skipif(
+    not (EUR_ROOT / "config" / "schema.default.json").is_file(),
+    reason="pypsa-eur submodule not checked out",
+)
+def test_real_pypsa_eur_schema_rejects_top_level_typos() -> None:
+    bundle = _bundle(
+        [
+            _config_change("countriess", ["DE"]),
+            _config_change("electrcity.co2limit", 1.0),
+        ]
+    )
+
+    verdict = check_config_static(bundle, EUR_ROOT, KNOWLEDGE_ROOT)
+
+    assert _fail_codes(verdict).count("key-not-in-schema") == 2
