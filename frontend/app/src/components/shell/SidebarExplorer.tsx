@@ -202,14 +202,15 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     const pinned = pinnedSet(kind)
     const pinnedItems = items.filter((i) => pinned.has(idOf(i)))
     const rest = items.filter((i) => !pinned.has(idOf(i)))
-    return (
-      <>
-        {pinnedItems.map((i) => renderRow(i, pinProps(kind, idOf(i), true)))}
-        {pinnedItems.length > 0 && (rest.length > 0 || between.length > 0) && <Separator className="my-0.5" />}
-        {between}
-        {rest.map((i) => renderRow(i, pinProps(kind, idOf(i), false)))}
-      </>
-    )
+    // One keyed list, so a pin toggle moves the row instead of remounting it under the pointer.
+    return [
+      ...pinnedItems.map((i) => renderRow(i, pinProps(kind, idOf(i), true))),
+      pinnedItems.length > 0 && (rest.length > 0 || between.length > 0) && (
+        <Separator key="pinned-separator" className="my-0.5" />
+      ),
+      ...between,
+      ...rest.map((i) => renderRow(i, pinProps(kind, idOf(i), false))),
+    ]
   }
 
   const pendingRows = pending.map((p) => (
@@ -227,7 +228,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const editable = !!project && canEdit(project.effective_role)
 
   return (
-    <div className="flex flex-col">
+    // A row the pointer last entered can unmount without its own leave firing; leaving the
+    // explorer always ends the hover.
+    <div className="flex flex-col" onPointerLeave={() => setHovered(null)}>
       <Category
         title="Reports"
         count={reports.length}

@@ -61,7 +61,11 @@ export function ExplorerRow({
   }
   const pinButton = pin && (
     <span
-      className={cn("flex", !pin.pinned && "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100")}
+      className={cn(
+        "flex",
+        // Unpinned, it takes no room at rest, so the label keeps the width it had before pins.
+        !pin.pinned && "hidden group-hover/row:flex group-focus-within/row:flex",
+      )}
     >
       <IconButton
       label={pin.pinned ? "Unpin" : "Pin"}

@@ -687,6 +687,16 @@ describe("SidebarExplorer links", () => {
     })
   })
 
+  it("pinning a hovered run and moving the pointer away leaves no link highlight", async () => {
+    setup()
+    await ready()
+    const run = screen.getByTitle(/two.yaml/)
+    await userEvent.hover(run)
+    await userEvent.click(within(run).getByRole("button", { name: "Pin" }))
+    await userEvent.unhover(run)
+    expect(Object.values(states()).filter(Boolean)).toEqual([])
+  })
+
   it("hovering a report fills it and its networks, fades the other networks", async () => {
     setup()
     await ready()
