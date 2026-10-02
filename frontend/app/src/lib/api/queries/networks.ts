@@ -18,13 +18,6 @@ export interface NetworkListParams {
   filter_q?: string
 }
 
-/** Params for consumers that just need names (tab strip, palette) — one shared cache entry. */
-export const NETWORK_NAME_LOOKUP: NetworkListParams = {
-  limit: 100,
-  sort_by: "created_at",
-  sort_dir: "desc",
-}
-
 export function useNetworks(params: NetworkListParams, enabled = true) {
   return useQuery<NetworkListResponse>({
     queryKey: keys.networksList(params),

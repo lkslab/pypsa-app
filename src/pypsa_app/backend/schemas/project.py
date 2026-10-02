@@ -74,6 +74,7 @@ class ProjectNetworkRef(BaseModel):
     id: UUID
     name: str | None = None
     created_at: datetime | None = None
+    source_run_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -93,6 +94,7 @@ class ProjectReportRef(BaseModel):
     name: str
     created_at: datetime
     updated_at: datetime
+    network_ids: list[UUID]
 
     model_config = ConfigDict(from_attributes=True)
 

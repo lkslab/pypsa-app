@@ -9,17 +9,8 @@ import { persist } from "zustand/middleware"
 
 export type LayoutPanel = "sidebar" | "chat"
 
-/** Explorer sort order. Also the menu order. */
-export type ExplorerSort = "name" | "newest" | "modified"
-
-export const EXPLORER_SORT_LABEL: Record<ExplorerSort, string> = {
-  name: "Name",
-  newest: "Newest first",
-  modified: "Recently modified",
-}
-
-/** Every explorer sort order, in menu order. Built from EXPLORER_SORT_LABEL so the two never drift. */
-export const EXPLORER_SORTS = Object.keys(EXPLORER_SORT_LABEL) as ExplorerSort[]
+/** The explorer item kinds that link to one another and can be pinned. */
+export type LinkKind = "network" | "report" | "run"
 
 /** Recent-project list length. */
 const RECENT_CAP = 5
@@ -32,8 +23,6 @@ export interface WorkspaceLayoutState {
   recentProjects: string[]
   /** Explorer category names folded shut, global across projects. Empty means all open. */
   foldedCategories: string[]
-  /** Explorer sort order, global across projects. */
-  explorerSort: ExplorerSort
   /**
    * The last visited project, the freshest recents entry. The sidebar shows a
    * project's tree only on its URL, so this drives recency ordering, nothing more.
@@ -43,16 +32,20 @@ export interface WorkspaceLayoutState {
   activeSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
+  /** Per project id, per kind, pinned ids. Persisted. */
+  pins: Record<string, Partial<Record<LinkKind, string[]>>>
   toggle: (panel: LayoutPanel) => void
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
   visitProject: (projectId: string) => void
   /** Fold or unfold an explorer category (Networks/Reports) for every project. */
   toggleCategory: (category: string) => void
-  setExplorerSort: (sort: ExplorerSort) => void
   /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
   setSizes: (surface: string, layout: unknown) => void
+  togglePin: (projectId: string, kind: LinkKind, id: string) => void
+  /** Drop pinned ids of `kind` not in `liveIds`. No-op (same state object) when nothing changes. */
+  prunePins: (projectId: string, kind: LinkKind, liveIds: ReadonlySet<string>) => void
 }
 
 /** The persisted half. Actions never reach storage. */
@@ -62,10 +55,10 @@ type LayoutData = Pick<
   | "chat"
   | "recentProjects"
   | "foldedCategories"
-  | "explorerSort"
   | "currentProjectId"
   | "activeSessions"
   | "sizes"
+  | "pins"
 >
 
 const DEFAULTS: LayoutData = {
@@ -73,17 +66,43 @@ const DEFAULTS: LayoutData = {
   chat: true,
   recentProjects: [],
   foldedCategories: [],
-  explorerSort: "newest",
   currentProjectId: "",
   activeSessions: {},
   sizes: {},
+  pins: {},
 }
+
+const PIN_KINDS: readonly LinkKind[] = ["network", "report", "run"]
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 
 /** String entries only, deduped, order preserved. */
 const cleanIds = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === "string"))] : []
+
+/** Known kinds with string ids only, empty entries dropped. */
+function cleanPins(v: unknown): LayoutData["pins"] {
+  const pins: LayoutData["pins"] = {}
+  if (!isRecord(v)) return pins
+  for (const [projectId, byKind] of Object.entries(v)) {
+    if (!isRecord(byKind)) continue
+    const entry: Partial<Record<LinkKind, string[]>> = {}
+    for (const kind of PIN_KINDS) {
+      const ids = cleanIds(byKind[kind])
+      if (ids.length) entry[kind] = ids
+    }
+    if (Object.keys(entry).length) pins[projectId] = entry
+  }
+  return pins
+}
+
+/** `pins` with `kind` of `projectId` set to `ids`, pruning emptied entries. */
+function withPins(pins: LayoutData["pins"], projectId: string, kind: LinkKind, ids: string[]): LayoutData["pins"] {
+  const { [projectId]: current, ...rest } = pins
+  const { [kind]: _old, ...other } = current ?? {}
+  const entry = ids.length ? { ...other, [kind]: ids } : other
+  return Object.keys(entry).length ? { ...rest, [projectId]: entry } : rest
+}
 
 /**
  * Rebuild a persisted payload into something this build understands. A layout is
@@ -103,12 +122,10 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
     chat: typeof p.chat === "boolean" ? p.chat : DEFAULTS.chat,
     recentProjects: cleanIds(p.recentProjects).slice(0, RECENT_CAP),
     foldedCategories: cleanIds(p.foldedCategories),
-    explorerSort: EXPLORER_SORTS.includes(p.explorerSort as ExplorerSort)
-      ? (p.explorerSort as ExplorerSort)
-      : DEFAULTS.explorerSort,
     currentProjectId: typeof p.currentProjectId === "string" ? p.currentProjectId : "",
     activeSessions,
     sizes: isRecord(p.sizes) ? p.sizes : {},
+    pins: cleanPins(p.pins),
   }
 }
 
@@ -150,7 +167,21 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
 
       setSizes: (surface, layout) => set((s) => ({ sizes: { ...s.sizes, [surface]: layout } })),
 
-      setExplorerSort: (sort) => set({ explorerSort: sort }),
+      togglePin: (projectId, kind, id) =>
+        set((s) => {
+          const ids = s.pins[projectId]?.[kind] ?? []
+          return {
+            pins: withPins(s.pins, projectId, kind, ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]),
+          }
+        }),
+
+      prunePins: (projectId, kind, liveIds) =>
+        set((s) => {
+          const ids = s.pins[projectId]?.[kind]
+          if (!ids) return s
+          const kept = ids.filter((id) => liveIds.has(id))
+          return kept.length === ids.length ? s : { pins: withPins(s.pins, projectId, kind, kept) }
+        }),
     }),
     {
       name: "pypsa-workspace-layout",
@@ -159,19 +190,19 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
         chat,
         recentProjects,
         foldedCategories,
-        explorerSort,
         currentProjectId,
         activeSessions,
         sizes,
+        pins,
       }) => ({
         sidebar,
         chat,
         recentProjects,
         foldedCategories,
-        explorerSort,
         currentProjectId,
         activeSessions,
         sizes,
+        pins,
       }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedLayout(persisted) }),
     },
