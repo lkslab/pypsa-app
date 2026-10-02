@@ -31,7 +31,10 @@ check_anchor_drift (submodule SHA check, out of scope for a pure function
 over explicit roots), and the CLI/--json surface.
 """
 
+import json
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,15 +48,30 @@ from pypsa_app.backend.referee.bundle import (
     fold,
 )
 from pypsa_app.backend.referee.citations import (
+    SPECS_BOOK,
     Lever,
     knowledge_available,
     resolve_carrier_section,
     resolve_method_section,
+    resolve_specs_citation,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 
 _GREP_CAP = 25
 _MISSING = object()
+
+_JSON_TYPES: dict[str, tuple[type, ...]] = {
+    "string": (str,),
+    "integer": (int,),
+    "number": (int, float),
+    "boolean": (bool,),
+    "array": (list,),
+    "object": (dict,),
+    "null": (type(None),),
+}
+# What an `additionalProperties: true` block leads to: every key below it is
+# admitted, whatever its depth.
+_OPEN: dict[str, Any] = {"additionalProperties": True}
 
 
 def type_compatible(default: Any, value: Any) -> bool:
@@ -145,6 +163,102 @@ def _load_default_config(model_root: Path, verdict: Verdict) -> dict[str, Any] |
     return None
 
 
+def _load_default_schema(model_root: Path) -> dict[str, Any] | None:
+    """The model's JSON schema for its config, when it ships a readable one."""
+    candidate = model_root / "config" / "schema.default.json"
+    if not candidate.is_file():
+        return None
+    try:
+        doc = json.loads(candidate.read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _resolve_ref(schema: dict[str, Any], node: Any) -> dict[str, Any] | None:
+    """The node with its local `$ref` chain followed, or None when it is not
+    a schema object or the ref does not resolve."""
+    for _ in range(32):
+        if not isinstance(node, dict):
+            return None
+        ref = node.get("$ref")
+        if not isinstance(ref, str):
+            return node
+        target: Any = schema
+        for part in ref.removeprefix("#/").split("/"):
+            if not isinstance(target, dict) or part not in target:
+                return None
+            target = target[part]
+        node = target
+    return None
+
+
+def _branches(schema: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]]:
+    """The node plus its anyOf/oneOf alternatives, refs resolved, nested
+    alternatives flattened."""
+    out = [node]
+    for alt in node.get("anyOf") or node.get("oneOf") or []:
+        resolved = _resolve_ref(schema, alt)
+        if resolved is not None:
+            out.extend(_branches(schema, resolved))
+    return out
+
+
+def _schema_nodes(schema: dict[str, Any], dotted: str) -> list[dict[str, Any]]:
+    """The schema nodes a dotted key can land on, empty when the schema does
+    not admit it. Each segment goes through `properties` of the node and of
+    its anyOf/oneOf branches, else into an `additionalProperties` schema; an
+    `additionalProperties: true` block admits everything below it."""
+    frontier: list[dict[str, Any]] = [schema]
+    for part in dotted.split("."):
+        nxt: list[dict[str, Any]] = []
+        for node in frontier:
+            for branch in _branches(schema, node):
+                props = branch.get("properties")
+                extra = branch.get("additionalProperties")
+                if isinstance(props, dict) and part in props:
+                    child = _resolve_ref(schema, props[part])
+                elif isinstance(extra, dict):
+                    child = _resolve_ref(schema, extra)
+                elif extra is True:
+                    child = _OPEN
+                else:
+                    continue
+                if child is not None:
+                    nxt.append(child)
+        if not nxt:
+            return []
+        frontier = nxt
+    return frontier
+
+
+def _schema_allows(
+    schema: dict[str, Any], nodes: list[dict[str, Any]], value: Any
+) -> bool:
+    """Whether some anyOf/oneOf branch of the nodes names `value`'s JSON
+    type: a key whose default is `false` but whose schema also admits a
+    string (`averaging: 24h`) passes here where `type_compatible` cannot
+    know."""
+    for node in nodes:
+        if node is _OPEN:
+            return True
+        for alt in node.get("anyOf") or node.get("oneOf") or []:
+            branch = _resolve_ref(schema, alt)
+            if branch is None:
+                continue
+            if "const" in branch and branch["const"] == value:
+                return True
+            types = branch.get("type")
+            for name in types if isinstance(types, list) else [types]:
+                accepted = _JSON_TYPES.get(str(name), ())
+                if isinstance(value, bool):
+                    if bool in accepted:
+                        return True
+                elif accepted and isinstance(value, accepted) and bool not in accepted:
+                    return True
+    return False
+
+
 def _grep_consumers(model_root: Path, token: str, cap: int = _GREP_CAP) -> list[str]:
     """Model-relative paths of files that read `token` (word-boundary), the
     dead-key oracle -- the worst silent failure is a config key nothing
@@ -181,38 +295,75 @@ def _grep_consumers(model_root: Path, token: str, cap: int = _GREP_CAP) -> list[
     return hits
 
 
-def _check_config_change(
+def _check_key(
     addr: str,
-    change: ConfigChange,
+    key: str,
+    value: Any,
     default_cfg: dict[str, Any] | None,
-    model_root: Path,
-    model: ModelName,
-    knowledge_root: Path | None,
+    schema: dict[str, Any] | None,
     verdict: Verdict,
 ) -> None:
-    key = change.payload.key
-    value = change.payload.value
-
-    if default_cfg is not None:
-        default = _deep_get(default_cfg, key)
+    """The key exists and its value fits. With a schema it alone decides
+    existence (a key it admits but the default lacks gets no type check);
+    without one the default config decides."""
+    default = _MISSING if default_cfg is None else _deep_get(default_cfg, key)
+    nodes: list[dict[str, Any]] = []
+    if schema is not None:
+        nodes = _schema_nodes(schema, key)
+        if not nodes:
+            verdict.fail(
+                "key-not-in-schema",
+                f"{addr}: '{key}' is not in the model's config schema -- "
+                "never introduce a new key",
+            )
+            return
+        verdict.ok("key-exists", f"{addr}: '{key}' found in the config schema")
+    elif default_cfg is not None:
         if default is _MISSING:
             verdict.fail(
                 "key-not-in-schema",
                 f"{addr}: '{key}' does not exist in the model's default "
                 "config -- never introduce a new key",
             )
-        else:
-            verdict.ok("key-exists", f"{addr}: '{key}' found (default: {default!r})")
-            if not type_compatible(default, value):
-                verdict.fail(
-                    "type-mismatch",
-                    f"{addr}: '{key}' default is {type(default).__name__} but "
-                    f"new value {value!r} is {type(value).__name__}",
-                )
+            return
+        verdict.ok("key-exists", f"{addr}: '{key}' found (default: {default!r})")
 
-    if model_root.is_dir():
+    if default is _MISSING:
+        return
+    if not type_compatible(default, value) and not (
+        schema is not None and _schema_allows(schema, nodes, value)
+    ):
+        verdict.fail(
+            "type-mismatch",
+            f"{addr}: '{key}' default is {type(default).__name__} but "
+            f"new value {value!r} is {type(value).__name__}",
+        )
+
+
+@dataclass(frozen=True)
+class _Context:
+    """What every config change is checked against."""
+
+    model_root: Path
+    model: ModelName
+    default_cfg: dict[str, Any] | None
+    schema: dict[str, Any] | None
+    knowledge_root: Path | None
+    specs: Mapping[str, Any] | None
+    workflow_sha: str | None
+
+
+def _check_config_change(
+    addr: str, change: ConfigChange, ctx: _Context, verdict: Verdict
+) -> None:
+    key = change.payload.key
+    value = change.payload.value
+
+    _check_key(addr, key, value, ctx.default_cfg, ctx.schema, verdict)
+
+    if ctx.model_root.is_dir():
         leaf = key.split(".")[-1] if key else ""
-        hits = _grep_consumers(model_root, leaf) if leaf else []
+        hits = _grep_consumers(ctx.model_root, leaf) if leaf else []
         if not hits:
             verdict.fail(
                 "dead-key",
@@ -230,7 +381,11 @@ def _check_config_change(
             f"{addr}: model checkout absent -- consumer check skipped",
         )
 
-    if not knowledge_available(knowledge_root):
+    if change.justified_by.book == SPECS_BOOK:
+        resolve_specs_citation(addr, change.justified_by, ctx.specs, verdict)
+        return
+
+    if not knowledge_available(ctx.knowledge_root):
         verdict.skip(
             "citation-skip",
             f"{addr}: citation not checked -- knowledge base unavailable",
@@ -238,7 +393,12 @@ def _check_config_change(
         return
 
     section = resolve_carrier_section(
-        addr, change.justified_by, model, cast("Path", knowledge_root), verdict
+        addr,
+        change.justified_by,
+        ctx.model,
+        cast("Path", ctx.knowledge_root),
+        verdict,
+        ctx.workflow_sha,
     )
     if section is None:
         return
@@ -258,6 +418,7 @@ def _check_method_payload_change(
     change: MethodPayloadChange,
     model: ModelName,
     knowledge_root: Path | None,
+    workflow_sha: str | None,
     verdict: Verdict,
 ) -> None:
     if change.payload.method != change.justified_by.card:
@@ -275,7 +436,12 @@ def _check_method_payload_change(
         return
 
     section = resolve_method_section(
-        addr, change.justified_by, model, cast("Path", knowledge_root), verdict
+        addr,
+        change.justified_by,
+        model,
+        cast("Path", knowledge_root),
+        verdict,
+        workflow_sha,
     )
     if section is not None:
         verdict.ok("citation", f"{addr}: methods/{change.justified_by.card} resolves")
@@ -287,10 +453,15 @@ def _check_method_payload_change(
 
 
 def check_config_static(
-    bundle: Bundle, model_root: Path, knowledge_root: Path | None
+    bundle: Bundle,
+    model_root: Path,
+    knowledge_root: Path | None,
+    *,
+    specs: Mapping[str, Any] | None = None,
+    workflow_sha: str | None = None,
 ) -> Verdict:
-    """Validate the folded bundle's config surface. Pure: bundle + roots in,
-    verdict out."""
+    """Validate the folded bundle's config surface. Pure: bundle, roots, the
+    settled specs and the project's workflow sha in, verdict out."""
     verdict = Verdict(checker="config-static")
     changes = fold(bundle)
     config_changes = [(a, c) for a, c in changes if isinstance(c, ConfigChange)]
@@ -303,15 +474,29 @@ def check_config_static(
         return verdict
 
     default_cfg = _load_default_config(model_root, verdict) if config_changes else None
-
-    for addr, change in config_changes:
-        _check_config_change(
-            addr, change, default_cfg, model_root, bundle.model, knowledge_root, verdict
+    schema = _load_default_schema(model_root) if config_changes else None
+    if config_changes and schema is None:
+        verdict.skip(
+            "schema-skip",
+            "no config/schema.default.json in the model checkout -- keys "
+            "checked against config.default.yaml instead",
         )
+
+    ctx = _Context(
+        model_root,
+        bundle.model,
+        default_cfg,
+        schema,
+        knowledge_root,
+        specs,
+        workflow_sha,
+    )
+    for addr, change in config_changes:
+        _check_config_change(addr, change, ctx, verdict)
 
     for addr, method_change in method_changes:
         _check_method_payload_change(
-            addr, method_change, bundle.model, knowledge_root, verdict
+            addr, method_change, bundle.model, knowledge_root, workflow_sha, verdict
         )
 
     return verdict

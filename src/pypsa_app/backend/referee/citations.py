@@ -14,7 +14,9 @@ base's cards.
 """
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from agent import knowledge
 from agent.knowledge import (
@@ -24,28 +26,37 @@ from agent.knowledge import (
     Lever,
     MethodSection,
     NetworkAssert,
+    VersionAnchor,
 )
 from agent.registry import TABLES, RegistryError, Table, record_ids
 from pypsa_app.backend.referee.bundle import Justification, ModelName
+from pypsa_app.backend.referee.specs import KEYS
 from pypsa_app.backend.referee.verdict import Verdict
 
 __all__ = [
     "CARRIER_BOOKS",
     "METHODS_BOOK",
     "REFS_RE",
+    "SPECS_BOOK",
     "TABLE_FILES",
     "CarrierSection",
     "Lever",
     "MethodSection",
     "NetworkAssert",
+    "check_anchor",
     "knowledge_available",
     "parse_refs",
     "resolve_carrier_section",
     "resolve_method_section",
+    "resolve_specs_citation",
     "unresolved_refs",
 ]
 
 METHODS_BOOK = "methods"
+# The book a study-frame change cites; its card is a specs key id, resolved
+# against the settled specs rather than a knowledge card.
+SPECS_BOOK = "specs"
+_SPECS_KEY_IDS = frozenset(spec.id for spec in KEYS)
 
 REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
 # The policy registry's tables, as report.md refs comments name them.
@@ -59,12 +70,61 @@ def knowledge_available(knowledge_root: Path | None) -> bool:
     return knowledge.is_available(knowledge_root)
 
 
+def check_anchor(
+    addr: str,
+    label: str,
+    anchor: VersionAnchor | None,
+    workflow_sha: str | None,
+    verdict: Verdict,
+) -> None:
+    """WARN when a card's model section was written against another commit
+    than the project's checkout. Skipped when either side is unknown."""
+    if anchor is None or not workflow_sha:
+        return
+    ref = anchor.ref
+    if ref.startswith(workflow_sha) or workflow_sha.startswith(ref):
+        return
+    verdict.warn(
+        "anchor-mismatch",
+        f"{addr}: {label} is anchored at {ref[:8]} but the project checkout "
+        f"is {workflow_sha[:8]} -- the card may not describe this workflow",
+    )
+
+
+def resolve_specs_citation(
+    addr: str,
+    jb: Justification,
+    settled: Mapping[str, Any] | None,
+    verdict: Verdict,
+) -> None:
+    """A specs citation: the card names a specs key, which must be settled."""
+    if settled is None:
+        verdict.skip(
+            "specs-citation-skip",
+            f"{addr}: specs citation not checked -- no specs available",
+        )
+    elif jb.card not in _SPECS_KEY_IDS:
+        verdict.fail(
+            "specs-key-unknown",
+            f"{addr}: '{jb.card}' is not a specs key (keys: {sorted(_SPECS_KEY_IDS)})",
+        )
+    elif settled.get(jb.card) is None:
+        verdict.fail(
+            "specs-key-unsettled",
+            f"{addr}: cites specs key '{jb.card}' which is not settled -- "
+            "settle it with the user first",
+        )
+    else:
+        verdict.ok("specs-citation", f"{addr}: cites specs key '{jb.card}'")
+
+
 def resolve_carrier_section(
     addr: str,
     jb: Justification,
     model: ModelName,
     knowledge_root: Path,
     verdict: Verdict,
+    workflow_sha: str | None = None,
 ) -> CarrierSection | None:
     """The carrier lookup, a thin wrapper over load_carrier + Carrier.section, plus
     the boundary-ladder half of zygon's citation_check (the kind-rung matrix
@@ -84,6 +144,9 @@ def resolve_carrier_section(
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
+    check_anchor(
+        addr, f"carrier '{jb.card}'", section.version_anchor, workflow_sha, verdict
+    )
 
     ladder = {entry.rung for entry in section.boundary}
     if not ladder:
@@ -107,6 +170,7 @@ def resolve_method_section(
     model: ModelName,
     knowledge_root: Path,
     verdict: Verdict,
+    workflow_sha: str | None = None,
 ) -> MethodSection | None:
     """A method_payload's citation, resolved via load_method + Method.section."""
     if jb.book != METHODS_BOOK:
@@ -117,10 +181,14 @@ def resolve_method_section(
         )
         return None
     try:
-        return knowledge.load_method(knowledge_root, jb.card).section(model)
+        section = knowledge.load_method(knowledge_root, jb.card).section(model)
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return None
+    check_anchor(
+        addr, f"method '{jb.card}'", section.version_anchor, workflow_sha, verdict
+    )
+    return section
 
 
 def parse_refs(text: str) -> list[tuple[str, str]]:
