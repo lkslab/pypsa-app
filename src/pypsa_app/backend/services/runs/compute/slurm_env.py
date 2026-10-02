@@ -199,7 +199,9 @@ if [ -d .pixi/envs ] && [ "$(cat {marker} 2>/dev/null)" = "$WANT" ]; then
 fi
 
 echo {shlex.quote(MSG_ENV_INSTALL)}
-srun {srun} "$PIXI" install --locked
+# Node-local package cache: rattler's file locks hang on BeeGFS-style home dirs.
+srun {srun} env PIXI_CACHE_DIR="/tmp/pypsa-app-pixi-cache-$USER" \\
+    "$PIXI" install --locked
 INSTALL_EXIT=$?
 if [ "$INSTALL_EXIT" -ne 0 ]; then
     {install_failed}
