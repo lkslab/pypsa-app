@@ -3,7 +3,7 @@
  * Global concerns like run completion notices and dialogs live here so pages
  * stay pure content.
  */
-import { Fragment, Suspense, useState } from "react"
+import { Fragment, Suspense, useEffect, useState } from "react"
 import { Link, Outlet, useLocation, useMatch } from "react-router"
 import { ExternalLink, X } from "lucide-react"
 import {
@@ -15,7 +15,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { Kbd } from "@/components/ui/kbd"
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
@@ -27,6 +27,8 @@ import { useRunCompletionNotices } from "@/features/runs"
 import { ChatToggle } from "@/features/workspace"
 import { useAuth } from "@/stores/auth"
 import { useBreadcrumbSegments } from "@/stores/breadcrumb"
+import { useDialogStore } from "@/stores/dialogs"
+import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { AppDialogs } from "./AppDialogs"
 import { Sidebar } from "./Sidebar"
@@ -80,6 +82,20 @@ const SECTIONS: Record<string, string> = {
 
 /** The section a pathname belongs to, the key into SECTIONS. */
 const sectionOf = (pathname: string): string => pathname.split("/").filter(Boolean)[0] ?? ""
+
+/**
+ * Closes the mobile sidebar sheet when a dialog or the palette opens, since
+ * the sheet paints above their scrims and would stay bright and interactive.
+ */
+function CloseMobileSidebarOnDialog() {
+  const { isMobile, openMobile, setOpenMobile } = useSidebar()
+  const dialog = useDialogStore((s) => s.open)
+  const palette = usePaletteStore((s) => s.open)
+  useEffect(() => {
+    if ((dialog || palette) && isMobile && openMobile) setOpenMobile(false)
+  }, [dialog, palette, isMobile, openMobile, setOpenMobile])
+  return null
+}
 
 /** Header breadcrumbs, a pathname-derived root plus store-published tail. */
 export function ShellBreadcrumbs() {
@@ -150,6 +166,7 @@ export function AppShell() {
           className="min-h-0 flex-1"
         >
           <Sidebar />
+          <CloseMobileSidebarOnDialog />
           <SidebarInset className="min-w-0 bg-editor">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
               <Tooltip>

@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
@@ -51,7 +51,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create user</DialogTitle>
-          <DialogDescription>An active account with a password, in any role.</DialogDescription>
+          <DialogDescription>An active account with a password.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <Field>
@@ -64,7 +64,9 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="create-user-email">Email</FieldLabel>
+            <FieldLabel htmlFor="create-user-email">
+              Email <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
             <Input
               id="create-user-email"
               type="email"
@@ -82,23 +84,29 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
               onChange={setPassword}
               aria-invalid={tooShort}
             />
-            {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
+            {tooShort ? (
+              <FieldError>At least {MIN_PASSWORD} characters.</FieldError>
+            ) : (
+              <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+            )}
           </Field>
           <Field>
             <FieldLabel>Role</FieldLabel>
             <ToggleGroup
               aria-label="Role"
-              variant="outline"
+              variant="segmented"
               value={[role]}
               onValueChange={(v) => v[0] && setRole(v[0] as UserRole)}
-              className="w-full"
             >
               {USER_ROLES.map((r) => (
-                <ToggleGroupItem key={r} value={r} className="flex-1">
+                <ToggleGroupItem key={r} value={r}>
                   {humanize(r)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            {role === "admin" && (
+              <FieldDescription>Admins manage users, backends and every project.</FieldDescription>
+            )}
           </Field>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
@@ -155,7 +163,11 @@ export function ResetPasswordDialog({
               onChange={setPassword}
               aria-invalid={tooShort}
             />
-            {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
+            {tooShort ? (
+              <FieldError>At least {MIN_PASSWORD} characters.</FieldError>
+            ) : (
+              <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
+            )}
           </Field>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>

@@ -23,7 +23,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `p-2` + `rounded-sm` in `rounded-xl`, `p-4` + `rounded-md` in `rounded-2xl` (cards). Stock `ui/` internals
   are accepted as shipped.
 - Shadows: `--shadow-xs` to `--shadow-2xl` in `src/index.css`, no `2xs`. Only floating layers (popover,
-  dropdown, dialog) cast shadows. Cards use `ring-1 ring-foreground/10` (`ui/card.tsx`).
+  dropdown, dialog) cast shadows, all of them `--shadow-overlay` over `--scrim` (see §3 Overlays). Cards use
+  `ring-1 ring-foreground/10` (`ui/card.tsx`).
 - Palette, semantic tokens only, no primitive layer (`src/index.css` `:root` and `.dark`):
   `background`, `canvas`, `surface-low`, `card`, `popover`, `muted`, `accent`, `secondary`, `border`,
   `input`, `ring`; `primary` (brand green, the one saturated UI color); status `success`, `info`, `warning`,
@@ -91,9 +92,12 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Button, IconButton, Badge, Tabs and Toggle take their look from variants only: `no-restyle` denies
   color, typography, shape, effects and motion classes on them, leaving spacing and layout.
 - Button variants beyond shadcn's: `muted` (ghost with muted text), `inverse` (hover for icons on a
-  `primary` fill), `shape="pill"` (`rounded-full` at any size). `outline` pins `text-foreground`, so it
+  `primary` fill), `danger` (solid red, the action of a destructive confirm only; row actions keep the
+  tinted `destructive`), `shape="pill"` (`rounded-full` at any size). `outline` pins `text-foreground`, so it
   never inherits a parent's color. Compact text is `size="xs"`, not `text-xs` (`ui/button-variants.ts`).
-- Toggle takes the same `shape="pill"` (`ui/toggle-variants.ts`).
+- Toggle takes the same `shape="pill"` (`ui/toggle-variants.ts`). A form choice of two or three short
+  options is a `ToggleGroup variant="segmented"` at its natural width, never stretched
+  (`features/admin/dialogs.tsx`); more options take a Select.
 - Badge: `size` `sm` (counts, `tabular-nums`), `default`, `lg` (chips); status tones `info`, `success`,
   `warning`, `muted` (`ui/badge-variants.ts`).
 - Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`
@@ -112,6 +116,16 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   raw exception as the headline.
 - Dialogs: requested via `showDialog({ kind })` (`src/stores/dialogs.ts`), hosted once in
   `shell/AppDialogs.tsx`. Confirms go through `ConfirmDialog.tsx`.
+- Overlays: dialogs, sheets, popovers and menus share one surface, 12px radius, `--shadow-overlay` and
+  the `--scrim` backdrop, set by the `[data-slot]` block in `src/index.css`. Dialogs have 24px padding and
+  no footer band. Width comes from `DialogContent size`: `sm` 384 (default, short forms and confirms),
+  `md` 480, `lg` 640, `full` (viewers), never a `max-w-*` class. A body that can outgrow the viewport
+  goes in `DialogBody` (`components/DialogBody.tsx`), which scrolls and shows hairlines only on overflow.
+  Tabs in a dialog sit under the header with one footer below them (`features/projects/dialogs.tsx`).
+  Sheets float inset from the edge, header ruled off, actions pinned at the bottom
+  (`features/runs/detail/JobDrawer.tsx`).
+- Dialog footer: Cancel, then the verb + noun primary, right-aligned; stacked primary-on-top on phones.
+  Escape hatches and status ("GitHub issue instead", "3 selected") sit left via `md:mr-auto`.
 
 ## 4. Tables
 
@@ -137,6 +151,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
   button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
+  Labels above fields, one column; mark the uncommon case "(optional)" in the label, muted. A
+  `FieldError` replaces the `FieldDescription` it contradicts rather than stacking under it.
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
   holds the field. Everything else through `showApiError` (`src/lib/api/queries.ts`).
 - Success: `toast.success` from the mutation hook in `queries.ts` when nothing visible changes (create,
@@ -144,7 +160,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   edits and toggles whose result is on screen (rename, assign, promote, settings saved) do not toast.
 - Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
   safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
-  (`ConfirmDialog.tsx`). Cascading deletes state the blast radius and require type-to-confirm.
+  (`ConfirmDialog.tsx`). Cascading deletes state the blast radius as a `ConsequenceList` (counted rows,
+  first names, "+N more") and require type-to-confirm.
 - Long operations register a task before the request starts and poll it to a result
   (`lib/api/tasks.ts`).
 

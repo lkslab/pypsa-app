@@ -31,7 +31,9 @@ function RoleSelect({
   return (
     <Select value={value} onValueChange={(v) => v && onChange(v as ProjectRole)}>
       <SelectTrigger aria-label={ariaLabel} size="sm">
-        <SelectValue />
+        {/* A controlled value whose item never registered (select never
+            opened) would render the raw enum, so resolve the label here. */}
+        <SelectValue>{(v: ProjectRole | null) => (v ? ROLE_LABEL[v] : undefined)}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {ROLES.map((r) => (
@@ -72,24 +74,32 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
     )
   }
 
+  const roleSelect = <RoleSelect value={role} onChange={setRole} aria-label="Role to add" />
+
   return (
     <div className="flex flex-col gap-4">
       {isOwner && (
-        <div className="flex items-center gap-2">
-          <RoleSelect value={role} onChange={setRole} aria-label="Role to add" />
-          <MemberPicker
-            key={pickerKey}
-            projectId={project.id}
-            disabled={addMember.isPending}
-            onPick={sharing.memberLookup ? setPicked : addUser}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* min-w forces the picker onto its own full line when the select and
+              button don't fit beside it (phone-width dialogs). */}
+          <div className="min-w-48 flex-1">
+            <MemberPicker
+              key={pickerKey}
+              projectId={project.id}
+              disabled={addMember.isPending}
+              onPick={sharing.memberLookup ? setPicked : addUser}
+              beforeAdd={sharing.memberLookup ? undefined : roleSelect}
+            />
+          </div>
+          {sharing.memberLookup && roleSelect}
           {sharing.memberLookup && (
             <Button
               type="button"
+              variant="outline"
               disabled={!picked || addMember.isPending}
               onClick={() => picked && addUser(picked)}
             >
-              Add
+              Add member
             </Button>
           )}
         </div>
@@ -97,9 +107,9 @@ export function MembersPanel({ project }: { project: ProjectResponse }) {
       {isLoading ? (
         <Spinner className="py-4" />
       ) : (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col divide-y">
           {members.map((m) => (
-            <li key={m.user.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
+            <li key={m.user.id} className="flex items-center gap-3 py-2">
               <Avatar size="sm">
                 <AvatarImage src={m.user.avatar_url ?? undefined} />
                 <AvatarFallback className="text-xs">

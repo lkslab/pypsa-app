@@ -79,6 +79,13 @@
   --shadow-lg: 0 6px 16px -4px oklch(0.2 0 0 / 0.07), 0 2px 4px -2px oklch(0.2 0 0 / 0.04);
   --shadow-xl: 0 12px 28px -6px oklch(0.2 0 0 / 0.07), 0 4px 8px -4px oklch(0.2 0 0 / 0.04);
   --shadow-2xl: 0 24px 48px -12px oklch(0.2 0 0 / 0.09);
+
+  /* Floating layers share one scrim and one elevation. The hairline ring is part
+     of the shadow so it reads in both themes. */
+  --scrim: oklch(0 0 0 / 0.28);
+  --shadow-overlay:
+    0 24px 48px -12px oklch(0.2 0 0 / 0.14), 0 4px 10px -4px oklch(0.2 0 0 / 0.06),
+    0 0 0 1px oklch(0.145 0 0 / 0.06);
 }
 
 .dark {
@@ -139,6 +146,9 @@
   --shadow-lg: 0 6px 16px -4px oklch(0 0 0 / 0.35), 0 2px 4px -2px oklch(0 0 0 / 0.17);
   --shadow-xl: 0 12px 28px -6px oklch(0 0 0 / 0.35), 0 4px 8px -4px oklch(0 0 0 / 0.17);
   --shadow-2xl: 0 24px 48px -12px oklch(0 0 0 / 0.45);
+
+  --scrim: oklch(0 0 0 / 0.5);
+  --shadow-overlay: 0 24px 48px -12px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(1 0 0 / 0.1);
 }
 
 @theme inline {
@@ -474,6 +484,132 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
    editing the stock ui/ component, so registry re-pulls stay clean. */
 [data-slot="card"] {
   border-radius: var(--radius-2xl);
+}
+
+/* Floating layers (DESIGN.md §3 Overlays). Set here instead of editing the stock
+   ui/ components, so registry re-pulls stay clean. Unlayered, so these win over
+   the stock utility classes. */
+:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"]) {
+  background-color: var(--scrim);
+  backdrop-filter: none;
+}
+:is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"][data-side="right"],
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="select-content"],
+    [data-slot="hover-card-content"]
+  ) {
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow-overlay);
+}
+
+/* Dialog shell: 24px padding, header, body and footer 20px apart, no footer band.
+   The command palette keeps its own edge-to-edge layout. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(
+    :has(> [data-slot="command"])
+  ) {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: calc(100% - 2rem);
+  max-width: 24rem;
+  max-height: calc(100dvh - 2rem);
+  padding: 1.5rem;
+}
+@media (min-width: 48rem) {
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-size="md"] {
+    max-width: 30rem;
+  }
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-size="lg"] {
+    max-width: 40rem;
+  }
+}
+/* Outside the media query, so a 416-640px viewport doesn't squeeze the viewer
+   to the sm width. width still bounds it on phones. */
+[data-slot="dialog-content"][data-size="full"] {
+  max-width: 85vw;
+}
+:is([data-slot="dialog-header"], [data-slot="alert-dialog-header"], [data-slot="sheet-header"]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  text-align: left;
+}
+[data-slot="dialog-header"] {
+  padding-right: 2rem;
+}
+:is([data-slot="dialog-title"], [data-slot="alert-dialog-title"], [data-slot="sheet-title"]) {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  letter-spacing: -0.01em;
+}
+:is([data-slot="dialog-content"], [data-slot="sheet-content"]) > :is([data-slot="dialog-close"], [data-slot="sheet-close"]) {
+  top: 1rem;
+  right: 1rem;
+}
+/* Footer: a plain row with the primary rightmost. On phones the buttons stack,
+   primary on top. A child with md:mr-auto is the start slot for escape hatches. */
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+@media (min-width: 48rem) {
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+}
+
+/* Sheets float inset from the edge, the same surface as a dialog. */
+[data-slot="sheet-content"][data-side="right"] {
+  top: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  height: auto;
+  width: calc(100% - 1rem);
+  max-width: 26rem;
+  border: 0;
+}
+[data-slot="sheet-header"] {
+  padding: 1.5rem 3.5rem 1rem 1.5rem;
+}
+
+/* Segmented control, a ToggleGroup with variant="segmented". no-restyle denies
+   look classes on Toggle*, so the track is drawn here. */
+[data-slot="toggle-group"][data-variant="segmented"] {
+  gap: 2px;
+  padding: 3px;
+  border-radius: calc(var(--radius) + 2px);
+  background-color: var(--muted);
+}
+[data-slot="toggle-group"][data-variant="segmented"] > [data-slot="toggle-group-item"] {
+  height: 1.875rem;
+  padding-inline: 0.875rem;
+}
+/* Natural width even inside a vertical Field, whose *:w-full would stretch
+   the track across the dialog (DESIGN.md §3: never stretched). */
+[data-slot="field"] > [data-slot="toggle-group"][data-variant="segmented"] {
+  width: fit-content;
+}
+
+/* The checkbox's dark:bg-input/30 utility outranks data-checked:bg-primary in
+   the emitted order, leaving a checked box blank in dark. Restate the fill. */
+.dark [data-slot="checkbox"][data-checked] {
+  background-color: var(--primary);
+  border-color: var(--primary);
 }
 
 /* SectionBar's trigger text. shadcn/no-restyle denies typography classes on

@@ -60,7 +60,7 @@ describe("EditProjectDialog", () => {
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
     expect(
-      await screen.findByRole("switch", { name: "Visible to everyone on this instance" }),
+      await screen.findByRole("switch", { name: "Visible to everyone" }),
     ).toBeInTheDocument()
   })
 
@@ -84,7 +84,7 @@ describe("EditProjectDialog", () => {
 
     await screen.findByLabelText("Name")
     expect(
-      screen.queryByRole("switch", { name: "Visible to everyone on this instance" }),
+      screen.queryByRole("switch", { name: "Visible to everyone" }),
     ).not.toBeInTheDocument()
   })
 
