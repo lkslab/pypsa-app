@@ -167,7 +167,7 @@ def parse_figure_directives(text: str) -> list[tuple[int, str]]:
 def read_bundle_metas(
     project: "Project", figure_ids: Iterable[str]
 ) -> dict[str, FigureMeta]:
-    """Read each bundle's `meta.json` once, skipping missing or unparseable bundles."""
+    """Read each bundle's `meta.json` once, skipping missing or unparsable bundles."""
     metas: dict[str, FigureMeta] = {}
     for figure_id in figure_ids:
         if not project_figure_dir(project, figure_id).is_dir():
