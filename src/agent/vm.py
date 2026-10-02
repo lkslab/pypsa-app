@@ -155,8 +155,11 @@ def tool_volumes(
     `workdir_readonly` (a run on the project is live) binds the workdir
     read-only, leaving `.pixi` and `.snakemake` read-write sub-binds so a
     dry-run (which only needs `.snakemake`) still works; both host dirs are
-    created when missing, since a slurm run leaves no local `.pixi`.
-    `writable_paths` are extra read-write binds (a call's host scratch dir).
+    created when missing, since a slurm run leaves no local `.pixi`. The
+    guest cannot create the `.pypsa-app` and `.git` mountpoints through a
+    read-only share, so those are created host-side too (the same empty
+    dirs the guest would otherwise leave). `writable_paths` are extra
+    read-write binds (a call's host scratch dir).
     """
     app_dir_shadow = make_app_dir_shadow(shadow_root)
     git_dir = cwd / GIT_DIR
@@ -169,6 +172,9 @@ def tool_volumes(
         str(cwd / GIT_DIR): readonly_mount(str(git_dir)),
     }
     if workdir_readonly:
+        for name in (APP_DIR, GIT_DIR):
+            with contextlib.suppress(FileExistsError):
+                (cwd / name).mkdir()
         for name in _LIVE_WRITABLE_DIRS:
             sub = cwd / name
             with contextlib.suppress(FileExistsError):

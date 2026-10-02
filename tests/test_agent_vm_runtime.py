@@ -429,6 +429,26 @@ def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
     assert volumes[str(cwd / APP_DIR)].readonly is False
 
 
+def test_tool_volumes_workdir_readonly_creates_the_shadowed_mountpoints(
+    tmp_path: Path,
+) -> None:
+    """A read-only share leaves the guest unable to create the `.pypsa-app`
+    and `.git` mountpoints, so a workdir missing them must get them
+    host-side or the VM fails to boot."""
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = vm_module.tool_volumes(
+        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+    )
+
+    assert (cwd / APP_DIR).is_dir()
+    assert (cwd / ".git").is_dir()
+    assert volumes[str(cwd / ".git")].bind == str(shadow_root / "git")
+
+
 def test_tool_volumes_workdir_readonly_refuses_a_symlinked_sub_dir(
     tmp_path: Path,
 ) -> None:

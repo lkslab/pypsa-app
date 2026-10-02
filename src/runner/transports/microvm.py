@@ -503,14 +503,20 @@ class MicroVMTransport(ProcessTransport):
         force: bool = False,
     ) -> bool:
         handle = await self._get_or_none(vm_name(job_id))
-        if handle is None:
-            self._cancelled_during_launch.add(job_id)
-            return False
-        if force:
-            await handle.kill(timeout=STOP_TIMEOUT)
-        else:
-            await handle.stop(timeout=STOP_TIMEOUT)
-        return True
+        if handle is not None:
+            try:
+                if force:
+                    await handle.kill(timeout=STOP_TIMEOUT)
+                else:
+                    await handle.stop(timeout=STOP_TIMEOUT)
+            except SandboxNotFoundError:
+                # A VM still booting is listed by `Sandbox.get` before `stop`
+                # can reach it; treat it as not there yet.
+                pass
+            else:
+                return True
+        self._cancelled_during_launch.add(job_id)
+        return False
 
     async def release(
         self,
