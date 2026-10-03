@@ -62,7 +62,8 @@ def add_backend(
     """Probe `alias` and, when ssh and Slurm answer, append it to the backends file.
 
     Every refusal writes nothing. 403 server mode, 422 bad arguments, 409 a
-    taken name or a file the entry cannot be appended to, 400 a failed probe.
+    taken name, a malformed file or a file the entry cannot be appended to,
+    400 a failed probe.
     """
     if not settings.is_local:
         msg = (
