@@ -7,10 +7,8 @@ the network feasible. Solved once with HiGHS and committed, so deploys import a
 static file rather than re-solving. Run from the repo root: `uv run python
 scripts/build_scigrid_de.py`.
 
-The example names buses, lines and loads with bare integers; PyPSA's record
-import deduplicates those clashes itself. It also keeps one dtype per attribute
-name across component types, so the Bus columns the example stores as text
-(`voltage`, `frequency`) are cast to float to agree with Line's.
+PyPSA's record import keeps one dtype per attribute name across component
+types, so the Bus columns stored as text are cast to float to agree with Line's.
 """
 
 from pathlib import Path
@@ -24,7 +22,6 @@ OUT = Path(__file__).parent / "seed-networks" / "scigrid-de.nc"
 _RELIEVED_LINES = ["316", "527", "602"]
 _RELIEVED_S_NOM = 1715.0
 
-# Bus columns the example stores as text but Line declares as float.
 _FLOAT_BUS_COLUMNS = ["voltage", "frequency"]
 
 

@@ -72,8 +72,7 @@ _SUM_UNITS = frozenset({"MWh"})
 # color by.
 TOPOLOGY_ATTRIBUTE = "bus"
 
-# Below this, relative to the weight it is left over from (floored at 1), a
-# leftover step weight is float rounding, not an uncovered snapshot.
+# Relative to the weight (floored at 1), a smaller leftover is float rounding.
 WEIGHT_TOLERANCE = 1e-9
 
 

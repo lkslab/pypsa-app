@@ -80,8 +80,7 @@ def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
         return None
     count = len(axis)
     if not is_datetime:
-        # Positional axis: the first value to one past the last, matching the
-        # value labels and the frontend's `(t - start) / (end - start)` math.
+        # One past the last value, matching the frontend's `(t - start) / (end - start)`
         return MapHorizon(
             start=str(axis["snapshot"].iloc[0]),
             end=str(int(axis["snapshot"].iloc[-1]) + 1),

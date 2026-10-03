@@ -8,12 +8,10 @@ reads, reading one page of a component table out of it, materialising a
 here, so no other module imports `datarecord` (the `only-record-imports-datarecord`
 import-linter contract) and the storage format stays swappable from one file.
 
-The record's own layout (one wide frame per entity type, long frames per
-attribute addressed by entity or by connection, port labels as an input
-attribute) is rebuilt here into the stable named SQL views every consumer
-reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`, `dim_snapshot`, and
-the weighting and meta views (`snapshot_weightings`, `period_weightings`,
-`scenario_weightings`, `network_meta`), whose typed form is `RecordMeta`.
+The record's own layout is rebuilt here into the stable named SQL views every
+consumer reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`,
+`dim_snapshot`, `snapshot_weightings`, `period_weightings`,
+`scenario_weightings` and `network_meta` (typed as `RecordMeta`).
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
@@ -430,22 +428,19 @@ class SourceSpec(TypedDict):
 # The fork's own "experimental format" warning, the only one worth silencing.
 _EXPERIMENTAL = "The datarecord format is experimental"
 
-# Internal view names the public ones are built from. Prefixed so they never
-# clash with a `static_`/`conn_`/`input_`/`output_` name.
+# Prefix keeping internal view names clear of the public ones.
 _INTERNAL_PREFIX = "_rec_"
 
-# Record attributes that are no attribute of the component: the connection's
-# port label and the shape group's payload.
+# Record attributes that are not component attributes.
 _NON_ATTRIBUTES = frozenset({"port", "geometry", "shape_name"})
 
-# A connection's port label to its role: the attached bus of a one-ported
-# type, the input side, every other (output) side.
+# Port label to role: '' is a one-port's bus, '0' the input side, the rest outputs.
 _ROLE_SQL = (
     "CASE p.value WHEN '' THEN 'attached' WHEN '0' THEN 'input' ELSE 'output' END"
 )
 _ORDER_KEY_SQL = "CASE p.value WHEN '' THEN 0 ELSE CAST(p.value AS INTEGER) END"
 
-# What an absent shared frame reads as, typed so joins against it still bind.
+# Typed empty selects, so joins against an absent shared frame still bind.
 _EMPTY_FRAMES = {
     "entity": "SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS entity_type",
     "port": (
@@ -509,8 +504,7 @@ class _Column(NamedTuple):
 
     pypsa: str
     record: str
-    # The port label for a connection-addressed attribute, None for an
-    # entity-addressed one.
+    # None for an entity-addressed attribute.
     port: str | None
     output: bool
 
@@ -519,9 +513,7 @@ class _Column(NamedTuple):
 def _ported_network(labels: tuple[str, ...]) -> pypsa.Network:
     """An empty network whose Link/Process carry a port for every one of `labels`.
 
-    The same expansion pypsa's own reader performs (`bus2`, `p2`, `efficiency2`
-    ...), so `port_columns` names exactly the columns a record's ports address.
-    Read-only: never mutate the returned network.
+    Mirrors pypsa's reader expansion (`bus2`, `p2`, ...). Cached, never mutate it.
     """
     n = pypsa.Network()
     wanted = [f"bus{label}" for label in labels if label]
@@ -777,7 +769,7 @@ class RecordSQL:
     def snapshot_is_timestamp(self) -> bool:
         """Whether the snapshot axis holds timestamps rather than positions.
 
-        Read off the axis' declared dtype, an Int64 axis is positional.
+        An Int64 axis is positional.
         """
         return self._timestamp
 
@@ -909,13 +901,8 @@ class RecordSQL:
     def materialize_views(self) -> list[str]:
         """Create every view this record can serve, and return their names sorted.
 
-        Static and connection views for every component type, `output_<a>`
-        for every attribute the record holds results for, `input_<a>` for
-        every attribute any component's manifest declares as time-varying,
-        the snapshot axis and the weighting and meta views - all up front, so a
-        caller writing its own SQL (or a DuckDB error naming an unknown view)
-        sees the whole schema rather than only the views an earlier lookup
-        happened to create.
+        Everything is created up front, so a caller writing its own SQL sees
+        the whole schema, not only the views an earlier lookup created.
         """
         for component in self.components:
             self.static(component)
@@ -1001,8 +988,7 @@ class RecordSQL:
         try:
             relation = frames[key]
         except KeyError:
-            # A record with no row for the frame (no connections in an empty
-            # network, say) has no file for it either.
+            # A record with no rows for the frame has no file for it either.
             if view not in self._internal:
                 self.con.execute(
                     f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
@@ -1033,9 +1019,8 @@ class RecordSQL:
     def _static_sql(self, component: str) -> str:
         """The `static_<component>` select: the wide frame refilled with defaults.
 
-        The writer drops cells that hold the type's default (and a column of
-        nothing but defaults has no concrete dtype), so each column is cast to
-        its declared type and filled from the type grant's default.
+        The writer drops default cells, so each column is cast to its declared
+        type and filled from the type's default.
         """
         schema = self._record.schema
         frame = self._frame(
@@ -1070,7 +1055,7 @@ class RecordSQL:
             joins = f" LEFT JOIN {self._shared('carrier')} c ON c.entity = t.entity"
         if "scenario" in present:
             select.append("t.scenario AS scenario")
-        # Member order is the record's own, which a join would not keep.
+        # Keeps the record's own member order, which a join would not.
         return (
             f"SELECT {', '.join(select)} FROM {frame} t{joins} "  # noqa: S608
             "ORDER BY t._member_order"
@@ -1085,7 +1070,7 @@ class RecordSQL:
             return view
         output = prefix == "output"
         frames = self._record.outputs if output else self._record.attributes
-        # Which (record attribute, port) address holds `attribute` for which types.
+        # (record attribute, port) address to the types it holds `attribute` for.
         addresses: dict[tuple[str, str | None], list[str]] = {}
         for ctype, columns in self._columns.items():
             for col in columns:

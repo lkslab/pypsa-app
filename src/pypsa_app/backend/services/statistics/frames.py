@@ -76,8 +76,7 @@ __all__ = [
 # "does it carry an optimized nominal value" there).
 FLOW_OUTPUTS = frozenset({"p", "p0"})
 
-# The snapshot weighting column a member's energy reads: storage components
-# weigh by `stores`, everything else by `generators`.
+# Components weighted by `stores`, everything else by `generators`.
 _STORAGE_COMPONENTS = frozenset({"Store", "StorageUnit"})
 
 # `metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
