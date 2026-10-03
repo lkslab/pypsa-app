@@ -209,6 +209,7 @@ def test_build_turn_request_app_base_url_local_mode_uses_pinned_env_url(
     _ready_model(db, monkeypatch)
     request = build_turn_request(db, make_turn_spec())
     assert request.app.base_url == "http://127.0.0.1:9000"
+    assert request.local_mode is True
 
 
 def test_build_turn_request_app_base_url_local_mode_without_env_var_raises(
@@ -235,6 +236,7 @@ def test_build_turn_request_app_base_url_server_mode_uses_agent_app_url(
     _ready_model(db, monkeypatch)
     request = build_turn_request(db, make_turn_spec())
     assert request.app.base_url == "http://api:8000"
+    assert request.local_mode is False
 
 
 async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(

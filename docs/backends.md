@@ -245,6 +245,14 @@ The system `ssh` resolves user, key and host key from `~/.ssh/config` and the de
 A passphrase-protected key works as long as the running ssh agent holds it: ssh never
 prompts under `BatchMode`, but it still offers the agent's keys.
 
+The assistant can write the entry for you: ask it to add a cluster by its alias and it
+calls `add_backend`, which probes `ssh <alias>` and `sinfo` from the app process, appends
+the line above to `data_dir/backends.yaml` (keeping your comments and other entries as
+they are), and makes the backend runnable at once, no restart needed. A failed probe
+writes nothing and shows ssh's or Slurm's own message. It also reports whether the
+Snakemake profile exists on the cluster, with a starter `config.yaml` when it does not.
+The tool exists only in local mode.
+
 The system `ssh` reads `~/.ssh/config`, and OpenSSH applies the app's command-line options
 to the destination only, never to a jump host. So a cluster reachable only through a jump
 host gets a `Host` alias with `ProxyJump` there, and the entry names that alias as `host`:
