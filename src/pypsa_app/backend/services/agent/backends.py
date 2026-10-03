@@ -1,10 +1,7 @@
 """Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 
-Local mode only. Probes the alias with this process's own ssh (`health()`,
-ssh plus `sinfo`), reports the Snakemake profile, appends one flow-style
-entry to `data_dir/backends.yaml`, validates the candidate with the
-backends-file loader before replacing the file atomically, then re-runs
-the configured-backends sync so the backend is live without a restart.
+Local mode only. The probe runs with this process's own ssh, so in local mode
+it behaves like the user's terminal.
 """
 
 import logging
@@ -64,11 +61,8 @@ def add_backend(
 ) -> AddBackendResult:
     """Probe `alias` and, when ssh and Slurm answer, append it to the backends file.
 
-    Refuses (nothing written) with 403 in server mode, 422 on a bad name or
-    `remote_root`, 409 on a name the file already holds or a file the entry
-    cannot be appended to, and 400 when ssh or `sinfo` fails, carrying their
-    own message. A missing or invalid Snakemake profile never blocks, it is
-    reported through `profile_hint`.
+    Every refusal writes nothing. 403 server mode, 422 bad arguments, 409 a
+    taken name or a file the entry cannot be appended to, 400 a failed probe.
     """
     if not settings.is_local:
         msg = (
@@ -136,8 +130,7 @@ def add_backend(
 def _append_entry(path: Path, line: str) -> None:
     """Append `line` to the file's list, validated through the loader before the swap.
 
-    Only bytes are appended, so existing text and comments survive as they
-    are. The line takes the indentation of the file's first existing item.
+    Only bytes are appended, so the user's comments and entries survive untouched.
     """
     # ponytail: append-only; a file whose list is not block-style (`backends: []`)
     # refuses instead of being rewritten
