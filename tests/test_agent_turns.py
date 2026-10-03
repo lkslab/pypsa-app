@@ -596,7 +596,7 @@ def test_build_turn_request_instructions_forwarded(
     assert request.instructions == "Answer in French."
 
 
-def test_build_turn_request_carries_the_session_skills(
+def test_build_turn_request_carries_the_recorded_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -1103,7 +1103,7 @@ async def test_start_turn_passes_monitors_into_payload(
     assert captured["monitors"] == monitors
 
 
-def test_open_spec_reads_the_session_skills(
+def test_open_spec_snapshots_the_recorded_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
