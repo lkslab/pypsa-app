@@ -91,6 +91,8 @@ class ComputeBackendRow(Base):
     # BackendType, which sync_backends coerces every spec through.
     type: Mapped[BackendType] = mapped_column(String(32))
     is_active: Mapped[bool] = mapped_column(default=True)
+    # The backends file's `default: true`, the one a nameless run lands on.
+    is_default: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )

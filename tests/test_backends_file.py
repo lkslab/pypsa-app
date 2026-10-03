@@ -58,8 +58,49 @@ def test_one_slurm_ssh_entry_parses_with_defaults_filled(tmp_path: Path) -> None
             profile="slurm",
             snakemake_args=[],
             pull_exclude=[],
+            default=False,
         )
     ]
+
+
+def test_one_entry_may_be_marked_default(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc-a.example.com
+          - name: hpc-b
+            type: slurm-ssh
+            host: hpc-b.example.com
+            default: true
+        """,
+    )
+
+    assert [spec.default for spec in load_backends_file(path)] == [False, True]
+
+
+def test_two_default_entries_raise_naming_both(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc-a.example.com
+            default: true
+          - name: hpc-b
+            type: slurm-ssh
+            host: hpc-b.example.com
+            default: true
+        """,
+    )
+
+    with pytest.raises(
+        BackendsFileError, match="more than one entry marked default: hpc-a, hpc-b"
+    ):
+        load_backends_file(path)
 
 
 def test_alias_only_entry_leaves_ssh_to_its_own_config(tmp_path: Path) -> None:

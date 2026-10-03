@@ -95,6 +95,8 @@ class SlurmSshBackendSpec(BaseModel):
     profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
     pull_exclude: list[str] = Field(default_factory=list)
+    # The backend a run lands on when the request names none, at most one.
+    default: bool = False
 
     @model_validator(mode="after")
     def _expand_env_references(self) -> Self:
@@ -198,6 +200,11 @@ def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
             raise BackendsFileError(msg)
         seen_names.add(spec.name)
         specs.append(spec)
+
+    defaults = [spec.name for spec in specs if spec.default]
+    if len(defaults) > 1:
+        msg = f"{path}: more than one entry marked default: {', '.join(defaults)}"
+        raise BackendsFileError(msg)
 
     return specs
 

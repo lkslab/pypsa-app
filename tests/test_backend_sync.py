@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.services.runs.access import default_backend
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
@@ -67,6 +68,36 @@ def slurm_spec(name: str = "cluster") -> SlurmSshBackendSpec:
 
 
 # --- sync_backends -----------------------------------------------------------
+
+
+def test_sync_backends_carries_the_default_flag_both_ways(
+    app: FastAPI, db: Session
+) -> None:
+    plain = slurm_spec("plain")
+    flagged = slurm_spec("flagged")
+    flagged.default = True
+
+    rows = {r.name: r for r in sync_backends(db, [plain, flagged])}
+    assert (rows["plain"].is_default, rows["flagged"].is_default) == (False, True)
+
+    plain.default, flagged.default = True, False
+    rows = {r.name: r for r in sync_backends(db, [plain, flagged])}
+    assert (rows["plain"].is_default, rows["flagged"].is_default) == (True, False)
+
+
+def test_default_backend_prefers_the_flagged_row_over_the_sentinel(
+    app: FastAPI, db: Session
+) -> None:
+    local = add_backend(db, LOCAL_BACKEND_NAME)
+    a = add_backend(db, "a", type_=BackendType.SLURM_SSH)
+    b = add_backend(db, "b", type_=BackendType.SLURM_SSH)
+
+    assert default_backend([local, a, b]) is local
+    b.is_default = True
+    assert default_backend([local, a, b]) is b
+    assert default_backend([local, a]) is local
+    assert default_backend([a, b]) is b
+    assert default_backend([a]) is a
 
 
 def test_sync_backends_inserts_the_local_spec(app: FastAPI, db: Session) -> None:
