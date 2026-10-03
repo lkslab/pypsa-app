@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -53,7 +54,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
 )
 from pypsa_app.backend.tasks import run_flow
-from runner.models import HealthResponse, JobStatusResponse, TailResponse
+from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 from tests.helpers.git import mark_checkout
@@ -198,6 +199,47 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
 
 
 # --- terminal outcomes --------------------------------------------------------
+
+
+def test_launch_keeps_heartbeating_while_create_runs(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slurm-ssh `create` pushes the whole workdir before it returns, so a
+    launch longer than the reconciler's stale window must not read as a dead
+    worker: the heartbeat keeps bumping until `create` comes back."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+
+    class _SlowCreate(FakeComputeBackend):
+        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+            time.sleep(0.3)
+            return super().create(job_id, spec)
+
+    fake = _SlowCreate(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        events=['{"event": "progress", "done": 0, "total": 0}\n'],
+    )
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(run_flow, "LAUNCH_HEARTBEAT_INTERVAL", 0.05)
+
+    bump_calls: list[uuid.UUID] = []
+    real_bump = run_flow.bump_heartbeat
+
+    def _spy_bump(run_id: uuid.UUID) -> None:
+        bump_calls.append(run_id)
+        real_bump(run_id)
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _spy_bump)
+
+    _execute(run)
+
+    # One at flow start, then several more over the 0.3s create.
+    assert bump_calls.count(run.id) >= 4
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
 
 
 def test_exited_nonzero_fails_the_row_and_the_flow_run(
