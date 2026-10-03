@@ -202,8 +202,15 @@ def _write_passing_session(
     (sdir / "specs.yaml").write_text(GOOD_SPECS)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
-    report = ensure_session_report(db, session, name="Battery sizing for GB 2035")
-    save_report(db, report, name=None, markdown=_passing_report())
+    report = ensure_session_report(db, session)
+    save_report(
+        db,
+        report,
+        expected=report.updated_at,
+        name=None,
+        markdown=_passing_report(),
+        conflict=RuntimeError,
+    )
 
 
 def _report_text(project: Project, session: AgentSession) -> str:
@@ -214,7 +221,14 @@ def _report_text(project: Project, session: AgentSession) -> str:
 def _set_report_text(db: Session, session: AgentSession, text: str) -> None:
     """Overwrite the session's own report row's markdown, same as a
     write_artifact("report.md") call would."""
-    save_report(db, session.report, name=None, markdown=text)
+    save_report(
+        db,
+        session.report,
+        expected=session.report.updated_at,
+        name=None,
+        markdown=text,
+        conflict=RuntimeError,
+    )
 
 
 # --- workdir fixtures ---------------------------------------------------------

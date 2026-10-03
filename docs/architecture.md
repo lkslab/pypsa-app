@@ -84,7 +84,7 @@ Endpoints the agent service calls with a turn token.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
-- `reports.py`: Agent report read and save, the assistant's own side of the report a project editor may also have open.
+- `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone and status.

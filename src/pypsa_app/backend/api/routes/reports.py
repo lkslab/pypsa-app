@@ -118,21 +118,25 @@ def save_report(
     The 409 carries the current report, so the client can show what it lost to
     rather than only that it lost.
     """
-    report = auth.model
 
-    if not report_service.is_current(report, body.updated_at):
-        raise HTTPException(
+    def conflict(current: Report) -> Exception:
+        return HTTPException(
             409,
             detail={
                 "message": "This report changed since you opened it.",
                 "report": report_service.report_response(
-                    report, auth.access
+                    current, auth.access
                 ).model_dump(mode="json"),
             },
         )
 
     report = report_service.save_report(
-        db, report, name=body.name, markdown=body.markdown
+        db,
+        auth.model,
+        expected=body.updated_at,
+        name=body.name,
+        markdown=body.markdown,
+        conflict=conflict,
     )
     return report_service.report_response(report, auth.access)
 

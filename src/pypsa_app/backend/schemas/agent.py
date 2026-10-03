@@ -272,20 +272,29 @@ class AgentReportResponse(BaseModel):
         return report_ref(self.report_id)
 
 
-class AgentReportCreate(BaseModel):
-    """``name`` omitted keeps the report's current name (or, on the first
-    save, names it after the session). ``updated_at`` is the concurrency
-    token a later save must echo, required once the session already has a
-    report and ignored for the first save that creates one."""
+class AgentReportSave(BaseModel):
+    """``updated_at`` is the concurrency token a save must echo, required once
+    the session already has a report and ignored for the first save that
+    creates one."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=255)
     markdown: str = Field(max_length=200_000)
     updated_at: datetime | None = None
 
 
-class AgentReportCreatedResponse(BaseModel):
+class AgentReportEdit(BaseModel):
+    """Replace one unique snippet of the current text. An empty ``old_string``
+    matches only an empty document, so it writes the first text."""
+
+    old_string: str = Field(max_length=200_000)
+    new_string: str = Field(max_length=200_000)
+
+
+class AgentReportSaved(BaseModel):
+    """A save's receipt: the report and the token for the next save."""
+
     report_id: UUID
     name: str
+    updated_at: datetime
 
     @computed_field  # type: ignore[prop-decorator]
     @property

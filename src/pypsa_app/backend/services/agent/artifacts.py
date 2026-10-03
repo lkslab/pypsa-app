@@ -165,7 +165,16 @@ def write_artifact(
     _require_known(name)
     if name == "report.md":
         report = ensure_session_report(db, session)
-        save_report(db, report, name=None, markdown=content)
+        save_report(
+            db,
+            report,
+            expected=report.updated_at,
+            name=None,
+            markdown=content,
+            conflict=lambda _current: ArtifactError(
+                "report.md changed while writing, read it and retry"
+            ),
+        )
     else:
         if name == "specs.yaml":
             refusal = runs_rewrite(read_artifact(db, session, name), content)

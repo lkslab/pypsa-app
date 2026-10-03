@@ -39,3 +39,24 @@ class ReportConflictError(DomainError):
     def body(self) -> dict[str, Any]:
         """The coded body plus the ``current`` report."""
         return {**super().body(), "current": self.current}
+
+
+class ReportSnippetNotFoundError(DomainError):
+    """Refused: an edit's ``old_string`` matches nothing in the report."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("old_string not found in the report")
+
+
+class ReportSnippetNotUniqueError(DomainError):
+    """Refused: an edit's ``old_string`` matches more than once."""
+
+    status_code = 422
+
+    def __init__(self, count: int) -> None:
+        super().__init__(
+            f"old_string is not unique in the report ({count} matches), "
+            "add more context"
+        )
