@@ -5,7 +5,7 @@
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
+import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ReportRefPart, ToolCallPart } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
@@ -192,6 +192,19 @@ export function useAgentTurn(
       partsRef.current = replaces
         ? partsRef.current.map((p) => (p.type === "figure" && p.figure_id === data.figure_id ? part : p))
         : [...partsRef.current, part]
+      dirty = true
+    })
+    source.addEventListener("report-ref", (e) => {
+      // The event carries the whole back-channel response; only the id and name are the part.
+      const data = parse<{ report_id: string; name: string }>(e, "report-ref")
+      if (!data) return
+      const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name }
+      // One chip per report per message: a later write replaces the earlier chip.
+      const replaces = partsRef.current.some((p) => p.type === "report-ref" && p.report_id === data.report_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "report-ref" && p.report_id === data.report_id ? part : p))
+        : [...partsRef.current, part]
+      invalidateAll(qcRef.current, [keys.report(data.report_id)])
       dirty = true
     })
     source.addEventListener("plot", (e) => {

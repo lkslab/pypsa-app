@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
+import { ReferenceChip } from "@/components/references/ReferenceChip"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
@@ -273,6 +274,8 @@ function PartView({
       return <ChangeCard part={part} />
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
+    case "report-ref":
+      return <ReferenceChip kind="report" id={part.report_id} />
     case "plot":
     case "custom-figure":
       return <ChatChart part={part} />
