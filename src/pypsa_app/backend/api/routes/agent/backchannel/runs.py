@@ -53,8 +53,11 @@ async def create_agent_run(
     session = context.turn.session
     project = context.project
 
-    # JobCreate has no targets field, so targets ride the tail of snakemake_args.
-    snakemake_args = (body.snakemake_args or []) + (body.targets or []) or None
+    # JobCreate has no targets field, so targets ride the tail of snakemake_args,
+    # behind a "--" so no preceding nargs flag such as --configfile eats them.
+    snakemake_args = (
+        (body.snakemake_args or []) + (["--", *body.targets] if body.targets else [])
+    ) or None
     backend, workflow = resolve_run_target(
         db,
         user=user,

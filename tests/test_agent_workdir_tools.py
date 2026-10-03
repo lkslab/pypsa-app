@@ -560,6 +560,7 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
         "--configfile",
         "config.yaml",
         "-p",
+        "--",
         "all",
     ]
     assert result["exit_code"] == 0

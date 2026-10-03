@@ -73,8 +73,9 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     subdir, exports `SNAKEMAKE_OUTPUT_CACHE` (an env export so it also
     reaches a remote SSH shell, which runner's own environment never
     does), inserts the cache flags after the logger args and before
-    `--configfile`, and removes the per-job storage subdir after snakemake
-    exits. With `heartbeat_interval` set, right after the pid line a
+    `--configfile`, puts `--rerun-incomplete` ahead of the caller's args so a
+    trailing `-- <targets>` stays last, and removes the per-job storage subdir
+    after snakemake exits. With `heartbeat_interval` set, right after the pid line a
     backgrounded subshell loops `touch`ing a heartbeat file on that period
     (seconds) for as long as the wrapper's own pid (`$$` inside the subshell,
     its parent shell) is alive, checked each cycle with `kill -0`, so it
@@ -150,7 +151,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     )
     snakemake_line = (
         f'{pixi} run snakemake "${{LOGGER_ARGS[@]}}"'
-        f"{cache_flags_part}{configfile_arg}{args_part} --rerun-incomplete"
+        f"{cache_flags_part}{configfile_arg} --rerun-incomplete{args_part}"
     )
     return f"""\
 #!/bin/bash

@@ -74,9 +74,9 @@ class TestBuildWrapperScript:
         script = self._build(snakemake_args=["--cores", "4", "an arg with spaces"])
         assert "--cores 4 'an arg with spaces'" in script
 
-    def test_rerun_incomplete_appended_after_the_caller_args(self):
-        script = self._build(snakemake_args=["--cores", "4"])
-        assert "--cores 4 --rerun-incomplete" in script
+    def test_rerun_incomplete_precedes_the_caller_args(self):
+        script = self._build(snakemake_args=["--cores", "4", "--", "all"])
+        assert "--rerun-incomplete --cores 4 -- all" in script
         assert script.count("--rerun-incomplete") == 1
 
     def test_rerun_incomplete_present_with_no_caller_args(self):
@@ -202,9 +202,9 @@ class TestBuildWrapperScriptWithCache:
             "/data/cache/storage/job-1 --configfile config/test/config.yaml" in script
         )
 
-    def test_rerun_incomplete_appended_after_the_caller_args_with_cache(self):
+    def test_rerun_incomplete_precedes_the_caller_args_with_cache(self):
         script = self._build(snakemake_args=["--cores", "4"])
-        assert "--cores 4 --rerun-incomplete" in script
+        assert "--rerun-incomplete --cores 4" in script
         assert script.count("--rerun-incomplete") == 1
 
     def test_cache_dir_with_a_space_is_quoted_everywhere_it_appears(self):
