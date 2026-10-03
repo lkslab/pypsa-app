@@ -16,7 +16,6 @@ import pytest
 from pypsa_app.backend.workflow_catalog import (
     CATALOG,
     catalog_entries,
-    entry_for_url,
     get_entry,
     supported_ids,
 )
@@ -54,8 +53,6 @@ def test_get_entry_returns_the_entry_for_a_known_id() -> None:
     assert entry.model == "pypsa-eur"
     assert entry.repo_url == "https://github.com/lkslab/pypsa-eur"
     assert entry.display_name == "PyPSA-Eur"
-    assert entry.token_setting == "pypsa_eur_workflow_token"
-    assert entry.private is True
 
 
 def test_get_entry_returns_none_for_an_unknown_id() -> None:
@@ -71,27 +68,6 @@ def test_catalog_entries_lists_exactly_the_curated_set() -> None:
     entries = catalog_entries()
     assert [entry.model for entry in entries] == ["pypsa-eur"]
     assert entries == list(CATALOG.values())
-
-
-def test_entry_for_url_matches_with_and_without_dot_git_suffix() -> None:
-    plain = entry_for_url("https://github.com/lkslab/pypsa-eur")
-    suffixed = entry_for_url("https://github.com/lkslab/pypsa-eur.git")
-    assert plain is not None
-    assert suffixed is not None
-    assert plain.model == "pypsa-eur"
-    assert suffixed.model == "pypsa-eur"
-
-
-def test_entry_for_url_rejects_a_same_host_different_path_url() -> None:
-    assert entry_for_url("https://github.com/lkslab/pypsa-earth") is None
-
-
-def test_entry_for_url_rejects_a_different_scheme() -> None:
-    assert entry_for_url("http://github.com/lkslab/pypsa-eur") is None
-
-
-def test_entry_for_url_rejects_a_different_host() -> None:
-    assert entry_for_url("https://example.com/lkslab/pypsa-eur") is None
 
 
 def test_supported_ids_lists_the_curated_ids() -> None:

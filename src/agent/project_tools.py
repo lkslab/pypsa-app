@@ -98,9 +98,7 @@ async def clone_workflow(
     clone runs in the background under a monitor that wakes this session
     when it lands, so end your turn after calling it; {"status": "ready"}
     means the checkout already exists. Call this before reading or editing
-    files when the checkout is not there yet. A model refused as a private
-    repo without its token is not available on this install: retry with the
-    public url, for pypsa-eur https://github.com/PyPSA/pypsa-eur.git.
+    files when the checkout is not there yet.
     """
     return await clone_workflow_impl(ctx.deps, url, ref, model=model)
 

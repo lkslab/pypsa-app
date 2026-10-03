@@ -229,28 +229,23 @@ def test_local_mode_boots_with_default_workflow_set(
     assert s.default_workflow == "https://github.com/other/repo"
 
 
-def test_default_workflow_ref_and_token_are_both_modes() -> None:
-    """Neither field is in the server-only matrix, so a later server_only
-    marker on either is a deliberate change."""
+def test_default_workflow_ref_is_both_modes() -> None:
+    """Not in the server-only matrix, so a later server_only marker is a
+    deliberate change."""
     assert "default_workflow" not in SERVER_ONLY_FIELDS
     assert "default_workflow_ref" not in SERVER_ONLY_FIELDS
-    assert "pypsa_eur_workflow_token" not in SERVER_ONLY_FIELDS
 
 
-def test_default_workflow_ref_and_token_construct_in_local_mode() -> None:
-    s = Settings(default_workflow_ref="deadbeef", pypsa_eur_workflow_token="tok")
+def test_default_workflow_ref_constructs_in_local_mode() -> None:
+    s = Settings(default_workflow_ref="deadbeef")
     assert s.mode == "local"
     assert s.default_workflow_ref == "deadbeef"
-    assert s.pypsa_eur_workflow_token == "tok"
 
 
-def test_default_workflow_ref_and_token_construct_in_server_mode() -> None:
-    s = Settings(
-        **server_kwargs(default_workflow_ref="deadbeef", pypsa_eur_workflow_token="tok")
-    )
+def test_default_workflow_ref_constructs_in_server_mode() -> None:
+    s = Settings(**server_kwargs(default_workflow_ref="deadbeef"))
     assert s.mode == "server"
     assert s.default_workflow_ref == "deadbeef"
-    assert s.pypsa_eur_workflow_token == "tok"
 
 
 def test_agent_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:
