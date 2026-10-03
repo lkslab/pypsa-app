@@ -27,7 +27,7 @@ PyPSA App
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `settings.py`: Application configuration using environment variables
-- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo, ref and token setting.
+- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 

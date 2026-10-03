@@ -98,15 +98,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Application"},
     )
-    pypsa_eur_workflow_token: str | None = Field(
-        default=None,
-        description=(
-            "Read token for the pypsa-eur catalog repo only, never sent to "
-            "any other repo."
-        ),
-        json_schema_extra={"category": "Application"},
-    )
-
     knowledge_dir: str | None = Field(
         default=None,
         description=(

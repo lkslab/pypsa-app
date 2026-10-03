@@ -32,8 +32,7 @@ _GIT_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-
 # Forced off so a workdir's own `.git/` config never runs code on the host,
 # mirrored by `_GIT_ENV` in runner/backend.py.
 # The empty credential.helper resets the helper list, so a 401 fails with
-# git's own message instead of hanging in a host helper. Tokens ride the env
-# as an extraheader (`clone_auth_env`), never a helper.
+# git's own message instead of hanging in a host helper.
 _GIT_HARDENING = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", "/dev/null"),

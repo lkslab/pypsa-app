@@ -13,10 +13,8 @@ exception, writing only to a fresh checkout of its own.
 
 from __future__ import annotations
 
-import base64
 import shutil
 import tempfile
-import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -25,8 +23,6 @@ from pypsa_app.backend.services.projects.workdir import (
     has_workflow,
     project_dir,
 )
-from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workflow_catalog import entry_for_url
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -166,35 +162,7 @@ def origin_url(path: Path) -> str | None:
     return result.stdout.strip() or None
 
 
-def clone_auth_env(url: str) -> dict[str, str]:
-    """Git env carrying a read token for `url`, scoped to its catalog entry alone.
-
-    Empty unless `url` matches a catalog entry exactly (scheme, netloc, path, a
-    trailing ".git" ignored) that names a token setting and that setting is
-    set. Matching stops at the exact url, not just the host, since the
-    workflow url is user input and a host-only match would let any user borrow
-    the token for a different private repo on that host. A bring-your-own url
-    never matches a catalog entry, so it never gets a token either. The token
-    never reaches argv, .git/config, or a log. It rides the process env as an
-    http.<url>/.extraheader override (GIT_CONFIG_*), a Basic auth header built
-    from "x-access-token:<token>".
-    """
-    entry = entry_for_url(url)
-    if entry is None or entry.token_setting is None:
-        return {}
-    token = getattr(settings, entry.token_setting)
-    if not token:
-        return {}
-    parsed = urllib.parse.urlparse(url)
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": f"http.{parsed.scheme}://{parsed.netloc}/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
-    }
-
-
-def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
+def _default_branch(dest: Path, url: str) -> str:
     """The remote's default branch name, read off its HEAD symref.
 
     `git ls-remote --symref` works over the dumb-http transport the
@@ -203,7 +171,7 @@ def _default_branch(dest: Path, url: str, env: dict[str, str]) -> str:
     a capability only the smart protocol advertises.
     """
     result = run_git(
-        ["ls-remote", "--symref", url, "HEAD"], cwd=dest, timeout=CLONE_TIMEOUT, env=env
+        ["ls-remote", "--symref", url, "HEAD"], cwd=dest, timeout=CLONE_TIMEOUT
     )
     for line in result.stdout.splitlines():
         if line.startswith("ref:"):
@@ -225,9 +193,7 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     detached, since a plain `--branch` clone only accepts a branch or tag.
     When ref is None, `_default_branch` resolves the remote's default branch
     first. Terminal prompts stay disabled (`run_git`'s standing behavior), so
-    a private url fails instead of hanging on a credential prompt, and the
-    default-repo token rides every network call through the env
-    (`clone_auth_env`), never argv or disk.
+    a private url fails instead of hanging on a credential prompt.
 
     On failure, `dest/.git` is removed before re-raising, so a retry never
     finds a stale `.git` and treats the clone as already under way. A
@@ -235,14 +201,11 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.mkdir(exist_ok=True)
-    env = clone_auth_env(url)
     try:
         run_git(["init"], cwd=dest, timeout=CLONE_TIMEOUT)
         run_git(["remote", "add", "origin", url], cwd=dest, timeout=CLONE_TIMEOUT)
-        target_ref = ref if ref is not None else _default_branch(dest, url, env)
-        run_git(
-            ["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env
-        )
+        target_ref = ref if ref is not None else _default_branch(dest, url)
+        run_git(["fetch", "origin", target_ref], cwd=dest, timeout=CLONE_TIMEOUT)
         run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)
     except Exception:
         shutil.rmtree(dest / ".git", ignore_errors=True)

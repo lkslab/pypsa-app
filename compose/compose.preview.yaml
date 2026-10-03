@@ -30,9 +30,7 @@ services:
       # fixture DEFAULT_WORKFLOW compose.test.yaml sets with the "pypsa-eur"
       # catalog id, so dev.pypsa.org and the pr-<n> previews resolve to the real
       # fork (the catalog supplies its repo and pinned ref). The bare test stack
-      # (no preview overlay) keeps the fixture. Cloning the private fork needs
-      # PYPSA_EUR_WORKFLOW_TOKEN in preview.env, which the prefect-worker (the
-      # container that clones) reads via env_file.
+      # (no preview overlay) keeps the fixture.
       DEFAULT_WORKFLOW: pypsa-eur
     # No host port; traefik reaches the container on the shared network.
     ports: !override []
