@@ -225,6 +225,13 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: HOME }))
   })
 
+  it("tells the user a network file goes through Import network", async () => {
+    localSetup()
+    renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
+
+    expect(await screen.findByText(/import network/i)).toBeInTheDocument()
+  })
+
   it("closes via Cancel without registering anything", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()

@@ -60,7 +60,8 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Import a workflow checkout as a project. Nothing is copied or changed.
+            Import a workflow checkout as a project. Nothing is copied or changed. A network file
+            goes through Import network instead.
           </DialogDescription>
         </DialogHeader>
         <FileChooser
