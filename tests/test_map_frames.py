@@ -449,10 +449,10 @@ def test_the_unit_is_taken_when_the_buses_share_one(
 # --- a non-timestamp snapshot axis --------------------------------------
 
 
-def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
+def test_an_integer_snapshot_axis_is_not_datetime_and_labels_by_index_value(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
 
     client = FramesClient(TestClient(app), network_id)
@@ -460,14 +460,14 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
 
     assert body["datetime"] is False
     assert body["step"] == "snapshot"
-    assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
-    assert body["steps"]["start"] == [str(i) for i in range(6)]
+    assert body["horizon"] == {"start": "10", "end": "16", "count": 6}
+    assert body["steps"]["start"] == [str(i) for i in range(10, 16)]
 
 
 def test_an_integer_snapshot_axis_with_step_all_stays_all(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
 
     client = FramesClient(TestClient(app), network_id)
@@ -475,7 +475,7 @@ def test_an_integer_snapshot_axis_with_step_all_stays_all(
 
     assert body["datetime"] is False
     assert body["step"] == "all"
-    assert body["steps"]["start"] == ["0"]
+    assert body["steps"]["start"] == [body["horizon"]["start"]] == ["10"]
     assert body["steps"]["weight"] == [6.0]
 
 

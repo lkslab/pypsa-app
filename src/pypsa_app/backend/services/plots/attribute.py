@@ -52,7 +52,6 @@ from pypsa_app.backend.services.plots.options import (
 )
 from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.sources import (
-    WEIGHT_TOLERANCE,
     ResolvedSource,
     broadcast_values,
     covered_grouped,
@@ -62,6 +61,7 @@ from pypsa_app.backend.services.statistics.sources import (
     source_aggregation,
     static_values,
     time_varying_values,
+    weight_crumb_threshold,
 )
 from pypsa_app.backend.services.statistics.time import (
     Step,
@@ -219,7 +219,7 @@ def _member_time_varying_values(
     uncovered_weight = pd.Series(total_weight, index=member_names).sub(covered_weight)
     # Weights are floats, so a fully-covered member can leave a rounding crumb.
     uncovered_weight = uncovered_weight.where(
-        uncovered_weight.abs() > WEIGHT_TOLERANCE, 0.0
+        uncovered_weight.abs() > weight_crumb_threshold(total_weight), 0.0
     )
     # A NaN fallback contributes nothing at all, regardless of how many
     # snapshots it would otherwise have covered - never `uncovered * NaN`,

@@ -89,18 +89,18 @@ def test_the_horizon_matches_the_frames_endpoint(dispatched: Dispatched) -> None
     assert body["horizon"] == frames_body["horizon"]
 
 
-def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
+def test_an_integer_snapshot_axis_is_not_datetime_and_horizon_spans_its_values(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
 
     client = SnapshotsClient(TestClient(app), network_id)
     body = client.fetch()
 
     assert body["datetime"] is False
-    assert body["snapshots"] == [str(i) for i in range(6)]
-    assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
+    assert body["snapshots"] == [str(i) for i in range(10, 16)]
+    assert body["horizon"] == {"start": "10", "end": "16", "count": 6}
 
 
 def test_an_integer_snapshot_axis_lists_its_index_values(

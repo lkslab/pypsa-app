@@ -72,8 +72,17 @@ _SUM_UNITS = frozenset({"MWh"})
 # color by.
 TOPOLOGY_ATTRIBUTE = "bus"
 
-# Below this a leftover step weight is float rounding, not an uncovered snapshot.
+# Below this, relative to the weight it is left over from (floored at 1), a
+# leftover step weight is float rounding, not an uncovered snapshot.
 WEIGHT_TOLERANCE = 1e-9
+
+
+def weight_crumb_threshold(weight: float | pd.Series) -> float | pd.Series:
+    """The leftover below which a `weight - covered` remainder is rounding."""
+    if isinstance(weight, pd.Series):
+        return weight.clip(lower=1.0) * WEIGHT_TOLERANCE
+    return max(1.0, weight) * WEIGHT_TOLERANCE
+
 
 # The registry's own name for whether a row is an input or an output attribute.
 _OUTPUT_STATUS = "Output"
@@ -446,7 +455,9 @@ def time_varying_values(
     weight = pd.Series(steps_meta["weight"], index=steps)
     uncovered = covered.rsub(weight)
     # Weights are floats, so a fully-covered cell can leave a rounding crumb.
-    uncovered = uncovered.where(uncovered.abs() > WEIGHT_TOLERANCE, 0.0)
+    uncovered = uncovered.where(
+        uncovered.abs().gt(weight_crumb_threshold(weight), axis=1), 0.0
+    )
     # A fully-covered cell must contribute exactly 0 regardless of `fallback`
     # (`0 * nan` is `nan`, not 0) - the fallback is irrelevant once every
     # snapshot in the step already has its own row.
