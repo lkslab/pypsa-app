@@ -498,7 +498,9 @@ def test_listing_of_refused_ids_with_the_working_model_unlisted(
 
     assert local_app.get(f"{API}/version/").json()["agent_models"] == ["gpt-5.6-sol"]
 
-    refreshed = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+    refreshed = local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )
     models = _by_id(refreshed.json())
     assert models["gpt-5.6-sol"]["enabled"] is True
     assert models["gpt-5.6-sol"]["default"] is True
