@@ -1,10 +1,11 @@
 """The study's end: a passed submission promotes its solved networks and
-closes the study (`services/agent/handover.py`, `skill_state.py`)."""
+closes the study (`services/agent/handover.py`)."""
 
 from __future__ import annotations
 
 import asyncio
 import shutil
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
+    AgentMessage,
     AgentSession,
     MonitorKind,
     MonitorState,
@@ -31,14 +33,19 @@ from pypsa_app.backend.services.agent.handover import (
 )
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.agent.skill_state import session_skills
-from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
+from pypsa_app.backend.services.agent.turn_open import open_spec
+from pypsa_app.backend.services.projects.workdir import (
+    create_session_dir,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.services.refs import network_ref
 from tests.test_agent_bundle import (
     AGENT_PREFIX,
     KNOWLEDGE_ROOT,
     _bundle_run,
     _bundle_text,
+    _specs,
     _system_session,
     _write_manifest,
 )
@@ -106,6 +113,8 @@ def _study_session(
     `stage`; the network there is the importable sample, since the promotion
     writes a record of it."""
     user, project, session = _system_session(db, tmp_path)
+    session.skills = ["study"]
+    db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     dest = project_dir(project) / path
@@ -140,7 +149,7 @@ def test_a_passed_submission_promotes_its_solved_network_and_ends_the_study(
     assert network.project_id == project.id
     assert networks[0].source_path == SOLVED
     db.refresh(session)
-    assert "study" not in session_skills(db, session)
+    assert "study" not in session.skills
 
 
 @pytest.mark.usefixtures("clean_asserts")
@@ -161,6 +170,7 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     assert len(calls) == 1
+    assert calls[0].skills == ()
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
     assert "Bundle verdict: pass" in prompt_text
@@ -190,7 +200,7 @@ def test_a_pass_on_a_prepared_network_only_keeps_the_study_open(
     assert line == UNSOLVED_LINE.format(names="study")
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert "study" in session_skills(db, session)
+    assert "study" in session.skills
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -210,7 +220,7 @@ def test_a_failed_run_hands_nothing_over(
     assert complete_study(db, run, settled) is None
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert "study" in session_skills(db, session)
+    assert "study" in session.skills
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -233,7 +243,7 @@ def test_a_failed_promotion_keeps_the_study_active(
     assert line == PROMOTE_FAILED_LINE.format(path=SOLVED)
     assert _networks_of(db, run) == []
     db.refresh(session)
-    assert "study" in session_skills(db, session)
+    assert "study" in session.skills
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")
@@ -260,4 +270,28 @@ def test_a_settlement_that_never_resolved_hands_nothing_over(
 
     assert complete_study(db, run, SettledBundleRun("infra", None)) is None
     db.refresh(session)
-    assert "study" in session_skills(db, session)
+    assert "study" in session.skills
+
+
+@pytest.mark.usefixtures("app")
+def test_a_begun_study_without_a_recorded_load_opens_no_skills(
+    db: Session, tmp_path: Path, nc_file: Path
+) -> None:
+    """The column is the whole skill set: a bundle run and a settled
+    specs.yaml do not put the study in effect on their own."""
+    _user, project, session, _run = _study_session(
+        db, tmp_path, nc_file, stage="solved", path=SOLVED
+    )
+    session.skills = []
+    db.commit()
+    (session_dir(project, session.id) / "specs.yaml").write_text(_specs())
+
+    spec = open_spec(
+        db,
+        session,
+        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        prompt="hi",
+        message_id=uuid.uuid4(),
+    )
+
+    assert spec.skills == ()

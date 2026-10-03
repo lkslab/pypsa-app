@@ -270,7 +270,6 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.cell_run",
     "pypsa_app.backend.services.agent.client -> agent.title",
     "pypsa_app.backend.services.agent.session -> agent.contract",
-    "pypsa_app.backend.services.agent.skill_state -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
     "pypsa_app.backend.services.agent.skills -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",

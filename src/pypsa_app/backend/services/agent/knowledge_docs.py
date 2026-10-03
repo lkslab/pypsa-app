@@ -44,7 +44,6 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.agent.skill_state import session_skills
 from pypsa_app.backend.services.projects.workdir import (
     WorkflowNotReadyError,
     project_dir,
@@ -177,7 +176,7 @@ async def instructions_text(
 
     Composed by the very function the live agent's instructions are
     (`agent.prompt.compose`), off deps built the way a turn builds them, the
-    skills in effect included (`services/agent/skill_state.py`): Bob's root
+    session's recorded skills included (`AgentSession.skills`): Bob's root
     and body, the project sentence at the workflow's current status and his
     landing block, then the study's blocks (the chat block without a
     project) and the playground's toy index when their skills are in effect,
@@ -281,7 +280,7 @@ def _session_deps(
         project=project_info,
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
         study_type=session.study_type,
-        skills=set(session_skills(db, session)),
+        skills=set(session.skills or []),
     )
 
 

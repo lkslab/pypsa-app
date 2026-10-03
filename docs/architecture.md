@@ -213,7 +213,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
-- `skill_state.py`: Which of the assistant's skills are in effect for a session's next turn.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.

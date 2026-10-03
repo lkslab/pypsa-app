@@ -478,3 +478,23 @@ def test_a_scenario_built_from_another_gets_its_own_ids(
 
     ids = {_restore(first), _restore(second)}
     assert {str(i) for i in ids} == {first_id, second_id}
+
+
+@pytest.mark.parametrize(
+    ("name", "skills"),
+    [("playground-menu", ["playground"]), ("consultant-deep", ["study"])],
+)
+def test_a_shipped_scenario_restores_with_its_skills(
+    name: str, skills: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The session column is the whole skill set, so a recording carries the
+    skills its state was in."""
+    _point_at(tmp_path / "target", monkeypatch)
+    _system_user()
+    project_id = _restore(Path(__file__).parents[1] / "scenarios" / name)
+
+    with new_session() as db:
+        session = db.scalars(
+            select(AgentSession).where(AgentSession.project_id == project_id)
+        ).one()
+        assert session.skills == skills

@@ -7,9 +7,9 @@ the backend validates a session's
 `study_type` here at creation through `agent.contract`; and every
 prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
 reaches the model as context. It is context only: it neither opens the study
-nor settles a specs key; the playground tile is the one exception, which
-puts the playground skill in effect from the start
-(`services/agent/skill_state.py`) and has the model load its method.
+nor settles a specs key; the playground tile is the one exception: the
+session it opens is created with the playground skill recorded, so it is in
+effect from the first turn, and its tile line has the model load its method.
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without
