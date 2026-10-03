@@ -22,9 +22,11 @@ from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
     is_local_backend,
+    load_configured_backends,
     sync_backends,
 )
 from pypsa_app.backend.services.runs.backends_file import (
+    BackendsFileError,
     LocalBackendSpec,
     SlurmSshBackendSpec,
 )
@@ -181,6 +183,66 @@ backends:
     backend = compute_backend_for(row)
 
     assert isinstance(backend, SlurmSshComputeBackend)
+
+
+# --- load_configured_backends ---------------------------------------------------
+
+_CLUSTER_ENTRY = "- {name: cluster, type: slurm-ssh, host: cluster.invalid}\n"
+
+
+def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mode", "local")
+    settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
+    registry = BackendRegistry()
+
+    rows = load_configured_backends(db, registry)
+
+    by_name = {r.name: r for r in rows}
+    assert set(by_name) == {LOCAL_BACKEND_NAME, "cluster"}
+    assert all(r.is_active for r in rows)
+    assert isinstance(
+        registry.get_backend(by_name["cluster"].id), SlurmSshComputeBackend
+    )
+    assert registry.get_backend(by_name[LOCAL_BACKEND_NAME].id) is not None
+
+
+def test_load_configured_backends_retires_an_entry_removed_from_the_file(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mode", "local")
+    settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
+    registry = BackendRegistry()
+    load_configured_backends(db, registry)
+
+    settings.backends_file_path.write_text("backends: []\n")
+    rows = load_configured_backends(db, registry)
+
+    cluster = next(r for r in rows if r.name == "cluster")
+    assert cluster.is_active is False
+    assert registry.get_backend(cluster.id) is None
+
+
+def test_load_configured_backends_has_no_sentinel_without_a_run_runtime(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mode", "server")
+    monkeypatch.setattr(settings, "run_runtime", "disabled")
+
+    rows = load_configured_backends(db, BackendRegistry())
+
+    assert rows == []
+
+
+def test_load_configured_backends_fails_on_an_explicit_missing_file(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mode", "server")
+    monkeypatch.setattr(settings, "backends_file", "/nowhere/backends.yaml")
+
+    with pytest.raises(BackendsFileError, match="does not exist"):
+        load_configured_backends(db, BackendRegistry())
 
 
 # --- BackendRegistry.load -------------------------------------------------------

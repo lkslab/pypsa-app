@@ -250,7 +250,7 @@ class SlurmSshComputeBackend:
         """Where the bootstrapped pixi lives on the cluster."""
         return pixi_binary_path(self.remote_root)
 
-    def _resolve_profile(self) -> ProfileResources:
+    def resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
 
         A missing or unparsable profile is a 422.
@@ -358,7 +358,7 @@ class SlurmSshComputeBackend:
             return self.status(job_id, workdir)
 
         self._check_no_live_siblings(workdir, job_id)
-        resources = self._resolve_profile()
+        resources = self.resolve_profile()
 
         sha_result = run_git(["rev-parse", "HEAD"], cwd=Path(workdir), check=False)
         status_result = run_git(
