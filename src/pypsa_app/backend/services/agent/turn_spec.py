@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import AgentSession, Network, User
+from pypsa_app.backend.models import AgentSession, Network, Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.projects.workdir import live_run
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
@@ -154,7 +155,6 @@ def _project_block(
     which reach ``tasks``, so they are imported here rather than at module
     scope, keeping this module the leaf ``tasks/flows.py`` imports.
     """
-    from pypsa_app.backend.models import Project  # noqa: PLC0415
     from pypsa_app.backend.services.agent.landing import (  # noqa: PLC0415
         landing_state,
     )
@@ -181,7 +181,18 @@ def _project_block(
         "workflow_error": workflow.error if workflow else None,
         "networks": landing.networks if landing else [],
         "specs": landing.specs if landing else None,
+        "live_run_id": live_run_id(db, spec.project_id),
     }
+
+
+def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:
+    """The id of the run live on the project, or None when idle.
+
+    Its presence makes the agent mount the workdir read-only for the call.
+    """
+    project = db.get(Project, project_id)
+    run = live_run(db, project) if project is not None else None
+    return str(run.id) if run is not None else None
 
 
 def _skills(db: Session, spec: TurnSpec) -> list[str]:
@@ -252,6 +263,7 @@ __all__ = [
     "backends_payload",
     "build_turn_request",
     "exec_payload",
+    "live_run_id",
     "project_networks_payload",
     "resolve_app_url",
 ]

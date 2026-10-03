@@ -175,6 +175,12 @@ async def _run(
     workdir: Path, executor: RecordingExecutor
 ) -> list[tuple[str, dict[str, Any]]]:
     respx.get(RUN_URL).mock(return_value=httpx.Response(200, json=FAILED_RUN))
+    respx.get(RUN_URL.rsplit("/runs", 1)[0] + "/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
     with agent.override(model=FunctionModel(stream_function=_model)):
         return [e async for e in turn_events(_request(workdir), executor=executor)]
 
@@ -254,6 +260,23 @@ async def test_a_child_that_never_answers_yields_a_failed_delegation(
     assert end["usage"]["requests"] == 16
     (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
     assert "failed" in result["summary"]
+
+
+@respx.mock
+async def test_diagnose_run_refuses_a_live_run_without_delegating(
+    workdir: Path,
+) -> None:
+    respx.get(RUN_URL).mock(
+        return_value=httpx.Response(200, json={"run_id": RUN_ID, "status": "RUNNING"})
+    )
+    executor = RecordingExecutor()
+    with agent.override(model=FunctionModel(stream_function=_model)):
+        events = [e async for e in turn_events(_request(workdir), executor=executor)]
+
+    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
+    assert "still RUNNING" in result["summary"]
+    assert not [n for n, _ in events if n == "delegation-end"]
+    assert not executor.runs
 
 
 @pytest.mark.parametrize("skills", [(), ("study",)])

@@ -55,6 +55,8 @@ class _RecordingExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         self.calls.append(argv)
         return ExecResult(
@@ -669,6 +671,7 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
     assert "Armed monitors, already waking this session, never re-arm one:" in (
         instructions
     )
+    assert "one `get_run_status` read per turn" in instructions
     # A monitor's own kind renders, not a word hardcoded regardless of it, so
     # a task monitor is never read as a run.
     assert "run a.yaml, id run-1, monitor mon-1" in instructions
@@ -821,8 +824,18 @@ async def _diagnostician_runs_shell(messages, info: AgentInfo):
     yield {0: DeltaToolCall(name="run_shell", json_args=args)}
 
 
+@respx.mock
 async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
     """`executor=` overrides TurnDeps' default LocalExecutor for the whole turn."""
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
+    respx.get("http://app:8000/api/v1/agent/runs/r1").mock(
+        return_value=httpx.Response(200, json={"run_id": "r1", "status": "FAILED"})
+    )
     executor = _RecordingExecutor()
     request = _exec_request(_diagnose_project(tmp_path))
 
@@ -839,7 +852,17 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
     assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
 
 
+@respx.mock
 async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
+    respx.get("http://app:8000/api/v1/agent/runs/r1").mock(
+        return_value=httpx.Response(200, json={"run_id": "r1", "status": "FAILED"})
+    )
     executor = _RecordingExecutor()
     request = _exec_request(_diagnose_project(tmp_path))
 

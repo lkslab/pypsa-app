@@ -27,8 +27,9 @@ from agent.back_channel import (
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.errors import ErrorCode
+from agent.exec_tools import live_run_refusal
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
-from agent.project_dir import open_verified
+from agent.project_dir import live_run_or_error, open_verified
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 
@@ -91,6 +92,10 @@ async def _run_exec(
     `timeout` defaults to the tool-call timeout. The dry-run job class passes
     its own (`exec_config.dryrun_timeout`) instead.
     """
+    # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        return live
     try:
         result = await deps.executor.run(
             argv,
@@ -99,6 +104,7 @@ async def _run_exec(
             exec_config.output_cap,
             job=job,
             stage=stage,
+            workdir_readonly=live is not None,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -481,6 +487,8 @@ async def write_file_impl(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     else:
+        if refusal := await live_run_refusal(deps):
+            return refusal
         await _write_through_executor(deps, root, target, content)
     return {"path": path, "bytes_written": len(data)}
 
@@ -501,6 +509,8 @@ async def edit_file_impl(
     _, root = _require_project_dir(deps)
     target = _safe_write_path(root, path)
     _check_scope(target, root, scope, kind="write")
+    if refusal := await live_run_refusal(deps):
+        return refusal
     try:
         with open_verified(target) as handle:
             content = handle.read().decode()

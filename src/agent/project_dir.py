@@ -10,13 +10,18 @@ consultant `Agent`). Nothing here imports `agent.tools`.
 import os
 import stat
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.back_channel import workflow_not_ready
-from agent.deps import TurnDeps
+from agent.back_channel import (
+    BackChannelError,
+    error_result,
+    send,
+    workflow_not_ready,
+)
+from agent.deps import TurnDeps, json_dict
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 
@@ -58,6 +63,20 @@ def safe_path(root: Path, user_path: str) -> Path:
     resolved = (root / user_path).resolve()
     if not resolved.is_relative_to(root.resolve()):
         msg = f"Path {user_path!r} escapes the project directory."
+        raise ModelRetry(msg)
+    return resolved
+
+
+def safe_read_path(root: Path, user_path: str) -> Path:
+    """Resolve a read target, refusing the app's `.pypsa-app` control dir.
+
+    Other dot paths (`.snakemake/`) stay readable.
+    """
+    resolved = safe_path(root, user_path)
+    lexical = Path(user_path).parts
+    rel = resolved.relative_to(root.resolve()).parts
+    if any(part.casefold() == ".pypsa-app" for part in (*lexical, *rel)):
+        msg = f"Path {user_path!r} is app-internal and not readable."
         raise ModelRetry(msg)
     return resolved
 
@@ -129,3 +148,37 @@ async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
         result = await workflow_not_ready(deps)
         raise ModelRetry(result["error"])
     return deps.exec_config, root
+
+
+class LiveRun(NamedTuple):
+    """The project's live run, as the back channel reports it."""
+
+    run_id: str
+    status: str
+    name: str | None
+    cancellable: bool
+
+
+async def live_run(deps: TurnDeps) -> LiveRun | None:
+    """The project's live run, or None when idle.
+
+    A back-channel failure raises `BackChannelFailure`, so a caller guarding
+    a write fails closed.
+    """
+    body = json_dict(await send(deps, "GET", "/workdir/live-run"))
+    if body.get("run_id") is None:
+        return None
+    return LiveRun(
+        run_id=str(body["run_id"]),
+        status=str(body["status"]),
+        name=body.get("name"),
+        cancellable=bool(body["cancellable"]),
+    )
+
+
+async def live_run_or_error(deps: TurnDeps) -> LiveRun | dict[str, Any] | None:
+    """`live_run`, or the `{"error": ...}` tool result when the lookup fails."""
+    try:
+        return await live_run(deps)
+    except BackChannelError as e:
+        return await error_result(deps, e)

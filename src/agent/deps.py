@@ -42,6 +42,7 @@ class TurnDeps:
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     halt: str | None = None
+    run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))
     slots: asyncio.Semaphore = field(

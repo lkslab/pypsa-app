@@ -88,6 +88,7 @@ Endpoints the agent service calls with a turn token.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `runs.py`: Agent run creation and status.
+- `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
@@ -206,6 +207,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `overlay.py`: The overlay: the files a submission stitches onto the workflow checkout.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
@@ -379,7 +381,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
-- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
+- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician, plus the live-run tools `get_run_status` and `cancel_run`.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.

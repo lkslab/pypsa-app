@@ -87,6 +87,13 @@ def test_the_prompt_is_the_root_then_bobs_body() -> None:
     assert text.endswith(TREE.default.body)
 
 
+def test_the_monitor_heading_carries_the_live_run_rules() -> None:
+    text = TREE.render("armed-monitors")
+    assert "get_run_status" in text
+    assert "cancel_run" in text
+    assert "a second read" in text
+
+
 def test_the_skill_blocks_follow_the_skills_in_effect(
     http: httpx.AsyncClient,
 ) -> None:

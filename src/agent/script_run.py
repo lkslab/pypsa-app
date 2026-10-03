@@ -14,24 +14,24 @@ The script and any input text go through the executor's `stage` mapping, so
 the agent process writes nothing into the workdir: under the microVM runtime
 they land in the guest's `.pypsa-app` shadow and vanish with the VM, under
 the local backing the executor itself removes them after the call. Only
-`run_script`'s output file exists on the host - written by the script through
-the workdir bind at a reserved, never-pre-created dot-name - and is unlinked
-here after the read-back.
+`run_script`'s output file exists on the host - written by the script into
+a per-call host scratch dir bound read-write at its own path, so a read-only
+workdir (a live run on the project) never blocks it - and the scratch dir is
+removed here after the read-back.
 """
 
 import contextlib
 import os
+import shutil
+import tempfile
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from uuid import uuid4
 
 from pydantic import BaseModel
 
 from agent.executor import ExecResult, Executor, stage_path
 from agent.project_dir import open_verified
 from agent.schemas import ExecConfig, ProjectDirInfo
-
-SCRIPT_TEMP_PREFIX = ".script-"
 
 
 class ScriptRunResult(BaseModel):
@@ -119,18 +119,20 @@ async def run_script(
     project: ProjectDirInfo,
     output_max_bytes: int,
     readonly_paths: Sequence[Path] = (),
+    workdir_readonly: bool = False,
 ) -> ScriptRunResult:
     """Run `script` against the project's records and read back its output.
 
     `readonly_paths` are mounted read-only beside the records.
 
-    The script is staged through the executor. The reserved output path is a
-    workdir-root dot-name (hidden from the app's listings) the script itself
-    creates, read back and unlinked here regardless of outcome.
+    The script is staged through the executor. The output path is a file the
+    script itself creates in a fresh host scratch dir (a read-write bind), so
+    it works with `workdir_readonly`; the dir is removed regardless of outcome.
     """
     workdir = Path(project.workdir)
     script_rel = stage_path(".py")
-    out_path = workdir / f"{SCRIPT_TEMP_PREFIX}{uuid4().hex}.json"
+    scratch = Path(tempfile.mkdtemp(prefix="pypsa-app-script-"))
+    out_path = scratch / "output.json"
     try:
         result = await executor.run(
             [exec_config.python, str(workdir / script_rel), str(out_path)],
@@ -140,6 +142,8 @@ async def run_script(
             job="tool",
             readonly_paths=[*project.record_paths(), *readonly_paths],
             stage={script_rel: script},
+            workdir_readonly=workdir_readonly,
+            writable_paths=[scratch],
         )
 
         if result.timed_out:
@@ -150,7 +154,7 @@ async def run_script(
             return _failure(result, f"The script exited with {result.exit_code}")
         return _read_output(result, out_path, output_max_bytes)
     finally:
-        out_path.unlink(missing_ok=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 async def stream_script(
@@ -161,6 +165,7 @@ async def stream_script(
     exec_config: ExecConfig,
     project: ProjectDirInfo,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+    workdir_readonly: bool = False,
 ) -> AsyncIterator[str | ExecResult]:
     """Stream `script`'s stdout, handing it `input_text` to read from
     `sys.argv[1]`.
@@ -182,6 +187,7 @@ async def stream_script(
         exec_config.output_cap,
         readonly_paths=project.record_paths(),
         stage={script_rel: script, input_rel: input_text},
+        workdir_readonly=workdir_readonly,
     )
     async with contextlib.aclosing(stream):
         async for item in stream:

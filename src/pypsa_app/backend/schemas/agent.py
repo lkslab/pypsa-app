@@ -366,6 +366,24 @@ class AgentRunScenario(BaseModel):
     verdict: str | None = None
 
 
+class AgentRunCancelResponse(BaseModel):
+    run_id: UUID
+    status: str
+    # False when the run had already settled.
+    cancelled: bool
+
+
+class AgentRunJob(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
@@ -374,8 +392,6 @@ class AgentRunStatusResponse(BaseModel):
     jobs_finished: int | None = None
     total_job_count: int | None = None
     completed_at: datetime | None = None
-    # The last log lines of a failed run, for the diagnostician; null otherwise.
-    log_tail: str | None = None
     # A bundle run's submission: its model, index, every scenario with the
     # network it produced, the submission's verdict once settled and the
     # scenarios the workflow itself reported failed, for the results
@@ -403,6 +419,14 @@ class AgentRunStatusResponse(BaseModel):
     # Every failed job, earliest first, with its exception and traceback,
     # capped in count and traceback size.
     failed_jobs: list[RunJobFailure] = Field(default_factory=list)
+    # Jobs executing now, then the last few finished ones, newest first.
+    running_jobs: list[AgentRunJob] = Field(default_factory=list)
+    recent_jobs: list[AgentRunJob] = Field(default_factory=list)
+    # Last `log_lines` console lines when asked for; a failed run's failure
+    # tail (the resume message's lines) otherwise. Null without either.
+    log_tail: str | None = None
+    # False for a UI-started run or one another session dispatched.
+    dispatched_by_session: bool
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -750,6 +774,15 @@ class AgentGalleryRow(BaseModel):
     name: str
     description: str
     variants: list[AgentGalleryVariant]
+
+
+class AgentLiveRunResponse(BaseModel):
+    """The run currently blocking workdir writes, all null when idle."""
+
+    run_id: UUID | None
+    status: str | None
+    name: str | None
+    cancellable: bool
 
 
 class AgentWorkflowConfigsResponse(BaseModel):

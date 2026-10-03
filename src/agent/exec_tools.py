@@ -13,9 +13,10 @@ from pydantic_ai import ModelRetry
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
+from agent.project_dir import live_run_or_error
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
-from agent.project_dir import safe_path as _safe_path
+from agent.project_dir import safe_read_path as _safe_read_path
 from agent.project_dir import safe_write_path as _safe_write_path
 from agent.schemas import ExecConfig
 
@@ -39,6 +40,10 @@ async def _run_exec(
     `timeout` defaults to the tool-call timeout.
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
+    # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        return live
     try:
         result = await deps.executor.run(
             argv,
@@ -48,6 +53,7 @@ async def _run_exec(
             job=job,
             readonly_paths=readonly_paths,
             stage=stage,
+            workdir_readonly=live is not None,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -121,23 +127,36 @@ async def snakemake_impl(
 
 
 # A run past one of these never moves again.
-_TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+
+
+async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
+    """Cancel a run this session dispatched. Never halts the turn."""
+    try:
+        return json_dict(await send(deps, "POST", f"/runs/{run_id}/cancel"))
+    except BackChannelError as e:
+        return await error_result(deps, e)
 
 
 async def get_run_status_impl(
-    deps: TurnDeps, run_id: str, *, passive: bool = False
+    deps: TurnDeps,
+    run_id: str,
+    *,
+    log_lines: int = 0,
+    passive: bool = False,
 ) -> dict[str, Any]:
     """Fetch a dispatched run's status through the app.
 
-    A non-terminal status on a monitored run halts the turn, so the model never
-    polls it.
+    A non-terminal status on a monitored run gets one free read per turn, then
+    halts the turn, so the model never polls it.
     `passive` (a subagent's read) never halts.
     """
+    params = {"log_lines": log_lines} if log_lines else None
     try:
-        body = json_dict(await send(deps, "GET", f"/runs/{run_id}"))
+        body = json_dict(await send(deps, "GET", f"/runs/{run_id}", params=params))
     except BackChannelError as e:
         return await error_result(deps, e)
-    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+    if body.get("status") not in TERMINAL_RUN_STATUSES:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"
             return body
@@ -147,10 +166,16 @@ async def get_run_status_impl(
             (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
             None,
         )
-        if monitor is not None:
+        if monitor is None:
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+        elif server_run_id in deps.run_reads:
             halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
         else:
-            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+            deps.run_reads.add(server_run_id)
+            body["hint"] = (
+                "the run is still going; act on this now, "
+                "a second read of it ends the turn"
+            )
     return body
 
 
@@ -218,7 +243,7 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
 async def read_file_impl(deps: TurnDeps, path: str) -> str:
     """Read a project-dir file, capped at the configured output size."""
     exec_config, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
+    target = _safe_read_path(root, path)
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
@@ -246,10 +271,31 @@ async def _write_through_executor(
         raise ModelRetry(e.detail) from e
 
 
+async def live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
+    """An error result when a run is live, since a write would race it."""
+    run = await live_run_or_error(deps)
+    if isinstance(run, dict):
+        return run
+    if run is None:
+        return None
+    label = f"{run.name} ({run.run_id})" if run.name else run.run_id
+    head = f"Run {label} is {run.status}, so project files cannot be changed now: "
+    if run.cancellable:
+        tail = f"call cancel_run({run.run_id}) first or wait for it to finish."
+    else:
+        tail = (
+            "the assistant cannot cancel it; ask the user to cancel it from "
+            "the run page or wait."
+        )
+    return {"error": head + tail}
+
+
 async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
+    if refusal := await live_run_refusal(deps):
+        return refusal
     await _write_through_executor(deps, root, target, content)
     return {"path": path, "bytes_written": len(content.encode())}
 
@@ -260,6 +306,8 @@ async def edit_file_impl(
     """Replace the single occurrence of old_string in a project-dir file."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
+    if refusal := await live_run_refusal(deps):
+        return refusal
     try:
         with _open_verified(target) as handle:
             content = handle.read().decode()

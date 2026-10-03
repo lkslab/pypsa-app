@@ -1,16 +1,24 @@
-"""The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
+"""The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician,
+plus the live-run tools `get_run_status` and `cancel_run`.
 
 Importing it registers the diagnostician and names `diagnose_run` a delegating tool.
 """
 
-from typing import Any
+from typing import Annotated, Any
 
+from pydantic import Field
 from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps
+from agent.back_channel import BackChannelError, error_result, send
+from agent.deps import TurnDeps, json_dict
 from agent.diagnostician import DIAGNOSTICIAN, RunInput
+from agent.exec_tools import (
+    TERMINAL_RUN_STATUSES,
+    cancel_run_impl,
+    get_run_status_impl,
+)
 from agent.subagents import DELEGATING_TOOL_NAMES, delegate
 
 DELEGATING_TOOL_NAMES.add("diagnose_run")
@@ -37,6 +45,41 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
     """Diagnose a failed run: its cause, evidence and a dry-run-checked config fix.
 
     Returns the diagnosis, or `{"status": "failed", "reason": ...}` on failure.
+    A run that has not finished is refused.
     """
+    try:
+        body = json_dict(await send(ctx.deps, "GET", f"/runs/{run_id}"))
+    except BackChannelError as e:
+        return await error_result(ctx.deps, e)
+    if body.get("status") not in TERMINAL_RUN_STATUSES:
+        return {
+            "error": f"run {run_id} is still {body.get('status')}; "
+            "wait for it to finish before diagnosing"
+        }
     result = await delegate(DIAGNOSTICIAN, RunInput(run_id=run_id), ctx)
     return result.model_dump(mode="json")
+
+
+@runs_toolset.tool(prepare=_diagnose_enabled)
+async def get_run_status(
+    ctx: RunContext[TurnDeps],
+    run_id: str,
+    log_lines: Annotated[int, Field(ge=0, le=200)] = 0,
+) -> dict[str, Any]:
+    """Fetch the status of a dispatched run by its id.
+
+    A failed run lists every failed job's exception and traceback. A live run
+    also lists its running and recent jobs. `log_lines` (0-200) adds the
+    console tail. A watched live run allows one read per turn.
+    """
+    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
+
+
+@runs_toolset.tool(prepare=_diagnose_enabled)
+async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+    """Cancel a run you started in this session by its id.
+
+    Refused for a run the user or another session started. A run that already
+    finished answers `cancelled: false` with its status.
+    """
+    return await cancel_run_impl(ctx.deps, run_id)

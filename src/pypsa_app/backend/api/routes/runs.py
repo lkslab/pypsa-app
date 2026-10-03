@@ -46,7 +46,6 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -256,13 +255,7 @@ def cancel_run(
     run = auth.model
     outcome = control.cancel_run(db, run)
     if outcome is not None:
-        background_tasks.add_task(
-            control.stop_cancelled_run,
-            run.id,
-            prefect_cancel=outcome.prefect_cancel,
-        )
-        if outcome.callback is not None:
-            background_tasks.add_task(send_pending, outcome.callback)
+        control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
 
     logger.info(
         "Run cancelled",

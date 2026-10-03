@@ -47,7 +47,7 @@ class ExecResult(BaseModel):
 
 
 class Executor(Protocol):
-    async def run(
+    async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -57,9 +57,11 @@ class Executor(Protocol):
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> ExecResult: ...
 
-    def stream(
+    def stream(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -69,9 +71,13 @@ class Executor(Protocol):
         job: JobClass = "tool",
         readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,
+        writable_paths: Sequence[Path] = (),
     ) -> AsyncGenerator[str | ExecResult]: ...
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None: ...
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, workdir_readonly: bool = False
+    ) -> None: ...
 
 
 class ExecutorError(Exception):
@@ -292,7 +298,7 @@ def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
 
-    async def run(
+    async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -302,6 +308,8 @@ class LocalExecutor:
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools and routes hold the line
+        writable_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are writable as-is
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)
@@ -309,7 +317,14 @@ class LocalExecutor:
             with _staged_files(cwd, stage):
                 return await self._run_locked(argv, cwd, timeout, output_cap)
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self,
+        path: str,
+        content: str,
+        cwd: Path,
+        *,
+        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools refuse first
+    ) -> None:
         """Write one workdir-relative file to disk.
 
         No policy here. Path checks are the calling tool's guard, and under
@@ -383,7 +398,7 @@ class LocalExecutor:
             timed_out=timed_out,
         )
 
-    async def stream(
+    async def stream(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
         cwd: Path,
@@ -393,6 +408,8 @@ class LocalExecutor:
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
         readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
         stage: Mapping[str, str] | None = None,
+        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools and routes hold the line
+        writable_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are writable as-is
     ) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line as it arrives, then exactly one terminal
         `ExecResult`.

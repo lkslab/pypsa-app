@@ -80,7 +80,11 @@ async def post_figure_run(
     executor = runtime.executor_for(body.user_id)
     try:
         return await run_figure_script(
-            executor, script=body.script, exec_config=body.exec, project=body.project
+            executor,
+            script=body.script,
+            exec_config=body.exec,
+            project=body.project,
+            workdir_readonly=body.project.live_run_id is not None,
         )
     except ExecutorError as e:
         # Mirrors tools._run_exec's own mapping: admission exhaustion or a
@@ -93,7 +97,11 @@ async def _cells_ndjson(
     executor: Executor, body: CellRunRequest
 ) -> AsyncGenerator[str]:
     async for event in run_cells(
-        executor, cells=body.cells, exec_config=body.exec, project=body.project
+        executor,
+        cells=body.cells,
+        exec_config=body.exec,
+        project=body.project,
+        workdir_readonly=body.project.live_run_id is not None,
     ):
         yield json.dumps(event) + "\n"
 
