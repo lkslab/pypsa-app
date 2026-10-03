@@ -76,6 +76,7 @@ Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
+- `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
@@ -176,6 +177,7 @@ Pydantic schemas for API request/response models.
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 - `artifacts.py`: Artifact service: report.md (the session's report row), specs.yaml, bundle.yaml (both session-dir files).
+- `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
@@ -333,7 +335,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician.
+- `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
