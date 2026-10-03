@@ -411,6 +411,23 @@ class AgentWorkflowConfigsResponse(BaseModel):
     configs: list[str]
 
 
+class AgentBackendCreate(BaseModel):
+    """Register a slurm-ssh backend from an ssh alias (local mode only)."""
+
+    alias: str = Field(min_length=1)
+    name: str | None = None
+    remote_root: str | None = None
+
+
+class AgentBackendCreatedResponse(BaseModel):
+    """The entry written, and whether the cluster's Snakemake profile was found."""
+
+    name: str
+    entry: str
+    profile_found: bool
+    profile_hint: str | None
+
+
 class AgentArtifactCheckResponse(BaseModel):
     """The report and specs checks' verdicts at one stage of the harness."""
 
