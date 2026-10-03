@@ -84,12 +84,20 @@ export function ChatPane({
   // and a monitor's resume turn arrives the same way once the session poll
   // (armed inside useAgentSession while a monitor is pending) picks it up.
   // This is the only turn-discovery path besides the immediate
-  // TurnStartedResponse.message_id startTurn arms below.
+  // TurnStartedResponse.message_id startTurn arms below. When the session
+  // detail names no live turn, fall back to the streaming assistant row in the
+  // messages cache. A remount (workspace layout flip, chat toggle) drops the
+  // local live id while the cached session detail, fetched before the turn
+  // started, is still fresh and says null. A stale streaming row for an
+  // already-finished turn self-corrects - the events route answers with a bare
+  // `done` and the handover refetches.
   useEffect(() => {
     if (liveMessageId) return
-    const candidate = agentSession?.live_message_id
+    const candidate =
+      agentSession?.live_message_id ??
+      messages?.findLast((m) => m.role === "assistant" && m.status === "streaming")?.id
     if (candidate && !finishedRef.current.has(candidate)) setLiveMessageId(candidate)
-  }, [agentSession?.live_message_id, liveMessageId])
+  }, [agentSession?.live_message_id, liveMessageId, messages])
 
   // Ids the previous poll's monitors carried, so a monitor that drops out
   // between two polls can be told apart from one that is merely still there.
