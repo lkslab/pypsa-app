@@ -188,6 +188,10 @@ def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     study = TREE.skill("study")
     assert study.allowed_tools == ("artifact", "bundle", "check")
     assert ".pypsa-app/ inside the project directory is app state" in study.body
+    assert "report.md" not in study.body
+    assert "specs.yaml" in study.body
+    assert "edit_report" in TREE.system
+    assert "### <headline>" in TREE.system
 
 
 def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:

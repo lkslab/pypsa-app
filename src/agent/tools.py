@@ -384,7 +384,8 @@ async def save_report(
 
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
-    reader running the report, so never paste output into the markdown.
+    reader running the report, so never paste output into the markdown. A cell
+    loads a network as `pypsa.Network(networks["<name>"])`, never by path.
     """
     try:
         return await back_channel(
@@ -411,7 +412,8 @@ async def edit_report(
     saved edits survive. The snippet must be unique: a missing or repeated one
     returns {"error": ...}, so add surrounding context and retry. An empty
     `old_string` starts an empty report (or a session's first one) with
-    `new_string`.
+    `new_string`. A ```{python} cell loads a network as
+    `pypsa.Network(networks["<name>"])`, never by path.
     """
     try:
         return await back_channel(
