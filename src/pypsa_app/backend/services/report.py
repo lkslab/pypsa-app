@@ -10,11 +10,17 @@ dependency/response wiring.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report, utcnow
+from pypsa_app.backend.referee.report import parse_entity_ref_offsets
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.figure_bundles import (
+    parse_figure_directives,
+    read_bundle_metas,
+)
 from pypsa_app.backend.services.projects.workdir import (
     delete_report_file,
     delete_report_outputs,
@@ -23,6 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
 
     from sqlalchemy.orm import Session
@@ -71,6 +78,37 @@ def report_response(report: Report, access: Access) -> ReportResponse:
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
+
+
+def _uuid_or_none(raw: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
+def report_network_ids(
+    project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Per report id, the project networks it draws on, in order of appearance."""
+    bodies = {r.id: read_report_file(project, r.id) for r in reports}
+    directives = {rid: parse_figure_directives(body) for rid, body in bodies.items()}
+    figure_ids = {fid for ds in directives.values() for _, fid in ds}
+    metas = read_bundle_metas(project, figure_ids)
+    result: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for report_id, body in bodies.items():
+        found: list[tuple[int, uuid.UUID]] = []
+        for offset, figure_id in directives[report_id]:
+            meta = metas.get(figure_id)
+            if meta is not None and meta.networks != "custom":
+                found.extend((offset, nid) for nid in meta.networks)
+        for offset, (kind, raw) in parse_entity_ref_offsets(body):
+            if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
+                found.append((offset, parsed))
+        found.sort(key=lambda pair: pair[0])
+        ordered = dict.fromkeys(nid for _, nid in found)
+        result[report_id] = [nid for nid in ordered if nid in network_ids]
+    return result
 
 
 def is_current(report: Report, token: datetime) -> bool:

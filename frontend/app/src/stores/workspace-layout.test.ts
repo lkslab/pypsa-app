@@ -184,7 +184,7 @@ describe("persistence", () => {
       recentProjects: [],
       foldedCategories: [],
       currentProjectId: "",
-      explorerSort: "newest",
+      pins: {},
     })
   })
 
@@ -299,33 +299,71 @@ describe("persistence", () => {
 
 })
 
-describe("explorer sort", () => {
-  const store = () => useWorkspaceLayout.getState()
-  const stored = () => JSON.parse(localStorage.getItem("pypsa-workspace-layout")!)
-
-  const rehydrateWith = async (payload: string) => {
+describe("stale explorerSort", () => {
+  it("rehydrates a persisted payload still carrying explorerSort without it", async () => {
     useWorkspaceLayout.setState(useWorkspaceLayout.getInitialState())
-    localStorage.setItem("pypsa-workspace-layout", payload)
+    localStorage.setItem(
+      "pypsa-workspace-layout",
+      JSON.stringify({ state: { explorerSort: "name", foldedCategories: ["Runs"] }, version: 0 }),
+    )
     await useWorkspaceLayout.persist.rehydrate()
-  }
+
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual(["Runs"])
+    expect("explorerSort" in useWorkspaceLayout.getState()).toBe(false)
+  })
+})
+
+describe("pins", () => {
+  const store = () => useWorkspaceLayout.getState()
 
   beforeEach(() => {
-    useWorkspaceLayout.setState({ explorerSort: "newest" })
+    useWorkspaceLayout.setState(useWorkspaceLayout.getInitialState())
     localStorage.clear()
   })
 
-  it("defaults to newest", () => {
-    expect(useWorkspaceLayout.getInitialState().explorerSort).toBe("newest")
+  it("toggles a pin on and off, per project and kind", () => {
+    store().togglePin("A", "network", "n1")
+    store().togglePin("A", "report", "r1")
+    store().togglePin("B", "network", "n1")
+    expect(store().pins).toEqual({ A: { network: ["n1"], report: ["r1"] }, B: { network: ["n1"] } })
+
+    store().togglePin("A", "network", "n1")
+    expect(store().pins).toEqual({ A: { report: ["r1"] }, B: { network: ["n1"] } })
+    store().togglePin("A", "report", "r1")
+    expect(store().pins).toEqual({ B: { network: ["n1"] } })
   })
 
-  it("setExplorerSort round-trips and lands in the partialized payload", () => {
-    store().setExplorerSort("name")
-    expect(store().explorerSort).toBe("name")
-    expect(stored().state.explorerSort).toBe("name")
+  it("prunes ids not live and keeps the same state when nothing changes", () => {
+    store().togglePin("A", "run", "r1")
+    store().togglePin("A", "run", "r2")
+    const before = store().pins
+    store().prunePins("A", "run", new Set(["r1", "r2", "r3"]))
+    expect(store().pins).toBe(before)
+
+    store().prunePins("A", "run", new Set(["r2"]))
+    expect(store().pins).toEqual({ A: { run: ["r2"] } })
+    store().prunePins("A", "run", new Set())
+    expect(store().pins).toEqual({})
   })
 
-  it("mergePersistedLayout falls back to newest for a bogus value", async () => {
-    await rehydrateWith(JSON.stringify({ state: { explorerSort: "bogus" }, version: 0 }))
-    expect(store().explorerSort).toBe("newest")
+  it("rehydrates a malformed pins value to {}", async () => {
+    for (const bad of ["x", ["a"], 7, null]) {
+      useWorkspaceLayout.setState(useWorkspaceLayout.getInitialState())
+      localStorage.setItem("pypsa-workspace-layout", JSON.stringify({ state: { pins: bad }, version: 0 }))
+      await useWorkspaceLayout.persist.rehydrate()
+      expect(store().pins).toEqual({})
+    }
+  })
+
+  it("keeps only known kinds and string ids on rehydrate, dropping empty entries", async () => {
+    localStorage.setItem(
+      "pypsa-workspace-layout",
+      JSON.stringify({
+        state: { pins: { A: { network: ["n1", 3, "n1"], bogus: ["x"], report: [] }, B: "no", C: {} } },
+        version: 0,
+      }),
+    )
+    await useWorkspaceLayout.persist.rehydrate()
+    expect(store().pins).toEqual({ A: { network: ["n1"] } })
   })
 })

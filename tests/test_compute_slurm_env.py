@@ -85,13 +85,16 @@ class Env:
         with tarfile.open(out / f"pixi-{TARGET}.tar.gz", "w:gz") as tar:
             tar.add(pixi, arcname="pixi")
 
-    def run(self) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *, pixi_cache_dir: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         setup = build_env_setup(
             pixi_path=self.pixi_path,
             pixi_version=VERSION,
             release_base=f"file://{self.releases}",
             marker_path=env_marker_path(str(self.mirror)),
             srun_args=SRUN_ARGS,
+            pixi_cache_dir=pixi_cache_dir,
         )
         script = build_wrapper_script(
             pixi_path=self.pixi_path,
@@ -198,6 +201,19 @@ def test_first_run_installs_through_srun_and_writes_marker(env: Env) -> None:
     assert "installing the environment from the lockfile" in env.console
     marker = env.mirror / ".pypsa-app" / "env-lock.sha256"
     assert len(marker.read_text().strip()) == 64
+
+
+def test_configured_pixi_cache_dir_replaces_the_tmp_default(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    cache = env.root / "cache"
+
+    env.run(pixi_cache_dir=str(cache))
+
+    (call,) = env.srun_calls
+    assert f"PIXI_CACHE_DIR={cache}" in call
+    assert "/tmp/pypsa-app-pixi-cache" not in call
+    assert cache.is_dir()
 
 
 def test_second_run_skips_install(env: Env) -> None:

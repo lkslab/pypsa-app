@@ -798,7 +798,12 @@ def parse_entity_refs(text: str) -> list[EntityRef]:
     directive in text, in order, duplicates kept. Same shape as `parse_refs`
     in citations.py. `:task{id="x"}` (an unknown kind) and `:run{}` (no id
     attribute) never match, they stay literal text."""
-    return [(kind, entity_id) for kind, entity_id in _ENTITY_REF_RE.findall(text)]
+    return [ref for _, ref in parse_entity_ref_offsets(text)]
+
+
+def parse_entity_ref_offsets(text: str) -> list[tuple[int, EntityRef]]:
+    """`parse_entity_refs` with each match's offset in text."""
+    return [(m.start(), (m[1], m[2])) for m in _ENTITY_REF_RE.finditer(text)]
 
 
 def _check_entity_refs(

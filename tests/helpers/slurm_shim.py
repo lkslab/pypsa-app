@@ -61,6 +61,7 @@ for arg in "$@"; do
 done
 
 cmd="${remaining[*]}"
+printf '%s\\n' "ssh $cmd" >> __CALLS_LOG__
 
 prelude=""
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -143,9 +144,16 @@ exec "$@"
 """
 
 
+def _ssh_script(directory: Path) -> str:
+    log_path = shlex.quote(str(directory / "calls.log"))
+    return _SSH_SCRIPT.replace("__CALLS_LOG__", log_path)
+
+
 def _squeue_script(directory: Path) -> str:
+    log_path = shlex.quote(str(directory / "calls.log"))
     squeue_path = shlex.quote(str(directory / "squeue.txt"))
     return f"""#!/bin/bash
+printf '%s\\n' "squeue $*" >> {log_path}
 if [ -f {squeue_path} ]; then
     cat {squeue_path}
 fi
@@ -162,13 +170,14 @@ def _write_executable(path: Path, content: str) -> None:
 def write_slurm_shims(directory: Path) -> Path:
     """Write executable `ssh`, `srun`, `scancel`, `squeue` and `sinfo` into `directory`.
 
-    `scancel` and `sinfo` append their argv, one call per line, to
-    `<directory>/calls.log`. `squeue` prints `<directory>/squeue.txt` when it
-    exists, else nothing. `srun` logs its args the same way, drops leading `--`
-    options and `exec`s the rest. The others exit 0.
+    `ssh` (the remote command it was handed), `scancel`, `squeue` and `sinfo`
+    append their argv, one call per line, to `<directory>/calls.log`.
+    `squeue` then prints `<directory>/squeue.txt` when it exists, else nothing.
+    `srun` logs its args the same way, drops leading `--` options and `exec`s
+    the rest.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    _write_executable(directory / "ssh", _SSH_SCRIPT)
+    _write_executable(directory / "ssh", _ssh_script(directory))
     _write_executable(directory / "scancel", _log_script("scancel", directory))
     _write_executable(directory / "sinfo", _log_script("sinfo", directory))
     _write_executable(directory / "squeue", _squeue_script(directory))

@@ -37,6 +37,13 @@ def make_spec(**overrides: object) -> SlurmSshBackendSpec:
     return SlurmSshBackendSpec.model_validate(defaults)
 
 
+def alias_spec() -> SlurmSshBackendSpec:
+    """An entry naming only its host, everything else left to ssh config."""
+    return SlurmSshBackendSpec.model_validate(
+        {"name": "hpc-a", "type": "slurm-ssh", "host": "hpc.example.com"}
+    )
+
+
 @pytest.fixture
 def shimmed_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     shim_dir = write_slurm_shims(tmp_path / "shims")
@@ -63,6 +70,44 @@ def test_control_dir_created_on_construction(
 def test_target_is_user_at_host() -> None:
     session = SshSession(make_spec(user="runner", host="hpc.example.com"), Path("/tmp"))
     assert session.target == "runner@hpc.example.com"
+
+
+def test_alias_spec_target_is_bare_host() -> None:
+    assert SshSession(alias_spec(), Path("/tmp")).target == "hpc.example.com"
+
+
+def test_alias_spec_leaves_key_and_known_hosts_to_ssh(tmp_path: Path) -> None:
+    options = SshSession(alias_spec(), tmp_path / "control").ssh_options()
+
+    assert "-i" not in options
+    assert not any(
+        o.startswith(("UserKnownHostsFile=", "StrictHostKeyChecking=")) for o in options
+    )
+    assert "BatchMode=yes" in options
+    assert "ControlMaster=auto" in options
+    assert "ControlPersist=600" in options
+    assert any(o.startswith("ControlPath=") for o in options)
+
+
+def test_explicit_spec_options_are_unchanged(tmp_path: Path) -> None:
+    session = SshSession(make_spec(), tmp_path / "control")
+
+    assert session.ssh_options() == [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UserKnownHostsFile=/keys/known_hosts",
+        "-i",
+        "/keys/hpc",
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        f"ControlPath={tmp_path / 'control'}/{session._mux_name()}",
+        "-o",
+        "ControlPersist=600",
+    ]
 
 
 def test_run_returns_stdout_of_shim_executed_command(session: SshSession) -> None:

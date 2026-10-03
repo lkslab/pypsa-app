@@ -31,16 +31,7 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
-
-// The logs tab opens an EventSource, which jsdom does not implement.
-vi.stubGlobal(
-  "EventSource",
-  class {
-    close() {}
-    addEventListener() {}
-    removeEventListener() {}
-  },
-)
+import "@/test/jsdom-shims"
 
 // `toast` is callable itself (a bare "Not implemented" notice) as well as
 // carrying the success/error/warning/info methods other routes under test use.
@@ -48,11 +39,6 @@ vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
   Toaster: () => null,
 }))
-
-// The list pages scroll inside a Base UI scroll area, which asks its viewport
-// for running animations on a timer that outlives the test. jsdom has no Web
-// Animations, and the throw would surface as an unhandled error.
-Element.prototype.getAnimations ??= () => []
 
 let http: FetchStub
 
@@ -525,7 +511,7 @@ const POPULATED_PROJECT = {
 }
 
 const POPULATED_CONTENTS = {
-  networks: [{ id: "n1", name: "Base network" }],
+  networks: [{ id: "n1", name: "Base network", source_run_id: null }],
   runs: [
     {
       id: "j1",
@@ -541,6 +527,7 @@ const POPULATED_CONTENTS = {
       name: "Findings",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
+      network_ids: [],
     },
   ],
   sessions: [],
