@@ -19,7 +19,6 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services import record as record_module
 from tests.helpers.networks import write_record_network
 
 if TYPE_CHECKING:
@@ -38,15 +37,17 @@ def app(app_factory) -> FastAPI:
 def _sited_network() -> pypsa.Network:
     """AC buses a0..a2 with an H2 twin at each site, plus two drawing edge cases.
 
-    `nowhere` (AC) has an invalid `x`. `far` (H2) has an out-of-range `x` and an
-    empty `location`, so it folds onto itself rather than any AC site.
+    `nowhere` (AC) has an out-of-range `x` (a NaN one is stored as the default
+    0.0, so cannot stand for a missing coordinate). `far` (H2) has an
+    out-of-range `x` and an empty `location`, so it folds onto itself rather
+    than any AC site.
     """
     n = pypsa.Network()
+    n.add("Carrier", ["AC", "H2", "DC", "H2 pipeline", "wind", "solar", "battery"])
     for i in range(3):
         n.add("Bus", f"a{i}", carrier="AC", x=float(i), y=float(i), location=f"a{i}")
         n.add("Bus", f"h{i}", carrier="H2", location=f"a{i}")
-    n.add("Bus", "nowhere", carrier="AC", x=0.0, y=0.0, location="nowhere")
-    n.buses.loc["nowhere", "x"] = float("nan")  # pypsa.add() rejects a NaN x outright
+    n.add("Bus", "nowhere", carrier="AC", x=500.0, y=0.0, location="nowhere")
     n.add("Bus", "far", carrier="H2", x=500.0, y=0.0, location="")
 
     n.add("Line", "line-a0-a1", bus0="a0", bus1="a1", s_nom=100.0)
@@ -195,18 +196,17 @@ def test_reading_the_map_never_builds_the_network(
     """The map route reads the record through the SQL door, never through a
     full `pypsa.Network` build.
 
-    Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `networks.load.load_network` imports
-    `build_network` by name, so a patch on the module attribute never reaches
-    that already-bound reference. `PyPSA` is a shared singleton, so patching
-    its `build` method catches every path that ends up calling it.
+    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
+    rather than `build_network`: callers import `build_network` by name, so a
+    patch on the module attribute never reaches that already-bound reference.
+    Every path that builds a network ends up calling the classmethod.
     """
 
     def _boom(record: object) -> pypsa.Network:
-        msg = f"PyPSA.build should never be called, got {record}"
+        msg = f"Network.from_datarecord should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
+    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
 
     sited.fetch()
 
@@ -215,6 +215,7 @@ def test_a_network_without_a_location_column_maps_every_bus_to_itself(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
+    n.add("Carrier", "AC")
     n.add("Bus", "b0", carrier="AC", x=1.0, y=2.0)
     n.add("Bus", "b1", carrier="AC", x=3.0, y=4.0)
     n.add("Line", "l0", bus0="b0", bus1="b1", s_nom=100.0)
@@ -230,10 +231,9 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
-    n.add("Bus", "b0", carrier="AC")
-    n.add("Bus", "b1", carrier="AC")
-    n.buses["x"] = float("nan")
-    n.buses["y"] = float("nan")
+    n.add("Carrier", "AC")
+    n.add("Bus", "b0", carrier="AC", x=500.0, y=500.0)
+    n.add("Bus", "b1", carrier="AC", x=500.0, y=500.0)
 
     client = _write(app, n, tmp_path)
     body = client.fetch()
@@ -245,6 +245,7 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
 
 def _two_bus_line_network() -> pypsa.Network:
     n = pypsa.Network()
+    n.add("Carrier", "AC")
     n.add("Bus", "b0", carrier="AC", x=0.0, y=0.0)
     n.add("Bus", "b1", carrier="AC", x=1.0, y=1.0)
     n.add("Line", "l0", bus0="b0", bus1="b1", s_nom=100.0)

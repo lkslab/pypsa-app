@@ -26,9 +26,13 @@ dependencies = [
     "pydantic-settings>=2.14.2,<3",
     "sqlalchemy>=2.0.51,<3",
     # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
-    # are read by pandas, which needs openpyxl and pytables to do it.
-    "pypsa[excel,hdf5]>=1.2.3,<2",
-    "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@fb2640a11305522df801f3f4c8222329b45e38b6",
+    # are read by pandas, which needs openpyxl and pytables to do it. The
+    # datarecord extra brings the record reader/writer. Pinned to the PyPSA
+    # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkstrp/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
+    # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
+    # the PyPSA writer needs); drop once it lands upstream in datarecord.
+    "datarecord @ git+https://github.com/lkstrp/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -222,6 +226,13 @@ source_modules = [
     "pypsa_app.backend.process",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "only-record-imports-datarecord"
+type = "forbidden"
+source_modules = ["pypsa_app", "agent", "runner"]
+forbidden_modules = ["datarecord"]
+ignore_imports = ["pypsa_app.backend.services.record -> datarecord"]
 
 [[tool.importlinter.contracts]]
 name = "runner-standalone"

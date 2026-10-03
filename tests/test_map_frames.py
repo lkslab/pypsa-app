@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -25,16 +24,15 @@ from pypsa.statistics.expressions import (
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services import record as record_module
 from tests.helpers.networks import (
     dispatch_network,
-    rewrite_snapshot_axis_as_positions,
     solved,
     write_record_network,
 )
 
 if TYPE_CHECKING:
     import uuid
+    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -167,18 +165,17 @@ def test_reading_frames_never_builds_the_network(
     """The frames route reads the record through the SQL door, never through a
     full `pypsa.Network` build.
 
-    Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `networks.load.load_network` imports
-    `build_network` by name, so a patch on the module attribute never reaches
-    that already-bound reference. `PyPSA` is a shared singleton, so patching
-    its `build` method catches every path that ends up calling it.
+    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
+    rather than `build_network`: callers import `build_network` by name, so a
+    patch on the module attribute never reaches that already-bound reference.
+    Every path that builds a network ends up calling the classmethod.
     """
 
     def _boom(record: object) -> pypsa.Network:
-        msg = f"PyPSA.build should never be called, got {record}"
+        msg = f"Network.from_datarecord should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
+    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
 
     dispatched.solved.fetch()
 
@@ -451,12 +448,8 @@ def test_the_unit_is_taken_when_the_buses_share_one(
 def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="D")
@@ -470,12 +463,8 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
 def test_an_integer_snapshot_axis_with_step_all_stays_all(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="all")

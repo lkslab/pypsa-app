@@ -20,6 +20,11 @@ updates:
   groups:
     python:
       patterns: ["*"]
+  ignore:
+  # Pinned by commit to the dev-lkstrp fork branches, drop once those
+  # changes land upstream in PyPSA / datarecord.
+  - dependency-name: "pypsa"
+  - dependency-name: "datarecord"
 
 - package-ecosystem: "docker"
   directory: "/"

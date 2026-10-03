@@ -331,12 +331,22 @@ def _capex_column(sql: RecordSQL, static: pd.DataFrame, nyears: float) -> pd.Ser
 
 
 def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
-    """`(name, bus) -> efficiency` for every link output port with a static value."""
-    view = sql.attribute("efficiency")  # our own `input_efficiency`, not request input
-    query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
-    frame = sql.query(query)
-    keys = zip(frame["name"], frame["bus"], strict=True)
-    return dict(zip(keys, frame["value"], strict=True))
+    """`(name, bus) -> efficiency` for every link output port with a static value.
+
+    pypsa names a link's per-port efficiencies `efficiency` (port 1),
+    `efficiency2`, ... and the record serves each as its own `input_<column>`
+    view, so every one the manifest declares is read.
+    """
+    factors: dict[tuple[str, str], float] = {}
+    for column, spec in sql.attribute_specs("Link").items():
+        if not (spec["connection"] and column.startswith("efficiency")):
+            continue
+        view = sql.attribute(column)  # our own `input_<column>`, not request input
+        query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+        frame = sql.query(query)
+        keys = zip(frame["name"], frame["bus"], strict=True)
+        factors.update(zip(keys, frame["value"], strict=True))
+    return factors
 
 
 def one_port_contributions(

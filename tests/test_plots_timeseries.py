@@ -27,7 +27,6 @@ from pypsa_app.backend.services.plots.base import automatic_step
 from pypsa_app.backend.services.statistics.time import MapHorizon
 from tests.helpers.networks import (
     dispatch_network,
-    rewrite_snapshot_axis_as_positions,
     solved,
     write_record_network,
 )
@@ -441,11 +440,11 @@ def _inject_marginal_price_coverage_gap(
             if bus == "a1" and position == 0:
                 continue
             row = template.copy()
-            row["name"] = bus
-            row["snapshot"] = snapshot
+            row["entity"] = bus
+            row["timestep"] = snapshot
             row["value"] = price
             rows.append(row)
-    kept = frame[~frame["name"].isin(prices)]
+    kept = frame[~frame["entity"].isin(prices)]
     replaced = pd.concat([kept, pd.DataFrame(rows)], ignore_index=True)
     con.register("_tmp", replaced)
     con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
@@ -489,13 +488,8 @@ def test_marginal_price_averages_per_snapshot_before_bucketing(
 def test_a_non_timestamp_axis_renders_position_labels(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-
-    rewrite_snapshot_axis_as_positions(record_path)
 
     plots = PlotsClient(TestClient(app), network_id)
 

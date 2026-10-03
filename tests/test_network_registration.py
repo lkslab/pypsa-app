@@ -28,6 +28,7 @@ from pypsa_app.backend.services.networks.registration import (
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import dtype_clash_network
 from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
@@ -235,14 +236,11 @@ def test_registering_an_unreadable_file_is_refused(
 def write_unconvertible_nc(path: Path) -> Path:
     """A valid netCDF network datarecord cannot represent.
 
-    The record format keys members by name across component types, so a name
-    claimed twice loads fine but cannot be stored.
+    One record attribute has one dtype, so `voltage` as an integer on Bus and
+    a float on Line loads fine but cannot be stored.
     """
-    n = pypsa.Network()
-    n.add("Carrier", "same")
-    n.add("Bus", "same", carrier="same")
     path.parent.mkdir(parents=True, exist_ok=True)
-    n.export_to_netcdf(path)
+    dtype_clash_network().export_to_netcdf(path)
     return path
 
 
@@ -274,7 +272,10 @@ def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
     )
 
     assert res.status_code == 422, res.text
-    assert "not a readable network file" in res.json()["detail"]
+    detail = res.json()["detail"]
+    assert "not a readable network file" in detail
+    assert "custom attribute 'voltage'" in detail
+    assert str(tmp_path) not in detail
     assert not db.scalars(select(Network)).all()
     # The user dir may exist, but nothing was written inside it.
     assert not list(settings.networks_path.glob("*/*"))

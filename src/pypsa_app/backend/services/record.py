@@ -1,11 +1,17 @@
 """The app's only door to `datarecord`.
 
-Networks are stored as datarecord parquet directories. Converting an uploaded
-source file into a record, opening a record for lazy per-attribute reads,
-reading one page of a component table out of it, materialising a
+Networks are stored as datarecord parquet directories in the format PyPSA
+itself owns (`Network.to_datarecord` / `Network.from_datarecord`). Converting an
+uploaded source file into a record, opening a record for lazy per-attribute
+reads, reading one page of a component table out of it, materialising a
 `pypsa.Network` back out of it, sizing it on disk, all of it goes through
-here, so no other module imports `datarecord` and the storage format stays
-swappable from one file.
+here, so no other module imports `datarecord` (the `only-record-imports-datarecord`
+import-linter contract) and the storage format stays swappable from one file.
+
+The record's own layout (one wide frame per entity type, long frames per
+attribute addressed by entity or by connection, port labels as an input
+attribute) is rebuilt here into the stable named SQL views every consumer
+reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>` and `dim_snapshot`.
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
@@ -21,18 +27,28 @@ lock the read path does not otherwise want.
 
 from __future__ import annotations
 
+import json
+import math
 import operator
 import tempfile
 import threading
+import warnings
 from contextlib import contextmanager
-from functools import reduce
+from functools import cache, reduce
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict, cast
 
 import narwhals as nw
 import pypsa
-from datarecord import DirectoryRecord, connect, write_record
-from datarecord.tools.pypsa import PyPSA
+from datarecord import Record, connect, write_record
+from pypsa.components.types import all_components
+from pypsa.descriptors import _update_ports_component_attrs
+from pypsa.network.io.datarecord import (
+    DatarecordExportError,
+    port_columns,
+    pypsa_name,
+    record_name,
+)
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
@@ -41,7 +57,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     import pandas as pd
-    from datarecord.record import LazyFrames
     from duckdb import DuckDBPyRelation
 
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
@@ -87,6 +102,15 @@ class RecordWriteError(RecordError):
 
 class RecordBuildError(RecordError):
     """A record could not be materialised back into a network."""
+
+
+class StaleRecordError(RecordError):
+    """The record was written by an older record format and must be re-imported."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("the network was stored by an older app version; re-import it")
 
 
 class ComponentNotFoundError(DomainError):
@@ -137,25 +161,45 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     and renames, so a failed write leaves no `dest`. An existing `dest` is a
     `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
 
-    Networks datarecord cannot represent, most commonly one reusing a name
-    across component types, fail here as a `RecordWriteError`.
+    Networks PyPSA's exporter refuses (a dtype one attribute holds differently
+    across types, a dangling carrier, a free-standing shape) fail here as a
+    `RecordWriteError` carrying the exporter's own message.
     """
     try:
-        write_record(None, PyPSA.to_datarecord(n), connect(), uri=str(dest))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            write_record(None, n.to_datarecord(), connect(), uri=str(dest))
+    except DatarecordExportError as exc:
+        raise RecordWriteError(str(exc)) from exc
     except Exception as exc:
         msg = "the network could not be converted into a record"
         raise RecordWriteError(msg) from exc
 
 
-def open_record(path: Path) -> DirectoryRecord:
-    """The record at `path`. No file is scanned until a frame is looked up."""
-    return DirectoryRecord(str(path), connect())
+def open_record(path: Path) -> Record:
+    """The record at `path`. No file is scanned until a frame is looked up.
+
+    Raises `StaleRecordError` for a record without PyPSA's `meta.pypsa`
+    attributes. The raw manifest is read first, since an older one may not
+    validate under the current schema.
+    """
+    manifest = path / "manifest.json"
+    if manifest.is_file():
+        meta = json.loads(manifest.read_text()).get("meta") or {}
+        if "attributes" not in (meta.get("pypsa") or {}):
+            raise StaleRecordError
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return Record.at(str(path), connect())
 
 
 def build_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
+    record = open_record(path)
     try:
-        return cast("pypsa.Network", PyPSA.build(open_record(path)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            return pypsa.Network.from_datarecord(record)
     except Exception as exc:
         msg = "the stored network could not be read"
         raise RecordBuildError(msg) from exc
@@ -220,11 +264,31 @@ def component_page(  # noqa: PLR0913
 
     Raises `ComponentNotFoundError` for a component type the record does not hold.
     """
-    try:
-        frame = _component_frame(open_record(record_path), component)
-    except KeyError:
-        msg = f"Component '{component}' not found"
-        raise ComponentNotFoundError(msg) from None
+    with record_sql(record_path) as sql:
+        return _component_page(
+            sql,
+            component,
+            offset=offset,
+            limit=limit,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            search=search,
+            name_eq=name_eq,
+        )
+
+
+def _component_page(  # noqa: PLR0913
+    sql: RecordSQL,
+    component: str,
+    *,
+    offset: int,
+    limit: int,
+    sort_by: str | None,
+    sort_dir: Literal["asc", "desc"],
+    search: str | None,
+    name_eq: str | None,
+) -> ComponentPage:
+    frame = nw.from_native(sql.con.table(sql.static(component)))
     schema = frame.collect_schema()
     columns = [
         name
@@ -263,14 +327,13 @@ def static_table(record_path: Path, component: str) -> pd.DataFrame | None:
     """`component`'s static frame, read straight out of the record at `record_path`.
 
     `name` is a column, not an index. `None` when the record holds no such
-    component, rather than a `KeyError`, so a caller checking several
-    component types in a row does not need one `try` per type.
+    component, rather than an error, so a caller checking several component
+    types in a row does not need one `try` per type.
     """
-    try:
-        frame = _component_frame(open_record(record_path), component)
-    except KeyError:
-        return None
-    return cast("pd.DataFrame", frame.collect().to_pandas())
+    with record_sql(record_path) as sql:
+        if component not in sql.components:
+            return None
+        return sql.query(f'SELECT * FROM "{sql.static(component)}"')  # noqa: S608
 
 
 def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
@@ -281,24 +344,13 @@ def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
     port order pypsa wrote them in. `None` when the record holds no such
     component.
     """
-    record = open_record(record_path)
-    if component not in record.connections:
-        return None
-    frame = cast("nw.LazyFrame[Any]", record.connections[component])
-    names = frame.collect_schema().names()
-    columns = [c for c in ("name", "bus", "role", "order_key") if c in names]
-    return cast("pd.DataFrame", frame.select(*columns).collect().to_pandas())
-
-
-def _component_frame(record: DirectoryRecord, component: str) -> nw.LazyFrame[Any]:
-    """The wide frame `component`'s members are in, node types before branch ones.
-
-    datarecord keeps the two apart, and which one a pypsa type lands in is its
-    business, not the caller's, asking for `Line` should not depend on knowing
-    it is a connection.
-    """
-    frames = record.components if component in record.components else record.connections
-    return cast("nw.LazyFrame[Any]", frames[component])
+    with record_sql(record_path) as sql:
+        if component not in sql.connections:
+            return None
+        view = sql.connections_of(component)
+        return sql.query(
+            f'SELECT name, bus, role, order_key FROM "{view}"'  # noqa: S608
+        )
 
 
 def _search_expr(columns: list[str], search: str) -> nw.Expr:
@@ -367,6 +419,117 @@ class SourceSpec(TypedDict):
     connection: bool
 
 
+# Internal view names the public ones are built from. Prefixed so they never
+# clash with a `static_`/`conn_`/`input_`/`output_` name.
+_INTERNAL_PREFIX = "_rec_"
+
+# Record attributes that are no attribute of the component: the connection's
+# port label and the shape group's payload.
+_NON_ATTRIBUTES = frozenset({"port", "geometry", "shape_name"})
+
+# A connection's port label to its role: the attached bus of a one-ported
+# type, the input side, every other (output) side.
+_ROLE_SQL = (
+    "CASE p.value WHEN '' THEN 'attached' WHEN '0' THEN 'input' ELSE 'output' END"
+)
+_ORDER_KEY_SQL = "CASE p.value WHEN '' THEN 0 ELSE CAST(p.value AS INTEGER) END"
+
+# What an absent shared frame reads as, typed so joins against it still bind.
+_EMPTY_FRAMES = {
+    "entity": "SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS entity_type",
+    "port": (
+        "SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS bus, NULL::VARCHAR AS value"
+    ),
+    "connection": "SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS bus",
+    "carrier": "SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS carrier",
+}
+
+
+class _Column(NamedTuple):
+    """One pypsa column of an entity type, and where the record keeps it."""
+
+    pypsa: str
+    record: str
+    # The port label for a connection-addressed attribute, None for an
+    # entity-addressed one.
+    port: str | None
+    output: bool
+
+
+@cache
+def _ported_network(labels: tuple[str, ...]) -> pypsa.Network:
+    """An empty network whose Link/Process carry a port for every one of `labels`.
+
+    The same expansion pypsa's own reader performs (`bus2`, `p2`, `efficiency2`
+    ...), so `port_columns` names exactly the columns a record's ports address.
+    Read-only: never mutate the returned network.
+    """
+    n = pypsa.Network()
+    wanted = [f"bus{label}" for label in labels if label]
+    if wanted:
+        _update_ports_component_attrs(n, where=wanted, c_name=["Link", "Process"])
+    return n
+
+
+def _type_columns(
+    n: pypsa.Network, ctype: str, custom: dict[str, str]
+) -> list[_Column]:
+    """Every pypsa column of `ctype` (inputs and outputs) with its record address."""
+    c = n.components[ctype]
+    ports = port_columns(c)
+    columns = []
+    for pcol in c.defaults.index:
+        if pcol in ("name", "carrier"):
+            continue
+        stem, port = ports.get(pcol, (pcol, None))
+        record = record_name(ctype, stem) if port is None else stem
+        output = str(c.defaults.loc[pcol, "status"]).startswith("Output")
+        columns.append(_Column(pcol, record, port, output))
+    registry = set(c.defaults.index)
+    columns.extend(
+        _Column(pcol, record, None, output=False)
+        for record, pcol in custom.items()
+        if pcol not in registry
+    )
+    return columns
+
+
+def _is_registry_type(ctype: str) -> bool:
+    """Whether pypsa's component registry knows `ctype`."""
+    return ctype in {ct.name for ct in all_components.values()}
+
+
+def _duckdb_type(dtype: object) -> str:
+    """A narwhals dtype as its DuckDB name."""
+    if isinstance(dtype, nw.Boolean):
+        return "BOOLEAN"
+    if isinstance(dtype, nw.Datetime):
+        return "TIMESTAMP"
+    if isinstance(dtype, nw.Float32 | nw.Float64):
+        return "DOUBLE"
+    if isinstance(dtype, nw.Int8 | nw.Int16 | nw.Int32 | nw.Int64):
+        return "BIGINT"
+    return "VARCHAR"
+
+
+def _literal(value: object) -> str:
+    """A manifest default (or a type/port label) as a SQL literal."""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isinf(value):
+            sign = "-" if value < 0 else ""
+            return f"CAST('{sign}Infinity' AS DOUBLE)"
+        return repr(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _quoted(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
+
+
 class RecordSQL:
     """Named DuckDB views over one record, for callers that write their own SQL.
 
@@ -375,47 +538,90 @@ class RecordSQL:
     frame reader instead of raw SQL should use one of the functions above.
     """
 
-    def __init__(self, record: DirectoryRecord) -> None:
+    def __init__(self, record: Record) -> None:
         self._record = record
         self.con = record.con
-        self.components = frozenset(record.components)
-        self.connections = frozenset(record.connections)
-        self.outputs = frozenset(record.outputs)
-        self.snapshot_count = _snapshot_count(record)
+        meta = record.schema.meta.get("pypsa") or {}
+        custom = meta.get("custom_attributes") or {}
+        self._internal: set[str] = set()
         self._views: set[str] = set()
+
+        self.components = frozenset(record.entity_types)
+        network = _ported_network(self._port_labels())
+        known = [ctype for ctype in self.components if _is_registry_type(ctype)]
+        self._custom = {ctype: dict(custom.get(ctype) or {}) for ctype in known}
+        self._ports = {
+            ctype: port_columns(network.components[ctype]) for ctype in known
+        }
+        self._defaults = {ctype: network.components[ctype].defaults for ctype in known}
+        self._columns = {
+            ctype: _type_columns(network, ctype, self._custom[ctype]) for ctype in known
+        }
+        self.connections = self._connected_types()
+        self.outputs = frozenset(
+            col.pypsa
+            for columns in self._columns.values()
+            for col in columns
+            if col.output and col.record in record.outputs
+        )
+        self.snapshot_count = self._snapshot_count()
+        self._timestamp = isinstance(
+            record.schema.dimensions["timestep"].dtype, nw.Datetime
+        )
 
     def static(self, component: str) -> str:
         """The `static_<component>` view name, the component's whole static frame.
 
         Raises `ComponentNotFoundError` when the record holds no such component.
         """
-        return self._member_view("static", component, self._record.components)
+        view = f"static_{component}"
+        if component not in self.components:
+            msg = f"Component '{component}' not found"
+            raise ComponentNotFoundError(msg)
+        if view not in self._views:
+            self._create(view, self._static_sql(component))
+        return view
 
     def attribute_specs(self, component: str) -> dict[str, SourceSpec]:
         """The manifest's declared input-attribute specs for `component`.
 
         `{}` for a type the manifest does not declare - an absent
         declaration, not an error, since a source catalog build asks every
-        component type in turn.
+        component type in turn. Port stems are expanded to one entry per
+        pypsa column (`efficiency`, `efficiency2`, ...).
 
         A varying attribute's `dtype` is `"DOUBLE"` regardless of what the
         manifest declares, since `attribute()`'s long view always casts
-        `value` to DOUBLE (PyPSA's registry declares some varying attributes,
-        e.g. `efficiency`, as `"static or series"`, which reaches the
-        manifest as VARCHAR even though the long view never serves a string).
+        `value` to DOUBLE.
         """
-        return {
-            attribute: {
-                "dtype": "DOUBLE" if spec.varying else spec.dtype,
-                "default": spec.default,
-                "unit": spec.unit,
-                "time_varying": spec.varying,
-                "connection": spec.bus == "connection",
-            }
-            for attribute, spec in self._record.schema.attributes.get(
-                component, {}
-            ).items()
-        }
+        schema = self._record.schema
+        grants = schema.types.get(component)
+        if grants is None or component not in self.components:
+            return {}
+        by_stem: dict[str, list[str]] = {}
+        for pcol, (stem, _port) in self._ports.get(component, {}).items():
+            by_stem.setdefault(stem, []).append(pcol)
+        specs: dict[str, SourceSpec] = {}
+        for record, grant in grants.attributes.items():
+            if record in _NON_ATTRIBUTES:
+                continue
+            spec = schema.attributes[record]
+            connection = "connection" in spec.dims
+            targets = (
+                by_stem.get(record, [])
+                if connection
+                else [self._pypsa_column(component, record)]
+            )
+            varying = "timestep" in spec.dims
+            for pcol in targets:
+                specs[pcol] = {
+                    "dtype": "DOUBLE" if varying else _duckdb_type(spec.dtype),
+                    "default": grant.default,
+                    "unit": grant.unit,
+                    "time_varying": varying,
+                    "connection": connection,
+                }
+        return specs
 
     def static_columns(self, component: str) -> dict[str, str]:
         """`component`'s static frame, column name to DuckDB type.
@@ -425,7 +631,7 @@ class RecordSQL:
         excluded. Raises `ComponentNotFoundError` like `static()`.
         """
         view = self.static(component)
-        relation = cast("DuckDBPyRelation", self._record.con.table(view))
+        relation = self.con.table(view)
         return {
             name: str(dtype)
             for name, dtype in zip(relation.columns, relation.types, strict=True)
@@ -435,9 +641,25 @@ class RecordSQL:
     def connections_of(self, component: str) -> str:
         """The `conn_<component>` view name, the component's connection rows.
 
-        Raises `ComponentNotFoundError` when the record holds no such component.
+        Raises `ComponentNotFoundError` when the record holds no connection
+        rows for such a component.
         """
-        return self._member_view("conn", component, self._record.connections)
+        view = f"conn_{component}"
+        if component not in self.connections:
+            msg = f"Component '{component}' not found"
+            raise ComponentNotFoundError(msg)
+        if view not in self._views:
+            sql = (
+                f"SELECT c.entity AS name, c.bus AS bus, {_ROLE_SQL} AS role, "  # noqa: S608
+                f"{_ORDER_KEY_SQL} AS order_key "
+                f"FROM {self._shared('connection')} c "
+                f"JOIN {self._shared('port')} p "
+                "ON p.entity = c.entity AND p.bus = c.bus "
+                f"JOIN {self._shared('entity')} e ON e.entity = c.entity "
+                f"WHERE e.entity_type = {_literal(component)}"
+            )
+            self._create(view, sql)
+        return view
 
     def output(self, attribute: str) -> str:
         """The `output_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
@@ -445,21 +667,19 @@ class RecordSQL:
         Zero rows when the record holds no such output attribute, rather than
         an error, since an absent output means every value is 0.
         """
-        return self._long_view("output", attribute, self._record.outputs)
+        return self._long_view("output", attribute)
 
     def attribute(self, attribute: str) -> str:
         """The `input_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
 
         Zero rows when the record holds no such input attribute.
         """
-        return self._long_view("input", attribute, self._record.attributes)
+        return self._long_view("input", attribute)
 
     def query(self, sql: str, params: dict[str, object] | None = None) -> pd.DataFrame:
         """Run `sql` against the record's connection, its views included."""
         try:
-            return cast(
-                "pd.DataFrame", self._record.con.execute(sql, params or {}).fetchdf()
-            )
+            return cast("pd.DataFrame", self.con.execute(sql, params or {}).fetchdf())
         except Exception as exc:
             msg = "the record could not be queried"
             raise RecordError(msg) from exc
@@ -473,18 +693,19 @@ class RecordSQL:
         view = "dim_snapshot"
         if view not in self._views:
             relation = cast(
-                "DuckDBPyRelation", self._record.dims["snapshot"].to_native()
+                "DuckDBPyRelation", self._record.dims["timestep"].to_native()
             )
-            relation.project("snapshot").create_view(view)
+            relation.project("timestep AS snapshot").create_view(view)
             self._views.add(view)
         return view
 
     @property
     def snapshot_is_timestamp(self) -> bool:
-        """Whether the snapshot axis' DuckDB column type is a TIMESTAMP variant."""
-        relation = cast("DuckDBPyRelation", self._record.dims["snapshot"].to_native())
-        dtype = str(relation.types[relation.columns.index("snapshot")])
-        return dtype.upper().startswith("TIMESTAMP")
+        """Whether the snapshot axis holds timestamps rather than positions.
+
+        Read off the axis' declared dtype, an Int64 axis is positional.
+        """
+        return self._timestamp
 
     def materialize_views(self) -> list[str]:
         """Create every view this record can serve, and return their names sorted.
@@ -504,7 +725,7 @@ class RecordSQL:
             self.output(name)
         varying = {
             attribute
-            for component in self.components | self.connections
+            for component in self.components
             for attribute, spec in self.attribute_specs(component).items()
             if spec["time_varying"]
         }
@@ -513,55 +734,236 @@ class RecordSQL:
         _ = self.snapshot_axis
         return sorted(self._views)
 
-    def _member_view(self, prefix: str, component: str, frames: LazyFrames) -> str:
-        view = f"{prefix}_{component}"
-        if component not in frames:
-            msg = f"Component '{component}' not found"
-            raise ComponentNotFoundError(msg)
-        if view not in self._views:
-            relation = cast("DuckDBPyRelation", frames[component].to_native())
-            relation.create_view(view)
-            self._views.add(view)
-        return view
+    # -- internals ----------------------------------------------------------
 
-    def _long_view(self, prefix: str, attribute: str, frames: LazyFrames) -> str:
+    def _pypsa_column(self, component: str, record: str) -> str:
+        """The pypsa column an entity-addressed record attribute is."""
+        return str(self._custom[component].get(record, pypsa_name(component, record)))
+
+    def _create(self, view: str, sql: str) -> None:
+        self.con.execute(f"CREATE OR REPLACE VIEW {_quoted(view)} AS {sql}")
+        self._views.add(view)
+
+    def _frame(
+        self, view: str, relation: object, select: str = "SELECT *", tail: str = ""
+    ) -> str:
+        """The quoted internal view `view` over a record frame, made once."""
+        if view not in self._internal:
+            native = cast("DuckDBPyRelation", cast("Any", relation).to_native())
+            raw = f"{view}_raw"
+            native.create_view(raw)
+            self.con.execute(
+                f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
+                f"{select} FROM {_quoted(raw)} {tail}"
+            )
+            self._internal.add(view)
+        return _quoted(view)
+
+    def _shared(self, kind: str) -> str:
+        """An internal view over one of the record's shared frames.
+
+        `entity` is (entity, entity_type), `port` the distinct (entity, bus,
+        port label) rows, `connection` the distinct (entity, bus) rows and
+        `carrier` one carrier per entity. An absent frame reads as no rows.
+        """
+        view = f"{_INTERNAL_PREFIX}{kind}"
+        record = self._record
+        frames, key, select, tail = {
+            "entity": (
+                record.dims,
+                "entity",
+                "SELECT entity, entity_type",
+                "",
+            ),
+            "port": (
+                record.attributes,
+                "port",
+                "SELECT DISTINCT entity, bus, value",
+                "",
+            ),
+            "connection": (
+                record.groups,
+                "connection",
+                "SELECT DISTINCT entity, bus",
+                "",
+            ),
+            "carrier": (
+                record.groups,
+                "carrier",
+                "SELECT entity, min(carrier) AS carrier",
+                "GROUP BY entity",
+            ),
+        }[kind]
+        try:
+            relation = frames[key]
+        except KeyError:
+            # A record with no row for the frame (no connections in an empty
+            # network, say) has no file for it either.
+            if view not in self._internal:
+                self.con.execute(
+                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
+                    f"{_EMPTY_FRAMES[kind]} WHERE FALSE"
+                )
+                self._internal.add(view)
+            return _quoted(view)
+        return self._frame(view, relation, select, tail)
+
+    def _port_labels(self) -> tuple[str, ...]:
+        rows = self.con.execute(
+            f"SELECT DISTINCT value FROM {self._shared('port')} ORDER BY value"  # noqa: S608
+        ).fetchall()
+        return tuple(str(row[0]) for row in rows if row[0] is not None) or ("",)
+
+    def _connected_types(self) -> frozenset[str]:
+        rows = self.con.execute(
+            f"SELECT DISTINCT e.entity_type FROM {self._shared('connection')} c "  # noqa: S608
+            f"JOIN {self._shared('entity')} e ON e.entity = c.entity"
+        ).fetchall()
+        return frozenset(str(row[0]) for row in rows) & self.components
+
+    def _snapshot_count(self) -> int:
+        relation = cast("DuckDBPyRelation", self._record.dims["timestep"].to_native())
+        row = relation.aggregate("count(*) AS n").fetchone()
+        return int(row[0]) if row else 0
+
+    def _static_sql(self, component: str) -> str:
+        """The `static_<component>` select: the wide frame refilled with defaults.
+
+        The writer drops cells that hold the type's default (and a column of
+        nothing but defaults has no concrete dtype), so each column is cast to
+        its declared type and filled from the type grant's default.
+        """
+        schema = self._record.schema
+        frame = self._frame(
+            f"{_INTERNAL_PREFIX}et_{component}",
+            self._record.entity_types[component],
+            "SELECT *, row_number() OVER () AS _member_order",
+        )
+        present = set(self.con.table(frame.strip('"')).columns)
+        select = ["t.entity AS name"]
+        for record, grant in schema.types[component].attributes.items():
+            if record in _NON_ATTRIBUTES:
+                continue
+            spec = schema.attributes[record]
+            if "timestep" in spec.dims or "connection" in spec.dims:
+                continue
+            duck = _duckdb_type(spec.dtype)
+            value = (
+                f"CAST(t.{_quoted(record)} AS {duck})"
+                if record in present
+                else f"CAST(NULL AS {duck})"
+            )
+            if grant.default is not None:
+                value = f"COALESCE({value}, {_literal(grant.default)})"
+            select.append(
+                f"{value} AS {_quoted(self._pypsa_column(component, record))}"
+            )
+        joins = ""
+        defaults = self._defaults[component]
+        if "carrier" in defaults.index:
+            default = defaults.loc["carrier", "default"]
+            select.append(f"COALESCE(c.carrier, {_literal(default)}) AS carrier")
+            joins = f" LEFT JOIN {self._shared('carrier')} c ON c.entity = t.entity"
+        if "scenario" in present:
+            select.append("t.scenario AS scenario")
+        # Member order is the record's own, which a join would not keep.
+        return (
+            f"SELECT {', '.join(select)} FROM {frame} t{joins} "  # noqa: S608
+            "ORDER BY t._member_order"
+        )
+
+    def _long_view(self, prefix: str, attribute: str) -> str:
         if not attribute.isidentifier():
             msg = f"Attribute '{attribute}' is not a valid view name"
             raise RecordError(msg)
         view = f"{prefix}_{attribute}"
         if view in self._views:
             return view
-        if attribute in frames:
-            relation = cast("DuckDBPyRelation", frames[attribute].to_native())
-            projection = ", ".join(
-                "CAST(value AS DOUBLE) AS value" if c == "value" else c
-                for c in LONG_COLUMNS
-            )
-            relation.project(projection).create_view(view)
-        else:
-            projection = ", ".join(
-                "CAST(NULL AS DOUBLE) AS value"
-                if c == "value"
-                else f"CAST(NULL AS VARCHAR) AS {c}"
-                for c in LONG_COLUMNS
-            )
-            self._record.con.execute(
-                f"CREATE OR REPLACE VIEW {view} AS SELECT {projection} WHERE FALSE"
-            )
-        self._views.add(view)
+        output = prefix == "output"
+        frames = self._record.outputs if output else self._record.attributes
+        # Which (record attribute, port) address holds `attribute` for which types.
+        addresses: dict[tuple[str, str | None], list[str]] = {}
+        for ctype, columns in self._columns.items():
+            for col in columns:
+                if (
+                    col.pypsa == attribute
+                    and col.output == output
+                    and col.record in frames
+                    and col.record != "port"
+                ):
+                    addresses.setdefault((col.record, col.port), []).append(ctype)
+        parts = [
+            self._long_part(output, attribute, record, port, types)
+            for (record, port), types in addresses.items()
+        ] or [self._empty_long(attribute)]
+        self._create(view, " UNION ALL ".join(parts))
         return view
 
+    @property
+    def _null_types(self) -> dict[str, str]:
+        return {
+            "bus": "VARCHAR",
+            "snapshot": "TIMESTAMP" if self._timestamp else "BIGINT",
+            "period": "BIGINT",
+            "scenario": "VARCHAR",
+            "breakpoint": "DOUBLE",
+        }
 
-def _snapshot_count(record: DirectoryRecord) -> int:
-    """The record's snapshot count, from its own `snapshot` dim axis.
+    def _empty_long(self, attribute: str) -> str:
+        nulls = self._null_types
+        cols = ", ".join(
+            "CAST(NULL AS DOUBLE) AS value"
+            if c == "value"
+            else f"CAST({_literal(attribute)} AS VARCHAR) AS attribute"
+            if c == "attribute"
+            else f"CAST(NULL AS {nulls.get(c, 'VARCHAR')}) AS {c}"
+            for c in LONG_COLUMNS
+        )
+        return f"SELECT {cols} WHERE FALSE"
 
-    datarecord always declares the `snapshot` dim for any record this app
-    writes, so a record missing it raises rather than silently reading back a
-    wrong count from some other frame.
-    """
-    relation = cast("DuckDBPyRelation", record.dims["snapshot"].to_native())
-    row = relation.aggregate("count(*) AS n").fetchone()
-    return int(row[0]) if row else 0
+    def _long_part(
+        self,
+        output: bool,  # noqa: FBT001
+        attribute: str,
+        record: str,
+        port: str | None,
+        types: list[str],
+    ) -> str:
+        """One select of a long view: `record`'s rows of `types`, as `LONG_COLUMNS`."""
+        nulls = self._null_types
+        frames = self._record.outputs if output else self._record.attributes
+        kind = "out" if output else "in"
+        frame = self._frame(f"{_INTERNAL_PREFIX}{kind}_{record}", frames[record])
+        present = set(self.con.table(frame.strip('"')).columns)
+
+        def column(source: str, target: str) -> str:
+            if source in present:
+                return f"CAST(t.{source} AS {nulls[target]}) AS {target}"
+            return f"CAST(NULL AS {nulls[target]}) AS {target}"
+
+        entities = ", ".join(_literal(t) for t in types)
+        joins = (
+            f"JOIN {self._shared('entity')} e "
+            f"ON e.entity = t.entity AND e.entity_type IN ({entities})"
+        )
+        if port is not None:
+            joins += (
+                f" JOIN {self._shared('port')} p ON p.entity = t.entity "
+                f"AND p.bus = t.bus AND p.value = {_literal(port)}"
+            )
+        select = [
+            "t.entity AS name",
+            column("bus", "bus")
+            if port is not None
+            else "CAST(NULL AS VARCHAR) AS bus",
+            column("timestep", "snapshot"),
+            column("period", "period"),
+            column("scenario", "scenario"),
+            f"CAST({_literal(attribute)} AS VARCHAR) AS attribute",
+            column("breakpoint", "breakpoint"),
+            "TRY_CAST(t.value AS DOUBLE) AS value",
+        ]
+        return f"SELECT {', '.join(select)} FROM {frame} t {joins}"  # noqa: S608
 
 
 @contextmanager

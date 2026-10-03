@@ -1,0 +1,245 @@
+"""The record layout, read back through `record_sql`.
+
+Each test writes a network to a record the way the app does
+(`write_network_record`) and reads it through the stable SQL views, so what is
+asserted is the contract every consumer relies on, not the parquet files
+underneath.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from pypsa_app.backend.services.record import (
+    LONG_COLUMNS,
+    StaleRecordError,
+    build_network,
+    open_record,
+    record_sql,
+    write_network_record,
+)
+from tests.helpers.networks import dispatch_network, solved
+
+EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
+
+
+def _record(n: pypsa.Network, tmp_path: Path) -> Path:
+    path = tmp_path / "record"
+    write_network_record(n, path)
+    return path
+
+
+def _wide(frame: pd.DataFrame, n: pypsa.Network) -> pd.DataFrame:
+    """A long view as `snapshot x name`, in the network's own snapshot order."""
+    wide = frame.pivot_table(
+        index="snapshot", columns="name", values="value", aggfunc="first"
+    )
+    return wide.reindex(n.snapshots)
+
+
+def _sited() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Carrier", ["AC", "H2", "wind", "gas"])
+    n.add("Bus", ["a", "b"], carrier="AC")
+    n.add("Bus", "h", carrier="H2")
+    n.add("Generator", "wind1", bus="a", carrier="wind", p_nom=10.0, efficiency=0.4)
+    n.add("Generator", "plain", bus="a", p_nom=3.0)
+    n.add(
+        "Link",
+        "l3",
+        bus0="a",
+        bus1="b",
+        bus2="h",
+        p_nom=5.0,
+        efficiency=0.9,
+        efficiency2=0.3,
+    )
+    return n
+
+
+def test_the_static_view_carries_the_carrier_and_refilled_defaults(
+    tmp_path: Path,
+) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        frame = sql.query(f"SELECT * FROM {sql.static('Generator')}")
+        columns = sql.static_columns("Generator")
+
+    by_name = frame.set_index("name")
+    assert by_name.loc["wind1", "carrier"] == "wind"
+    # No carrier row falls back to the registry default.
+    assert by_name.loc["plain", "carrier"] == ""
+    # The writer drops default cells; the view refills them, typed.
+    assert by_name.loc["plain", "capital_cost"] == 0.0
+    assert not bool(by_name.loc["plain", "p_nom_extendable"])
+    assert bool(by_name.loc["plain", "active"])
+    assert np.isinf(by_name.loc["plain", "p_nom_max"])
+    assert columns["p_nom"] == "DOUBLE"
+    assert columns["p_nom_extendable"] == "BOOLEAN"
+    assert columns["carrier"] == "VARCHAR"
+
+
+def test_a_carrier_less_type_has_no_carrier_column(tmp_path: Path) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        assert "carrier" not in sql.static_columns("Carrier")
+        assert "carrier" in sql.static_columns("Bus")
+
+
+def test_the_connection_view_gives_roles_in_port_order(tmp_path: Path) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        link = sql.query(
+            f"SELECT * FROM {sql.connections_of('Link')} ORDER BY order_key"
+        )
+        generator = sql.query(
+            f"SELECT * FROM {sql.connections_of('Generator')} WHERE name = 'plain'"
+        )
+
+    assert list(zip(link["bus"], link["role"], link["order_key"], strict=True)) == [
+        ("a", "input", 0),
+        ("b", "output", 1),
+        ("h", "output", 2),
+    ]
+    assert list(generator["role"]) == ["attached"]
+    assert list(generator["order_key"]) == [0]
+
+
+def test_the_output_views_match_the_solved_network(tmp_path: Path) -> None:
+    n = solved(dispatch_network())
+    with record_sql(_record(n, tmp_path)) as sql:
+        p0 = sql.query(f"SELECT * FROM {sql.output('p0')}")
+        p = sql.query(f"SELECT * FROM {sql.output('p')}")
+
+    assert list(p0.columns) == list(LONG_COLUMNS)
+    wide = _wide(p0, n)
+    np.testing.assert_allclose(
+        wide[list(n.links_t.p0.columns)].to_numpy(),
+        n.links_t.p0.to_numpy(),
+        atol=1e-6,
+    )
+    by_name = p.pivot_table(
+        index="snapshot", columns="name", values="value", aggfunc="first"
+    ).reindex(n.snapshots)
+    # `p` holds the one-port types' flows and the buses' own balance.
+    for name in n.generators_t.p.columns:
+        np.testing.assert_allclose(by_name[name], n.generators_t.p[name], atol=1e-6)
+    for name in n.buses_t.p.columns:
+        np.testing.assert_allclose(by_name[name], n.buses_t.p[name], atol=1e-6)
+
+
+def test_input_efficiency_holds_link_port_one_and_generator_rows(
+    tmp_path: Path,
+) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        rows = sql.query(f"SELECT * FROM {sql.attribute('efficiency')}")
+        second = sql.query(f"SELECT * FROM {sql.attribute('efficiency2')}")
+        specs = sql.attribute_specs("Link")
+
+    by_name = rows.set_index("name")
+    assert by_name.loc["l3", "bus"] == "b"
+    assert by_name.loc["l3", "value"] == pytest.approx(0.9)
+    assert by_name.loc["wind1", "bus"] == "a"
+    assert by_name.loc["wind1", "value"] == pytest.approx(0.4)
+    assert set(second["name"]) == {"l3"}
+    assert second["bus"].iloc[0] == "h"
+    assert second["value"].iloc[0] == pytest.approx(0.3)
+    assert specs["efficiency2"]["connection"] is True
+    assert specs["efficiency2"]["time_varying"] is True
+    assert specs["efficiency2"]["dtype"] == "DOUBLE"
+
+
+def test_absent_facts_are_empty_typed_views(tmp_path: Path) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        empty = sql.query(f"SELECT * FROM {sql.output('p_nom_opt')}")
+        unknown = sql.query(f"SELECT * FROM {sql.attribute('nonesuch')}")
+
+    for frame in (empty, unknown):
+        assert frame.empty
+        assert list(frame.columns) == list(LONG_COLUMNS)
+
+
+def test_eur_mini_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> None:
+    n = pypsa.Network(str(EUR_MINI))
+    path = _record(n, tmp_path)
+
+    with record_sql(path) as sql:
+        for c in n.components:
+            if c.static.empty or c.name not in sql.components:
+                continue
+            names = sql.query(f"SELECT name FROM {sql.static(c.name)}")
+            assert sorted(names["name"]) == sorted(c.static.index), c.name
+
+    assert list(build_network(path).buses.index) == list(n.buses.index)
+
+
+def test_scigrid_de_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> None:
+    n = pypsa.examples.scigrid_de()
+    # One attribute has one dtype across types, and the example's Bus voltage
+    # and frequency are text where Line's are floats.
+    for column in ("voltage", "frequency"):
+        n.buses[column] = pd.to_numeric(n.buses[column], errors="coerce")
+    path = _record(n, tmp_path)
+
+    with record_sql(path) as sql:
+        for ctype in ("Bus", "Line", "Load", "Transformer"):
+            names = sql.query(f"SELECT name FROM {sql.static(ctype)}")
+            assert sorted(names["name"]) == sorted(n.components[ctype].static.index)
+        # The fork's names for clashing members: `<name>-<Type>`.
+        assert "1-Line" in set(
+            sql.query(f"SELECT name FROM {sql.static('Line')}")["name"]
+        )
+
+
+def test_an_integer_snapshot_axis_is_positional(tmp_path: Path) -> None:
+    n = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
+    with record_sql(_record(n, tmp_path)) as sql:
+        axis = sql.query(f"SELECT * FROM {sql.snapshot_axis}")
+        count = sql.snapshot_count
+        is_timestamp = sql.snapshot_is_timestamp
+        p = sql.query(f"SELECT snapshot FROM {sql.output('p')}")
+
+    assert is_timestamp is False
+    assert count == 6
+    assert list(axis.columns) == ["snapshot"]
+    assert list(axis["snapshot"]) == list(range(6))
+    assert set(p["snapshot"]) == set(range(6))
+
+
+def test_a_timestamp_axis_is_flagged(tmp_path: Path) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        assert sql.snapshot_is_timestamp is True
+        assert sql.snapshot_count == 3
+
+
+def test_a_manifest_without_pypsa_meta_is_stale(tmp_path: Path) -> None:
+    path = _record(_sited(), tmp_path)
+    manifest = path / "manifest.json"
+    body = json.loads(manifest.read_text())
+    body["meta"].pop("pypsa")
+    manifest.write_text(json.dumps(body))
+
+    with pytest.raises(StaleRecordError) as excinfo:
+        open_record(path)
+
+    assert excinfo.value.status_code == 409
+    assert excinfo.value.detail == (
+        "the network was stored by an older app version; re-import it"
+    )
+    with pytest.raises(StaleRecordError), record_sql(path):
+        pass
+
+
+def test_a_record_round_trips_through_build_network(tmp_path: Path) -> None:
+    n = solved(dispatch_network())
+    built = build_network(_record(n, tmp_path))
+
+    assert list(built.buses.index) == list(n.buses.index)
+    assert built.objective == pytest.approx(n.objective)
+    pd.testing.assert_frame_equal(
+        built.generators_t.p, n.generators_t.p, check_freq=False, atol=1e-6
+    )
