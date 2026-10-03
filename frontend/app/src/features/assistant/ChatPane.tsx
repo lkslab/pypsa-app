@@ -86,7 +86,7 @@ export function ChatPane({
   // This is the only turn-discovery path besides the immediate
   // TurnStartedResponse.message_id startTurn arms below. When the session
   // detail names no live turn, fall back to the streaming assistant row in the
-  // messages cache: a remount (workspace layout flip, chat toggle) drops the
+  // messages cache. A remount (workspace layout flip, chat toggle) drops the
   // local live id while the cached session detail, fetched before the turn
   // started, is still fresh and says null. A stale streaming row for an
   // already-finished turn self-corrects - the events route answers with a bare
