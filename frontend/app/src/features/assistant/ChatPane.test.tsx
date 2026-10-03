@@ -675,6 +675,55 @@ describe("ChatPane stream teardown", () => {
   })
 })
 
+describe("ChatPane remount mid-turn", () => {
+  it("re-attaches to the turn in flight after a remount while the session detail is still fresh", async () => {
+    // A workspace layout flip (the first editor tab opening, the chat panel
+    // toggled) remounts the pane while a turn streams. The live id lived only
+    // in the unmounted pane's state, and the cached session detail - fresh
+    // under its 5s staleTime, fetched before the turn started - still says
+    // live_message_id null, so the remounted pane can only rediscover the
+    // turn through the streaming row in the messages cache.
+    http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
+    http.route("/api/v1/auth/me", ME)
+    http.route(SESSION_PATH, session({ live_message_id: null }), 200)
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    http.route(MESSAGES_PATH, [], 200)
+
+    const client = testQueryClient()
+    const Wrapper = wrapper(client)
+    const pane = (key: string) => (
+      <Wrapper>
+        <AuthProvider>
+          <ChatPane key={key} sessionId="s1" projectId="p1" />
+        </AuthProvider>
+      </Wrapper>
+    )
+    const view = render(pane("before-remount"))
+
+    const box = await screen.findByPlaceholderText(/ask/i)
+    // Let the auth probe settle so it does not consume the reply queued below.
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    // The send's invalidation refetch finds the half-written turn, the row the
+    // remounted pane has to fall back to.
+    http.route(
+      MESSAGES_PATH,
+      [userMessage("hi"), assistantMessage({ id: "m9", status: "streaming" })],
+      200,
+    )
+    await userEvent.type(box, "hi{enter}")
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(ScriptedEventSource.instances[0].url).toContain("message=m9")
+    await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
+
+    view.rerender(pane("after-remount"))
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(2))
+    expect(ScriptedEventSource.instances[1].url).toContain("message=m9")
+  })
+})
+
 describe("ChatPane turn controls", () => {
   const answered = assistantMessage({
     created_at: "2026-08-17T12:00:00Z",
