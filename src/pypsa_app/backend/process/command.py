@@ -31,7 +31,14 @@ CLONE_TIMEOUT = 1800.0
 _GIT_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
 # Forced off so a workdir's own `.git/` config never runs code on the host,
 # mirrored by `_GIT_ENV` in runner/backend.py.
-_GIT_HARDENING = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"))
+# The empty credential.helper resets the helper list, so a 401 fails with
+# git's own message instead of hanging in a host helper. Tokens ride the env
+# as an extraheader (`clone_auth_env`), never a helper.
+_GIT_HARDENING = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", "/dev/null"),
+    ("credential.helper", ""),
+)
 
 
 class CommandError(DomainError):
@@ -124,9 +131,10 @@ def run_git(
 ) -> CommandResult:
     """Run a git command in `cwd` under the app's fixed commit identity.
 
-    Terminal prompts are always disabled, so a private url fails instead of
-    hanging a background flow on a credential prompt, and fsmonitor and hooks
-    are always off, whatever `env` says. Raises `GitError`.
+    Terminal prompts and credential helpers are always disabled, so a private
+    url fails instead of hanging a background flow on a prompt or a helper,
+    and fsmonitor and hooks are always off, whatever `env` says. Raises
+    `GitError`.
     """
     full_env = {"GIT_TERMINAL_PROMPT": "0", **(env or {})}
     # Appended after the caller's own GIT_CONFIG_* entries, so those survive

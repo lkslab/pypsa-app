@@ -125,6 +125,32 @@ def test_run_git_commits_with_the_fixed_identity(tmp_path: Path) -> None:
     assert email == "pypsa-app@localhost"
 
 
+def test_run_git_disables_credential_helpers(tmp_path: Path) -> None:
+    """A 401 from a remote must fail at once with git's own message, never
+    hang in a host credential helper (gh's hangs for minutes without a
+    keyring)."""
+    hanging = tmp_path / "hang.sh"
+    hanging.write_text("#!/bin/sh\nsleep 30\n")
+    hanging.chmod(0o755)
+    env = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": f"!{hanging}",
+    }
+    started = time.monotonic()
+    result = run_git(
+        ["config", "--get-all", "credential.helper"],
+        cwd=tmp_path,
+        env=env,
+        check=False,
+    )
+    assert result.stdout.splitlines()[-1] == ""
+    # The helper list resets after the caller's entry, so the hang never runs.
+    helpers = run_git(["credential", "fill"], cwd=tmp_path, env=env, check=False)
+    assert time.monotonic() - started < 5
+    assert not helpers.ok
+
+
 def test_run_git_raises_git_error_on_a_bad_revision(tmp_path: Path) -> None:
     git("init", "-b", "main", cwd=tmp_path)
 

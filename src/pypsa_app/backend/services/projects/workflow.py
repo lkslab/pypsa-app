@@ -250,7 +250,7 @@ def _absent(project: Project) -> WorkflowStatusInfo:
 
 
 def resolve_workflow_selection(
-    workflow: str | None, ref: str | None
+    workflow: str | None, ref: str | None, *, require_token: bool = True
 ) -> tuple[str, str | None]:
     """The (url, ref) a `workflow`/`ref` request pair resolves to.
 
@@ -259,7 +259,10 @@ def resolve_workflow_selection(
     identically. `default_workflow_ref` only applies to a raw URL that reached
     here via the default substitution, never to a catalog id or a
     caller-supplied URL. Anything unresolvable raises `WorkflowRequestError`
-    (422).
+    (422), as does a private catalog repo whose read token is unset while
+    `require_token` holds: without it the repo answers 401 and git falls to
+    the host's credential helpers. `default_workflow_url` reads the url for
+    display only and passes False.
     """
     selection = workflow
     from_default = False
@@ -269,6 +272,18 @@ def resolve_workflow_selection(
 
     entry = get_entry(selection)
     if entry is not None:
+        token_setting = entry.token_setting
+        if (
+            require_token
+            and token_setting is not None
+            and not getattr(settings, token_setting)
+        ):
+            env_name = token_setting.upper()
+            msg = (
+                f"workflow {selection!r} is a private repo and {env_name} is not "
+                "set; pass a public http(s) git url instead"
+            )
+            raise WorkflowRequestError(422, msg)
         return entry.repo_url, ref if ref is not None else entry.pinned_ref
 
     if is_http_git_url(selection):
@@ -285,7 +300,7 @@ def resolve_workflow_selection(
 
 def default_workflow_url() -> str:
     """The url `settings.default_workflow` resolves to."""
-    return resolve_workflow_selection(None, None)[0]
+    return resolve_workflow_selection(None, None, require_token=False)[0]
 
 
 async def prepare_workflow_clone(
