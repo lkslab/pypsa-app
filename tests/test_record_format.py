@@ -28,6 +28,8 @@ from tests.helpers.networks import dispatch_network, solved
 
 EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 
+SCIGRID_SEED = Path(__file__).parents[1] / "scripts" / "seed-networks" / "scigrid-de.nc"
+
 
 def _record(n: pypsa.Network, tmp_path: Path) -> Path:
     path = tmp_path / "record"
@@ -205,6 +207,18 @@ def test_scigrid_de_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -
         assert "1-Line" in set(
             sql.query(f"SELECT name FROM {sql.static('Line')}")["name"]
         )
+
+
+def test_the_committed_scigrid_seed_round_trips(tmp_path: Path) -> None:
+    n = pypsa.Network(SCIGRID_SEED)
+    path = _record(n, tmp_path)
+
+    back = build_network(path)
+    assert set(back.buses.index) == set(n.buses.index)
+    assert set(back.lines.index) == set(n.lines.index)
+    assert len(back.snapshots) == len(n.snapshots)
+    assert back.objective == pytest.approx(n.objective)
+    assert back.generators_t.p.shape == n.generators_t.p.shape
 
 
 def test_an_integer_snapshot_axis_is_positional(tmp_path: Path) -> None:
