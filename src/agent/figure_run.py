@@ -47,6 +47,7 @@ async def run_figure_script(
     exec_config: ExecConfig,
     project: ProjectDirInfo,
     readonly_paths: Sequence[Path] = (),
+    workdir_readonly: bool = False,
 ) -> FigureRunResult:
     """Run `script` against the project's records and read back its figure
     spec, via the generic `run_script` seam.
@@ -65,6 +66,7 @@ async def run_figure_script(
         project=project,
         output_max_bytes=FIGURE_JSON_MAX_BYTES,
         readonly_paths=readonly_paths,
+        workdir_readonly=workdir_readonly,
     )
     error: str | None
     if result.error == _OVERSIZED_ERROR:

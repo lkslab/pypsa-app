@@ -81,6 +81,24 @@ def _mock_specs(status: int = 200) -> respx.Route:
     )
 
 
+@pytest.fixture(autouse=True)
+def _idle_live_run():
+    """Every test runs with no live run, so the exec seam stays writable."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(f"{BASE}/workdir/live-run").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "run_id": None,
+                    "status": None,
+                    "name": None,
+                    "cancellable": False,
+                },
+            )
+        )
+        yield
+
+
 class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
@@ -90,7 +108,17 @@ class RecordingExecutor:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool", stage=None):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        stage=None,
+        workdir_readonly=False,
+    ):
         self.calls.append({"argv": argv, "cwd": cwd, "job": job})
         return ExecResult(
             stdout='{"onwind_gw": {"reference": 91.2, "tight-cap": 94.7}}',

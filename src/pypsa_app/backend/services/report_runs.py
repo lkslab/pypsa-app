@@ -31,6 +31,7 @@ from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, Rep
 from pypsa_app.backend.services.agent.client import AgentServiceError, stream_cell_run
 from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
+    live_run_id,
     project_networks_payload,
 )
 from pypsa_app.backend.services.projects.workdir import (
@@ -515,6 +516,7 @@ async def start_run(
                 "workflow_url": project.workflow_url,
                 "workdir": str(project_dir(project)),
                 "networks": project_networks_payload(db, project.id),
+                "live_run_id": live_run_id(db, project.id),
             },
         }
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK

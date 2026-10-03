@@ -114,6 +114,9 @@ class ProjectDirInfo(BaseModel):
     # specs.yaml as written (None before anything wrote it).
     networks: list[ProjectNetwork] = Field(default_factory=list)
     specs: str | None = None
+    # The run live on the project when this was built (turn start, figure or
+    # report job); its presence makes the workdir mount read-only.
+    live_run_id: str | None = None
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's

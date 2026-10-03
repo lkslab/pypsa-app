@@ -426,6 +426,7 @@ def test_build_turn_request_project_maps_fields(
         # Nor the landing state: no networks, no specs.
         "networks": [],
         "specs": None,
+        "live_run_id": None,
     }
 
 
@@ -979,6 +980,7 @@ async def test_start_turn_passes_session_project_into_payload(
         # was minted without the route's scaffold).
         "networks": [],
         "specs": None,
+        "live_run_id": None,
     }
 
 

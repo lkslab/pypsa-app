@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -44,6 +44,8 @@ from pypsa_app.backend.models import (
     MonitorKind,
     MonitorState,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     TaskOwner,
     utcnow,
@@ -51,6 +53,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.handover import complete_study
+from pypsa_app.backend.services.projects.workdir import run_label
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block
@@ -64,6 +67,9 @@ logger = logging.getLogger(__name__)
 
 TASK_DEFAULT_TIMEOUT = timedelta(minutes=30)
 MONITOR_MAX_TIMEOUT = timedelta(hours=2)
+# Sorts a FAILED job with no `finished_at` first-never, as in `failed_jobs_of`.
+_EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
@@ -232,9 +238,11 @@ def active_monitors(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[MonitorResponse]]:
     """Every armed or pending monitor for ``session_ids`` (see
-    ``_ARMED_OR_PENDING``), one query left-joined to ``runs.status`` so a
-    run-kind monitor's row carries its subject's current status, grouped by
-    session and ordered by arming time. A cleared or
+    ``_ARMED_OR_PENDING``; a pending early-failure sibling is left out while
+    its run's own armed row shows, and listed once that row is gone so the
+    client keeps polling for its resume turn), one query left-joined to
+    ``runs.status`` so a run-kind monitor's row carries its subject's current
+    status, grouped by session and ordered by arming time. A cleared or
     delivered row never appears.
     """
     if not session_ids:
@@ -248,8 +256,19 @@ def active_monitors(
         )
         .order_by(AgentMonitor.created_at)
     ).all()
+    armed_subjects = {
+        (m.session_id, m.subject_id, m.kind)
+        for m, _ in rows
+        if m.state == MonitorState.ARMED
+    }
     by_session: dict[uuid.UUID, list[MonitorResponse]] = {}
     for monitor, run_status in rows:
+        if (monitor.outcome or {}).get("early_failure") and (
+            monitor.session_id,
+            monitor.subject_id,
+            monitor.kind,
+        ) in armed_subjects:
+            continue
         by_session.setdefault(monitor.session_id, []).append(
             to_response(monitor, run_status)
         )
@@ -406,7 +425,45 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
             now,
         )
         return
+    if monitor.early_fired_at is None:
+        first_failed = db.scalar(
+            select(RunJob.snakemake_job_id)
+            .where(RunJob.run_id == run.id, RunJob.status == RunJobStatus.FAILED)
+            .order_by(
+                func.coalesce(RunJob.finished_at, _EPOCH), RunJob.snakemake_job_id
+            )
+            .limit(1)
+        )
+        if first_failed is not None:
+            _fire_early_failure(db, monitor, run, first_failed, now)
     _maybe_expire(monitor, {"status": run.status.value}, now)
+
+
+def _fire_early_failure(
+    db: Session, monitor: AgentMonitor, run: Run, snakemake_job_id: int, now: datetime
+) -> None:
+    """Deliver a live run's first failed job once, through a FIRED sibling row.
+
+    The watch itself stays armed for the terminal status, so the sibling rides
+    the ordinary claim/delivery/heal path unchanged.
+    """
+    monitor.early_fired_at = now
+    db.add(
+        AgentMonitor(
+            session_id=monitor.session_id,
+            subject_id=monitor.subject_id,
+            kind=monitor.kind,
+            name=monitor.name,
+            message=monitor.message,
+            state=MonitorState.FIRED,
+            outcome={
+                "early_failure": True,
+                "status": run.status.value,
+                "snakemake_job_id": snakemake_job_id,
+            },
+            settled_at=now,
+        )
+    )
 
 
 def _apply_task_decision(
@@ -713,6 +770,51 @@ def _run_fired_text(db: Session, run: Run) -> str:
     return "\n".join(lines)
 
 
+def _run_early_failure_text(
+    run: Run,
+    *,
+    recorded_status: str,
+    cancellable: bool,
+) -> str:
+    """Wake text for a live run's first failed job.
+
+    Rendered at delivery, so a run that has since ended shrinks to a head line.
+    """
+    ended = run.status not in (RunStatus.QUEUED, RunStatus.RUNNING)
+    label = f"Run {run.id} ({run_label(run)})"
+    if ended:
+        outcome = (
+            "it was since cancelled"
+            if run.status is RunStatus.CANCELLED
+            else f"it has since ended with status {run.status.value}"
+        )
+        return f"{label}: a job failed while the run was {recorded_status}; {outcome}."
+    lines = [f"{label}: a job failed, the run is still {recorded_status}."]
+    block = failed_jobs_block(run.project, failed_jobs_of(run))
+    if block is not None:
+        lines += ["", block]
+    lines += [
+        "",
+        f"{run.jobs_finished or 0} of {run.total_job_count or 0} jobs finished.",
+        "",
+        "Recent logs:",
+        log_tail(run),
+        "",
+    ]
+    if cancellable:
+        lines.append(
+            "It keeps going under keep-going. "
+            f"Call cancel_run({run.id}) to stop it, or tell the user and wait."
+        )
+    else:
+        lines.append(
+            "This session did not start it, so the assistant cannot cancel it; "
+            "the user can cancel it from the run page."
+        )
+    lines.append("You will be woken again when it ends.")
+    return "\n".join(lines)
+
+
 def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     outcome = monitor.outcome or {}
     if monitor.state == MonitorState.EXPIRED:
@@ -731,6 +833,12 @@ def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         return f"Run {monitor.name} ({monitor.subject_id}) is no longer available."
+    if outcome.get("early_failure"):
+        return _run_early_failure_text(
+            run,
+            recorded_status=str(outcome.get("status", run.status.value)),
+            cancellable=run.agent_session_id == monitor.session_id,
+        )
     return _run_fired_text(db, run)
 
 

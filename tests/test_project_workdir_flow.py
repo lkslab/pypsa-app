@@ -24,9 +24,16 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
+from pypsa_app.backend.models import (
+    BackendType,
+    ComputeBackendRow,
+    Project,
+    Run,
+    RunStatus,
+)
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs import limits as limits_module
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
@@ -419,6 +426,125 @@ def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> Non
     # refuses. The eagerly-created app dir is the only thing there.
     workdir = provisioned_dir(project_id)
     assert [p.name for p in workdir.iterdir()] == [".pypsa-app"]
+
+
+def _add_live_run(project_id: str, status: RunStatus = RunStatus.QUEUED) -> uuid.UUID:
+    """A bare run row on the project, standing in for one in flight."""
+    run_id = uuid.uuid4()
+    with new_session() as db:
+        db.add(
+            Run(
+                id=run_id,
+                project_id=uuid.UUID(project_id),
+                workflow="x",
+                status=status,
+            )
+        )
+        db.commit()
+    return run_id
+
+
+def _set_status(run_id: uuid.UUID, status: RunStatus) -> None:
+    with new_session() as db:
+        db.get(Run, run_id).status = status
+        db.commit()
+
+
+def _upload(client: TestClient, project_id: str, path: str = "in.txt"):
+    return client.post(
+        f"{API}/projects/{project_id}/workdir/files",
+        headers=JSON,
+        data={"path": path},
+        files={"file": ("f", b"x", "text/plain")},
+    )
+
+
+@pytest.mark.parametrize("status", [RunStatus.QUEUED, RunStatus.RUNNING])
+def test_upload_is_refused_while_a_run_is_live(
+    local_app: TestClient, status: RunStatus
+) -> None:
+    project_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+    run_id = _add_live_run(project_id, status)
+
+    res = _upload(local_app, project_id)
+
+    assert res.status_code == 409, res.text
+    body = res.json()
+    assert body["code"] == ErrorCode.RUN_IN_PROGRESS
+    assert body["run_id"] == str(run_id)
+    assert str(run_id) in body["detail"]
+    assert status.value in body["detail"]
+    assert not (provisioned_dir(project_id) / "in.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "status", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED]
+)
+def test_upload_succeeds_once_the_run_is_terminal(
+    local_app: TestClient, status: RunStatus
+) -> None:
+    project_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+    run_id = _add_live_run(project_id, RunStatus.RUNNING)
+    assert _upload(local_app, project_id).status_code == 409
+
+    _set_status(run_id, status)
+
+    assert _upload(local_app, project_id).status_code == 201
+
+
+def test_upload_succeeds_right_after_cancel(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+    run_id = _add_live_run(project_id, RunStatus.RUNNING)
+    with new_session() as db:
+        control.cancel_run(db, db.get(Run, run_id))
+
+    assert _upload(local_app, project_id).status_code == 201
+
+
+def test_a_run_on_another_project_does_not_block_upload(
+    local_app: TestClient,
+) -> None:
+    project_id = create_project_full(local_app)
+    other_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+    _add_live_run(other_id, RunStatus.RUNNING)
+
+    assert _upload(local_app, project_id).status_code == 201
+
+
+def test_promote_is_refused_while_a_run_is_live(
+    local_app: TestClient, nc_file: Path
+) -> None:
+    project_id = create_project_full(local_app)
+    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
+    run_id = _add_live_run(project_id, RunStatus.RUNNING)
+
+    res = local_app.post(
+        f"{API}/projects/{project_id}/promote",
+        headers=JSON,
+        json={"path": "results/net.nc"},
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == ErrorCode.RUN_IN_PROGRESS
+    assert res.json()["run_id"] == str(run_id)
+
+
+def test_listing_and_reads_work_while_a_run_is_live(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    _write_workdir_file(project_id, "results/output.csv", b"a,b\n")
+    _add_live_run(project_id, RunStatus.RUNNING)
+
+    listing = local_app.get(f"{API}/projects/{project_id}/workdir", headers=JSON)
+    assert listing.status_code == 200
+    dl = local_app.get(
+        f"{API}/projects/{project_id}/workdir/results/output.csv", headers=JSON
+    )
+    assert dl.status_code == 200
+    assert dl.content == b"a,b\n"
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:

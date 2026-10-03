@@ -864,3 +864,43 @@ async def test_write_text_into_the_app_dir_never_reaches_the_host(
     await executor.write_text(f"{APP_DIR}/project.json", '{"id": "planted"}', tmp_path)
 
     assert project_json.read_text() == '{"id": "real"}'
+
+
+async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A live run's read-only workdir: a shell write fails and leaves the
+    host unchanged, while `.snakemake/` (the dry-run lock dir) stays
+    writable."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    refused = await executor.run(
+        ["/bin/sh", "-c", "echo x > f"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        workdir_readonly=True,
+    )
+    allowed = await executor.run(
+        ["/bin/sh", "-c", "echo x > .snakemake/lock"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        workdir_readonly=True,
+    )
+
+    assert refused.exit_code != 0
+    assert not (tmp_path / "f").exists()
+    assert allowed.exit_code == 0
+    assert (tmp_path / ".snakemake" / "lock").read_text() == "x\n"
+
+
+async def test_workdir_writable_by_default(microvm_runtime, tmp_path: Path) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", "echo x > f"], tmp_path, timeout=10, output_cap=1024
+    )
+
+    assert result.exit_code == 0
+    assert (tmp_path / "f").read_text() == "x\n"

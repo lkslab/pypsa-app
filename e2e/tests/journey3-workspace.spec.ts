@@ -146,9 +146,11 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   )
   await outlineEntry.click()
 
-  // The tab strip, the tab, and the network's name on it.
+  // The tab strip, the tab, and the network's name on it. The tab's own
+  // section bar is a second tablist, so pick the strip by the tab it holds.
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/networks/${networkId}`))
-  await expect(page.getByRole("tablist")).toBeVisible()
-  await expect(page.getByRole("tab", { name: networkName })).toBeVisible()
+  const networkTab = page.getByRole("tab", { name: networkName })
+  await expect(page.getByRole("tablist").filter({ has: networkTab })).toBeVisible()
+  await expect(networkTab).toBeVisible()
   expect((await workerScript).headers()["content-type"]).toContain("text/javascript")
 })

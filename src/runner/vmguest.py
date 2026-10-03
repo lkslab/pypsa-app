@@ -67,12 +67,16 @@ def tool_env() -> dict[str, str]:
     }
 
 
-def workdir_mount(host_path: str, quota_mib: int) -> MountConfig:
-    """A read-write bind of `host_path` onto itself in the guest."""
+def workdir_mount(
+    host_path: str, quota_mib: int, *, readonly: bool = False
+) -> MountConfig:
+    """A bind of `host_path` onto itself in the guest, read-write unless
+    `readonly`."""
     return MountConfig(
         kind=MountKind.BIND,
         bind=host_path,
         quota_mib=quota_mib,
+        readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
     )
 

@@ -1122,6 +1122,57 @@
     "title": "AgentLLMSettingsUpdate",
     "type": "object"
    },
+   "AgentLiveRunResponse": {
+    "description": "The run currently blocking workdir writes, all null when idle.",
+    "properties": {
+     "cancellable": {
+      "title": "Cancellable",
+      "type": "boolean"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "name",
+     "cancellable"
+    ],
+    "title": "AgentLiveRunResponse",
+    "type": "object"
+   },
    "AgentMessageCreate": {
     "properties": {
      "content": {
@@ -2124,6 +2175,30 @@
     "title": "AgentPlotRenderResponse",
     "type": "object"
    },
+   "AgentRunCancelResponse": {
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     },
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "cancelled"
+    ],
+    "title": "AgentRunCancelResponse",
+    "type": "object"
+   },
    "AgentRunCreate": {
     "properties": {
      "backend": {
@@ -2228,6 +2303,65 @@
     "title": "AgentRunCreatedResponse",
     "type": "object"
    },
+   "AgentRunJob": {
+    "properties": {
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "snakemake_job_id": {
+      "title": "Snakemake Job Id",
+      "type": "integer"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "wildcards": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wildcards"
+     }
+    },
+    "required": [
+     "snakemake_job_id",
+     "rule",
+     "status"
+    ],
+    "title": "AgentRunJob",
+    "type": "object"
+   },
    "AgentRunScenario": {
     "description": "One scenario of a bundle run's submission.",
     "properties": {
@@ -2288,6 +2422,10 @@
        }
       ],
       "title": "Configfile"
+     },
+     "dispatched_by_session": {
+      "title": "Dispatched By Session",
+      "type": "boolean"
      },
      "error": {
       "anyOf": [
@@ -2379,6 +2517,13 @@
       "title": "Overlay Files",
       "type": "array"
      },
+     "recent_jobs": {
+      "items": {
+       "$ref": "#/components/schemas/AgentRunJob"
+      },
+      "title": "Recent Jobs",
+      "type": "array"
+     },
      "ref": {
       "readOnly": true,
       "title": "Ref",
@@ -2388,6 +2533,13 @@
       "format": "uuid",
       "title": "Run Id",
       "type": "string"
+     },
+     "running_jobs": {
+      "items": {
+       "$ref": "#/components/schemas/AgentRunJob"
+      },
+      "title": "Running Jobs",
+      "type": "array"
      },
      "scenarios": {
       "items": {
@@ -2470,6 +2622,7 @@
      "run_id",
      "status",
      "kind",
+     "dispatched_by_session",
      "ref"
     ],
     "title": "AgentRunStatusResponse",
@@ -12774,7 +12927,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls the backend. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries its submission, every scenario with\nthe network it produced, for the results analyst. A run not linked to\nthis session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run on this turn's project, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls the backend. A failed run carries its log tail,\nthe same lines the resume message shows, for the diagnostician; a bundle\nrun carries its submission, every scenario with the network it produced,\nfor the results analyst. A run on another project is a 404, same as a\nmissing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {
@@ -12785,6 +12938,18 @@
        "format": "uuid",
        "title": "Run Id",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "log_lines",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 200,
+       "minimum": 0,
+       "title": "Log Lines",
+       "type": "integer"
       }
      },
      {
@@ -12820,6 +12985,59 @@
      }
     },
     "summary": "Get Agent Run",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/runs/{run_id}/cancel": {
+   "post": {
+    "description": "Cancel a run this session dispatched.\n\nSettles the row, the job stop and callback run after the response. A run\nalready settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
+    "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentRunCancelResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Agent Run",
     "tags": [
      "agent"
     ]
@@ -13820,6 +14038,49 @@
      }
     },
     "summary": "List Session Tools",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/workdir/live-run": {
+   "get": {
+    "description": "The run blocking workdir writes on the session's project, if any.",
+    "operationId": "get_workdir_live_run_api_v1_agent_workdir_live_run_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentLiveRunResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Workdir Live Run",
     "tags": [
      "agent"
     ]

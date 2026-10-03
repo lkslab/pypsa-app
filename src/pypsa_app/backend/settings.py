@@ -543,7 +543,10 @@ class Settings(BaseSettings):
             "the agent service's own AGENT_EXEC_RUNTIME setting. "
             "unsafe-process runs model code unconfined on the host, keep "
             "off shared or public deployments; disabled refuses every tool "
-            "call."
+            "call. While a run is live on the project, microvm mounts the "
+            "workdir read-only; unsafe-process cannot (the shell is "
+            "unconfined), so there only the file tools and routes refuse "
+            "writes."
         ),
         json_schema_extra={
             "server_only": True,
