@@ -153,6 +153,18 @@ def test_input_efficiency_holds_link_port_one_and_generator_rows(
     assert specs["efficiency2"]["dtype"] == "DOUBLE"
 
 
+def test_attribute_specs_advertise_only_what_a_view_serves(tmp_path: Path) -> None:
+    with record_sql(_record(_sited(), tmp_path)) as sql:
+        specs = sql.attribute_specs("Link")
+        columns = sql.static_columns("Link")
+
+    # Topology is the connection view's, never a static attribute.
+    assert not {"bus0", "bus1", "bus2"} & set(specs)
+    # Every static spec is a column of the static view.
+    for name, spec in specs.items():
+        assert spec["time_varying"] or name in columns, name
+
+
 def test_absent_facts_are_empty_typed_views(tmp_path: Path) -> None:
     with record_sql(_record(_sited(), tmp_path)) as sql:
         empty = sql.query(f"SELECT * FROM {sql.output('p_nom_opt')}")

@@ -154,6 +154,11 @@ def _dispatchable(path: Path) -> Iterator[Path]:
         yield link
 
 
+def _quiet_experimental() -> None:
+    """Inside a `catch_warnings` block, drop the fork's "experimental format" notice."""
+    warnings.filterwarnings("ignore", message=_EXPERIMENTAL, category=UserWarning)
+
+
 def write_network_record(n: pypsa.Network, dest: Path) -> None:
     """Persist `n` as a standalone record directory at `dest`.
 
@@ -167,7 +172,7 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     """
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
+            _quiet_experimental()
             write_record(None, n.to_datarecord(), connect(), uri=str(dest))
     except DatarecordExportError as exc:
         raise RecordWriteError(str(exc)) from exc
@@ -189,7 +194,7 @@ def open_record(path: Path) -> Record:
         if "attributes" not in (meta.get("pypsa") or {}):
             raise StaleRecordError
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
+        _quiet_experimental()
         return Record.at(str(path), connect())
 
 
@@ -198,7 +203,7 @@ def build_network(path: Path) -> pypsa.Network:
     record = open_record(path)
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
+            _quiet_experimental()
             return pypsa.Network.from_datarecord(record)
     except Exception as exc:
         msg = "the stored network could not be read"
@@ -419,6 +424,9 @@ class SourceSpec(TypedDict):
     connection: bool
 
 
+# The fork's own "experimental format" warning, the only one worth silencing.
+_EXPERIMENTAL = "The datarecord format is experimental"
+
 # Internal view names the public ones are built from. Prefixed so they never
 # clash with a `static_`/`conn_`/`input_`/`output_` name.
 _INTERNAL_PREFIX = "_rec_"
@@ -588,7 +596,9 @@ class RecordSQL:
         `{}` for a type the manifest does not declare - an absent
         declaration, not an error, since a source catalog build asks every
         component type in turn. Port stems are expanded to one entry per
-        pypsa column (`efficiency`, `efficiency2`, ...).
+        pypsa column (`efficiency`, `efficiency2`, ...). Connection-addressed
+        attributes that do not vary in time (`bus0`, ...) are left out, as no
+        view serves them as a value.
 
         A varying attribute's `dtype` is `"DOUBLE"` regardless of what the
         manifest declares, since `attribute()`'s long view always casts
@@ -613,6 +623,10 @@ class RecordSQL:
                 else [self._pypsa_column(component, record)]
             )
             varying = "timestep" in spec.dims
+            if connection and not varying:
+                # No static view carries a connection-addressed value: the
+                # ports' buses are the connection view's.
+                continue
             for pcol in targets:
                 specs[pcol] = {
                     "dtype": "DOUBLE" if varying else _duckdb_type(spec.dtype),
