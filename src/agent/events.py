@@ -33,6 +33,8 @@ _REF_EVENTS: dict[str, tuple[str, str]] = {
     "render_plot": ("plot", "kind"),
     "create_figure": ("custom-figure", "figure_id"),
     "regenerate_figure": ("custom-figure", "figure_id"),
+    "edit_report": ("report-ref", "report_id"),
+    "save_report": ("report-ref", "report_id"),
 }
 
 

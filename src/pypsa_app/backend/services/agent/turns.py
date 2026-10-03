@@ -160,6 +160,7 @@ _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
         "custom-figure",
         ("figure_id", "project_id", "title", "directive"),
     ),
+    "report-ref": ("report-ref", ("report_id", "name")),
 }
 
 
@@ -236,15 +237,14 @@ class _PartsAccumulator:
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
-        part sharing its `figure_id` instead of appending a second chip for
-        the same edit or regenerate."""
+        part sharing its `figure_id` (or a `report-ref` sharing its
+        `report_id`) instead of appending a second chip for the same edit."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        if event.event in ("figure", "custom-figure"):
+        key = {"report-ref": "report_id"}.get(event.event, "figure_id")
+        if event.event in ("figure", "custom-figure", "report-ref"):
             for i, existing in enumerate(self.parts):
-                if existing["type"] == part_type and existing.get(
-                    "figure_id"
-                ) == part.get("figure_id"):
+                if existing["type"] == part_type and existing.get(key) == part.get(key):
                     self.parts[i] = part
                     return
         self.parts.append(part)

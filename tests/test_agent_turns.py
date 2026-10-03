@@ -2665,3 +2665,14 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     with new_session() as fresh:
         saved_session = fresh.get(AgentSession, session.id)
         assert saved_session.name == DEFAULT_SESSION_NAME
+
+
+def test_accumulator_folds_two_report_refs_into_one_part() -> None:
+    acc = turns._PartsAccumulator()
+    for name in ("Findings", "Findings v2"):
+        acc.take(TurnEvent("report-ref", {"report_id": "r1", "name": name, "x": 1}))
+    acc.take(TurnEvent("report-ref", {"report_id": "r2", "name": "Other"}))
+    assert acc.parts == [
+        {"type": "report-ref", "report_id": "r1", "name": "Findings v2"},
+        {"type": "report-ref", "report_id": "r2", "name": "Other"},
+    ]

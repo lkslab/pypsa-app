@@ -105,6 +105,14 @@ class CustomFigurePart(BaseModel):
     directive: str
 
 
+class ReportRefPart(BaseModel):
+    """A write to the session's report, rendered as a chip linking it."""
+
+    type: Literal["report-ref"]
+    report_id: UUID
+    name: str
+
+
 MessagePart = Annotated[
     TextPart
     | ToolCallPart
@@ -113,7 +121,8 @@ MessagePart = Annotated[
     | ChangeCardPart
     | FigurePart
     | PlotPart
-    | CustomFigurePart,
+    | CustomFigurePart
+    | ReportRefPart,
     Field(discriminator="type"),
 ]
 

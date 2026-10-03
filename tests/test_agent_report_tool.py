@@ -16,3 +16,16 @@ def test_description_teaches_the_python_cell_fence() -> None:
 
 def test_description_keeps_the_updated_at_token() -> None:
     assert "updated_at" in _description()
+
+
+def test_save_report_has_no_name_parameter() -> None:
+    props = core_toolset.tools["save_report"].function_schema.json_schema["properties"]
+    assert "name" not in props
+
+
+def test_edit_report_description_teaches_snippets() -> None:
+    description = core_toolset.tools["edit_report"].description or ""
+    assert "read_report" in description
+    assert "unique" in description
+    assert "token" in description
+    assert "empty" in description
