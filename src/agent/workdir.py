@@ -222,14 +222,14 @@ async def snakemake_impl(
     if not execute:
         exec_config, root = _require_project_dir(deps)
         # -n is owned by the tool and prepended, so a bare no-dry-run call is
-        # impossible; --configfile takes several files, so it goes last or it
-        # would swallow the targets. Run through pixi so the dry-run resolves
+        # impossible. The "--" keeps targets out of a preceding nargs flag
+        # such as --configfile. Run through pixi so the dry-run resolves
         # the project's own pixi.lock environment.
         argv = (
             ["pixi", "run", "snakemake", "-n"]
-            + (extra_args or [])
-            + (targets or [])
             + (["--configfile", configfile] if configfile else [])
+            + (extra_args or [])
+            + (["--", *targets] if targets else [])
         )
         return await _run_exec(
             deps,

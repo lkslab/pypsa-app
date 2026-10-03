@@ -1994,7 +1994,13 @@ def test_agent_run_happy_path(
     assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
-    assert run.snakemake_args == ["--cores", "4", "results/net.nc", "logs/run.log"]
+    assert run.snakemake_args == [
+        "--cores",
+        "4",
+        "--",
+        "results/net.nc",
+        "logs/run.log",
+    ]
     assert run.workflow == _WORKFLOW
 
     # The spec carries the project's resolved workdir (the backend executes
@@ -2002,11 +2008,12 @@ def test_agent_run_happy_path(
     spec = client.create.call_args.args[1]
     assert spec.workdir_path == str(project_dir(project))
     assert spec.configfile == "config/test.yaml"
-    # Targets fold into the tail of snakemake_args; JobCreate has no targets
-    # or local_path field for them to leak onto in the first place.
+    # Targets fold into the tail of snakemake_args behind "--"; JobCreate has
+    # no targets or local_path field for them to leak onto in the first place.
     assert spec.snakemake_args == [
         "--cores",
         "4",
+        "--",
         "results/net.nc",
         "logs/run.log",
     ]
@@ -2070,7 +2077,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     assert run.project_id == project.id
     assert run.workflow == origin
     # Targets fold into the tail of snakemake_args, same mapping as the HPC path.
-    assert run.snakemake_args == ["--cores", "4", "results/net.nc"]
+    assert run.snakemake_args == ["--cores", "4", "--", "results/net.nc"]
 
 
 def test_agent_run_without_pinned_workflow_is_409(

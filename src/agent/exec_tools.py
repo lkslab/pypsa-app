@@ -102,12 +102,13 @@ async def snakemake_impl(
     """
     if not execute:
         exec_config, root = await _require_project_dir(deps)
-        # -n is prepended so a dry-run call can never become a real run.
+        # -n is prepended so a dry-run call can never become a real run. The
+        # "--" keeps targets out of a preceding nargs flag such as --configfile.
         argv = (
             ["pixi", "run", "snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])
             + (extra_args or [])
-            + (targets or [])
+            + (["--", *targets] if targets else [])
         )
         return await _run_exec(
             deps,

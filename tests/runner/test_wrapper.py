@@ -70,21 +70,24 @@ class TestBuildWrapperScript:
         script = self._build(configfile="config/test/config.yaml")
         assert "--configfile config/test/config.yaml" in script
 
-    def test_configfile_follows_the_snakemake_args(self):
-        """--configfile takes several files, so a target after it would be
-        read as a config file; the args go first."""
+    def test_rerun_incomplete_separates_configfile_from_the_caller_args(self):
+        """--configfile takes several files; --rerun-incomplete sits between
+        it and the caller's args so a target is never read as a config file."""
         script = self._build(
             configfile="config/test/config.yaml", snakemake_args=["results/x.nc"]
         )
-        assert "results/x.nc --configfile config/test/config.yaml" in script
+        assert (
+            "--configfile config/test/config.yaml --rerun-incomplete results/x.nc"
+            in script
+        )
 
     def test_snakemake_args_are_quoted(self):
         script = self._build(snakemake_args=["--cores", "4", "an arg with spaces"])
         assert "--cores 4 'an arg with spaces'" in script
 
-    def test_rerun_incomplete_appended_after_the_caller_args(self):
-        script = self._build(snakemake_args=["--cores", "4"])
-        assert "--cores 4 --rerun-incomplete" in script
+    def test_rerun_incomplete_precedes_the_caller_args(self):
+        script = self._build(snakemake_args=["--cores", "4", "--", "all"])
+        assert "--rerun-incomplete --cores 4 -- all" in script
         assert script.count("--rerun-incomplete") == 1
 
     def test_rerun_incomplete_present_with_no_caller_args(self):
@@ -210,9 +213,9 @@ class TestBuildWrapperScriptWithCache:
             "/data/cache/storage/job-1 --configfile config/test/config.yaml" in script
         )
 
-    def test_rerun_incomplete_appended_after_the_caller_args_with_cache(self):
+    def test_rerun_incomplete_precedes_the_caller_args_with_cache(self):
         script = self._build(snakemake_args=["--cores", "4"])
-        assert "--cores 4 --rerun-incomplete" in script
+        assert "--rerun-incomplete --cores 4" in script
         assert script.count("--rerun-incomplete") == 1
 
     def test_cache_dir_with_a_space_is_quoted_everywhere_it_appears(self):

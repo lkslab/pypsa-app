@@ -438,16 +438,17 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     )
 
     argv = rec.calls[0]["argv"]
-    # --configfile last: it takes several files and would swallow the target.
+    # The "--" keeps the target out of --configfile's nargs list.
     assert argv == [
         "pixi",
         "run",
         "snakemake",
         "-n",
-        "-p",
-        "all",
         "--configfile",
         "config.yaml",
+        "-p",
+        "--",
+        "all",
     ]
     assert result["exit_code"] == 0
 

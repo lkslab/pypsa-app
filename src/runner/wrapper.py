@@ -66,17 +66,16 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
 
     `control_dir` and `pixi_path` are expected absolute; every interpolated
     value is `shlex.quote`d, including each `snakemake_args` entry.
-    `--rerun-incomplete` is always appended last. `--configfile` takes one or
-    more files, so it follows `snakemake_args`: a target placed after it would
-    be read as another config file. With `cache_dir` and `heartbeat_interval`
-    both unset the output is byte-identical to a cache-free, heartbeat-free
-    run. With `cache_dir` set, the script creates the shared output-cache
-    subdir and this run's own `storage/<job_id>` subdir, exports
-    `SNAKEMAKE_OUTPUT_CACHE` (an env export so it also reaches a remote SSH
-    shell, which runner's own environment never does), inserts the
-    cache flags after the logger args (before `snakemake_args` and
-    `--configfile`), and removes the per-job storage subdir after snakemake
-    exits. With `heartbeat_interval` set, right after the pid line a
+    `--rerun-incomplete` is always appended after them. With `cache_dir` and
+    `heartbeat_interval` both unset the output is byte-identical to a
+    cache-free, heartbeat-free run. With `cache_dir` set, the script creates
+    the shared output-cache subdir and this run's own `storage/<job_id>`
+    subdir, exports `SNAKEMAKE_OUTPUT_CACHE` (an env export so it also
+    reaches a remote SSH shell, which runner's own environment never
+    does), inserts the cache flags after the logger args and before
+    `--configfile`, puts `--rerun-incomplete` ahead of the caller's args so a
+    trailing `-- <targets>` stays last, and removes the per-job storage subdir
+    after snakemake exits. With `heartbeat_interval` set, right after the pid line a
     backgrounded subshell loops `touch`ing a heartbeat file on that period
     (seconds) for as long as the wrapper's own pid (`$$` inside the subshell,
     its parent shell) is alive, checked each cycle with `kill -0`, so it
@@ -152,7 +151,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     )
     snakemake_line = (
         f'{pixi} run snakemake "${{LOGGER_ARGS[@]}}"'
-        f"{cache_flags_part}{args_part}{configfile_arg} --rerun-incomplete"
+        f"{cache_flags_part}{configfile_arg} --rerun-incomplete{args_part}"
     )
     return f"""\
 #!/bin/bash
