@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import logging
 import shlex
 from typing import TYPE_CHECKING
 
@@ -31,8 +30,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 
 __all__ = ["SshSession"]
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_RUN_TIMEOUT = 60.0
 PROBE_TIMEOUT = 15.0

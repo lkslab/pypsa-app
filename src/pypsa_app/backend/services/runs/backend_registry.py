@@ -115,10 +115,6 @@ class BackendRegistry:
         entry = self._backends.get(backend_id)
         return entry.name if entry else None
 
-    def clear(self) -> None:
-        """Remove all registrations."""
-        self._backends = {}
-
     def load(self, rows: Iterable[ComputeBackendRow]) -> None:
         """Replace every registration with the active rows in ``rows``.
 
