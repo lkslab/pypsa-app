@@ -4280,7 +4280,8 @@ def test_agent_network_statistics_carry_a_profile_and_sum_groups(
 def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     agent_client, db: Session
 ) -> None:
-    """The tile is context: Bob loads the playground skill on its word."""
+    """The tile is context, and the session is created with the playground
+    skill recorded, in effect from the first turn."""
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={
@@ -4291,3 +4292,5 @@ def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     )
     assert r.status_code == 201, r.text
     assert r.json()["study_type"] == "playground"
+    session = db.get(AgentSession, uuid.UUID(r.json()["id"]))
+    assert session.skills == ["playground"]

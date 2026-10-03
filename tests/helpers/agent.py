@@ -88,6 +88,7 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "workdir": Path("/data/x"),
         "model": None,
         "instructions": None,
+        "skills": (),
         "study_type": None,
         "monitors": {"armed": [], "notes": []},
     }

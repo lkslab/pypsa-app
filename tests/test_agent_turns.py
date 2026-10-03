@@ -599,27 +599,14 @@ def test_build_turn_request_instructions_forwarded(
     assert request.instructions == "Answer in French."
 
 
-def test_build_turn_request_carries_the_skills_in_effect(
+def test_build_turn_request_carries_the_recorded_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A recorded load keeps the skill in effect on the session's next turn."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
-    user = add_user(db)
-    project = Project(name="p")
-    db.add(project)
-    db.flush()
-    session = AgentSession(
-        user_id=user.id, project_id=project.id, skills=["playground"]
-    )
-    db.add(session)
-    db.commit()
+    request = build_turn_request(db, make_turn_spec(skills=("study",)))
 
-    request = build_turn_request(
-        db, make_turn_spec(session_id=session.id, user_id=user.id)
-    )
-
-    assert request.skills == ["playground"]
+    assert request.skills == ["study"]
 
 
 def test_build_turn_request_study_type_none_by_default(
@@ -1120,7 +1107,7 @@ async def test_start_turn_passes_monitors_into_payload(
     assert captured["monitors"] == monitors
 
 
-def test_open_spec_reads_the_session_skills(
+def test_open_spec_snapshots_the_recorded_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
@@ -1140,6 +1127,7 @@ def test_open_spec_reads_the_session_skills(
         message_id=uuid.uuid4(),
     )
 
+    assert spec.skills == ("study",)
     assert build_turn_request(db, spec).skills == ["study"]
 
 
@@ -1346,6 +1334,7 @@ async def test_repeat_load_of_an_in_effect_skill_is_not_recorded(
             prompt="hi",
             project_id=session.project_id,
             workdir=Path("/data/x"),
+            skills=("study",),
         )
     )
     await asyncio.wait_for(registry._tasks[msg.id], 5)

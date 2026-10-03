@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent.contract import ToolSpec
+from agent.contract import PLAYGROUND_SKILL, PLAYGROUND_TILE, ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -177,13 +177,16 @@ def create_session(
         if body.report_id is not None
         else None
     )
+    study_type = validate_study_type(body.study_type)
     session = AgentSession(
         user_id=user.id,
         name=body.name,
         model=_validated_model(db, body.model),
         project_id=project.id,
         instructions=body.instructions or None,
-        study_type=validate_study_type(body.study_type),
+        study_type=study_type,
+        # The playground tile puts its skill in effect from the first turn.
+        skills=[PLAYGROUND_SKILL] if study_type == PLAYGROUND_TILE else [],
         report_id=report_id,
     )
     db.add(session)

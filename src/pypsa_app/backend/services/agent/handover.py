@@ -6,7 +6,7 @@ than on the model's say-so: once a submission settles with every scenario
 passed and a solved network, each network is promoted into the project (a
 `Network` row with `source_run_id`) and the session's recorded load is
 dropped, which is what closes the study skill for the turns that follow
-(`services/agent/skill_state.py`), so
+(`AgentSession.skills`), so
 the resume turn reads the landing's results rather than the study's method.
 Anything short of that (a failed verdict, a scenario whose only network is
 `prepared`, a promotion that fails) leaves the study open so its

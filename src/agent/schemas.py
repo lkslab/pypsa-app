@@ -171,8 +171,8 @@ class TurnRequest(BaseModel):
     prompt: str
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
-    # The skills in effect at turn start, from the session's own record and
-    # state (`services/agent/skill_state.py`).
+    # The skills in effect at turn start: the session's recorded skills
+    # (`AgentSession.skills`) as the turn opened.
     skills: list[str] = Field(default_factory=list)
     study_type: str | None = None
     monitors: MonitorContext | None = None
