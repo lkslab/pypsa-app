@@ -461,6 +461,52 @@ def test_failed_fetch_reports_error_and_keeps_enabled_models_available(
     assert models["llama3"]["available"] is True
 
 
+def test_listing_of_refused_ids_with_the_working_model_unlisted(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reported proxy shape: `/models` lists only ids the account refuses
+    and omits the one that answers. The admin types the working id in, stars
+    it, drops the dead bootstrap default, and a refresh keeps the curation."""
+    _mark_base_url_set_via_env(monkeypatch)
+    listed = [
+        "gpt-5.1",
+        "gpt-5.1-codex-max",
+        "gpt-5.1-codex-mini",
+        "gpt-5.2",
+        "gpt-5.2-codex",
+        "gpt-5.3-codex",
+        "gpt-5.3-codex-spark",
+        "gpt-5.4",
+    ]
+    stub_models_fetch(monkeypatch, {"data": [{"id": m} for m in listed]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps gpt-5.1 as default
+
+    star_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "gpt-5.6-sol", "default": True}
+    )
+    assert star_res.status_code == 200, star_res.text
+    models = _by_id(star_res.json())
+    assert models["gpt-5.6-sol"]["enabled"] is True
+    assert models["gpt-5.6-sol"]["default"] is True
+    assert models["gpt-5.6-sol"]["available"] is False
+    assert all(models[m]["available"] is True for m in listed)
+
+    disable_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "gpt-5.1", "enabled": False}
+    )
+    assert disable_res.status_code == 200, disable_res.text
+
+    assert local_app.get(f"{API}/version/").json()["agent_models"] == ["gpt-5.6-sol"]
+
+    refreshed = local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )
+    models = _by_id(refreshed.json())
+    assert models["gpt-5.6-sol"]["enabled"] is True
+    assert models["gpt-5.6-sol"]["default"] is True
+    assert models["gpt-5.6-sol"]["available"] is False
+
+
 def test_router_present_in_server_mode() -> None:
     app = create_app(
         Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
