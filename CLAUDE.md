@@ -278,7 +278,7 @@ imports `agent.knowledge` at module scope so citations resolve through the same 
 retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`is_known_study_type`, `services/agent/skills.py` and `services/agent/skill_state.py` the skill
+`is_known_study_type`, `services/agent/skills.py` and the sessions route the skill
 names and the session route `ToolSpec`, all through `agent.contract`; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
 `delegate`, and the boot-time `verify_registry` check against the context tree). Two further sanctioned edges are listed in the
 contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
@@ -340,12 +340,11 @@ shows only while the turn has not halted and Bob's config or a skill in effect n
 with each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The model loads a
 skill with `load_skill` (`src/agent/skill_tools.py`, behind a halt-only gate), which adds it to
 `TurnDeps.skills`, so its body joins the instructions and its tools show from the next step on.
-The backend seeds `TurnRequest.skills` at turn start (`services/agent/skill_state.py`): the
-session's recorded loads (`AgentSession.skills`, unioned in by `services/agent/skills.py`'s
-`record_loads` when a turn completes) plus what its state implies. The playground is in effect once
-loaded, and from the start in a session opened from the playground tile (whose tile line has the
-model load the method); the study once loaded, or once specs.yaml carries a settled key or a bundle
-run exists, and it closes when its submission's networks are imported (`services/agent/handover.py`
+The session's `AgentSession.skills` column is the whole skill set, nothing derives skills from
+state: `open_spec` snapshots it into `TurnSpec.skills` and the turn request carries that. Every
+change is a write: `services/agent/skills.py`'s `record_loads` unions in a turn's loads when it
+completes, and a session opened from the playground tile is created with `playground` recorded
+(its tile line has the model load the method). The study is in effect once loaded, and it closes when its submission's networks are imported (`services/agent/handover.py`
 promotes them, `Network.source_run_id`, and `close_study` drops the recorded load; only a later
 load reopens it). The instructions are
 `src/agent/prompt.py`'s `compose`, re-read on every model request, which the Context tab

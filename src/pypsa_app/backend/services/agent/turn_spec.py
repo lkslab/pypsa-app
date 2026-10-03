@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import AgentSession, Network, User
+from pypsa_app.backend.models import Network, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -87,6 +87,8 @@ class TurnSpec:
     workdir: Path
     model: str | None
     instructions: str | None
+    # The session's recorded skills (`AgentSession.skills`) as the turn opened.
+    skills: tuple[str, ...]
     # The landing tile the chat was opened from, fixed for the session's life.
     study_type: str | None
     monitors: dict[str, Any]
@@ -184,18 +186,6 @@ def _project_block(
     }
 
 
-def _skills(db: Session, spec: TurnSpec) -> list[str]:
-    """The skills in effect at turn start (`services/agent/skill_state.py`)."""
-    from pypsa_app.backend.services.agent.skill_state import (  # noqa: PLC0415
-        session_skills,
-    )
-
-    session = db.get(AgentSession, spec.session_id)
-    if session is None:
-        return []
-    return session_skills(db, session)
-
-
 def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
     """The backends the user may run on, the one a nameless run picks flagged."""
     user = db.get(User, user_id)
@@ -230,7 +220,7 @@ def build_turn_request(
         prompt=spec.prompt,
         history=spec.history,
         instructions=spec.instructions,
-        skills=_skills(db, spec),
+        skills=list(spec.skills),
         study_type=spec.study_type,
         monitors=spec.monitors,
         model=_model_block(spec.model, db),
