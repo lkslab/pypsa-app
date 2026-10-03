@@ -16,13 +16,16 @@ from pypsa_app.backend.schemas.agent import AgentReportResponse
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
     ReportNotInProjectError,
-    ReportSnippetNotFoundError,
 )
 from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     write_report_file,
 )
-from pypsa_app.backend.services.report import edit_report, save_report
+from pypsa_app.backend.services.report import (
+    ReportSnippetNotFoundError,
+    edit_report,
+    save_report,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime

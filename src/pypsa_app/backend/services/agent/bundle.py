@@ -18,7 +18,6 @@ import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
@@ -35,7 +34,6 @@ from pypsa_app.backend.referee.network_asserts import (
     NetworkStage,
     check_network_asserts,
 )
-from pypsa_app.backend.referee.report import check_report
 from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.artifacts import read_artifact
@@ -57,7 +55,6 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     session_dir,
 )
-from pypsa_app.backend.services.refs import unresolved_entity_refs
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
@@ -156,15 +153,6 @@ def gate_bundle(db: Session, session: AgentSession) -> Bundle:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    report_text = read_artifact(db, session, "report.md")
-    verdict.merge(
-        check_report(
-            report_text,
-            "pre-bundle",
-            knowledge_root=settings.knowledge_path,
-            entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
-        )
-    )
     verdict.merge(check_specs(sdir, "pre-bundle"))
 
     if verdict.failed:

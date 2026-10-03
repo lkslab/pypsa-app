@@ -16,13 +16,9 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Report, utcnow
-from pypsa_app.backend.referee.report import parse_entity_ref_offsets
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
-from pypsa_app.backend.services.agent.errors import (
-    ReportSnippetNotFoundError,
-    ReportSnippetNotUniqueError,
-)
 from pypsa_app.backend.services.figure_bundles import (
     parse_figure_directives,
     read_bundle_metas,
@@ -33,6 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     write_report_file,
 )
+from pypsa_app.backend.services.refs import parse_entity_ref_offsets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -45,6 +42,27 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.report_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
+
+
+class ReportSnippetNotFoundError(DomainError):
+    """Refused: an edit's ``old_string`` matches nothing in the report."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("old_string not found in the report")
+
+
+class ReportSnippetNotUniqueError(DomainError):
+    """Refused: an edit's ``old_string`` matches more than once."""
+
+    status_code = 422
+
+    def __init__(self, count: int) -> None:
+        super().__init__(
+            f"old_string is not unique in the report ({count} matches), "
+            "add more context"
+        )
 
 
 def _role(access: Access) -> ProjectRole:

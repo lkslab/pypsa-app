@@ -133,7 +133,6 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `config_static.py`: The config-static check: does a bundle's config surface actually exist, type-check, and get read by the model?
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
-- `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
 - `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 
@@ -142,7 +141,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, specs.yaml, bundle.yaml.
+- `artifacts.py`: Schemas for the agent artifact back-channel: specs.yaml, bundle.yaml.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
@@ -166,7 +165,7 @@ Pydantic schemas for API request/response models.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
 - `runtime_settings.py`: Generic global key-value settings store.
@@ -176,7 +175,7 @@ Pydantic schemas for API request/response models.
 
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
-- `artifacts.py`: Artifact service: report.md (the session's report row), specs.yaml, bundle.yaml (both session-dir files).
+- `artifacts.py`: Artifact service: specs.yaml and bundle.yaml (session-dir files).
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
@@ -309,12 +308,12 @@ Background flows, their serving layer, and dispatch helpers.
 Agent service. Runs the assistant loop for pypsa-app.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
-- `artifact_tools.py`: Tools over the artifact back-channel: report.md, specs.yaml, bundle.yaml.
+- `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
-- `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and specs.yaml.
+- `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.

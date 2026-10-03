@@ -259,7 +259,7 @@ forbidden_modules = ["agent"]
 # agent.executor to drive the shared script/cell runners in-process, and
 # agent.title to drive the session title generator in-process), and
 # referee/citations.py resolves citations through the same knowledge loaders
-# and policy registry as retrieval.
+# as retrieval.
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
@@ -271,7 +271,6 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
     "pypsa_app.backend.errors -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
-    "pypsa_app.backend.referee.citations -> agent.registry",
 ]
 
 [[tool.importlinter.contracts]]

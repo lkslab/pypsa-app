@@ -264,7 +264,7 @@ def check_session_artifacts(
     user: Annotated[User, Depends(get_active_user)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and specs checks at stage, owner only.
+    """Run the specs check at stage, owner only.
 
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
@@ -274,14 +274,12 @@ def check_session_artifacts(
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
     verdicts = check_artifacts(db, session, stage)
-    report = verdicts["report.md"]
     specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefix=run_prefix,
-        report=report,
         specs=specs,
-        passed=not report.failed and not specs.failed,
+        passed=not specs.failed,
     )
 
 
@@ -295,7 +293,7 @@ def get_session_artifact(
     """Peek a session artifact, owner only, never scaffolding it.
 
     Unlike the model's own back-channel read, an observer leaves no trace.
-    A fresh report.md/specs.yaml stay unwritten.
+    A fresh specs.yaml stays unwritten.
     """
     session = _own_session(db, user, session_id)
     content = peek_artifact(db, session, name)

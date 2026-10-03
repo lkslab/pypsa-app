@@ -1,11 +1,10 @@
-"""The check_artifacts tool, a read-only self-check over report.md and specs.yaml.
+"""The check_artifacts tool, a read-only self-check over specs.yaml.
 
 Thin wrapper over the artifacts/check back-channel. Visible only to an
 agent whose context-tree config names the `check` toolset (today just
 study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the same
-as the artifact and bundle tools. Returns a flat fix list built from both
-verdicts' FAIL findings, so there is one list to work down instead of two
-verdict shapes.
+as the artifact and bundle tools. Returns a flat fix list built from the
+specs verdict's FAIL findings.
 """
 
 from typing import Any, Literal
@@ -31,13 +30,13 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
 
 
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
-    """Run the report and specs checks at stage through the back-channel."""
+    """Run the specs check at stage through the back-channel."""
     try:
         response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)
-    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["specs"])
+    body["fix"] = _fail_lines(body["specs"])
     return body
 
 
@@ -45,12 +44,11 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
 async def check_artifacts(
     ctx: RunContext[TurnDeps], stage: Stage = "scoping"
 ) -> dict[str, Any]:
-    """Check report.md and specs.yaml against the referee's contract. Read-only.
+    """Check specs.yaml against the referee's contract. Read-only.
 
-    Run at scoping after editing either artifact, at pre-bundle before
-    submit_bundle, and at post-oracle before presenting results to the user
-    (it checks that a Results figure cites the run). Returns both verdicts
-    plus a fix list of every '[FAIL] code: msg' line from either one. Work
-    down that list before moving on.
+    Run at scoping after editing specs.yaml, at pre-bundle before
+    submit_bundle, and at post-oracle before presenting results to the user.
+    Returns the specs verdict plus a fix list of every '[FAIL] code: msg'
+    line in it. Work down that list before moving on.
     """
     return await check_artifacts_impl(ctx.deps, stage)

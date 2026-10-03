@@ -481,11 +481,10 @@ class AgentBackendCreatedResponse(BaseModel):
 
 
 class AgentArtifactCheckResponse(BaseModel):
-    """The report and specs checks' verdicts at one stage of the harness."""
+    """The specs check's verdict at one stage of the harness."""
 
     stage: Stage
     run_prefix: str | None
-    report: Verdict
     specs: Verdict
     passed: bool
 

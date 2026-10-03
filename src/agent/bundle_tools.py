@@ -39,7 +39,7 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution as a run.
 
     No parameters: the model comes from the bundle, nothing to pass. The
-    bundle must already pass the report, specs and bundle checks, or this
+    bundle must already pass the specs and bundle checks, or this
     call fails. A 422 lists exactly what the referee still rejects, fix the
     named artifacts and call again. On success, report the run to the user
     and end the turn. The session resumes automatically once the run settles,

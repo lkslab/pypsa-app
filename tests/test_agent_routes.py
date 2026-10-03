@@ -55,6 +55,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.session_report import ensure_session_report
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
@@ -2941,6 +2942,20 @@ def test_owner_artifact_missing_before_any_write_is_404(
 ) -> None:
     session_id, _project = _session_with_project(db, _caller(db))
 
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
+
+    assert r.status_code == 404
+
+
+def test_owner_peek_refuses_report_md_as_an_unknown_artifact(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    # Even with a bound Findings report, report.md is not an artifact name.
+    ensure_session_report(db, session)
+
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
 
     assert r.status_code == 404
@@ -2952,12 +2967,13 @@ def test_owner_artifact_reads_back_exact_written_content(
     session_id, _project = _session_with_project(db, _caller(db))
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
-    write_artifact(db, session, "report.md", "# My Study\n")
+    content = 'schema_version: "1"\nkeys: {}\n'
+    write_artifact(db, session, "specs.yaml", content)
 
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
 
     assert r.status_code == 200
-    assert r.json() == {"name": "report.md", "content": "# My Study\n"}
+    assert r.json() == {"name": "specs.yaml", "content": content}
 
 
 def test_owner_artifact_bundle_yaml_absent_is_404(
@@ -2986,13 +3002,13 @@ def test_a_strangers_artifact_read_is_404(
     session_id, _project = _session_with_project(db, _caller(db))
 
     r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md"
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
     )
 
     assert r.status_code == 404
 
 
-def test_owner_artifact_check_reports_two_verdicts_and_passed(
+def test_owner_artifact_check_reports_the_specs_verdict_and_passed(
     agent_client: TestClient, db: Session
 ) -> None:
     session_id, _project = _session_with_project(db, _caller(db))
@@ -3007,7 +3023,8 @@ def test_owner_artifact_check_reports_two_verdicts_and_passed(
     assert body["stage"] == "scoping"
     assert body["run_prefix"] is None
     assert isinstance(body["passed"], bool)
-    assert set(body) >= {"report", "specs", "passed"}
+    assert set(body) >= {"specs", "passed"}
+    assert "report" not in body
 
 
 def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
@@ -3033,7 +3050,7 @@ def test_a_strangers_artifact_check_is_404(
     assert r.status_code == 404
 
 
-def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
+def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
     db: Session,
 ) -> None:
     """The observer route never scaffolds and leaves no trace."""
@@ -3042,9 +3059,9 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
     assert session is not None
 
     with pytest.raises(ArtifactNotFoundError):
-        peek_artifact(db, session, "report.md")
+        peek_artifact(db, session, "specs.yaml")
 
-    assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
+    assert not (session_dir(project, uuid.UUID(session_id)) / "specs.yaml").is_file()
 
 
 # --- back-channel workflow ------------------------------------------------

@@ -19,10 +19,6 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 PASSING_BODY = {
     "stage": "scoping",
     "run_prefix": None,
-    "report": {
-        "checker": "report",
-        "findings": [{"level": "pass", "code": "title", "msg": "ok"}],
-    },
     "specs": {
         "checker": "specs",
         "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
@@ -33,16 +29,6 @@ PASSING_BODY = {
 FAILING_BODY = {
     "stage": "pre-bundle",
     "run_prefix": None,
-    "report": {
-        "checker": "report",
-        "findings": [
-            {
-                "level": "fail",
-                "code": "prose-missing",
-                "msg": "problem statement empty",
-            },
-        ],
-    },
     "specs": {
         "checker": "specs",
         "findings": [
@@ -118,7 +104,7 @@ async def test_check_artifacts_passes_stage_as_a_query_param(deps: TurnDeps) -> 
 
 
 @respx.mock
-async def test_check_artifacts_result_carries_fix_lines_from_both_verdicts(
+async def test_check_artifacts_result_carries_fix_lines_from_the_specs_verdict(
     deps: TurnDeps,
 ) -> None:
     respx.get(CHECK_BACKCHANNEL).mock(
@@ -128,7 +114,6 @@ async def test_check_artifacts_result_carries_fix_lines_from_both_verdicts(
     result = await check_tools.check_artifacts_impl(deps, "pre-bundle")
 
     assert result["fix"] == [
-        "[FAIL] prose-missing: problem statement empty",
         "[FAIL] key-missing: 'question' is not settled",
     ]
 
