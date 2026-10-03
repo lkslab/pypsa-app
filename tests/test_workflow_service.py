@@ -32,6 +32,7 @@ from pypsa_app.backend.services.projects.workflow import (
     resolve_workflow_selection,
     workflow_status,
 )
+from pypsa_app.backend.services.projects.workflow import settings as workflow_settings
 from pypsa_app.backend.settings import Settings, settings
 from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git, mark_checkout
@@ -68,18 +69,40 @@ def _make_local_repo(tmp_path: Path, *, branch: str = "master") -> Path:
 # --- resolve_workflow_selection --------------------------------------------
 
 
-def test_a_model_id_resolves_to_its_catalog_url_and_pinned_ref() -> None:
+@pytest.fixture
+def pypsa_eur_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(workflow_settings, "pypsa_eur_workflow_token", "tok")
+
+
+def test_a_model_id_resolves_to_its_catalog_url_and_pinned_ref(
+    pypsa_eur_token: None,
+) -> None:
     assert resolve_workflow_selection("pypsa-eur", None) == (
         PYPSA_EUR.repo_url,
         PYPSA_EUR.pinned_ref,
     )
 
 
-def test_a_model_id_with_an_explicit_ref_keeps_the_explicit_ref() -> None:
+def test_a_model_id_with_an_explicit_ref_keeps_the_explicit_ref(
+    pypsa_eur_token: None,
+) -> None:
     assert resolve_workflow_selection("pypsa-eur", "deadbeef") == (
         PYPSA_EUR.repo_url,
         "deadbeef",
     )
+
+
+def test_a_private_model_without_its_token_is_a_422_naming_the_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the read token the private repo answers 401 and git falls to
+    whatever credential helper the host has, so refuse up front instead."""
+    monkeypatch.setattr(workflow_settings, "pypsa_eur_workflow_token", None)
+    with pytest.raises(WorkflowRequestError) as exc_info:
+        resolve_workflow_selection("pypsa-eur", None)
+    assert exc_info.value.status_code == 422
+    assert "PYPSA_EUR_WORKFLOW_TOKEN" in exc_info.value.detail
+    assert "url" in exc_info.value.detail
 
 
 def test_a_raw_url_passes_through_with_the_callers_ref() -> None:
@@ -101,7 +124,7 @@ def test_an_unknown_string_is_a_422_naming_pypsa_eur() -> None:
 
 
 def test_omitted_workflow_resolves_the_default_catalog_id(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, pypsa_eur_token: None
 ) -> None:
     monkeypatch.setattr(settings, "default_workflow", "pypsa-eur")
     assert resolve_workflow_selection(None, None) == (
@@ -121,8 +144,15 @@ def test_omitted_workflow_resolves_a_default_url_with_its_default_ref(
     )
 
 
-def test_default_workflow_url_matches_the_resolver() -> None:
+def test_default_workflow_url_matches_the_resolver(pypsa_eur_token: None) -> None:
     assert default_workflow_url() == resolve_workflow_selection(None, None)[0]
+
+
+def test_default_workflow_url_needs_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read on every turn for display, so an unset token must not break turns."""
+    monkeypatch.setattr(workflow_settings, "default_workflow", "pypsa-eur")
+    monkeypatch.setattr(workflow_settings, "pypsa_eur_workflow_token", None)
+    assert default_workflow_url() == PYPSA_EUR.repo_url
 
 
 def test_settings_validator_rejects_a_default_workflow_that_is_neither() -> None:

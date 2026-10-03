@@ -72,7 +72,7 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
-from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -2902,8 +2902,14 @@ def _wait_workflow_ready(agent_client: TestClient, token: str) -> dict:
     raise AssertionError("workflow never became ready")
 
 
+@pytest.fixture
+def pypsa_eur_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The catalog's pypsa-eur repo is private, so a clone of it needs its token."""
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "tok")
+
+
 def test_agent_workflow_creates_then_reports_ready(
-    local_agent_client: TestClient, monkeypatch
+    local_agent_client: TestClient, monkeypatch, pypsa_eur_token: None
 ) -> None:
     with new_session() as db:
         user = add_user(db, UserRole.ADMIN)
@@ -2926,7 +2932,7 @@ def test_agent_workflow_creates_then_reports_ready(
 
 
 def test_agent_workflow_second_create_is_409(
-    local_agent_client: TestClient,
+    local_agent_client: TestClient, pypsa_eur_token: None
 ) -> None:
     with new_session() as db:
         user = add_user(db, UserRole.ADMIN)
@@ -2969,7 +2975,10 @@ def test_agent_workflow_on_a_registered_project_is_409(
 
 
 def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    agent_client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    pypsa_eur_token: None,
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
@@ -3123,7 +3132,10 @@ async def test_agent_workflow_get_matches_the_project_route(
 
 
 def test_agent_workflow_response_carries_an_armed_task_monitor(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    agent_client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    pypsa_eur_token: None,
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, _project = _mint_turn_with_project(db, user, workflow_url=None)

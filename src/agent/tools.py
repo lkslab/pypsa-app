@@ -413,6 +413,9 @@ async def clone_workflow(
 
     Pass model for a supported model id (e.g. "pypsa-eur"), or url for an
     http(s) git URL, never both. Omit both for the app's default workflow.
+    A model refused as a private repo without its token is not available on
+    this install: retry with the public url, for pypsa-eur
+    https://github.com/PyPSA/pypsa-eur.git.
     """
     return await clone_workflow_impl(ctx.deps, model, url, ref)
 

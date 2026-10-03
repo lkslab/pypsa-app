@@ -1064,6 +1064,7 @@ def test_promote_with_a_run_from_another_project_is_422(
 def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "tok")
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
