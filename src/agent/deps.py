@@ -41,6 +41,7 @@ class TurnDeps:
     model: Model | None = None
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
+    local_mode: bool = False
     halt: str | None = None
     run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)

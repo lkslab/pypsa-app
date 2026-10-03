@@ -497,6 +497,79 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
     assert health.runtime == "slurm"
 
 
+def test_health_is_ok_without_detail_over_the_shim(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+) -> None:
+    health = make_backend().health()
+
+    assert health.status == "ok"
+    assert health.transport is True
+    assert health.detail is None
+
+
+def test_health_carries_the_ssh_error_when_the_transport_fails(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    failing = tmp_path / "failing-ssh"
+    failing.mkdir()
+    (failing / "ssh").write_text(
+        "#!/bin/bash\necho 'Host key verification failed.' >&2\nexit 255\n"
+    )
+    (failing / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert health.detail == "Host key verification failed."
+
+
+def test_health_degrades_with_the_timeout_when_ssh_hangs(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    slow = tmp_path / "slow-ssh"
+    slow.mkdir()
+    (slow / "ssh").write_text("#!/bin/bash\nsleep 5\n")
+    (slow / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{slow}:{os.environ['PATH']}")
+    monkeypatch.setattr(slurm_ssh, "PROBE_TIMEOUT", 0.2)
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert "timed out" in (health.detail or "")
+
+
+def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    failing = tmp_path / "failing-sinfo"
+    failing.mkdir()
+    (failing / "sinfo").write_text(
+        "#!/bin/bash\necho 'slurm_load_partitions: Unable to contact slurm"
+        " controller' >&2\nexit 1\n"
+    )
+    (failing / "sinfo").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is True
+    assert "Unable to contact slurm controller" in (health.detail or "")
+
+
 def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
@@ -992,7 +1065,7 @@ def test_user_profile_wins_over_the_system_one(
     write_slurm_profile(tmp_path / "xdg", partition="user-part")
     _system_root(monkeypatch, tmp_path, "system-part")
 
-    resources = make_backend()._resolve_profile()
+    resources = make_backend().resolve_profile()
 
     assert resources.partition == "user-part"
 
@@ -1005,7 +1078,7 @@ def test_system_profile_is_used_when_the_user_one_is_absent(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
     _system_root(monkeypatch, tmp_path, "system-part")
 
-    resources = make_backend()._resolve_profile()
+    resources = make_backend().resolve_profile()
 
     assert resources.partition == "system-part"
 
@@ -1017,7 +1090,7 @@ def test_v8_profile_file_is_read(
         tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
     )
 
-    assert make_backend()._resolve_profile().partition == "v8-part"
+    assert make_backend().resolve_profile().partition == "v8-part"
 
 
 def test_v8_profile_file_wins_over_config_yaml(
@@ -1028,7 +1101,7 @@ def test_v8_profile_file_wins_over_config_yaml(
         tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
     )
 
-    assert make_backend()._resolve_profile().partition == "v8-part"
+    assert make_backend().resolve_profile().partition == "v8-part"
 
 
 def test_malformed_profile_refuses_422_naming_the_profile(
@@ -1038,7 +1111,7 @@ def test_malformed_profile_refuses_422_naming_the_profile(
     path.write_text("a: [\n")
 
     with pytest.raises(ComputeError) as exc:
-        make_backend()._resolve_profile()
+        make_backend().resolve_profile()
 
     assert exc.value.status_code == 422
     assert exc.value.detail == REASON_PROFILE_INVALID.format(

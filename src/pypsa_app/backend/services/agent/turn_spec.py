@@ -253,6 +253,7 @@ def build_turn_request(
         project=_project_block(db, spec, workflow),
         knowledge={"root": str(settings.knowledge_path)},
         backends=backends_payload(db, spec.user_id),
+        local_mode=settings.is_local,
     )
 
 

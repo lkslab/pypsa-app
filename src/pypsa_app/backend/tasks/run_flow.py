@@ -18,9 +18,12 @@ stop, so the flow cancels it instead of writing over the row.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import time
 import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at runtime
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -284,7 +287,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     Raises `_SettledElsewhereError` for a row already terminal when `create()`
     returns, so the caller's `finally` cancels the job just created.
     """
-    status = backend.create(str(spec.run_id), _job_create(spec))
+    status = _create_with_heartbeat(spec, backend)
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -296,6 +299,35 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         db.commit()
     send_pending(pending)
     return status
+
+
+# Seconds between heartbeat bumps while `create` runs, well inside the
+# reconciler's stale window.
+LAUNCH_HEARTBEAT_INTERVAL = 30.0
+
+
+def _create_with_heartbeat(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
+    """`backend.create` on a worker thread, bumping the heartbeat until it returns.
+
+    A slurm-ssh `create` mirrors the whole workdir to the cluster first, so a
+    large project keeps it busy for minutes, and the reconciler would read
+    the silent row as a dead worker and crash the run before anything
+    launched.
+    """
+    job = _job_create(spec)
+    context = contextvars.copy_context()
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = pool.submit(context.run, backend.create, str(spec.run_id), job)
+        while True:
+            try:
+                return future.result(timeout=LAUNCH_HEARTBEAT_INTERVAL)
+            except FutureTimeoutError:
+                bump_heartbeat(spec.run_id)
+    finally:
+        # No wait: a termination signal mid-push must propagate at once, the
+        # same as it did when create ran on this thread.
+        pool.shutdown(wait=False)
 
 
 def _drain(

@@ -413,6 +413,79 @@
     "title": "AgentAssumptionsRequest",
     "type": "object"
    },
+   "AgentBackendCreate": {
+    "description": "Register a slurm-ssh backend from an ssh alias (local mode only).",
+    "properties": {
+     "alias": {
+      "minLength": 1,
+      "title": "Alias",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "remote_root": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Remote Root"
+     }
+    },
+    "required": [
+     "alias"
+    ],
+    "title": "AgentBackendCreate",
+    "type": "object"
+   },
+   "AgentBackendCreatedResponse": {
+    "description": "The entry written, and whether the cluster's Snakemake profile was found.",
+    "properties": {
+     "entry": {
+      "title": "Entry",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "profile_found": {
+      "title": "Profile Found",
+      "type": "boolean"
+     },
+     "profile_hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Profile Hint"
+     }
+    },
+    "required": [
+     "name",
+     "entry",
+     "profile_found",
+     "profile_hint"
+    ],
+    "title": "AgentBackendCreatedResponse",
+    "type": "object"
+   },
    "AgentBundlePreviewResponse": {
     "description": "What the next submit would dispatch, or why it would not.\n\n`passed` false carries the gate's findings and no submission fields;\ntrue carries the folded base config and scenarios file as text, the\ntargets, every scenario's verify paths, the sharing decision and the\nsnakemake arguments, exactly as submit would write them.",
     "properties": {
@@ -11500,6 +11573,59 @@
      }
     },
     "summary": "Edit Agent Artifact",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/backends": {
+   "post": {
+    "description": "Register `alias` as a slurm-ssh backend, live at once. Needs no project role.",
+    "operationId": "create_agent_backend_api_v1_agent_backends_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentBackendCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBackendCreatedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Backend",
     "tags": [
      "agent"
     ]

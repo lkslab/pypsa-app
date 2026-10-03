@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import logging
 import shlex
 from typing import TYPE_CHECKING
 
@@ -31,8 +30,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 
 __all__ = ["SshSession"]
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_RUN_TIMEOUT = 60.0
 PROBE_TIMEOUT = 15.0
@@ -177,11 +174,3 @@ class SshSession:
             ["rsync", "-e", shlex.join(["ssh", *self.ssh_options()]), *args],
             timeout=timeout,
         )
-
-    def probe(self) -> bool:
-        """Whether the target answers at all. Never raises."""
-        try:
-            return self.run("true", timeout=PROBE_TIMEOUT, check=False).returncode == 0
-        except ComputeError:
-            logger.debug("ssh probe to %s failed", self.target, exc_info=True)
-            return False

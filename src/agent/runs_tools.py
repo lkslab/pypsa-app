@@ -1,7 +1,9 @@
-"""The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician,
-plus the live-run tools `get_run_status` and `cancel_run`.
+"""The `runs` toolset: `diagnose_run` over the diagnostician, plus the live-run
+tools `get_run_status` and `cancel_run`.
 
-Importing it registers the diagnostician and names `diagnose_run` a delegating tool.
+Importing it registers the diagnostician and names `diagnose_run` a delegating
+tool. `add_backend` lives on the project floor (`agent.project_tools`), not
+here: registering a cluster must not wait for the study skill.
 """
 
 from typing import Annotated, Any

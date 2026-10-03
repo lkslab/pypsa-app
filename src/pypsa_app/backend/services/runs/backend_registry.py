@@ -12,12 +12,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.services.runs.backends_file import BackendSpec
+from pypsa_app.backend.services.runs.backends_file import (
+    BackendsFileError,
+    BackendSpec,
+    LocalBackendSpec,
+    load_backends_file,
+)
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
     ComputeError,
     compute_backend_for,
 )
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +65,12 @@ class BackendRegistry:
         misconfiguration, not a missing adapter, and re-raises through to
         the caller.
         """
+        entry = self._entry_for(row)
+        if entry is not None:
+            self._backends = {**self._backends, row.id: entry}
+
+    @staticmethod
+    def _entry_for(row: ComputeBackendRow) -> _BackendEntry | None:
         try:
             backend = compute_backend_for(row)
         except ComputeError as exc:
@@ -67,9 +79,9 @@ class BackendRegistry:
             logger.warning(
                 "Backend %s (%s) not registered: %s", row.name, row.id, exc.detail
             )
-            return
-        self._backends[row.id] = _BackendEntry(row.name, backend)
+            return None
         logger.info("Registered backend %s (%s)", row.name, row.id)
+        return _BackendEntry(row.name, backend)
 
     def get_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend | None:
         """The backend for a backend_id, or None. For best-effort paths only.
@@ -103,21 +115,23 @@ class BackendRegistry:
         entry = self._backends.get(backend_id)
         return entry.name if entry else None
 
-    def clear(self) -> None:
-        """Remove all registrations."""
-        self._backends = {}
-
     def load(self, rows: Iterable[ComputeBackendRow]) -> None:
         """Replace every registration with the active rows in ``rows``.
 
-        Called by the lifespan after ``sync_backends`` has committed, so ids
-        are always real DB ids. An inactive row is dropped silently rather
-        than registered and immediately unreachable.
+        Called after ``sync_backends`` has committed, so ids are always real
+        DB ids. An inactive row is dropped silently rather than registered
+        and immediately unreachable. The new set is built aside and swapped
+        in once, so a dispatch during a chat registration never sees an
+        empty registry.
         """
-        self.clear()
+        entries: dict[uuid.UUID, _BackendEntry] = {}
         for row in rows:
-            if row.is_active:
-                self.register(row)
+            if not row.is_active:
+                continue
+            entry = self._entry_for(row)
+            if entry is not None:
+                entries[row.id] = entry
+        self._backends = entries
 
 
 def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBackendRow]:
@@ -153,6 +167,25 @@ def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBack
     return list(db.scalars(select(ComputeBackendRow)).all())
 
 
+def load_configured_backends(
+    db: Session, registry: BackendRegistry
+) -> list[ComputeBackendRow]:
+    """Sync the configured backends into the DB and load the live ones into `registry`.
+
+    Shared by boot and the chat registration, so a new entry goes live without
+    a restart.
+    """
+    if settings.backends_file and not settings.backends_file_path.exists():
+        msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
+        raise BackendsFileError(msg)
+    specs: list[BackendSpec] = list(load_backends_file(settings.backends_file_path))
+    if settings.is_local or settings.run_runtime != "disabled":
+        specs.insert(0, LocalBackendSpec())
+    rows = sync_backends(db, specs)
+    registry.load(rows)
+    return rows
+
+
 def is_local_backend(backend: ComputeBackendRow | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
@@ -173,5 +206,6 @@ __all__ = [
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
     "is_local_backend",
+    "load_configured_backends",
     "sync_backends",
 ]

@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 import secrets
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
@@ -60,13 +60,7 @@ from pypsa_app.backend.services.report_runs import (
 )
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
-    sync_backends,
-)
-from pypsa_app.backend.services.runs.backends_file import (
-    BackendsFileError,
-    BackendSpec,
-    LocalBackendSpec,
-    load_backends_file,
+    load_configured_backends,
 )
 from pypsa_app.backend.services.runs.limits import ensure_run_limits
 from pypsa_app.backend.services.runs.spawners import verify_agent_runtime
@@ -156,42 +150,22 @@ def _start_auth(settings: Settings) -> None:
 async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    Local mode registers its sentinel ahead of the file-configured backends.
-    Server mode registers the same sentinel ahead of the file's entries
-    whenever a run runtime is configured (`run_runtime != "disabled"`, the
-    worker then executing those runs directly on its own host, no separate
-    service needed), and the file's entries alone otherwise. A
-    `BackendsFileError` (a malformed backends file, or an explicitly
-    configured one that does not exist) propagates and fails boot, the same
-    treatment a bad setting gets elsewhere. A server deployment with an
-    empty file and no run runtime still syncs, so stale rows deactivate
-    instead of lingering active. Turning the run runtime off retires the
-    sentinel row the same way.
+    A `BackendsFileError` fails boot. Only local mode starts a Prefect server
+    here, since server mode never serves flows from the API process.
     """
-    if settings.backends_file and not settings.backends_file_path.exists():
-        msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
-        raise BackendsFileError(msg)
-    file_specs = load_backends_file(settings.backends_file_path)
-
-    specs: Sequence[BackendSpec] = file_specs
     if settings.is_local:
-        # Server mode never serves flows from the API process. The worker
-        # container does (python -m pypsa_app.worker).
         app.state.local_prefect.start()
-        specs = [LocalBackendSpec(), *file_specs]
         logger.info("Local runs enabled, executing as Prefect flows")
     elif settings.run_runtime != "disabled":
-        specs = [LocalBackendSpec(), *file_specs]
         logger.info("Server-mode local runs enabled, executing on the worker's host")
-    if not specs:
-        logger.info("No compute backends configured")
 
-    # Backends must exist in the DB before the registry can map ids.
     db = new_session()
     try:
-        app.state.backend_registry.load(sync_backends(db, specs))
+        rows = load_configured_backends(db, app.state.backend_registry)
     finally:
         db.close()
+    if not any(row.is_active for row in rows):
+        logger.info("No compute backends configured")
 
 
 def _make_lifespan(

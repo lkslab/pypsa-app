@@ -92,12 +92,14 @@ class HealthResponse(BaseModel):
 
     `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only
     filled when `runtime` is `microvm`. Every other runtime leaves all four
-    (and `image_digest`/`kvm_available`) as `None`.
+    (and `image_digest`/`kvm_available`) as `None`. `detail` carries the
+    failing step's own message when `status` is `degraded`.
     """
 
     status: Literal["ok", "degraded"]
     transport: bool
     runtime: Runtime
+    detail: str | None = None
     image_digest: str | None = None
     kvm_available: bool | None = None
     vm_cpus: int | None = None

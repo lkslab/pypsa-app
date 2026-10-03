@@ -53,6 +53,7 @@ from pypsa_app.backend.services.runs.compute.slurm_env import (
     pixi_binary_path,
 )
 from pypsa_app.backend.services.runs.compute.ssh import (
+    PROBE_TIMEOUT,
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
@@ -249,7 +250,7 @@ class SlurmSshComputeBackend:
         """Where the bootstrapped pixi lives on the cluster."""
         return pixi_binary_path(self.remote_root)
 
-    def _resolve_profile(self) -> ProfileResources:
+    def resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
 
         A missing or unparsable profile is a 422.
@@ -357,7 +358,7 @@ class SlurmSshComputeBackend:
             return self.status(job_id, workdir)
 
         self._check_no_live_siblings(workdir, job_id)
-        resources = self._resolve_profile()
+        resources = self.resolve_profile()
 
         sha_result = run_git(["rev-parse", "HEAD"], cwd=Path(workdir), check=False)
         status_result = run_git(
@@ -649,19 +650,33 @@ class SlurmSshComputeBackend:
         own `_backend_runtime` calls this after a run finishes, and a
         stalled `slurmctld` must not fail that reporting.
         """
-        if not self._session.probe():
-            return HealthResponse(status="degraded", transport=False, runtime="slurm")
+        transport = self._probe_step("true", timeout=PROBE_TIMEOUT)
+        if transport is not None:
+            return HealthResponse(
+                status="degraded", transport=False, runtime="slurm", detail=transport
+            )
+        slurm = self._probe_step("sinfo", timeout=15.0)
+        if slurm is not None:
+            return HealthResponse(
+                status="degraded", transport=True, runtime="slurm", detail=slurm
+            )
+        return HealthResponse(status="ok", transport=True, runtime="slurm")
+
+    def _probe_step(self, command: str, *, timeout: float) -> str | None:
+        """`None` when `command` exits 0 on the login node, else its own error text."""
         try:
-            result = self._session.run("sinfo", timeout=15.0, check=False)
-        except ComputeError:
+            result = self._session.run(command, timeout=timeout, check=False)
+        except ComputeError as exc:
             logger.warning(
-                "sinfo probe failed for slurm backend %s",
+                "%s probe failed for slurm backend %s",
+                command,
                 self._spec.name,
                 exc_info=True,
             )
-            return HealthResponse(status="degraded", transport=True, runtime="slurm")
-        status = "ok" if result.ok else "degraded"
-        return HealthResponse(status=status, transport=True, runtime="slurm")
+            return exc.detail
+        if result.ok:
+            return None
+        return result.stderr.strip() or f"{command} failed"
 
     def collect(
         self,

@@ -118,7 +118,7 @@ def write_fake_pixi(
     sleep: float = 0.0,
     has_plugin: bool = True,
     argv_log: Path | None = None,
-    version: str = "0.69.0",
+    version: str = "0.81.0",
     install_exit_code: int = 0,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.

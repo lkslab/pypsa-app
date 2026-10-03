@@ -182,3 +182,5 @@ class TurnRequest(BaseModel):
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
     backends: list[BackendInfo] = Field(default_factory=list)
+    # True in local mode, where the user may register backends from chat.
+    local_mode: bool = False

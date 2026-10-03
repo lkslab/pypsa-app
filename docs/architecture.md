@@ -77,6 +77,7 @@ Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
+- `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
@@ -185,6 +186,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml, both session-dir files.
 - `assumptions_figure.py`: The techno-economic sign-off figure: the costs the optimiser will be told.
 - `assumptions_plan.py`: What the assumptions chart shows for a study: the plan and its defaults.
+- `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
@@ -381,7 +383,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
-- `runs_tools.py`: The `runs` toolset: `diagnose_run`, the model-facing wrapper over the diagnostician, plus the live-run tools `get_run_status` and `cancel_run`.
+- `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, plus the live-run tools `get_run_status` and `cancel_run`.
 - `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
