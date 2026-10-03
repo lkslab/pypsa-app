@@ -164,11 +164,8 @@ def load_configured_backends(
 ) -> list[ComputeBackendRow]:
     """Sync the configured backends into the DB and load the live ones into `registry`.
 
-    The local sentinel goes ahead of the file's entries in local mode, and in
-    server mode whenever a run runtime is configured. Shared by boot and by
-    a chat registration, so a new file entry goes live without a restart. A
-    `BackendsFileError` (a malformed file, or an explicitly configured one
-    that does not exist) propagates.
+    Shared by boot and the chat registration, so a new entry goes live without
+    a restart.
     """
     if settings.backends_file and not settings.backends_file_path.exists():
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"

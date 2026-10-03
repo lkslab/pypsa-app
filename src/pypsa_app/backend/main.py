@@ -150,12 +150,8 @@ def _start_auth(settings: Settings) -> None:
 async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    `load_configured_backends` holds the rule (the local sentinel ahead of the
-    file's entries in local mode, or in server mode whenever a run runtime is
-    configured) and fails boot on a `BackendsFileError`, the same treatment a
-    bad setting gets elsewhere. Local mode also starts its Prefect server here,
-    since server mode never serves flows from the API process (the worker
-    container does, `python -m pypsa_app.worker`).
+    A `BackendsFileError` fails boot. Only local mode starts a Prefect server
+    here, since server mode never serves flows from the API process.
     """
     if settings.is_local:
         app.state.local_prefect.start()
