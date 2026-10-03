@@ -11,7 +11,9 @@ import-linter contract) and the storage format stays swappable from one file.
 The record's own layout (one wide frame per entity type, long frames per
 attribute addressed by entity or by connection, port labels as an input
 attribute) is rebuilt here into the stable named SQL views every consumer
-reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>` and `dim_snapshot`.
+reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`, `dim_snapshot`, and
+the weighting and meta views (`snapshot_weightings`, `period_weightings`,
+`scenario_weightings`, `network_meta`), whose typed form is `RecordMeta`.
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
@@ -34,7 +36,8 @@ import tempfile
 import threading
 import warnings
 from contextlib import contextmanager
-from functools import cache, reduce
+from dataclasses import dataclass
+from functools import cache, cached_property, reduce
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict, cast
 
@@ -453,6 +456,54 @@ _EMPTY_FRAMES = {
 }
 
 
+@dataclass(frozen=True)
+class PeriodWeighting:
+    """One investment period's objective weighting and length in years."""
+
+    period: int
+    objective: float
+    years: float
+
+
+@dataclass(frozen=True)
+class ScenarioWeight:
+    """One stochastic scenario and its probability weight."""
+
+    scenario: str
+    weight: float
+
+
+@dataclass(frozen=True)
+class RecordMeta:
+    """The network-level facts a record carries beside its components."""
+
+    objective: float | None
+    objective_constant: float | None
+    periods: tuple[PeriodWeighting, ...]
+    scenarios: tuple[ScenarioWeight, ...]
+    multi_period: bool
+
+    @property
+    def solved(self) -> bool:
+        """Whether the network carries an objective value."""
+        return self.objective is not None
+
+    @property
+    def stochastic(self) -> bool:
+        """Whether the network has scenarios."""
+        return bool(self.scenarios)
+
+
+def record_meta(record_path: Path) -> RecordMeta:
+    """The `RecordMeta` of the record at `record_path`."""
+    with record_sql(record_path) as sql:
+        return sql.meta
+
+
+def _optional_float(value: object) -> float | None:
+    return None if value is None else float(cast("Any", value))
+
+
 class _Column(NamedTuple):
     """One pypsa column of an entity type, and where the record keeps it."""
 
@@ -532,6 +583,15 @@ def _literal(value: object) -> str:
             return f"CAST('{sign}Infinity' AS DOUBLE)"
         return repr(value)
     return "'" + str(value).replace("'", "''") + "'"
+
+
+def _nullable(value: float | None) -> str:
+    """A float as a SQL literal, `NULL` for none."""
+    return "NULL" if value is None else _literal(value)
+
+
+# The weighting columns a snapshot carries, in view order.
+_WEIGHTINGS = ("objective", "generators", "stores")
 
 
 def _quoted(identifier: str) -> str:
@@ -721,15 +781,141 @@ class RecordSQL:
         """
         return self._timestamp
 
+    @property
+    def snapshot_weightings(self) -> str:
+        """The `snapshot_weightings` view name.
+
+        Columns `period`, `snapshot`, `objective`, `generators`, `stores`, one
+        row per snapshot. `period` is NULL on a single-period record.
+        """
+        view = "snapshot_weightings"
+        if view not in self._views:
+            relation = self._record.dims["timestep"]
+            raw = self._frame(f"{_INTERNAL_PREFIX}timestep", relation)
+            present = set(self.con.table(raw.strip('"')).columns)
+            period = "CAST(period AS BIGINT)" if "period" in present else "NULL::BIGINT"
+            weights = ", ".join(
+                f"CAST({col} AS DOUBLE) AS {col}"
+                if col in present
+                else f"CAST(1.0 AS DOUBLE) AS {col}"
+                for col in _WEIGHTINGS
+            )
+            snapshot = f"CAST(timestep AS {self._null_types['snapshot']}) AS snapshot"
+            self._create(
+                view,
+                f"SELECT {period} AS period, {snapshot}, {weights} FROM {raw}",  # noqa: S608
+            )
+        return view
+
+    @property
+    def period_weightings(self) -> str:
+        """The `period_weightings` view name: `period`, `objective`, `years`.
+
+        Empty on a single-period record.
+        """
+        view = "period_weightings"
+        if view not in self._views:
+            sql = (
+                "SELECT CAST(NULL AS BIGINT) AS period, "
+                "CAST(NULL AS DOUBLE) AS objective, "
+                "CAST(NULL AS DOUBLE) AS years WHERE FALSE"
+            )
+            if "period" in self._record.dims:
+                raw = self._frame(
+                    f"{_INTERNAL_PREFIX}period", self._record.dims["period"]
+                )
+                sql = (
+                    "SELECT CAST(period AS BIGINT) AS period, "  # noqa: S608
+                    "CAST(period_objective AS DOUBLE) AS objective, "
+                    f"CAST(years AS DOUBLE) AS years FROM {raw}"
+                )
+            self._create(view, sql)
+        return view
+
+    @property
+    def scenario_weightings(self) -> str:
+        """The `scenario_weightings` view name: `scenario`, `weight`.
+
+        Empty on a deterministic record.
+        """
+        view = "scenario_weightings"
+        if view not in self._views:
+            sql = (
+                "SELECT CAST(NULL AS VARCHAR) AS scenario, "
+                "CAST(NULL AS DOUBLE) AS weight WHERE FALSE"
+            )
+            if "scenario" in self._record.dims:
+                raw = self._frame(
+                    f"{_INTERNAL_PREFIX}scenario", self._record.dims["scenario"]
+                )
+                sql = (
+                    "SELECT CAST(scenario AS VARCHAR) AS scenario, "  # noqa: S608
+                    f"CAST(scenario_weight AS DOUBLE) AS weight FROM {raw}"
+                )
+            self._create(view, sql)
+        return view
+
+    @property
+    def network_meta(self) -> str:
+        """The `network_meta` view name, one row of the network-level facts.
+
+        `objective`, `objective_constant`, `solved`, `multi_period`,
+        `period_count` and `scenario_count`.
+        """
+        view = "network_meta"
+        if view not in self._views:
+            meta = self.meta
+            self._create(
+                view,
+                f"SELECT CAST({_nullable(meta.objective)} AS DOUBLE) AS objective, "
+                f"CAST({_nullable(meta.objective_constant)} AS DOUBLE) "
+                "AS objective_constant, "
+                f"{_literal(meta.solved)} AS solved, "
+                f"{_literal(meta.multi_period)} AS multi_period, "
+                f"CAST({len(meta.periods)} AS BIGINT) AS period_count, "
+                f"CAST({len(meta.scenarios)} AS BIGINT) AS scenario_count",
+            )
+        return view
+
+    @cached_property
+    def meta(self) -> RecordMeta:
+        """The network-level facts, read once from the manifest and axis frames."""
+        record = self._record
+        attributes = (record.schema.meta.get("pypsa") or {}).get("attributes") or {}
+        periods: tuple[PeriodWeighting, ...] = ()
+        if "period" in record.dims:
+            rows = self.query(
+                f'SELECT period, objective, years FROM "{self.period_weightings}" '  # noqa: S608
+                "ORDER BY period"
+            ).itertuples(index=False)
+            periods = tuple(
+                PeriodWeighting(int(p), float(o), float(y)) for p, o, y in rows
+            )
+        scenarios: tuple[ScenarioWeight, ...] = ()
+        if "scenario" in record.dims:
+            rows = self.query(
+                f'SELECT scenario, weight FROM "{self.scenario_weightings}" '  # noqa: S608
+                "ORDER BY scenario"
+            ).itertuples(index=False)
+            scenarios = tuple(ScenarioWeight(str(s), float(w)) for s, w in rows)
+        return RecordMeta(
+            objective=_optional_float(attributes.get("_objective")),
+            objective_constant=_optional_float(attributes.get("_objective_constant")),
+            periods=periods,
+            scenarios=scenarios,
+            multi_period="period" in record.schema.dimensions["timestep"].within,
+        )
+
     def materialize_views(self) -> list[str]:
         """Create every view this record can serve, and return their names sorted.
 
         Static and connection views for every component type, `output_<a>`
         for every attribute the record holds results for, `input_<a>` for
         every attribute any component's manifest declares as time-varying,
-        and the snapshot axis - all up front, so a caller writing its own SQL
-        (or a DuckDB error naming an unknown view) sees the whole schema
-        rather than only the views an earlier lookup happened to create.
+        the snapshot axis and the weighting and meta views - all up front, so a
+        caller writing its own SQL (or a DuckDB error naming an unknown view)
+        sees the whole schema rather than only the views an earlier lookup
+        happened to create.
         """
         for component in self.components:
             self.static(component)
@@ -746,6 +932,10 @@ class RecordSQL:
         for attribute in varying:
             self.attribute(attribute)
         _ = self.snapshot_axis
+        _ = self.snapshot_weightings
+        _ = self.period_weightings
+        _ = self.scenario_weightings
+        _ = self.network_meta
         return sorted(self._views)
 
     # -- internals ----------------------------------------------------------

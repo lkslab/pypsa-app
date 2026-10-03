@@ -378,3 +378,25 @@ def test_list_networks_carries_record_path_and_omits_missing(
     (item,) = [i for i in items if i["name"] == "present"]
     assert item["record_path"] == str(present.record_path)
     assert item["ref"] == f':network{{id="{present.id}"}}'
+
+
+def test_query_lists_the_weighting_and_meta_views(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = _add_user(db)
+    project = _add_project(db, user)
+    network = _add_network_with_record(db, project, tmp_path)
+    token, _session = mint_turn(db, user, project)
+
+    r = _query(agent_client, token, network.id, "SELECT * FROM network_meta")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert {
+        "snapshot_weightings",
+        "period_weightings",
+        "scenario_weightings",
+        "network_meta",
+    } <= set(body["views"])
+    assert body["row_count"] == 1
+    assert "solved" in body["columns"]
