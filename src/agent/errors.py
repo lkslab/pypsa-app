@@ -13,3 +13,4 @@ class ErrorCode(StrEnum):
     WORKFLOW_NOT_READY = "workflow_not_ready"
     WORKFLOW_READY = "workflow_ready"
     REPORT_CONFLICT = "report_conflict"
+    RUN_IN_PROGRESS = "run_in_progress"

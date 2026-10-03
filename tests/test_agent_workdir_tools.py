@@ -25,7 +25,21 @@ WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
+LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
+IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
+LIVE_ID = "22222222-2222-2222-2222-222222222222"
+
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture(autouse=True)
+def live_route():
+    """Every test starts with no live run, so the write guard passes."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(LIVE_RUN_BACKCHANNEL).mock(
+            return_value=httpx.Response(200, json=IDLE)
+        )
+        yield router
 
 
 @pytest.fixture
@@ -369,13 +383,33 @@ async def test_write_file_nests_and_read_file_still_reads_dot_paths(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
-    (path / ".pypsa-app").mkdir()
-    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+    (path / ".snakemake" / "log").mkdir(parents=True)
+    (path / ".snakemake" / "log" / "run.log").write_text("hello")
 
     await tools.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
 
     assert (path / "config/sub/file.yaml").read_text() == "a: 1"
-    assert await tools.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
+    assert await tools.read_file_impl(deps, ".snakemake/log/run.log") == "hello"
+
+
+async def test_read_file_refuses_the_app_control_dir(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    with pytest.raises(ModelRetry, match=r"\.pypsa-app"):
+        await tools.read_file_impl(deps, ".pypsa-app/project.json")
+
+
+async def test_read_file_refuses_the_app_control_dir_in_any_case(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / ".pypsa-app").mkdir()
+    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
+
+    with pytest.raises(ModelRetry, match=r"app-internal"):
+        await tools.read_file_impl(deps, ".PYPSA-APP/project.json")
 
 
 class RecordingExecutor:
@@ -394,6 +428,8 @@ class RecordingExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         self.calls.append(
             {
@@ -403,6 +439,7 @@ class RecordingExecutor:
                 "output_cap": output_cap,
                 "job": job,
                 "stage": dict(stage or {}),
+                "workdir_readonly": workdir_readonly,
             }
         )
         return ExecResult(
@@ -423,8 +460,59 @@ class BusyExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         raise VmBusyError("no VM slot available, try again shortly")
+
+
+async def test_run_shell_idle_passes_a_writable_workdir(deps: TurnDeps) -> None:
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.run_shell_impl(deps, "ls")
+
+    assert recorder.calls[0]["workdir_readonly"] is False
+
+
+async def test_run_shell_while_live_passes_a_read_only_workdir(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.run_shell_impl(deps, "ls")
+
+    assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_dry_run_while_live_passes_a_read_only_workdir(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    await tools.snakemake_impl(deps)
+
+    assert recorder.calls[0]["job"] == "dryrun"
+    assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_run_shell_reports_a_live_run_lookup_failure_as_an_error(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "boom"})
+    )
+    recorder = RecordingExecutor()
+    deps.executor = recorder
+
+    result = await tools.run_shell_impl(deps, "ls")
+
+    assert "error" in result
+    assert recorder.calls == []
 
 
 async def test_run_python_reports_executor_error_as_error_dict(
@@ -630,8 +718,79 @@ async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> Non
     )
 
     await tools.get_run_status_impl(deps, run_id)
+    await tools.get_run_status_impl(deps, run_id)
 
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+def _arm(deps: TurnDeps, *run_ids: str) -> None:
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id=f"mon-{i}",
+                kind="run",
+                subject_id=run_id,
+                name=f"config-{i}.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+            for i, run_id in enumerate(run_ids)
+        ]
+    )
+
+
+@respx.mock
+async def test_get_run_status_first_watched_read_is_free_then_halts(
+    deps: TurnDeps,
+) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    _arm(deps, run_id)
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    first = await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert first["hint"] == (
+        "the run is still going; act on this now, a second read of it ends the turn"
+    )
+
+    await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt == "monitor mon-0 armed on run config-0.yaml"
+
+
+@respx.mock
+async def test_get_run_status_each_watched_run_gets_one_free_read(
+    deps: TurnDeps,
+) -> None:
+    a = "11111111-2222-3333-4444-555555555555"
+    b = "66666666-2222-3333-4444-555555555555"
+    _arm(deps, a, b)
+    for run_id in (a, b):
+        respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+            return_value=httpx.Response(
+                200, json={"run_id": run_id, "status": "RUNNING"}
+            )
+        )
+
+    await tools.get_run_status_impl(deps, a)
+    await tools.get_run_status_impl(deps, b)
+
+    assert deps.halt is None
+    assert deps.run_reads == {a, b}
+
+
+@respx.mock
+async def test_get_run_status_forwards_log_lines(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    route = respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "FAILED"})
+    )
+
+    await tools.get_run_status_impl(deps, run_id, log_lines=40)
+
+    assert route.calls.last.request.url.params["log_lines"] == "40"
 
 
 @respx.mock
@@ -657,6 +816,7 @@ async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
         return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
     )
 
+    await tools.get_run_status_impl(deps, noncanonical)
     await tools.get_run_status_impl(deps, noncanonical)
 
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
@@ -1466,7 +1626,117 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     root = _project_path(deps)
     (root / "data.txt").symlink_to(outside)
     # simulate the race: the path check saw a regular file at this path
-    monkeypatch.setattr(exec_tools, "_safe_path", lambda _root, p: root / p)
+    monkeypatch.setattr(exec_tools, "_safe_read_path", lambda _root, p: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")
+
+
+@respx.mock
+async def test_cancel_run_returns_the_body_and_never_halts(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    route = respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
+        return_value=httpx.Response(
+            200, json={"run_id": run_id, "status": "CANCELLED", "cancelled": True}
+        )
+    )
+
+    result = await tools.cancel_run(run_context(deps), run_id)
+
+    assert route.called
+    assert result["cancelled"] is True
+    assert deps.halt is None
+    assert "write_file" in await tool_names(deps)
+    assert "cancel_run" in await tool_names(deps)
+
+
+@respx.mock
+async def test_cancel_run_refusal_comes_back_as_an_error(deps: TurnDeps) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
+        return_value=httpx.Response(403, json={"detail": "not yours"})
+    )
+
+    result = await tools.cancel_run(run_context(deps), run_id)
+
+    assert result == {"error": "not yours"}
+    assert deps.halt is None
+
+
+def _live(*, cancellable: bool) -> httpx.Response:
+    body = {
+        "run_id": LIVE_ID,
+        "status": "RUNNING",
+        "name": "base",
+        "cancellable": cancellable,
+    }
+    return httpx.Response(200, json=body)
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_file_writes_refuse_while_a_run_is_live(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    (_project_path(deps) / "a.txt").write_text("old")
+    executor = RecordingWriteExecutor()
+    deps.executor = executor
+
+    if tool == "write_file":
+        result = await tools.write_file_impl(deps, "a.txt", "new")
+    else:
+        result = await tools.edit_file_impl(deps, "a.txt", "old", "new")
+
+    assert LIVE_ID in result["error"]
+    assert "RUNNING" in result["error"]
+    assert f"cancel_run({LIVE_ID})" in result["error"]
+    assert executor.writes == []
+    assert (_project_path(deps) / "a.txt").read_text() == "old"
+
+
+async def test_live_run_refusal_differs_when_not_cancellable(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=False))
+
+    result = await tools.write_file_impl(deps, "a.txt", "new")
+
+    assert LIVE_ID in result["error"]
+    assert "cancel_run" not in result["error"]
+    assert "cannot cancel it" in result["error"]
+
+
+async def test_idle_writes_go_through(deps: TurnDeps) -> None:
+    result = await tools.write_file_impl(deps, "a.txt", "new")
+
+    assert result["bytes_written"] == 3
+    assert (_project_path(deps) / "a.txt").read_text() == "new"
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_a_live_run_5xx_fails_the_write(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "boom"})
+    )
+    (_project_path(deps) / "a.txt").write_text("old")
+
+    call = (
+        tools.write_file_impl(deps, "a.txt", "new")
+        if tool == "write_file"
+        else tools.edit_file_impl(deps, "a.txt", "old", "new")
+    )
+    result = await call
+    assert "error" in result
+    assert (_project_path(deps) / "a.txt").read_text() == "old"
+
+
+class RecordingWriteExecutor:
+    """Records write_text calls without touching disk."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, str]] = []
+
+    async def write_text(self, rel: str, content: str, root: Path) -> None:
+        self.writes.append((rel, content))

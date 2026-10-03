@@ -65,6 +65,9 @@ class ProjectDirInfo(BaseModel):
     workflow_url: str | None = None
     workdir: str
     networks: list[ProjectNetworkInfo] = Field(default_factory=list)
+    # The run live on the project when this was built (turn start, figure or
+    # report job); its presence makes the workdir mount read-only.
+    live_run_id: str | None = None
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's

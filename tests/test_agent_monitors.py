@@ -19,6 +19,7 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
+from sqlalchemy import select
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -1684,6 +1685,286 @@ def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(
     assert "snakemake died" in text
     assert "line 20" not in text
     assert "line 21" in text
+
+
+# --- early wake on the first failed job ------------------------------------
+
+
+def _arm_run(db: Session, session: AgentSession, run: Run) -> AgentMonitor:
+    return monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+
+def _fail_job(db: Session, run: Run, job_id: int = 2) -> None:
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=job_id,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            error_message="Error in rule write_output:",
+        )
+    )
+    db.commit()
+
+
+def _siblings(db: Session, run: Run, original: AgentMonitor) -> list[AgentMonitor]:
+    return list(
+        db.scalars(
+            select(AgentMonitor).where(
+                AgentMonitor.subject_id == run.id, AgentMonitor.id != original.id
+            )
+        )
+    )
+
+
+async def test_first_failed_job_fires_one_early_sibling(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+
+    await monitors_module.evaluate_monitors()
+    assert _siblings(db, run, monitor) == []
+
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+    assert monitor.early_fired_at is not None
+    (sibling,) = _siblings(db, run, monitor)
+    assert sibling.state == MonitorState.FIRED
+    assert sibling.session_id == session.id
+    assert sibling.message == "watching"
+    assert sibling.settled_at is not None
+    assert sibling.outcome == {
+        "early_failure": True,
+        "status": "RUNNING",
+        "snakemake_job_id": 2,
+    }
+
+    _fail_job(db, run, job_id=3)
+    await monitors_module.evaluate_monitors()
+    assert len(_siblings(db, run, monitor)) == 1
+
+
+async def test_terminal_status_still_fires_original_after_early_wake(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    run.status = RunStatus.FAILED
+    run.exit_code = 1
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == "FAILED"
+    assert len(_siblings(db, run, monitor)) == 1
+
+
+async def test_failure_and_terminal_in_one_tick_fire_only_the_terminal(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.early_fired_at is None
+    assert _siblings(db, run, monitor) == []
+
+
+async def test_arm_by_subject_row_gets_the_early_wake(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = monitors_module.arm_by_subject(
+        db,
+        session=session,
+        user=user,
+        project=project,
+        subject_id=run.id,
+        timeout=None,
+    )
+    _fail_job(db, run)
+
+    await monitors_module.evaluate_monitors()
+
+    assert len(_siblings(db, run, monitor)) == 1
+
+
+@pytest.mark.parametrize("dispatched", [True, False])
+async def test_early_sibling_resume_turn_text(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch, *, dispatched: bool
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    if dispatched:
+        run.agent_session_id = session.id
+    run.total_job_count = 10
+    run.jobs_finished = 4
+    db.commit()
+    storage.append_console(run.id, "fixture workflow: failing on purpose\n")
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+
+    await monitors_module.evaluate_monitors()
+    (delivery,) = monitors_module.claim_deliveries()
+    (sibling,) = _siblings(db, run, monitor)
+    assert delivery.monitor_ids == [sibling.id]
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    db.expire_all()
+    event_msg = db.get(AgentSession, session.id).messages[0]
+    text = next(p["text"] for p in event_msg.parts["parts"] if p["type"] == "text")
+    assert (
+        f"Run {run.id} ({run.workflow}): a job failed, the run is still RUNNING."
+        in text
+    )
+    assert "- write_output (jobid 2)" in text
+    assert "4 of 10 jobs finished." in text
+    assert "Recent logs:" in text
+    assert "failing on purpose" in text
+    if dispatched:
+        assert f"Call cancel_run({run.id}) to stop it" in text
+        assert "the user can cancel it from the run page." not in text
+    else:
+        assert "cancel_run" not in text
+        assert "the user can cancel it from the run page." in text
+    assert text.endswith("You will be woken again when it ends.")
+    assert len(calls) == 1
+
+
+async def test_early_sibling_delivered_with_terminal_row_drops_cancel_lines(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    run.agent_session_id = session.id
+    db.commit()
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    run.status = RunStatus.FAILED
+    run.exit_code = 1
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    (delivery,) = monitors_module.claim_deliveries()
+    (sibling,) = _siblings(db, run, monitor)
+    assert set(delivery.monitor_ids) == {sibling.id, monitor.id}
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    db.expire_all()
+    event_msg = db.get(AgentSession, session.id).messages[0]
+    text = next(p["text"] for p in event_msg.parts["parts"] if p["type"] == "text")
+    assert "a job failed while the run was RUNNING" in text
+    assert "has since ended with status FAILED" in text
+    assert "the run is still" not in text
+    assert "Call cancel_run" not in text
+    assert "You will be woken again" not in text
+    assert "finished with status FAILED" in text
+
+
+async def test_early_sibling_of_a_cancelled_run_says_so(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    run.agent_session_id = session.id
+    db.commit()
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    run.status = RunStatus.CANCELLED
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    (sibling,) = _siblings(db, run, monitor)
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    text = monitors_module._run_outcome_text(db, sibling)
+    assert "since cancelled" in text
+    assert "cancel_run" not in text
+    assert "woken again" not in text
+    assert "final result follows" not in text
+    assert "Recent logs" not in text
+
+
+async def test_early_sibling_listed_once_main_row_is_not_armed(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+    (sibling,) = _siblings(db, run, monitor)
+
+    monitor.state = MonitorState.CLEARED
+    db.commit()
+
+    listed = monitors_module.active_monitors(db, [session.id])[session.id]
+    assert [m.id for m in listed] == [sibling.id]
+
+
+async def test_pending_early_sibling_is_not_an_active_monitor(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = _arm_run(db, session, run)
+    _fail_job(db, run)
+    await monitors_module.evaluate_monitors()
+
+    (sibling,) = _siblings(db, run, monitor)
+    assert sibling.delivered_at is None
+    listed = monitors_module.active_monitors(db, [session.id])[session.id]
+    assert [m.id for m in listed] == [monitor.id]
+    (delivery,) = monitors_module.claim_deliveries()
+    assert delivery.monitor_ids == [sibling.id]
 
 
 # --- task success text ----------------------------------------------------

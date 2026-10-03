@@ -821,15 +821,39 @@ export interface paths {
         };
         /**
          * Get Agent Run
-         * @description Status of a run linked to this turn's session, read from the DB only.
+         * @description Status of a run on this turn's project, read from the DB only.
          *
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so this never calls the backend. A run not linked to this session
-         *     is a 404, same as a missing one, to not leak it.
+         *     net), so this never calls the backend. A run on another project is a 404,
+         *     same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Agent Run
+         * @description Cancel a run this session dispatched.
+         *
+         *     Settles the row, the job stop and callback run after the response. A run
+         *     already settled answers ``cancelled: false``. A run the user or another
+         *     session started is a 403, the same 404 scope as the status read.
+         */
+        post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1048,6 +1072,26 @@ export interface paths {
         post?: never;
         /** Clear */
         delete: operations["clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/workdir/live-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Workdir Live Run
+         * @description The run blocking workdir writes on the session's project, if any.
+         */
+        get: operations["get_workdir_live_run_api_v1_agent_workdir_live_run_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2610,6 +2654,20 @@ export interface components {
             /** Base Url */
             base_url?: string | null;
         };
+        /**
+         * AgentLiveRunResponse
+         * @description The run currently blocking workdir writes, all null when idle.
+         */
+        AgentLiveRunResponse: {
+            /** Cancellable */
+            cancellable: boolean;
+            /** Name */
+            name: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Status */
+            status: string | null;
+        };
         /** AgentMessageCreate */
         AgentMessageCreate: {
             /** Content */
@@ -2835,6 +2893,18 @@ export interface components {
              */
             updated_at: string;
         };
+        /** AgentRunCancelResponse */
+        AgentRunCancelResponse: {
+            /** Cancelled */
+            cancelled: boolean;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Status */
+            status: string;
+        };
         /** AgentRunCreate */
         AgentRunCreate: {
             /** Backend */
@@ -2867,12 +2937,31 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** AgentRunJob */
+        AgentRunJob: {
+            /** Finished At */
+            finished_at?: string | null;
+            /** Rule */
+            rule: string;
+            /** Snakemake Job Id */
+            snakemake_job_id: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /** Wildcards */
+            wildcards?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** AgentRunStatusResponse */
         AgentRunStatusResponse: {
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            /** Dispatched By Session */
+            dispatched_by_session: boolean;
             /** Error */
             error?: string | null;
             /** Exit Code */
@@ -2882,6 +2971,10 @@ export interface components {
             failed_jobs?: components["schemas"]["RunJobFailure"][];
             /** Jobs Finished */
             jobs_finished?: number | null;
+            /** Log Tail */
+            log_tail?: string | null;
+            /** Recent Jobs */
+            recent_jobs?: components["schemas"]["AgentRunJob"][];
             /** Ref */
             readonly ref: string;
             /**
@@ -2889,6 +2982,8 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /** Running Jobs */
+            running_jobs?: components["schemas"]["AgentRunJob"][];
             /** Status */
             status: string;
             /** Status Reason */
@@ -6811,7 +6906,9 @@ export interface operations {
     };
     get_agent_run_api_v1_agent_runs__run_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                log_lines?: number;
+            };
             header: {
                 authorization: string;
             };
@@ -6829,6 +6926,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRunStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_agent_run_api_v1_agent_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7285,6 +7415,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentLiveRunResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

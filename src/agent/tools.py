@@ -23,8 +23,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any
+from typing import Annotated, Any
 
+from pydantic import Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
@@ -44,6 +45,7 @@ from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps, halt_turn, json_dict, json_list
 from agent.errors import ErrorCode
 from agent.exec_tools import (
+    cancel_run_impl,
     edit_file_impl,
     get_run_status_impl,
     read_file_impl,
@@ -506,12 +508,28 @@ async def snakemake(
 
 
 @core_toolset.tool(prepare=_exec_enabled)
-async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+async def get_run_status(
+    ctx: RunContext[TurnDeps],
+    run_id: str,
+    log_lines: Annotated[int, Field(ge=0, le=200)] = 0,
+) -> dict[str, Any]:
     """Fetch the status of a dispatched run by its id.
 
-    A failed run lists every failed job's exception and traceback.
+    A failed run lists every failed job's exception and traceback. A live run
+    also lists its running and recent jobs. `log_lines` (0-200) adds the
+    console tail. A watched live run allows one read per turn.
     """
-    return await get_run_status_impl(ctx.deps, run_id)
+    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
+
+
+@core_toolset.tool(prepare=_exec_enabled)
+async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+    """Cancel a run you started in this session by its id.
+
+    Refused for a run the user or another session started. A run that already
+    finished answers `cancelled: false` with its status.
+    """
+    return await cancel_run_impl(ctx.deps, run_id)
 
 
 @core_toolset.tool(prepare=_exec_enabled)

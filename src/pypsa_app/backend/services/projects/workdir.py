@@ -22,7 +22,10 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
+import sqlalchemy as sa
+
 from pypsa_app.backend.errors import DomainError, ErrorCode, UnsupportedSourceError
+from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.networks.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
@@ -44,7 +47,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Network, Project, Run
+    from pypsa_app.backend.models import Network, Project
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +71,58 @@ class WorkflowNotReadyError(DomainError):
         self, detail: str = "project has no workflow yet; clone one first"
     ) -> None:
         super().__init__(detail)
+
+
+def run_label(run: Run) -> str:
+    """A client-safe name for a run: its configfile, never an absolute path.
+
+    A registered project stores its directory in ``Run.workflow``, so an
+    absolute value falls back to a neutral label.
+    """
+    if run.configfile:
+        return run.configfile
+    if run.workflow.startswith("/"):
+        return "workflow"
+    return run.workflow
+
+
+class RunInProgressError(DomainError):
+    """A workdir write was refused while a run is live on the project."""
+
+    status_code = 409
+    code = ErrorCode.RUN_IN_PROGRESS
+
+    def __init__(self, run: Run) -> None:
+        self.run_id = run.id
+        super().__init__(
+            f"run {run.id} ({run_label(run)}) is {run.status.value} "
+            "on this project; workdir edits are refused until it finishes "
+            "or is cancelled"
+        )
+
+    def body(self) -> dict[str, Any]:
+        """The base body plus the blocking run's id."""
+        return {**super().body(), "run_id": str(self.run_id)}
+
+
+def live_run(db: Session, project: Project) -> Run | None:
+    """The oldest QUEUED or RUNNING run on the project, if any."""
+    return db.scalars(
+        sa.select(Run)
+        .where(
+            Run.project_id == project.id,
+            Run.status.in_((RunStatus.QUEUED, RunStatus.RUNNING)),
+        )
+        .order_by(Run.created_at.asc())
+        .limit(1)
+    ).first()
+
+
+def require_workdir_writable(db: Session, project: Project) -> None:
+    """Refuse a workdir write while a run is live on the project."""
+    run = live_run(db, project)
+    if run is not None:
+        raise RunInProgressError(run)
 
 
 def project_dir(project: Project) -> Path:
@@ -634,7 +689,11 @@ def resolve_workdir_file(project: Project, rel_path: str) -> Path:
 
 
 def write_workdir_file(
-    project: Project, rel_path: str, chunks: Iterable[bytes], max_bytes: int
+    db: Session,
+    project: Project,
+    rel_path: str,
+    chunks: Iterable[bytes],
+    max_bytes: int,
 ) -> WorkdirEntry:
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
@@ -649,6 +708,7 @@ def write_workdir_file(
     _resolve_visible(root, rel_path, must_exist=False)
     if not has_workflow(project):
         raise WorkflowNotReadyError
+    require_workdir_writable(db, project)
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -675,6 +735,7 @@ def promote_network(
     key, not `source.name`: a cache hit resolves to an opaque blob name with
     neither the caller's suffix nor a meaningful filename.
     """
+    require_workdir_writable(db, project)
     source = resolve_workdir_file(project, rel_path)
     display_name = PurePosixPath(rel_path).name
     try:

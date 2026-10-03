@@ -315,6 +315,24 @@ class AgentRunCreatedResponse(BaseModel):
         return run_ref(self.run_id)
 
 
+class AgentRunCancelResponse(BaseModel):
+    run_id: UUID
+    status: str
+    # False when the run had already settled.
+    cancelled: bool
+
+
+class AgentRunJob(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    snakemake_job_id: int
+    rule: str
+    wildcards: dict[str, Any] | None = None
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
@@ -334,6 +352,13 @@ class AgentRunStatusResponse(BaseModel):
     # Every failed job, earliest first, with its exception and traceback,
     # capped in count and traceback size.
     failed_jobs: list[RunJobFailure] = Field(default_factory=list)
+    # Jobs executing now, then the last few finished ones, newest first.
+    running_jobs: list[AgentRunJob] = Field(default_factory=list)
+    recent_jobs: list[AgentRunJob] = Field(default_factory=list)
+    # Last `log_lines` console lines, null when none were asked for.
+    log_tail: str | None = None
+    # False for a UI-started run or one another session dispatched.
+    dispatched_by_session: bool
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -403,6 +428,15 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
+
+
+class AgentLiveRunResponse(BaseModel):
+    """The run currently blocking workdir writes, all null when idle."""
+
+    run_id: UUID | None
+    status: str | None
+    name: str | None
+    cancellable: bool
 
 
 class AgentWorkflowConfigsResponse(BaseModel):

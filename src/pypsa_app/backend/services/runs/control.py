@@ -18,10 +18,12 @@ from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
@@ -29,6 +31,7 @@ from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
 
     from sqlalchemy.orm import Session
 
@@ -162,6 +165,39 @@ def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
     return CancelOutcome(won.callback, prefect_cancel=was_queued)
 
 
+def schedule_cancel_followup(
+    add_task: Callable[..., object], run_id: uuid.UUID, outcome: CancelOutcome
+) -> None:
+    """Queue the job stop and the completion callback behind a won cancel.
+
+    ``add_task`` is a ``BackgroundTasks.add_task``.
+    """
+    add_task(stop_cancelled_run, run_id, prefect_cancel=outcome.prefect_cancel)
+    if outcome.callback is not None:
+        add_task(send_pending, outcome.callback)
+
+
+class RunNotCancellableError(DomainError):
+    """The run was not dispatched by the asking assistant session."""
+
+    status_code = 403
+
+    def __init__(self, run_id: uuid.UUID) -> None:
+        super().__init__(
+            f"run {run_id} was not started by this session; "
+            "the user must cancel it from the run page"
+        )
+
+
+def cancel_session_run(
+    db: Session, run: Run, session_id: uuid.UUID
+) -> CancelOutcome | None:
+    """Cancel a run only if this assistant session dispatched it."""
+    if run.agent_session_id != session_id:
+        raise RunNotCancellableError(run.id)
+    return cancel_run(db, run)
+
+
 def delete_run(db: Session, run: Run, registry: BackendRegistry) -> None:
     """Delete a run: cancel if still active, clean up, then drop the row.
 
@@ -183,8 +219,10 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> None:
 
 __all__ = [
     "CancelOutcome",
+    "RunNotCancellableError",
     "cancel_prefect_run",
     "cancel_run",
+    "cancel_session_run",
     "delete_run",
     "stop_cancelled_run",
     "stop_job",

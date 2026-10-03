@@ -134,6 +134,7 @@ async def run_cells(
     cells: list[CellSpec],
     exec_config: ExecConfig,
     project: ProjectDirInfo,
+    workdir_readonly: bool = False,
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run `cells` in one driver process and stream their outcome.
 
@@ -161,6 +162,7 @@ async def run_cells(
         exec_config=exec_config,
         project=project,
         timeout=exec_config.report_run_timeout,
+        workdir_readonly=workdir_readonly,
     )
     async for item in stream:
         if isinstance(item, ExecResult):

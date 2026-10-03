@@ -673,6 +673,27 @@ class TestTerminate:
 
         assert JOB_ID in transport._cancelled_during_launch
 
+    async def test_booting_sandbox_stop_cannot_reach_records_the_job_id(
+        self, fake_sandbox: FakeSandboxSDK
+    ) -> None:
+        """`Sandbox.get` lists a VM still booting before `stop` can reach
+        it; that cancel must leave the tombstone, not raise."""
+        transport = _started_transport()
+        name = microvm.vm_name(JOB_ID)
+        handle = FakeSandboxHandle(
+            fake_sandbox, name=name, status=SandboxStatus.STARTING
+        )
+
+        async def stop(timeout: float | None = None) -> None:  # noqa: ASYNC109 matches the real SDK's signature
+            del timeout
+            raise SandboxNotFoundError(name)
+
+        handle.stop = stop  # type: ignore[method-assign]
+        fake_sandbox.handles[name] = handle
+
+        assert await transport.terminate(JOB_ID, WORKDIR) is False
+        assert JOB_ID in transport._cancelled_during_launch
+
     async def test_live_sandbox_is_not_recorded(
         self, fake_sandbox: FakeSandboxSDK
     ) -> None:

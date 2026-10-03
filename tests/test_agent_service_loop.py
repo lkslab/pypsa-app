@@ -47,6 +47,8 @@ class _RecordingExecutor:
         job="tool",
         readonly_paths=(),
         stage=None,
+        workdir_readonly=False,
+        writable_paths=(),
     ):
         self.calls.append(argv)
         return ExecResult(
@@ -653,9 +655,10 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
 
     assert received
     instructions = received[0][-1].instructions
-    assert "Armed monitors, already waking this session, never re-arm one:" in (
-        instructions
-    )
+    assert (
+        "Armed monitors, already waking this session, never re-arm one "
+        "(a listed live run allows one `get_run_status` read per turn):"
+    ) in instructions
     # A monitor's own kind renders, not a word hardcoded regardless of it, so
     # a task monitor is never read as a run.
     assert "run a.yaml, id run-1, monitor mon-1" in instructions
@@ -1029,8 +1032,15 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
     assert "run-created" not in names
 
 
+@respx.mock
 async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
     """`executor=` overrides TurnDeps' default LocalExecutor for the whole turn."""
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
         workflow_url="http://repo",
@@ -1051,7 +1061,14 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
     assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
 
 
+@respx.mock
 async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
         workflow_url="http://repo",
@@ -1192,6 +1209,12 @@ async def test_render_plot_emits_plot_event() -> None:
 
 @respx.mock
 async def test_create_figure_emits_custom_figure_event(tmp_path: Path) -> None:
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
     project_id = "dead0000-0000-0000-0000-000000000000"
     project_dir = tmp_path / "projects" / project_id
     project_dir.mkdir(parents=True)

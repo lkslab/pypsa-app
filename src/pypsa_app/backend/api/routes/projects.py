@@ -301,10 +301,11 @@ def upload_project_workdir_file(
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
+    db: Annotated[Session, Depends(get_db)],
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a workflow checkout."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
+    entry = write_workdir_file(db, auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
     )

@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_backend_registry, get_db
@@ -13,20 +13,22 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import MonitorKind, Run
+from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
+    AgentRunCancelResponse,
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
+from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
+from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
     resolve_run_target,
 )
-from pypsa_app.backend.services.runs.failures import status_failed_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -96,27 +98,36 @@ def get_agent_run(
     run_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
+    log_lines: Annotated[int, Query(ge=0, le=200)] = 0,
 ) -> AgentRunStatusResponse:
-    """Status of a run linked to this turn's session, read from the DB only.
+    """Status of a run on this turn's project, read from the DB only.
 
     The run's own flow keeps the row fresh (with the reconcile loop as crash
-    net), so this never calls the backend. A run not linked to this session
-    is a 404, same as a missing one, to not leak it.
+    net), so this never calls the backend. A run on another project is a 404,
+    same as a missing one, to not leak it.
     """
-    run = db.get(Run, run_id)
-    if run is None or run.agent_session_id != context.turn.session.id:
-        raise HTTPException(404, "Run not found")
-    failed_jobs = status_failed_jobs(run)
-    return AgentRunStatusResponse(
-        run_id=run.id,
-        status=run.status,
-        configfile=run.configfile,
-        exit_code=run.exit_code,
-        jobs_finished=run.jobs_finished,
-        total_job_count=run.total_job_count,
-        completed_at=run.completed_at,
-        status_reason=run.status_reason,
-        error=run.error,
-        failed_job=failed_jobs[0] if failed_jobs else None,
-        failed_jobs=failed_jobs,
+    run = get_project_run(db, context.project, run_id)
+    return build_run_view(run, session_id=context.turn.session.id, log_lines=log_lines)
+
+
+@router.post("/runs/{run_id}/cancel")
+def cancel_agent_run(
+    run_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(require_editor)],
+) -> AgentRunCancelResponse:
+    """Cancel a run this session dispatched.
+
+    Settles the row, the job stop and callback run after the response. A run
+    already settled answers ``cancelled: false``. A run the user or another
+    session started is a 403, the same 404 scope as the status read.
+    """
+    run = get_project_run(db, context.project, run_id)
+    outcome = control.cancel_session_run(db, run, context.turn.session.id)
+    if outcome is not None:
+        control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
+        logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
+    return AgentRunCancelResponse(
+        run_id=run.id, status=run.status, cancelled=outcome is not None
     )

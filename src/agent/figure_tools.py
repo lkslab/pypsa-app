@@ -16,8 +16,10 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, back_channel, error_result, send
 from agent.deps import TurnDeps, json_dict
+from agent.executor import ExecutorError
 from agent.figure_run import run_figure_script
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import live_run_or_error
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
@@ -77,9 +79,19 @@ async def create_figure_impl(
     if deps.project is None:  # pragma: no cover, tool hidden without a project
         msg = "This session has no project."
         raise ModelRetry(msg)
-    result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
-    )
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        return live
+    try:
+        result = await run_figure_script(
+            deps.executor,
+            script=script,
+            exec_config=exec_config,
+            project=deps.project,
+            workdir_readonly=live is not None,
+        )
+    except ExecutorError as e:
+        return {"error": e.detail}
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))
     meta = {
@@ -112,9 +124,19 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         return await error_result(deps, e)
     script = json_dict(detail)["script"]
 
-    result = await run_figure_script(
-        deps.executor, script=script, exec_config=exec_config, project=deps.project
-    )
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        return live
+    try:
+        result = await run_figure_script(
+            deps.executor,
+            script=script,
+            exec_config=exec_config,
+            project=deps.project,
+            workdir_readonly=live is not None,
+        )
+    except ExecutorError as e:
+        return {"error": e.detail}
     if not result.ok:
         raise ModelRetry(_run_error(result.error, result.stderr))
 

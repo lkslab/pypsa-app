@@ -370,6 +370,9 @@ def test_exec_on_appends_the_workflow_guidance_and_figure_guide(
     assert TREE.render("exec-workflow") in text
     assert TREE.render("figure-guide") in text
     assert TREE.render("exec-disabled") not in text
+    assert "cancel_run" in text
+    assert "run_in_progress" in text
+    assert "a second read" in TREE.system
 
 
 _LOCAL = BackendInfo(name="local", type="local", default=True)

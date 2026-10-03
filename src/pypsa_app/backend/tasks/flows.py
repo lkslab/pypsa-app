@@ -20,6 +20,7 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
 from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
+    live_run_id,
     project_networks_payload,
 )
 from pypsa_app.backend.services.figure_bundles import (
@@ -215,6 +216,7 @@ def _regenerate_figure(
             msg = "Project not found"
             raise DomainError(msg, status_code=404)
         networks = project_networks_payload(db, project.id)
+        live_id = live_run_id(db, project.id)
     meta = asyncio.run(
         regenerate_bundle(
             project,
@@ -222,6 +224,7 @@ def _regenerate_figure(
             user_id=user_id,
             exec_config=exec_config,
             networks=networks,
+            live_run_id=live_id,
         )
     )
     return meta.model_dump(mode="json")
