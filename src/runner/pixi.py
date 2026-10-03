@@ -8,5 +8,5 @@ Assets are named `pixi-<arch>-unknown-linux-musl.tar.gz` under `<base>/v<version
 
 from __future__ import annotations
 
-PIXI_VERSION = "0.69.0"
+PIXI_VERSION = "0.81.0"
 PIXI_RELEASE_BASE = "https://github.com/prefix-dev/pixi/releases/download"
