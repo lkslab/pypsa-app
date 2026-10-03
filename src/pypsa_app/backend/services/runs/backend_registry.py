@@ -12,12 +12,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.services.runs.backends_file import BackendSpec
+from pypsa_app.backend.services.runs.backends_file import (
+    BackendsFileError,
+    BackendSpec,
+    LocalBackendSpec,
+    load_backends_file,
+)
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
     ComputeError,
     compute_backend_for,
 )
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +159,28 @@ def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBack
     return list(db.scalars(select(ComputeBackendRow)).all())
 
 
+def load_configured_backends(
+    db: Session, registry: BackendRegistry
+) -> list[ComputeBackendRow]:
+    """Sync the configured backends into the DB and load the live ones into `registry`.
+
+    The local sentinel goes ahead of the file's entries in local mode, and in
+    server mode whenever a run runtime is configured. Shared by boot and by
+    a chat registration, so a new file entry goes live without a restart. A
+    `BackendsFileError` (a malformed file, or an explicitly configured one
+    that does not exist) propagates.
+    """
+    if settings.backends_file and not settings.backends_file_path.exists():
+        msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
+        raise BackendsFileError(msg)
+    specs: list[BackendSpec] = list(load_backends_file(settings.backends_file_path))
+    if settings.is_local or settings.run_runtime != "disabled":
+        specs.insert(0, LocalBackendSpec())
+    rows = sync_backends(db, specs)
+    registry.load(rows)
+    return rows
+
+
 def is_local_backend(backend: ComputeBackendRow | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
@@ -173,5 +201,6 @@ __all__ = [
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
     "is_local_backend",
+    "load_configured_backends",
     "sync_backends",
 ]
