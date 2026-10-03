@@ -125,9 +125,10 @@ const setup = ({
   // one entry for "s1" (or none, meaning the default). The session-detail
   // route - not the list - is what ChatPane itself reads. Absent an explicit
   // `sessions` override, default `live_message_id` to a streaming fixture
-  // message already in `messages` - this pane discovers its live turn through
-  // the session, never by scanning messages itself, so a caller putting a
-  // "streaming" message in the fixture still needs the session to say so.
+  // message already in `messages` - the session's own field is the pane's
+  // primary turn-discovery path (scanning messages for a streaming row is
+  // only its remount fallback), so a caller putting a "streaming" message in
+  // the fixture still gets the session saying so.
   const defaultLiveId = messages.find((m) => m.role === "assistant" && m.status === "streaming")?.id ?? null
   const current = sessions?.find((s) => s.id === "s1") ?? sessions?.[0] ?? session({ live_message_id: defaultLiveId })
   http.route(SESSION_PATH, current, 200)
