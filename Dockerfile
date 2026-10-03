@@ -2,7 +2,7 @@
 
 # Pinned once, re-declared in every stage that installs pixi, so the app and the
 # guest image share one version.
-ARG PIXI_VERSION=0.69.0
+ARG PIXI_VERSION=0.81.0
 
 # Stage 1: Frontend stage (builds the SPA the image serves)
 FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS frontend
