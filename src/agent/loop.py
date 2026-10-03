@@ -105,6 +105,7 @@ def _turn_deps(
         knowledge=request.knowledge,
         monitors=request.monitors,
         backends=request.backends,
+        local_mode=request.local_mode,
         executor=executor or LocalExecutor(),
     )
 
