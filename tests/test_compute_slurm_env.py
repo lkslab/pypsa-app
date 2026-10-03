@@ -38,7 +38,7 @@ from tests.runner.fakes import write_fake_pixi
 if TYPE_CHECKING:
     from pathlib import Path
 
-VERSION = "0.69.0"
+VERSION = "0.81.0"
 SRUN_ARGS = ["--ntasks=1", "--cpus-per-task=2", "--partition=standard"]
 TARGET = (
     "x86_64" if platform.machine() == "x86_64" else "aarch64"
