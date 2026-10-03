@@ -32,8 +32,5 @@ def report_ref(report_id: UUID) -> str:
 
 
 def parse_entity_ref_offsets(text: str) -> list[tuple[int, EntityRef]]:
-    """[(offset, (kind, id))] from every `:run{id="..."}`/`:network{...}`/
-    `:report{...}` directive in text, in order, duplicates kept.
-    `:task{id="x"}` (an unknown kind) and `:run{}` (no id attribute) never
-    match, they stay literal text."""
+    """Offset and (kind, id) of every entity-ref directive in text, in order, duplicates kept."""
     return [(m.start(), (m[1], m[2])) for m in _ENTITY_REF_RE.finditer(text)]

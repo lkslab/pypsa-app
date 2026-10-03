@@ -105,7 +105,7 @@ def ensure_session_report(db: Session, session: AgentSession) -> Report:
 def edit_session_report(
     db: Session, session: AgentSession, old: str, new: str
 ) -> Report:
-    """Snippet-edit the session's report; a session with none reads as "".
+    """Snippet-edit the session's report, a session with none reads as "".
 
     So only an empty ``old`` can apply, and any refused edit leaves no row.
     """
@@ -124,7 +124,7 @@ def save_session_report(
 ) -> Report:
     """Whole-document save of the session's report.
 
-    The save that creates the row needs no token; every later one does.
+    The save that creates the row needs no token, every later one does.
     """
     report, created = _ensure(db, session)
     return save_report(

@@ -195,7 +195,6 @@ export function useAgentTurn(
       dirty = true
     })
     source.addEventListener("report-ref", (e) => {
-      // The event carries the whole back-channel response; only the id and name are the part.
       const data = parse<{ report_id: string; name: string }>(e, "report-ref")
       if (!data) return
       const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name }
