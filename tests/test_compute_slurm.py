@@ -528,6 +528,26 @@ def test_health_carries_the_ssh_error_when_the_transport_fails(
     assert health.detail == "Host key verification failed."
 
 
+def test_health_degrades_with_the_timeout_when_ssh_hangs(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    slow = tmp_path / "slow-ssh"
+    slow.mkdir()
+    (slow / "ssh").write_text("#!/bin/bash\nsleep 5\n")
+    (slow / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{slow}:{os.environ['PATH']}")
+    monkeypatch.setattr(slurm_ssh, "PROBE_TIMEOUT", 0.2)
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert "timed out" in (health.detail or "")
+
+
 def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,

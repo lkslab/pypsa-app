@@ -222,3 +222,26 @@ def test_add_backend_refuses_a_file_it_cannot_append_to(
     assert "backends.yaml could not take the new entry" in exc.value.detail
     assert settings.backends_file_path.read_text() == before
     assert list(settings.backends_file_path.parent.glob("*.tmp*")) == []
+
+
+def test_add_backend_refuses_a_malformed_file_without_its_path(
+    app: FastAPI, db: Session, shim_dir: Path
+) -> None:
+    before = "backends:\n- {name: broken, type: nope}\n"
+    settings.backends_file_path.write_text(before)
+
+    with pytest.raises(BackendRegistrationError) as exc:
+        add_backend(db, BackendRegistry(), alias="z3")
+
+    assert exc.value.status_code == 409
+    assert str(settings.backends_file_path) not in exc.value.detail
+    assert exc.value.detail.startswith("backends.yaml: ")
+    assert settings.backends_file_path.read_text() == before
+
+
+def test_add_backend_treats_an_empty_remote_root_as_unset(
+    app: FastAPI, db: Session, shim_dir: Path
+) -> None:
+    result = add_backend(db, BackendRegistry(), alias="z3", remote_root="")
+
+    assert result.entry == "- {name: z3, type: slurm-ssh, host: z3}"

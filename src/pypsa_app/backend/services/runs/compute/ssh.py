@@ -177,11 +177,3 @@ class SshSession:
             ["rsync", "-e", shlex.join(["ssh", *self.ssh_options()]), *args],
             timeout=timeout,
         )
-
-    def probe(self) -> bool:
-        """Whether the target answers at all. Never raises."""
-        try:
-            return self.run("true", timeout=PROBE_TIMEOUT, check=False).returncode == 0
-        except ComputeError:
-            logger.debug("ssh probe to %s failed", self.target, exc_info=True)
-            return False
