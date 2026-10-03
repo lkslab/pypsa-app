@@ -497,6 +497,59 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
     assert health.runtime == "slurm"
 
 
+def test_health_is_ok_without_detail_over_the_shim(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+) -> None:
+    health = make_backend().health()
+
+    assert health.status == "ok"
+    assert health.transport is True
+    assert health.detail is None
+
+
+def test_health_carries_the_ssh_error_when_the_transport_fails(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    failing = tmp_path / "failing-ssh"
+    failing.mkdir()
+    (failing / "ssh").write_text(
+        "#!/bin/bash\necho 'Host key verification failed.' >&2\nexit 255\n"
+    )
+    (failing / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert health.detail == "Host key verification failed."
+
+
+def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    failing = tmp_path / "failing-sinfo"
+    failing.mkdir()
+    (failing / "sinfo").write_text(
+        "#!/bin/bash\necho 'slurm_load_partitions: Unable to contact slurm"
+        " controller' >&2\nexit 1\n"
+    )
+    (failing / "sinfo").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
+
+    health = backend.health()
+
+    assert health.status == "degraded"
+    assert health.transport is True
+    assert "Unable to contact slurm controller" in (health.detail or "")
+
+
 def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
