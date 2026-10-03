@@ -37,6 +37,7 @@ from pypsa_app.backend.services.statistics.metrics import (
     expanded_gate,
     member_port_counts,
     one_port_contributions,
+    year_count,
 )
 
 if TYPE_CHECKING:
@@ -48,8 +49,6 @@ __all__ = [
     "InstalledCapacityKind",
     "OptimalCapacityKind",
 ]
-
-_HOURS_PER_YEAR = 8760
 
 _Metric = Literal["installed", "optimal", "expanded", "capex"]
 
@@ -93,7 +92,7 @@ def _capacity_frame(
     resolved = resolve_bus_carrier(names, params.bus_carrier)
 
     carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-    nyears = sql.snapshot_count / _HOURS_PER_YEAR
+    nyears = year_count(sql)
     ports = branch_ports(sql, carrier_of_bus, nyears)
     member_ports = member_port_counts(ports, resolved)
     transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
@@ -256,4 +255,3 @@ class CapexKind(_CapacityKind):
     title = "Capital expenditure"
     needs_results = True
     _metric: _Metric = "capex"
-    _subtitle = "Annualised, unit snapshot weights"

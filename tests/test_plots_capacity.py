@@ -5,7 +5,7 @@ The reference for a metric on `bus_carrier=X` is the sum of two `n.statistics`
 calls: the bus-side non-transmission carriers (`groupby=["carrier"]`,
 `carrier=<non-transmission>`) and the branch-side transmission carriers
 (`components=["Line", "Link", "Transformer"]`, `at_port="bus0"`,
-`carrier=<transmission>`) - unit weights on both sides, `abs=1e-6`.
+`carrier=<transmission>`) - `abs=1e-6`.
 """
 
 from __future__ import annotations
@@ -19,7 +19,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
-from tests.helpers.networks import sited_network, solved, write_record_network
+from tests.helpers.networks import (
+    sited_network,
+    solved,
+    with_weightings,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -339,3 +344,16 @@ def test_results_kinds_group_by_bus_sums_match_group_by_carrier(
     total_carrier = sum(v for _, v in by_carrier["frame"]["rows"])
     total_bus = sum(v for _, v in by_bus["frame"]["rows"])
     assert total_bus == pytest.approx(total_carrier, abs=1e-6)
+
+
+def test_capex_matches_pypsa_statistics_under_non_unit_weightings(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(with_weightings(_extendable_network()))
+    plots = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    for carrier in ("AC", "H2"):
+        body = plots.render("capex", bus_carrier=carrier)
+        _assert_parity(
+            dict(body["frame"]["rows"]), _reference(network, carrier, "capex")
+        )

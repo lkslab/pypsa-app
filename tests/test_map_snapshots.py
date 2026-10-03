@@ -103,6 +103,18 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
 
 
+def test_an_integer_snapshot_axis_lists_its_index_values(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
+    client = SnapshotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    body = client.fetch()
+
+    assert body["datetime"] is False
+    assert body["snapshots"] == [str(i) for i in range(10, 16)]
+
+
 def test_a_missing_record_is_a_404(dispatched: Dispatched) -> None:
     with new_session() as db:
         row = db.get(Network, dispatched.solved.network_id)

@@ -222,6 +222,41 @@ def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
     return n
 
 
+def with_weightings(network: pypsa.Network) -> pypsa.Network:
+    """Give ``network`` three snapshot weightings that all differ and are not 1.
+
+    Per snapshot ``i`` the columns are ``objective = 2 + i``, ``generators =
+    1.5 + 0.25 i`` and ``stores = 0.3 + 0.1 i``, so no two columns agree on any
+    snapshot and a statistic reading the wrong column cannot match. Returns
+    ``network`` for chaining.
+    """
+    ranks = range(len(network.snapshots))
+    network.snapshot_weightings["objective"] = [2.0 + i for i in ranks]
+    network.snapshot_weightings["generators"] = [1.5 + 0.25 * i for i in ranks]
+    network.snapshot_weightings["stores"] = [0.3 + 0.1 * i for i in ranks]
+    return network
+
+
+def two_period_network() -> pypsa.Network:
+    """A two-investment-period network, two snapshots per period."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], [0, 1]]))
+    n.investment_periods = [2020, 2030]
+    n.add("Carrier", ["AC", "wind"])
+    n.add("Bus", "b", carrier="AC")
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="wind",
+        p_nom=1.0,
+        build_year=2020,
+        lifetime=20,
+    )
+    n.add("Load", "l", bus="b", p_set=0.5)
+    return n
+
+
 def solved(network: pypsa.Network) -> pypsa.Network:
     """Optimize ``network`` with HiGHS in place and return it.
 

@@ -1,5 +1,5 @@
 """The `transmission` plot kind: capacity (a bar over branch carriers) or flow
-(a time series of mean `p0`, summed by carrier).
+(a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
 Reuses `statistics.metrics.branch_ports`/`member_port_counts` for the transmission
 branch set - members with more than one port on the resolved bus carrier,
@@ -165,7 +165,9 @@ def _flow_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
         frame.attrs["datetime_axis"] = is_datetime
         return frame
 
-    rows = transmission[["name", "own_carrier"]].assign(sign=1.0)
+    rows = transmission[["name", "own_carrier"]].assign(
+        sign=1.0, weighting="generators"
+    )
     grouped = grouped_output_sum(sql, "p0", rows, ["own_carrier"], window)
     carriers = sorted(transmission["own_carrier"].unique())
     index = pd.Index(carriers, name="own_carrier")

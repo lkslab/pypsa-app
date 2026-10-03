@@ -40,6 +40,7 @@ from pypsa_app.backend.services.statistics.sources import (
     static_values,
     time_varying_values,
 )
+from pypsa_app.backend.services.statistics.support import require_flat_record
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
@@ -429,6 +430,7 @@ def network_source_values(
     `start`/`end` window the snapshots inclusive/exclusive.
     """
     with record_sql(record_path) as sql:
+        require_flat_record(sql)
         if component not in MAP_COMPONENTS or component not in sql.components:
             msg = f"Component '{component}' not found"
             raise ComponentNotFoundError(msg)

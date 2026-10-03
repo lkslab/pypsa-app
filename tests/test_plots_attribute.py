@@ -29,6 +29,7 @@ from tests.helpers.networks import (
     dispatch_network,
     drop_record_rows,
     solved,
+    with_weightings,
     write_record_network,
 )
 
@@ -768,3 +769,20 @@ def test_option_has_no_title(app: FastAPI, tmp_path: Path) -> None:
     body = plots.render("attribute", component="Link", source="p_nom", over="member")
 
     assert "title" not in body["option"]
+
+
+def test_a_power_source_means_over_the_generators_weighted_horizon(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(with_weightings(dispatch_network()))
+    plots = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    body = plots.render("attribute", component="Generator", source="p")
+
+    generators = network.snapshot_weightings["generators"]
+    expected = (network.generators_t.p["wind1"] * generators).sum() / generators.sum()
+    actual = dict(body["frame"]["rows"])
+    assert actual["wind1"] == pytest.approx(float(expected), abs=1e-6)
+    assert actual["wind1"] != pytest.approx(
+        float(network.generators_t.p["wind1"].mean()), abs=1e-6
+    )

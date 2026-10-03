@@ -13,11 +13,11 @@ member contributes at each of its ports on an `X` bus with sign -1, reading
 Members whose own carrier is in `T(X)` are excluded from the bus side.
 
 A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. Its `energy` is the sum of
-the bus-side value over its snapshots (MWh under unit snapshot weights, the
-pinned datarecord writing none - see
-https://github.com/lkslab/pypsa-app/issues/234). Its `flow` is the mean of
-`p0` over its snapshots. A record whose snapshot axis is not a timestamp
-supports only `"snapshot"`.
+the bus-side value times its snapshot weighting, over its snapshots: `stores`
+for a `Store`/`StorageUnit`, `generators` for everything else. Its `flow` is
+the `generators`-weighted mean of `p0` over its snapshots. A record whose
+snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`. A
+multi-period or stochastic record is refused (`support`).
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from pypsa_app.backend.services.statistics.metrics import (
     branch_ports,
     member_port_counts,
 )
+from pypsa_app.backend.services.statistics.support import require_flat_record
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
@@ -75,9 +76,16 @@ __all__ = [
 # "does it carry an optimized nominal value" there).
 FLOW_OUTPUTS = frozenset({"p", "p0"})
 
+# The snapshot weighting column a member's energy reads: storage components
+# weigh by `stores`, everything else by `generators`.
+_STORAGE_COMPONENTS = frozenset({"Store", "StorageUnit"})
+
 # `metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
 # attribute, but energy balance needs it, with its own `sign` of -1.
 _ONE_PORT_COMPONENTS = (*ONE_PORT_COMPONENTS, "Load")
+
+
+_ROW_COLUMNS = ["bus", "carrier", "sign", "output_view", "name", "weighting"]
 
 
 class MapFrameBuses(TypedDict):
@@ -131,6 +139,7 @@ def network_map_frames(
     snapshots exist.
     """
     with record_sql(record_path) as sql:
+        require_flat_record(sql)
         has_results = bool(sql.outputs & FLOW_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
         axis = time.axis(sql)
@@ -243,9 +252,11 @@ def grouped_output_sum(
     group_columns: list[str],
     window: Window,
 ) -> pd.DataFrame:
-    """`(step_start, *group_columns, value)`, `SUM(o.value * m.sign)` in DuckDB.
+    """`(step_start, *group_columns, value)`, `SUM(o.value * m.sign * w)` in DuckDB.
 
-    `members` carries `name`, `sign` and every column in `group_columns`,
+    `w` is the snapshot weighting column each member's `weighting` names
+    (`stores` or `generators`). `members` carries `name`, `sign`, `weighting`
+    and every column in `group_columns`,
     passed through as a bound `LIST<STRUCT>` and unnested rather than
     materialising the whole output view into pandas. The join is restricted to
     `members`' own names, since the output view holds every type's rows.
@@ -256,7 +267,7 @@ def grouped_output_sum(
     view = sql.output(output_view)
     # `group_columns` may already include `name` (the branch side groups by
     # `(component, name)`), so dedupe while keeping a stable column order.
-    member_columns = list(dict.fromkeys(("name", "sign", *group_columns)))
+    member_columns = list(dict.fromkeys(("name", "sign", "weighting", *group_columns)))
     struct_select = ", ".join(f"r.{column} AS {column}" for column in member_columns)
     group_select = ", ".join(f"m.{column}" for column in group_columns)
     step_expr = time.step_expr("o.snapshot", window)
@@ -266,8 +277,10 @@ def grouped_output_sum(
         f"WITH members AS (SELECT {struct_select} "  # noqa: S608
         "FROM (SELECT UNNEST($rows) AS r)) "
         f"SELECT {step_expr} AS step_start, {group_select}, "
-        "SUM(o.value * m.sign) AS value "
+        "SUM(o.value * m.sign * CASE m.weighting "
+        "WHEN 'stores' THEN w.stores ELSE w.generators END) AS value "
         f"FROM {view} o JOIN members m ON o.name = m.name "
+        f"JOIN {sql.snapshot_weightings} w ON o.snapshot = w.snapshot "
         f"{where} GROUP BY step_start, {group_select}"
     )
     return sql.query(query, params)
@@ -276,7 +289,8 @@ def grouped_output_sum(
 def _one_port_rows(
     sql: RecordSQL, carrier_of_bus: dict[str, str], resolved: str
 ) -> pd.DataFrame:
-    """`(bus, carrier, sign, output_view, name)` rows, one per active `X`-bus port.
+    """`(bus, carrier, sign, output_view, name, weighting)` rows, one per active
+    `X`-bus port.
 
     Every one-port member reads the `p` output. `output_view` is carried as a
     column so the caller can group contributions by which output view to join.
@@ -298,27 +312,29 @@ def _one_port_rows(
         merged = merged[merged["bus"].map(carrier_of_bus) == resolved]
         merged = merged[merged["active"].astype(bool)]
         merged["output_view"] = "p"
-        frames.append(merged[["bus", "carrier", "sign", "output_view", "name"]])
+        merged["weighting"] = (
+            "stores" if component in _STORAGE_COMPONENTS else "generators"
+        )
+        frames.append(merged[_ROW_COLUMNS])
     if not frames:
-        return pd.DataFrame(columns=["bus", "carrier", "sign", "output_view", "name"])
+        return pd.DataFrame(columns=_ROW_COLUMNS)
     return pd.concat(frames, ignore_index=True)
 
 
 def _branch_rows(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
-    """`(bus, carrier, sign, output_view, name)` rows, one per active port on X.
+    """`(bus, carrier, sign, output_view, name, weighting)` rows, one per active
+    port on X.
 
     `sign` is always -1 and `output_view` is `p{port}`, the port's 0-based
     position by connection `order_key`.
     """
     on_x = ports[(ports["bus_carrier"] == resolved) & ports["active"].astype(bool)]
     if on_x.empty:
-        return pd.DataFrame(columns=["bus", "carrier", "sign", "output_view", "name"])
+        return pd.DataFrame(columns=_ROW_COLUMNS)
     out = on_x.copy()
     out["sign"] = -1.0
     out["output_view"] = "p" + out["port"].astype(int).astype(str)
-    return out.rename(columns={"own_carrier": "carrier"})[
-        ["bus", "carrier", "sign", "output_view", "name"]
-    ]
+    return out.rename(columns={"own_carrier": "carrier"})[_ROW_COLUMNS]
 
 
 def contributions(
@@ -424,10 +440,10 @@ def _branch_flow(
     step_start_to_label: dict[object, str],
     window: Window,
 ) -> MapFrameBranches:
-    """Per-branch flow (`p0`, averaged over each step), the whole transmission set.
+    """Per-branch flow (`p0`, `generators`-weighted mean over each step).
 
-    `p0` is aggregated in DuckDB, grouped by `(step_start, component, name)`,
-    rather than pulled whole into pandas.
+    The whole transmission set. `p0` is aggregated in DuckDB, grouped by
+    `(step_start, component, name)`, rather than pulled whole into pandas.
     """
     active = member_ports["active"].astype(bool)
     transmission = member_ports[(member_ports["x_ports"] > 1) & active].sort_values(
@@ -439,7 +455,7 @@ def _branch_flow(
     members = list(zip(transmission["component"], transmission["name"], strict=True))
     index = pd.MultiIndex.from_tuples(members, names=["component", "name"])
 
-    rows = transmission[["component", "name"]].assign(sign=1.0)
+    rows = transmission[["component", "name"]].assign(sign=1.0, weighting="generators")
     grouped = grouped_output_sum(sql, "p0", rows, ["component", "name"], window)
     sums = _pivot_grouped(
         grouped,

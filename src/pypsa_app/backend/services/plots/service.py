@@ -33,6 +33,7 @@ from pypsa_app.backend.services.plots.base import (
 from pypsa_app.backend.services.plots.cache import cached_render
 from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
+from pypsa_app.backend.services.statistics.support import require_flat_record
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -81,9 +82,10 @@ def render_plot(
     """Validate `params` against `kind_name`'s own model and render it once.
 
     Raises `UnknownPlotKindError` for an unregistered kind,
-    `PlotParameterError` for params the model rejects, and
+    `PlotParameterError` for params the model rejects,
     `ResultsRequiredError` when the kind needs optimization results the
-    record does not carry.
+    record does not carry, and `UnsupportedRecordShapeError` for a
+    multi-period or stochastic record.
     """
     kind = get_kind(kind_name)
     try:
@@ -102,6 +104,7 @@ def render_plot(
         if not record_path.exists():
             raise RecordMissingError
         with record_sql(record_path) as sql:
+            require_flat_record(sql)
             if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):
                 raise ResultsRequiredError
             frame = kind.compute(sql, parsed)

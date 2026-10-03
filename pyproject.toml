@@ -340,6 +340,7 @@ ignore_imports = [
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.metrics",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.time",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.sources",
+    "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.support",
     # TYPE_CHECKING-only: projects.project hints against BackendRegistry and
     # ReportRunRegistry without importing either at runtime. The latter
     # reaches runs.access through the turn payload's backends list.

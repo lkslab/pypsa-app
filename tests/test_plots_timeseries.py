@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pandas as pd
+import pypsa
 import pytest
 from fastapi.testclient import TestClient
 from pypsa.statistics.expressions import get_transmission_carriers
@@ -28,6 +29,8 @@ from pypsa_app.backend.services.statistics.time import MapHorizon
 from tests.helpers.networks import (
     dispatch_network,
     solved,
+    two_period_network,
+    with_weightings,
     write_record_network,
 )
 
@@ -35,7 +38,6 @@ if TYPE_CHECKING:
     import uuid
 
     import httpx
-    import pypsa
     from fastapi import FastAPI
 
 
@@ -534,3 +536,122 @@ def test_automatic_step_is_snapshot_for_a_missing_horizon() -> None:
     `"snapshot"` rather than raising.
     """
     assert automatic_step(None, is_datetime=True) == "snapshot"
+
+
+# --- real snapshot weightings ----------------------------------------------
+
+
+@pytest.fixture
+def weighted(app: FastAPI, tmp_path: Path) -> Dispatched:
+    """The dispatch network solved under objective/generators/stores that differ."""
+    network = solved(with_weightings(dispatch_network()))
+    client = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
+    return Dispatched(solved=client, unsolved=client, network=network)
+
+
+def _weighted_energy_total_reference(
+    n: pypsa.Network, bus_carrier: str
+) -> dict[str, float]:
+    """Carrier totals, each member's power times its type's weighting column.
+
+    `n.statistics.energy_balance` weighs every component by `generators`, but
+    the record's contract is `stores` for `Store`/`StorageUnit`, so the
+    reference weighs the unweighted per-snapshot power itself.
+    """
+    transmission = _transmission_carriers(n, bus_carrier)
+    non_transmission = [c for c in n.carriers.index if c not in transmission]
+    power = n.statistics.energy_balance(
+        groupby=["carrier"],
+        bus_carrier=bus_carrier,
+        carrier=non_transmission,
+        groupby_time=False,
+        nice_names=False,
+        drop_zero=False,
+        round=12,
+    )
+    totals: dict[str, float] = {}
+    for (component, carrier), series in power.iterrows():
+        column = "stores" if component in {"Store", "StorageUnit"} else "generators"
+        weights = n.snapshot_weightings[column].to_numpy()
+        totals[carrier] = totals.get(carrier, 0.0) + float(series.to_numpy() @ weights)
+    return {k: v for k, v in totals.items() if abs(v) > 1e-9}
+
+
+@pytest.mark.parametrize("carrier", ["AC", "H2"])
+def test_weighted_energy_balance_total_weighs_each_type_by_its_column(
+    weighted: Dispatched, carrier: str
+) -> None:
+    body = weighted.solved.render("energy_balance", bus_carrier=carrier, per="total")
+
+    actual = dict(body["frame"]["rows"])
+    expected = _weighted_energy_total_reference(weighted.network, carrier)
+    assert expected
+    for key in set(actual) | set(expected):
+        assert actual.get(key, 0.0) == pytest.approx(
+            expected.get(key, 0.0), abs=1e-6
+        ), key
+
+
+def test_weighted_transmission_flow_is_the_generators_weighted_mean(
+    weighted: Dispatched,
+) -> None:
+    body = weighted.solved.render(
+        "transmission", bus_carrier="AC", value="flow", step="D"
+    )
+    reference = _transmission_flow_reference(weighted.network, "AC")
+    generators = weighted.network.snapshot_weightings["generators"].to_numpy()
+
+    actual = dict(zip(*[[row[i] for row in body["frame"]["rows"]] for i in (1, 2)]))
+    for carrier in reference.index:
+        expected = (reference.loc[carrier].to_numpy() * generators).sum()
+        assert actual.get(carrier, 0.0) == pytest.approx(
+            float(expected / generators.sum()), abs=1e-6
+        )
+
+
+def test_weighted_marginal_price_is_the_generators_weighted_mean(
+    weighted: Dispatched,
+) -> None:
+    n = weighted.network
+    body = weighted.solved.render("marginal_price", bus_carrier="AC", step="D")
+    x_buses = n.buses.index[n.buses["carrier"] == "AC"]
+    per_snapshot = n.buses_t.marginal_price[x_buses].mean(axis=1)
+    generators = n.snapshot_weightings["generators"]
+    expected = (per_snapshot * generators).sum() / generators.sum()
+
+    ((_, value),) = body["frame"]["rows"]
+    assert value == pytest.approx(float(expected), abs=1e-6)
+    assert value != pytest.approx(float(per_snapshot.mean()), abs=1e-6)
+
+
+# --- multi-period and stochastic records are refused -----------------------
+
+
+@pytest.mark.parametrize("shape", ["multi-period", "stochastic"])
+@pytest.mark.parametrize(
+    ("kind", "params"),
+    [
+        ("installed_capacity", {}),
+        ("energy_balance", {"per": "total"}),
+        ("transmission", {"value": "capacity"}),
+        ("marginal_price", {}),
+        ("attribute", {"component": "Bus", "source": "v_nom"}),
+    ],
+)
+def test_render_plot_refuses_a_record_with_a_second_axis(
+    app: FastAPI, tmp_path: Path, shape: str, kind: str, params: dict[str, str]
+) -> None:
+    network = (
+        two_period_network()
+        if shape == "multi-period"
+        else pypsa.examples.stochastic_network()
+    )
+    plots = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    res = plots.get(kind, **params)
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == (
+        f"statistics for {shape} networks are not available yet; "
+        "they arrive with the statistics engine"
+    )
