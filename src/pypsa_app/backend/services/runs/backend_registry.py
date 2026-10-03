@@ -65,6 +65,12 @@ class BackendRegistry:
         misconfiguration, not a missing adapter, and re-raises through to
         the caller.
         """
+        entry = self._entry_for(row)
+        if entry is not None:
+            self._backends = {**self._backends, row.id: entry}
+
+    @staticmethod
+    def _entry_for(row: ComputeBackendRow) -> _BackendEntry | None:
         try:
             backend = compute_backend_for(row)
         except ComputeError as exc:
@@ -73,9 +79,9 @@ class BackendRegistry:
             logger.warning(
                 "Backend %s (%s) not registered: %s", row.name, row.id, exc.detail
             )
-            return
-        self._backends[row.id] = _BackendEntry(row.name, backend)
+            return None
         logger.info("Registered backend %s (%s)", row.name, row.id)
+        return _BackendEntry(row.name, backend)
 
     def get_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend | None:
         """The backend for a backend_id, or None. For best-effort paths only.
@@ -116,14 +122,20 @@ class BackendRegistry:
     def load(self, rows: Iterable[ComputeBackendRow]) -> None:
         """Replace every registration with the active rows in ``rows``.
 
-        Called by the lifespan after ``sync_backends`` has committed, so ids
-        are always real DB ids. An inactive row is dropped silently rather
-        than registered and immediately unreachable.
+        Called after ``sync_backends`` has committed, so ids are always real
+        DB ids. An inactive row is dropped silently rather than registered
+        and immediately unreachable. The new set is built aside and swapped
+        in once, so a dispatch during a chat registration never sees an
+        empty registry.
         """
-        self.clear()
+        entries: dict[uuid.UUID, _BackendEntry] = {}
         for row in rows:
-            if row.is_active:
-                self.register(row)
+            if not row.is_active:
+                continue
+            entry = self._entry_for(row)
+            if entry is not None:
+                entries[row.id] = entry
+        self._backends = entries
 
 
 def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBackendRow]:

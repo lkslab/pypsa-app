@@ -72,6 +72,7 @@ def add_backend(
         raise BackendRegistrationError(msg, status_code=403)
 
     name = name or alias
+    remote_root = remote_root or None
     try:
         spec = SlurmSshBackendSpec(
             name=name,
@@ -83,7 +84,11 @@ def add_backend(
         raise BackendRegistrationError(str(exc), status_code=422) from exc
 
     path = settings.backends_file_path
-    existing = {s.name for s in load_backends_file(path)} | {RESERVED_LOCAL_NAME}
+    try:
+        existing = {s.name for s in load_backends_file(path)} | {RESERVED_LOCAL_NAME}
+    except BackendsFileError as exc:
+        detail = exc.detail.replace(str(path), "backends.yaml")
+        raise BackendRegistrationError(detail, status_code=409) from exc
     if name in existing:
         msg = (
             f"A backend named {name!r} already exists in backends.yaml; "

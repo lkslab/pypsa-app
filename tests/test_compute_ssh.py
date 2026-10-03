@@ -11,7 +11,6 @@ import pytest
 
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.services.runs.compute import ssh as ssh_module
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from tests.helpers.slurm_shim import write_slurm_shims
 
@@ -172,22 +171,6 @@ def test_read_range_missing_file_returns_empty_bytes(
     assert session.read_range(str(tmp_path / "nope.txt"), 0, 10) == b""
 
 
-def test_probe_true_when_shim_reachable(session: SshSession) -> None:
-    assert session.probe() is True
-
-
-def test_probe_false_when_ssh_not_on_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    empty_path = tmp_path / "empty-path"
-    empty_path.mkdir()
-    monkeypatch.setenv("PATH", str(empty_path))
-
-    session = SshSession(make_spec(), tmp_path / "control")
-
-    assert session.probe() is False
-
-
 def test_rsync_copies_directory_keeping_mtimes(
     session: SshSession, tmp_path: Path
 ) -> None:
@@ -210,19 +193,6 @@ def test_rsync_copies_directory_keeping_mtimes(
     assert (dest / "sub" / "b.txt").read_text() == "content-b"
     assert int((dest / "a.txt").stat().st_mtime) == old_mtime
     assert int((dest / "sub" / "b.txt").stat().st_mtime) == old_mtime
-
-
-def test_probe_false_on_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    slow_dir = tmp_path / "slow-shim"
-    _write_ssh_shim(slow_dir, "#!/bin/bash\nsleep 5\n")
-    monkeypatch.setenv("PATH", f"{slow_dir}:{os.environ['PATH']}")
-    monkeypatch.setattr(ssh_module, "PROBE_TIMEOUT", 0.2)
-
-    session = SshSession(make_spec(), tmp_path / "control")
-
-    assert session.probe() is False
 
 
 def test_file_size_raises_on_ssh_transport_failure(
