@@ -49,6 +49,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# What a run brings back to the hub when it names no `pull` of its own: the
+# outputs and logs the hub reads afterwards, never the inputs and
+# intermediates (`data/`, `resources/`) a cluster keeps for its next run.
+# Root-anchored rsync patterns. `["**"]` asks for everything.
+DEFAULT_PULL: tuple[str, ...] = ("/results/**", "/logs/**")
+
 
 @dataclass(frozen=True)
 class RunCreateParams:
@@ -122,7 +128,7 @@ def _insert_run(
         workflow=params.workflow,
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
-        pull=params.pull,
+        pull=list(DEFAULT_PULL) if params.pull is None else params.pull,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,

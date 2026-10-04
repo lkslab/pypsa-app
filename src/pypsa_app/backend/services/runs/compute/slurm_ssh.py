@@ -100,6 +100,16 @@ SYNC_EXCLUDES: tuple[str, ...] = (
 PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
+# Trees a run fills on the cluster that a results-only pull never brings back.
+# The push protects them from its own `--delete`, or every run would start by
+# wiping the previous one's downloads, intermediates and Snakemake metadata.
+MIRROR_KEEP: tuple[str, ...] = (
+    "/data/",
+    "/resources/",
+    "/benchmarks/",
+    "/cutouts/",
+    "/.snakemake/",
+)
 
 
 def _protect(pattern: str) -> str:
@@ -383,6 +393,7 @@ class SlurmSshComputeBackend:
                 *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
                 # Protect, not exclude: hub files still push, but `--delete`
                 # keeps what the cluster made under paths that never pull back.
+                *[f"--filter=P {_protect(p)}" for p in MIRROR_KEEP],
                 *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
                 f"{workdir}/",
                 f"{self._session.target}:{mirror}/",

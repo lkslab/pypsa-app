@@ -59,7 +59,8 @@ class RunCreate(BaseModel):
         description=(
             "rsync filter patterns, workdir-relative, selecting what a backend "
             "that pulls outputs back to the hub brings back. None pulls "
-            "everything the backend allows."
+            '`/results/**` and `/logs/**`; `["**"]` pulls everything the '
+            "backend allows."
         ),
     )
     callback_url: HttpUrl | None = Field(

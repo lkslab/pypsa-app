@@ -178,6 +178,15 @@ hub.
 
 ### `pull` and `pull_exclude`
 
+A run that names no `pull` of its own brings back `/results/**` and `/logs/**` only: the
+outputs and logs the hub reads afterwards. Downloads and intermediates (`data/`,
+`resources/`, a weather cutout) stay on the cluster, where a cache hit is a symlink that
+the pull would otherwise copy in full. A run that needs more lists it (a study submission
+adds its scenarios' verify paths), and `pull: ["**"]` brings everything back. So that a
+results-only pull does not cost the next run its inputs, the push never deletes under
+`data/`, `resources/`, `benchmarks/`, `cutouts/` or `.snakemake/` on the mirror; hub files
+under those paths still push.
+
 Pulling a run's outputs back to the hub always excludes the fixed list above plus the
 backend's own `pull_exclude` patterns. When a run asks for specific paths, those turn into
 an rsync include allowlist (`--include=*/` plus one `--include=<pattern>` per requested

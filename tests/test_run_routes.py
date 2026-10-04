@@ -785,6 +785,24 @@ def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) ->
     assert res.json()["effective_role"] == "editor"
 
 
+def test_create_defaults_pull_to_results_and_logs(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["pull"] == ["/results/**", "/logs/**"]
+
+
 def test_create_stores_and_echoes_pull(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

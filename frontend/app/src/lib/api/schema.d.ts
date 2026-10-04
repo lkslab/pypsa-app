@@ -5875,7 +5875,7 @@ export interface components {
             project_id: string;
             /**
              * Pull
-             * @description rsync filter patterns, workdir-relative, selecting what a backend that pulls outputs back to the hub brings back. None pulls everything the backend allows.
+             * @description rsync filter patterns, workdir-relative, selecting what a backend that pulls outputs back to the hub brings back. None pulls `/results/**` and `/logs/**`; `["**"]` pulls everything the backend allows.
              */
             pull?: string[] | null;
             /**

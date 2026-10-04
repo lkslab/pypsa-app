@@ -721,6 +721,35 @@ def test_push_keeps_mirror_content_under_pull_exclude(
     assert (mirror / "data" / "tracked.csv").read_text() == "hub"
 
 
+def test_push_keeps_the_trees_a_results_only_pull_leaves_on_the_mirror(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    """The default pull brings back results and logs only, so the next
+    push's `--delete` must not wipe the inputs, intermediates and Snakemake
+    metadata the hub never received."""
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = Path(backend.mirror(str(workdir)))
+    kept = [
+        "data/cutout/europe.nc",
+        "resources/networks/base.nc",
+        "benchmarks/solve.tsv",
+        ".snakemake/metadata/record",
+    ]
+    for rel in kept:
+        (mirror / rel).parent.mkdir(parents=True, exist_ok=True)
+        (mirror / rel).write_text("cluster-only")
+    (mirror / "stale.txt").write_text("cluster-only")
+
+    backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, "job-2", str(workdir))
+
+    for rel in kept:
+        assert (mirror / rel).read_text() == "cluster-only"
+    assert not (mirror / "stale.txt").exists()
+
+
 def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:

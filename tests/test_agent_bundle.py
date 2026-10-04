@@ -922,6 +922,11 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     assert args[: len(FLAGS)] == FLAGS
     assert "results/reference/networks/solved_2040.nc" in args
     assert "results/tight/networks/solved_2040.nc" in args
+    # Results and logs by default, plus the verify paths the settlement reads.
+    pull = run.pull or []
+    assert pull[:2] == ["/results/**", "/logs/**"]
+    assert "/resources/reference/networks/composed_2040.nc" in pull
+    assert "/resources/tight/networks/composed_2040.nc" in pull
     workdir = project_dir(project)
     cfg = yaml.safe_load((workdir / run.configfile).read_text())
     assert cfg["run"]["name"] == ["reference", "tight"]

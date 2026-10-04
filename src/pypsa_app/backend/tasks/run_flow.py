@@ -162,8 +162,9 @@ class RunSpec:
     # Whether the run joins the between-workflow cache. A bundle submission
     # runs in pypsa-eur's `run.scenarios` form, which refuses `--cache`.
     cache: bool
-    # rsync filter patterns handed to `collect`, workdir-relative. None pulls
-    # everything the backend allows. Only meaningful to a backend that pulls
+    # rsync filter patterns handed to `collect`, workdir-relative. Dispatch
+    # fills in the results-and-logs default for a run that names none. Only
+    # meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
 
