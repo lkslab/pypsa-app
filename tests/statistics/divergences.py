@@ -408,6 +408,7 @@ _SERIES_ONLY_AGREES: dict[str, frozenset[str]] = {
     "dynamic_efficiency": frozenset(),
     "stochastic_costs": frozenset(),
     "stochastic_nominal": frozenset(),
+    "price_buses": frozenset(),
 }
 
 # The most common generator carrier, which the carrier-filter cases pick.
@@ -460,6 +461,234 @@ def _regex_divergences() -> list[Divergence]:
     return found
 
 
+# -- prices ------------------------------------------------------------------
+
+# Small fixtures whose buses carry a `country` column: on the others a
+# `country` grouper is refused by both sides, which is agreement.
+_COUNTRY_FIXTURES = {"ac_dc_meshed", "comparison"}
+_STOCHASTIC_FIXTURES = {"stochastic_network", "stochastic_nominal", "stochastic_costs"}
+
+
+def _price_pieces(
+    n: Any, weighting: str, bus_carrier: list[str] | None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Per-bus `sum(objective * w * price)` and `sum(objective * w)` per period.
+
+    Both are (period x bus), straight from pypsa's own series: the numerators
+    and weights of its `prices`, before it adds the periods up.
+    """
+    prices = n.c.buses.dynamic.marginal_price
+    if bus_carrier is not None:
+        mask = n.c.buses.static.carrier.isin(bus_carrier)
+        prices = prices.loc[:, mask]
+    objective = n.snapshot_weightings.objective
+    if weighting == "load":
+        weights = (
+            n.statistics.withdrawal(
+                groupby="bus",
+                bus_carrier=bus_carrier,
+                nice_names=False,
+                groupby_time=False,
+                drop_zero=False,
+                round=0,
+            )
+            .groupby("bus")
+            .sum()
+            .T.reindex(prices.columns, axis=1, fill_value=1)
+        )
+    else:
+        weights = prices * 0 + 1
+    weights = weights.mul(objective, axis=0)
+    return (
+        (weights * prices).groupby(level=0).sum(),
+        weights.groupby(level=0).sum(),
+    )
+
+
+def _group_keys(n: Any, groupby: list[str] | None, buses: pd.Index) -> pd.DataFrame:
+    """The group each bus lands in, one column per grouper (`name` for none)."""
+    import pandas as pd
+
+    static = n.c.buses.static
+    if groupby is None:
+        return pd.DataFrame({"name": buses}, index=buses)
+    columns = {
+        g: pd.Series(buses, index=buses)
+        if g == "name"
+        else static[{"bus_carrier": "carrier"}.get(g, g)].reindex(buses)
+        for g in groupby
+    }
+    return pd.DataFrame(columns, index=buses)
+
+
+def _periods_summed(
+    query: dict[str, Any],
+) -> Callable[[StatisticsFrame, Fixture], None]:
+    """The engine's per-period prices, added up as pypsa adds them."""
+
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        n = fixture.members[0].network
+        carriers = query.get("filters", {}).get("bus_carrier")
+        carriers = [carriers] if isinstance(carriers, str) else carriers
+        _, weight = _price_pieces(n, query.get("weighting", "load"), carriers)
+        groupby = query.get("groupby") or None
+        keys = _group_keys(n, groupby, weight.columns)
+        names = list(keys.columns)
+        total = weight.stack().rename("b").reset_index()  # noqa: PD013
+        total.columns = ["period", "bus", "b"]
+        total = total.join(keys, on="bus")
+        by_period = frame.frame.merge(
+            total.groupby(["period", *names], as_index=False)["b"].sum(),
+            on=["period", *names],
+        )
+        by_period["a"] = by_period["value"] * by_period["b"]
+        summed = by_period.groupby(names)[["a", "b"]].sum()
+        value = (summed["a"] / summed["b"]).rename("value").reset_index()
+        expected = pypsa_statistics(
+            StatisticsQuery(metric="prices", networks=fixture.networks, **query),
+            fixture,
+        )
+        engine = StatisticsFrame(value, frame.unit, tuple(names))
+        assert parity_failure(engine, expected) is None
+        assert "period" in frame.dimensions
+
+    return documented
+
+
+def _prices_per_period(slug: str, query: dict[str, Any]) -> Divergence:
+    return Divergence(
+        slug=f"prices-per-period-{slug}",
+        metric="prices",
+        fixture="multi_period",
+        query=query,
+        reason=(
+            "every sibling time metric (opex, revenue, energy, ...) aggregates "
+            "per investment period, but pypsa's `prices` adds all periods' "
+            "snapshots into one weighted mean. The engine keeps the period "
+            "dimension; the periods' prices combine into pypsa's value with "
+            "each period's weight sum."
+        ),
+        documented=_periods_summed(query),
+    )
+
+
+def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        from pypsa_app.backend.services.statistics.engine import compute_statistics
+        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        # pypsa's load weights are all 1 on a stochastic network (see the
+        # load-weighting entry), so `time` is the like-for-like engine query.
+        options = StatisticsQuery(
+            metric="prices",
+            networks=fixture.networks,
+            drop_zero=False,
+            **{**query, "weighting": "time"},
+        )
+        every = compute_statistics(options, fixture.records).frame
+        assert "scenario" in every.columns
+        keys = [d for d in every.columns if d not in {"scenario", "value"}]
+        # One bus per group on these fixtures, so a group's pypsa price is its
+        # scenarios' prices, not weighted by scenario probability.
+        mean = every.groupby(keys)["value"].mean().reset_index()
+        expected = pypsa_statistics(options, fixture)
+        assert "scenario" not in expected.columns
+        assert (
+            parity_failure(StatisticsFrame(mean, frame.unit, tuple(keys)), expected)
+            is None
+        )
+
+    return Divergence(
+        slug=f"prices-stochastic-grouped-{fixture}-{slug}",
+        metric="prices",
+        fixture=fixture,
+        query=query,
+        reason=(
+            "pypsa's grouped prices on a stochastic network drop the scenario "
+            "level and average the scenarios' prices as if they were equally "
+            "likely, ignoring the scenario weights, while the ungrouped "
+            "prices and every sibling metric keep one value per scenario. "
+            "The engine keeps the scenario dimension."
+        ),
+        documented=documented,
+    )
+
+
+def _price_load_weighting(fixture: str) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        import pandas as pd
+
+        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from tests.statistics.oracle import parity_failure
+
+        n = fixture.members[0].network
+        withdrawn = (
+            n.statistics.withdrawal(
+                groupby="bus",
+                nice_names=False,
+                groupby_time=False,
+                drop_zero=False,
+                round=0,
+            )
+            .groupby(["scenario", "bus"])
+            .sum()
+        )
+        prices = n.c.buses.dynamic.marginal_price
+        objective = n.snapshot_weightings.objective
+        rows = []
+        for scenario, bus in prices.columns:
+            if (scenario, bus) in withdrawn.index:
+                weight = withdrawn.loc[(scenario, bus)]
+            else:
+                weight = pd.Series(1.0, index=prices.index)
+            w = objective * weight
+            value = (w * prices[(scenario, bus)]).sum() / w.sum()
+            rows.append((scenario, bus, value))
+        expected = pd.DataFrame(rows, columns=["scenario", "name", "value"])
+        engine = StatisticsFrame(expected, frame.unit, ("scenario", "name"))
+        assert parity_failure(engine, frame.frame) is None
+
+    return Divergence(
+        slug=f"prices-stochastic-load-weighting-{fixture}",
+        metric="prices",
+        fixture=fixture,
+        query={},
+        reason=(
+            "pypsa's load weights are indexed by bus name while a stochastic "
+            "network's price columns are (scenario, name), so its `reindex` "
+            "finds no bus and every weight falls back to 1: `weighting='load'` "
+            "silently means `time`. The engine weights each scenario's bus "
+            "by that scenario's own withdrawal."
+        ),
+        documented=documented,
+    )
+
+
+def _price_divergences() -> list[Divergence]:
+    found = []
+    for case in CASES:
+        if case.metric != "prices":
+            continue
+        query = case.query(_stand_in(case.fixture))
+        refused = "country" in (query.get("groupby") or []) and (
+            case.fixture not in _COUNTRY_FIXTURES
+        )
+        aggregated = query.get("groupby_time") != "none"
+        if refused or not aggregated:
+            continue
+        if case.fixture == "multi_period":
+            found.append(_prices_per_period(case.slug, query))
+        elif case.fixture in _STOCHASTIC_FIXTURES and query.get("groupby"):
+            found.append(_price_scenarios(case.slug, case.fixture, query))
+        elif case.fixture == "stochastic_costs" and case.slug == "default":
+            found.append(_price_load_weighting(case.fixture))
+    return found
+
+
 DIVERGENCES: list[Divergence] = [
     *(
         _stochastic_groupby_false(m)
@@ -478,10 +707,13 @@ DIVERGENCES: list[Divergence] = [
             "withdrawal",
             "capacity_factor",
             "curtailment",
+            "revenue",
+            "market_value",
         )
     ),
     *_curtailment_divergences(),
     *_regex_divergences(),
+    *_price_divergences(),
     *(
         _period_weighting(m, slug, query)
         for m in ("fom", "overnight_cost")

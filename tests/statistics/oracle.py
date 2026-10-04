@@ -4,6 +4,12 @@ The oracle calls pypsa with `nice_names=False, drop_zero=False` and rounding
 off (`round=0` is falsy to pypsa, which then skips `df.round`), melts its
 Series or period-column DataFrame into the tidy frame, and compares after
 dropping zero and NaN rows on both sides.
+
+Some pypsa calls pass `round=None` to an inner call, which then rounds to the
+module option (5 decimals): `market_value`'s denominator and the withdrawal
+weights of `prices`. The oracle zeroes that option, so a tiny denominator is
+not rounded to 0 (an `inf` in pypsa) and the engine is compared to pypsa's
+arithmetic, not to its rounding.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
+import pypsa
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.statistics.query import (
@@ -76,8 +83,15 @@ def pypsa_statistics(query: StatisticsQuery, fixture: Fixture) -> pd.DataFrame:
     frames = []
     for member in fixture.members:
         method = getattr(member.network.statistics, query.metric)
-        result = method(nice_names=False, drop_zero=False, round=0, **kwargs)
-        frames.append(tidy(result).assign(network=member.id))
+        # `prices` is per bus and takes no `nice_names`.
+        names = {} if query.metric == "prices" else {"nice_names": False}
+        with pypsa.option_context("params.statistics.round", 0):
+            result = method(drop_zero=False, round=0, **names, **kwargs)
+        tidied = tidy(result)
+        if query.metric == "prices":
+            # pypsa loses the index name when a bus has no weight row to align.
+            tidied = tidied.rename(columns={"index": "name"})
+        frames.append(tidied.assign(network=member.id))
     frame = pd.concat(frames, ignore_index=True)
     if len(fixture.members) == 1:
         frame = frame.drop(columns="network")

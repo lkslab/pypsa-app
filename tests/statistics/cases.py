@@ -58,10 +58,15 @@ class Profile:
     """What the case generator needs to know about a metric.
 
     `extras` are metric-specific one-factor cases, slug to the options.
+    `grid` replaces the generic one-factor grid for a metric whose options are
+    not the asset metrics' (`prices` is per bus), and `focused` then names, per
+    hand-built fixture, the cases that still make sense for it.
     """
 
     time: bool = False
     extras: dict[str, dict[str, Any]] = field(default_factory=dict)
+    grid: dict[str, Callable[[Fixture], dict[str, Any]]] | None = None
+    focused: dict[str, frozenset[str]] | None = None
 
 
 # Task 1 registers the capacity metrics, task 2 the cost metrics, task 3 the
@@ -101,6 +106,11 @@ PROFILES: dict[str, Profile] = {
     "transmission": Profile(time=True),
     "curtailment": Profile(time=True),
     "capacity_factor": Profile(time=True),
+    "revenue": Profile(
+        time=True,
+        extras={f"direction-{d}": {"direction": d} for d in ("input", "output")},
+    ),
+    "market_value": Profile(time=True),
 }
 
 
@@ -165,6 +175,41 @@ def _option_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
     return cases
 
 
+def _price_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
+    """`prices` takes a bus grouper, a weighting, a time mode and a bus carrier."""
+    cases: dict[str, Callable[[Fixture], dict[str, Any]]] = {"default": _fixed()}
+    for grouper in ("bus_carrier", "carrier", "country", "location", "name", "unit"):
+        cases[f"groupby-{grouper}"] = _fixed(groupby=[grouper])
+        cases[f"groupby-{grouper}-time"] = _fixed(groupby=[grouper], weighting="time")
+    cases["groupby-false"] = _fixed(groupby=False)
+    cases["groupby-pair"] = _fixed(groupby=["bus_carrier", "name"])
+    cases["weighting-time"] = _fixed(weighting="time")
+    cases["groupby_time-none"] = _fixed(groupby_time="none")
+    cases["groupby_time-none-name"] = _fixed(groupby=["name"], groupby_time="none")
+    cases["groupby_time-mean"] = _fixed(groupby_time="mean")
+    cases["bus_carrier-exact"] = _filters(bus_carrier=lambda f: _bus_carriers(f)[0])
+    cases["bus_carrier-list"] = _filters(bus_carrier=lambda f: _bus_carriers(f)[:2])
+    cases["bus_carrier-groupby"] = lambda f: {
+        "groupby": ["bus_carrier"],
+        "filters": {"bus_carrier": _bus_carriers(f)[:2]},
+    }
+    cases["bus_carrier-time"] = lambda f: {
+        "weighting": "time",
+        "filters": {"bus_carrier": _bus_carriers(f)[0]},
+    }
+    return cases
+
+
+# `prices` is per bus, so it runs its own grid instead of the asset metrics'.
+PROFILES["prices"] = Profile(
+    grid=_price_cases(),
+    # The only hand-built fixture whose solve leaves prices to read.
+    focused={
+        "stochastic_costs": frozenset({"default", "groupby-name"}),
+        "price_buses": frozenset({"default", "groupby-name"}),
+    },
+)
+
 _LARGE_CASES = {
     "default": _fixed(),
     "bus_carrier-AC": _filters(bus_carrier=lambda _f: "AC"),
@@ -200,6 +245,10 @@ FOCUSED_CASES: dict[str, dict[str, dict[str, Any]]] = {
         "groupby-name": {"groupby": ["name"]},
         "at_port-all": {"filters": {"at_port": "all"}},
     },
+    "price_buses": {
+        "default": {},
+        "groupby-name": {"groupby": ["name"]},
+    },
     "dynamic_efficiency": {
         "at_port-1": {"filters": {"at_port": [1]}},
         "at_port-all": {"filters": {"at_port": "all"}},
@@ -212,7 +261,7 @@ def build_cases() -> list[Case]:
     cases: list[Case] = []
     options = _option_cases()
     for metric, profile in PROFILES.items():
-        variants = dict(options)
+        variants = dict(options) if profile.grid is None else dict(profile.grid)
         if profile.time:
             for mode in ("sum", "mean", "none"):
                 variants[f"groupby_time-{mode}"] = _fixed(groupby_time=mode)
@@ -227,7 +276,10 @@ def build_cases() -> list[Case]:
                 Case(metric, fixture, slug, _fixed(**dict(options)))
                 for slug, options in focused.items()
                 # `storage` is an option of the capacity metrics only.
-                if "storage" not in options or "storage" in profile.extras
+                if ("storage" not in options or "storage" in profile.extras)
+                and (
+                    profile.focused is None or slug in profile.focused.get(fixture, ())
+                )
             )
     return cases
 

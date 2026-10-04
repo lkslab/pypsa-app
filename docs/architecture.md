@@ -388,6 +388,7 @@ Record-backed statistics shared by the plot registry and the map lens.
 - `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
+- `market.py`: Market metrics: revenue, market value and bus prices.
 - `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 - `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
 - `query.py`: The one query model every statistics consumer passes, and its validation.

@@ -129,6 +129,35 @@ def test_weighting_only_on_prices() -> None:
         query("supply", weighting="time")
 
 
+def test_prices_takes_the_per_bus_options_only() -> None:
+    q = query(
+        "prices",
+        groupby=["bus_carrier", "country"],
+        groupby_time="none",
+        filters={"bus_carrier": ["AC", "DC"]},
+    )
+    assert q.groupby == ["bus_carrier", "country"]
+    assert query("prices", groupby_time="mean").groupby_time == "mean"
+
+
+@pytest.mark.parametrize(
+    ("options", "field"),
+    [
+        ({"groupby_time": "sum"}, "groupby_time"),
+        ({"groupby": ["bus"]}, "groupby"),
+        ({"groupby": ["sector"]}, "groupby"),
+        ({"filters": {"carrier": "wind"}}, "filters.carrier"),
+        ({"filters": {"at_port": 0}}, "filters.at_port"),
+        ({"filters": {"components": ["Load"]}}, "filters.components"),
+        ({"step": "D"}, "step"),
+        ({"window": {}}, "window"),
+    ],
+)
+def test_prices_refusals_name_the_field(options: dict[str, Any], field: str) -> None:
+    with pytest.raises(StatisticsQueryError, match=field):
+        query("prices", **options)
+
+
 def test_unknown_component_refused() -> None:
     with pytest.raises(StatisticsQueryError, match="Turbine"):
         query(filters={"components": ["Generator", "Turbine"]})

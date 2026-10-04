@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 import pypsa
 
@@ -45,6 +46,7 @@ FOCUSED_FIXTURES = (
     "stochastic_nominal",
     "dynamic_efficiency",
     "stochastic_costs",
+    "price_buses",
 )
 ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES + FOCUSED_FIXTURES
 
@@ -279,7 +281,24 @@ def solve_multi_period(n: pypsa.Network) -> pypsa.Network:
         n.sub_networks = n.sub_networks.drop(columns=["obj"])
     n.c.generators.static.loc["ccgt_old", "marginal_cost_quadratic"] = 0.01
     n.c.generators.static.loc["peaker", "marginal_cost_quadratic"] = 0.02
+    _set_prices(n)
     return n
+
+
+def _set_prices(n: pypsa.Network) -> None:
+    """Give every bus a price series that differs by period, snapshot and bus.
+
+    The MIP the fixture solves has no duals, so its prices are all zero, which
+    would make every market metric trivially agree. Like the quadratic cost,
+    the statistics read this as an output, not as part of the objective.
+    """
+    position = np.arange(len(n.snapshots))[:, None]
+    bus = np.arange(len(n.c.buses.static))[None, :]
+    period = np.asarray(n.snapshots.get_level_values("period"))[:, None]
+    values = 10.0 + 0.01 * (period - 2000) + 2.5 * position + 7.0 * bus
+    n.c.buses.dynamic.marginal_price = pd.DataFrame(
+        values, index=n.snapshots, columns=n.c.buses.static.index
+    ).astype(float)
 
 
 def _declared(n: pypsa.Network) -> pypsa.Network:
@@ -439,6 +458,22 @@ def _stochastic_costs() -> pypsa.Network:
     return solved(_declared(n))
 
 
+def _price_buses() -> pypsa.Network:
+    """One bus with load, one hosting only an idle generator, one with no asset.
+
+    Under load weighting the first has a price, the second withdraws nothing
+    (no price) and the third counts weight 1. The prices are set after the
+    solve, where the duals of the idle bus are degenerate.
+    """
+    n = _edge_network()
+    n.add("Generator", "idle", bus="b1", carrier="gas", p_nom=10.0, marginal_cost=4.0)
+    solved(_declared(n))
+    n.c.buses.dynamic.marginal_price = pd.DataFrame(
+        {"b0": [10.0, 12.0], "b1": [7.0, 8.0], "b2": [3.0, 5.0]}, index=n.snapshots
+    )
+    return n
+
+
 def _eur() -> pypsa.Network:
     return pypsa.Network(str(EUR_VALIDATOR))
 
@@ -465,6 +500,7 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "stochastic_nominal": _stochastic_nominal,
     "dynamic_efficiency": _dynamic_efficiency,
     "stochastic_costs": _stochastic_costs,
+    "price_buses": _price_buses,
 }
 
 

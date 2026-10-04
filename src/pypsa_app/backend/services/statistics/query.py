@@ -189,10 +189,39 @@ def _check_options(query: StatisticsQuery) -> None:
     for field in _time_options_refused(metric):
         if getattr(query, field) is not None:
             _refuse(field, f"is not an option of {metric}, which has no time axis")
+    if metric == "prices":
+        _check_prices(query)
     if query.step is not None and query.groupby_time == "none":
         _refuse("step", 'cannot be combined with groupby_time="none"')
     _check_groupby(query.groupby)
     _check_components(query.filters.components)
+
+
+# What pypsa's `prices` groups buses by: a Bus column (`bus_carrier` is its
+# `carrier`), or the bus name. Anything else it refuses.
+PRICE_GROUPERS: frozenset[str] = frozenset(
+    {"name", "bus_carrier", "carrier", "country", "location", "unit"}
+)
+
+
+def _check_prices(query: StatisticsQuery) -> None:
+    """`prices` is per bus: no asset filters, no sum over time, no time buckets."""
+    for field in ("carrier", "at_port", "components"):
+        if getattr(query.filters, field) is not None:
+            _refuse(f"filters.{field}", "is not an option of prices, which is per bus")
+    for field in ("step", "window"):
+        if getattr(query, field) is not None:
+            _refuse(field, "is not an option of prices")
+    if query.groupby_time == "sum":
+        _refuse("groupby_time", 'prices are averaged, use "mean" or "none"')
+    if isinstance(query.groupby, list):
+        for name in query.groupby:
+            if name not in PRICE_GROUPERS and name in known_groupers():
+                _refuse(
+                    "groupby",
+                    f"{name!r} cannot group prices, "
+                    f"use one of {sorted(PRICE_GROUPERS)}",
+                )
 
 
 def _time_options_refused(metric: str) -> tuple[str, ...]:

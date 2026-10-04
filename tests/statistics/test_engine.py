@@ -34,7 +34,11 @@ def run(
     return compute_statistics(query, f.records)
 
 
-def test_unregistered_metric_fails_naming_it(stats_fixtures: FixtureStore) -> None:
+def test_unregistered_metric_fails_naming_it(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every metric of the query model is registered now, so unregister one.
+    monkeypatch.delitem(METRICS, "revenue")
     f = stats_fixtures.get("ac_dc_meshed")
     query = StatisticsQuery(metric="revenue", networks=f.networks)
     with pytest.raises(NotImplementedError, match="revenue"):

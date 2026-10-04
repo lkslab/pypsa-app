@@ -51,10 +51,15 @@ if TYPE_CHECKING:
 
 __all__ = [
     "balance_components",
+    "balance_pieces",
     "capacity_factor",
+    "component_ports",
     "curtailment",
+    "dispatch",
+    "dispatch_variable",
     "energy_balance",
     "energy_unit",
+    "operation_variable",
     "supply",
     "transmission",
     "transmission_components",
@@ -117,7 +122,7 @@ def _grouped(ctx: Computation, pieces: list[str], default: TimeMode) -> pd.DataF
     return ctx.sql.query(group_sql(ctx, relation, time_col))
 
 
-def _ports(ctx: Computation, c: str) -> list[int]:
+def component_ports(ctx: Computation, c: str) -> list[int]:
     found = ctx.sql.query(
         f"SELECT DISTINCT port_index FROM {ctx.ports} "  # noqa: S608
         f"WHERE component = {lit(c)} ORDER BY port_index"
@@ -125,19 +130,25 @@ def _ports(ctx: Computation, c: str) -> list[int]:
     return [int(p) for p in found["port_index"]]
 
 
-def _variable(c: str, port: int) -> str:
+def dispatch_variable(c: str, port: int) -> str:
     """The output attribute holding component `c`'s dispatch at `port`."""
     return "p" if c in ONE_PORT_COMPONENTS else f"p{port}"
 
 
-def _dispatch(
-    ctx: Computation, c: str, variable: str, expression: str, port: int | None
+def dispatch(
+    ctx: Computation,
+    c: str,
+    variable: str,
+    expression: str,
+    port: int | None,
+    joins: str = "",
 ) -> str:
     """Per-snapshot rows of `variable` for `c`'s port rows, `expression` of `o.value`.
 
-    `expression` may read the port's `sign` as `p.sign`. A branch port's row
-    also matches on the bus it sits at, which tells it from a same-named asset
-    of another branch type in the shared `output_p<port>` view.
+    `expression` may read the port's `sign` as `p.sign`, and whatever the extra
+    `joins` (placed after the output join, over `p` and `o`) bring in. A branch
+    port's row also matches on the bus it sits at, which tells it from a
+    same-named asset of another branch type in the shared `output_p<port>` view.
     """
     out = ctx.sql.output(variable)
     on_port = "" if port is None else f" AND p.port_index = {port}"
@@ -148,7 +159,7 @@ def _dispatch(
         "p.bus_carrier AS bus_carrier, p.carrier AS carrier, "
         f"o.snapshot AS snapshot, {expression} AS value "
         f'FROM {ctx.ports} p JOIN "{out}" o ON o.name = p.name '
-        f"AND {in_scenario('o.scenario', 'p.scenario')}{on_bus} "
+        f"AND {in_scenario('o.scenario', 'p.scenario')}{on_bus}{joins} "
         f"WHERE p.component = {lit(c)}{on_port}"
     )
 
@@ -172,13 +183,18 @@ def withdrawal(ctx: Computation) -> pd.DataFrame:
 
 
 def _balance(ctx: Computation, direction: str) -> pd.DataFrame:
+    return _grouped(ctx, balance_pieces(ctx, direction), "sum")
+
+
+def balance_pieces(ctx: Computation, direction: str) -> list[str]:
+    """One select per component port: the `direction` clip of `sign * p<port>`."""
     clip = _CLIP[direction]
     pieces = []
     for c in ctx.components:
-        for port in _ports(ctx, c):
+        for port in component_ports(ctx, c):
             signed = clip.format(x="p.sign * o.value")
-            pieces.append(_dispatch(ctx, c, _variable(c, port), signed, port))
-    return _grouped(ctx, pieces, "sum")
+            pieces.append(dispatch(ctx, c, dispatch_variable(c, port), signed, port))
+    return pieces
 
 
 def energy_unit(ctx: Computation) -> str | None:
@@ -223,8 +239,8 @@ def transmission(ctx: Computation) -> pd.DataFrame:
         if not names:
             continue
         keep = ", ".join(lit(n) for n in names)
-        for port in _ports(ctx, c):
-            piece = _dispatch(ctx, c, _variable(c, port), "o.value", port)
+        for port in component_ports(ctx, c):
+            piece = dispatch(ctx, c, dispatch_variable(c, port), "o.value", port)
             pieces.append(f"{piece} AND p.name IN ({keep})")
     if pieces:
         check_bus_columns(ctx.sql, ctx.groupby)
@@ -315,7 +331,7 @@ def _p_unstored(ctx: Computation, c: str) -> bool:
     return rows[0] == 0 and rows[1] > 0
 
 
-def _operation_variable(ctx: Computation, c: str) -> str:
+def operation_variable(ctx: Computation, c: str) -> str:
     """pypsa's `get_operation`: the reference dispatch attribute of `c`."""
     if c in {"Line", "Transformer"}:
         return "p0"
@@ -328,8 +344,8 @@ def capacity_factor(ctx: Computation) -> pd.DataFrame:
     """`|operation|` per group over the group's optimal capacity."""
     pieces = []
     for c in ctx.components:
-        variable = _operation_variable(ctx, c)
-        pieces.append(_dispatch(ctx, c, variable, "abs(o.value)", None))
+        variable = operation_variable(ctx, c)
+        pieces.append(dispatch(ctx, c, variable, "abs(o.value)", None))
     union = " UNION ALL ".join(f"SELECT * FROM ({p})" for p in pieces)  # noqa: S608
     relation, time_col = _reduced(
         ctx, union if pieces else empty_values(ctx), _time_mode(ctx, "mean")

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 import pandas as pd
 
 from pypsa_app.backend.services.record import record_sql
-from pypsa_app.backend.services.statistics import capacity, costs, operation
+from pypsa_app.backend.services.statistics import capacity, costs, market, operation
 from pypsa_app.backend.services.statistics.assets import Computation, prepare
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -133,6 +133,26 @@ METRICS: dict[str, MetricSpec] = {
         compute=operation.capacity_factor,
         unit=lambda _ctx: "p.u.",
         components=capacity.capacity_components,
+    ),
+    "revenue": MetricSpec(
+        default_groupby=("carrier",),
+        compute=market.revenue,
+        unit=costs.cost_unit,
+        components=operation.balance_components,
+        at_port="all",
+    ),
+    "market_value": MetricSpec(
+        default_groupby=("carrier",),
+        compute=market.market_value,
+        unit=market.market_value_unit,
+        components=operation.balance_components,
+        at_port="all",
+    ),
+    "prices": MetricSpec(
+        default_groupby=None,
+        compute=market.prices,
+        unit=market.prices_unit,
+        components=lambda _query: (),
     ),
 }
 
