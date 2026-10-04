@@ -243,6 +243,14 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server
 
+    # The record is keyed on the seed file, the lockfile (pypsa, datarecord) and
+    # the tiling recipe; pytest's cache dir is where `scale_record` writes it.
+    - name: Cache scale record
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: .pytest_cache/d/statistics-scale
+        key: statistics-scale-${{ hashFiles('scripts/seed-networks/eur-validation-run.nc', 'uv.lock', 'tests/helpers/scale_network.py') }}
+
     # `scale` is excluded from plain pytest runs; pytest exits 5 when the
     # marker selects nothing, so a collection bug fails this job.
     - name: Run scale-marked statistics tests

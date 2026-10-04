@@ -8,13 +8,14 @@ full-resolution record. Nothing is solved; the tiled outputs are the seed's
 own.
 
 Writing the record takes minutes, so `scale_record` builds it once into a cache
-directory keyed on the seed file's hash and `pypsa.__version__`: a repeat run
-reuses it, and a new seed or pypsa version builds a fresh one.
+directory keyed on the seed file's hash, `pypsa.__version__` and the datarecord
+version: a repeat run reuses it, and a new seed or version builds a fresh one.
 """
 
 from __future__ import annotations
 
 import hashlib
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -44,10 +45,10 @@ _WEIGHTINGS = ("objective", "stores", "generators")
 
 
 def scale_key() -> str:
-    """The cache key: the seed's hash, pypsa's version and the tiling recipe."""
+    """The cache key: the seed's hash, pypsa and datarecord versions, the recipe."""
     digest = hashlib.sha256(SCALE_SEED.read_bytes()).hexdigest()[:16]
-    version = pypsa.__version__.replace("+", "-")
-    return f"{digest}-{version}-{_RECIPE}"
+    pypsa_version = pypsa.__version__.replace("+", "-")
+    return f"{digest}-{pypsa_version}-datarecord{version('datarecord')}-{_RECIPE}"
 
 
 def build_scale_network() -> pypsa.Network:

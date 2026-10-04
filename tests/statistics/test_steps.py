@@ -32,8 +32,10 @@ FIXTURE = "model_energy"
 JUNE = {"start": datetime(2019, 6, 1), "end": datetime(2019, 7, 1)}  # noqa: DTZ001
 
 
-def _run(store: FixtureStore, metric: str, **options: Any) -> pd.DataFrame:
-    fixture = store.get(FIXTURE)
+def _run(
+    store: FixtureStore, metric: str, *, name: str = FIXTURE, **options: Any
+) -> pd.DataFrame:
+    fixture = store.get(name)
     options = {"drop_zero": False, **options}
     query = StatisticsQuery(metric=metric, networks=fixture.networks, **options)
     return compute_statistics(query, fixture.records).frame
@@ -189,6 +191,149 @@ def test_system_cost_puts_capex_and_fom_in_the_first_bucket(
     assert early.reindex(static.index, fill_value=0.0).to_numpy() == pytest.approx(
         static.to_numpy()
     )
+
+
+def _static_part(
+    store: FixtureStore, *, name: str = "multi_period", **options: Any
+) -> pd.Series:
+    """system_cost minus opex, both under `options`: capex + fom per period."""
+    keys = ["component", "carrier", "period"]
+
+    def per_period(metric: str) -> pd.Series:
+        frame = _run(store, metric, name=name, groupby=["carrier"], **options)
+        return frame.groupby(keys)["value"].sum()
+
+    return per_period("system_cost").sub(per_period("opex"), fill_value=0.0)
+
+
+def _period_window(
+    year: int, *, hours: tuple[int, int] | None = None
+) -> dict[str, datetime]:
+    if hours is None:
+        return {"start": datetime(year, 1, 1), "end": datetime(year + 1, 1, 1)}  # noqa: DTZ001
+    return {
+        "start": datetime(year, 1, 1, hours[0]),  # noqa: DTZ001
+        "end": datetime(year, 1, 1, hours[1]),  # noqa: DTZ001
+    }
+
+
+@pytest.mark.parametrize("step", [None, "D"])
+@pytest.mark.parametrize(
+    "window", [_period_window(2035), _period_window(2035, hours=(1, 2))]
+)
+def test_system_cost_window_keeps_the_intersected_periods_full_static_cost(
+    stats_fixtures: FixtureStore, step: str | None, window: dict[str, datetime]
+) -> None:
+    """The window is a time filter: capex and fom are per-period statics.
+
+    A period the window touches keeps its full capex + fom, one it misses
+    drops it, and a step changes only where in the period the cost lands.
+    """
+    full = _static_part(stats_fixtures)
+    windowed = _static_part(stats_fixtures, step=step, window=window)
+    kept = full[full.index.get_level_values("period") == 2035]
+    assert kept.abs().max() > 0
+    assert set(windowed.index.get_level_values("period")) == {2035}
+    assert windowed.reindex(kept.index).to_numpy() == pytest.approx(kept.to_numpy())
+
+
+def test_system_cost_window_matches_with_and_without_a_step(
+    stats_fixtures: FixtureStore,
+) -> None:
+    window = _period_window(2035, hours=(0, 2))
+    plain = _static_part(stats_fixtures, window=window)
+    stepped = _static_part(stats_fixtures, step="snapshot", window=window)
+    pd.testing.assert_series_equal(plain, stepped, check_exact=False)
+
+
+def test_multi_period_buckets_partition_per_period(
+    stats_fixtures: FixtureStore,
+) -> None:
+    n = stats_fixtures.get("multi_period").members[0].network
+    p = n.c.generators.dynamic.p
+    weights = n.snapshot_weightings.generators
+    carrier = n.c.generators.static.carrier
+    want = (
+        p.mul(weights, axis=0).T.groupby(carrier).sum().T.groupby(level="period").sum()
+    )
+    got = _run(
+        stats_fixtures,
+        "energy_balance",
+        name="multi_period",
+        step="D",
+        groupby=["carrier"],
+        filters={"components": ["Generator"]},
+    )
+    firsts = {
+        period: min(ts for pe, ts in n.snapshots if pe == period)
+        for period in want.index
+    }
+    assert len(got.groupby(["period", "step"])) == len(firsts)
+    for period, first in firsts.items():
+        rows = got[got["period"] == period]
+        assert set(rows["step"]) == {first}
+        values = rows.set_index("carrier")["value"]
+        assert values.reindex(want.columns, fill_value=0.0).to_numpy() == (
+            pytest.approx(want.loc[period].to_numpy())
+        )
+
+
+def test_multi_period_static_cost_lands_in_each_periods_first_bucket(
+    stats_fixtures: FixtureStore,
+) -> None:
+    n = stats_fixtures.get("multi_period").members[0].network
+    firsts = {
+        period: min(ts for pe, ts in n.snapshots if pe == period)
+        for period in (2030, 2035, 2040)
+    }
+    keys = ["component", "carrier", "period", "step"]
+    cost = _run(stats_fixtures, "system_cost", name="multi_period", step="snapshot")
+    opex = _run(stats_fixtures, "opex", name="multi_period", step="snapshot")
+    extra = (
+        cost.groupby(keys)["value"]
+        .sum()
+        .sub(opex.groupby(keys)["value"].sum(), fill_value=0.0)
+        .reset_index()
+    )
+    later = extra[extra["step"] != extra["period"].map(firsts)]
+    assert (later["value"].abs() < 1e-6).all()
+    static = _static_part(stats_fixtures)
+    first_rows = extra[extra["step"] == extra["period"].map(firsts)]
+    got = first_rows.groupby(["component", "carrier", "period"])["value"].sum()
+    assert got.reindex(static.index, fill_value=0.0).to_numpy() == pytest.approx(
+        static.to_numpy()
+    )
+
+
+def test_stochastic_buckets_are_per_scenario(stats_fixtures: FixtureStore) -> None:
+    options: dict[str, Any] = {
+        "name": "stochastic_network",
+        "groupby": ["carrier"],
+        "filters": {"components": ["Generator"]},
+    }
+    total = _run(stats_fixtures, "energy_balance", **options)
+    daily = _run(stats_fixtures, "energy_balance", step="D", **options)
+    assert set(daily["scenario"]) == set(total["scenario"]) == {"high", "low", "med"}
+    assert (daily.groupby("scenario")["step"].nunique() == 365).all()
+    keys = ["scenario", "carrier"]
+    summed = daily.groupby(keys)["value"].sum()
+    want = total.set_index(keys)["value"]
+    assert summed.reindex(want.index).to_numpy() == pytest.approx(want.to_numpy())
+
+
+def test_window_cut_bucket_is_labelled_by_its_first_in_window_snapshot(
+    stats_fixtures: FixtureStore,
+) -> None:
+    n = stats_fixtures.get(FIXTURE).members[0].network
+    start = datetime(2019, 6, 5)  # noqa: DTZ001
+    end = datetime(2019, 6, 12)  # noqa: DTZ001
+    stepped = _run(
+        stats_fixtures, "energy_balance", step="W", window={"start": start, "end": end}
+    )
+    inside = n.snapshots[(n.snapshots >= start) & (n.snapshots < end)]
+    assert start.weekday() != 0
+    assert stepped["step"].min() == inside.min() == pd.Timestamp(start)
+    assert pd.Timestamp("2019-06-03") not in set(stepped["step"])
 
 
 @pytest.fixture(scope="module")

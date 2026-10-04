@@ -46,6 +46,7 @@ __all__ = [
     "group_ports",
     "group_sql",
     "weight_time",
+    "weight_time_ports",
     "window_sql",
 ]
 

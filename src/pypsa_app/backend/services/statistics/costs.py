@@ -555,8 +555,13 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
     values, time_col = _opex_values(ctx, mode)
     capex = group_sql(ctx, _static_values(ctx, "capex"))
     fom = group_sql(ctx, _static_values(ctx, "fom"))
-    if time_col is not None:
-        capex, fom = (_in_first_bucket(ctx, part) for part in (capex, fom))
+    window = ctx.query.window
+    if time_col is not None or (
+        window is not None and (window.start is not None or window.end is not None)
+    ):
+        capex, fom = (
+            _in_windowed_periods(ctx, part, time_col) for part in (capex, fom)
+        )
     return ctx.sql.query(
         _combined(
             ctx,
@@ -566,13 +571,16 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
     )
 
 
-def _in_first_bucket(ctx: Computation, grouped: str) -> str:
-    """A static cost frame placed in each period's first time bucket."""
+def _in_windowed_periods(ctx: Computation, grouped: str, time_col: str | None) -> str:
+    """A static cost frame kept for the periods the window intersects.
+
+    A window filters time, and capex and fom are per-period statics: a period
+    the window touches keeps its full cost, one it misses drops it, with or
+    without a step. With a step the cost also lands in the period's first
+    bucket.
+    """
     query = ctx.query
     firsts = first_buckets(ctx, query.step, query.window)
-    on = (
-        "f.period IS NOT DISTINCT FROM g.period"
-        if ctx.sql.meta.multi_period
-        else "TRUE"
-    )
-    return f"SELECT g.*, f.step FROM ({grouped}) g JOIN ({firsts}) f ON {on}"  # noqa: S608
+    on = same_key("f.period", "g.period", varies=ctx.sql.meta.multi_period)
+    columns = "g.*, f.step" if time_col is not None else "g.*"
+    return f"SELECT {columns} FROM ({grouped}) g JOIN ({firsts}) f ON {on}"  # noqa: S608

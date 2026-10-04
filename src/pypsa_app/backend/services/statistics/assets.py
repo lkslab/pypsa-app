@@ -51,6 +51,7 @@ __all__ = [
     "lit",
     "names_of",
     "prepare",
+    "same_key",
     "scenario_scope",
     "transmission_branches",
 ]
