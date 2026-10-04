@@ -214,6 +214,16 @@ def _check_prices(query: StatisticsQuery) -> None:
             _refuse(field, "is not an option of prices")
     if query.groupby_time == "sum":
         _refuse("groupby_time", 'prices are averaged, use "mean" or "none"')
+    if (
+        query.groupby_time == "none"
+        and isinstance(query.groupby, list)
+        and query.groupby != ["name"]
+    ):
+        _refuse(
+            "groupby",
+            "pypsa's per-bus price series is not aggregated, so it cannot "
+            'be grouped with groupby_time="none"',
+        )
     if isinstance(query.groupby, list):
         for name in query.groupby:
             if name not in PRICE_GROUPERS and name in known_groupers():

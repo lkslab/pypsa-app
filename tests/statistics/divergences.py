@@ -575,26 +575,88 @@ def _prices_per_period(slug: str, query: dict[str, Any]) -> Divergence:
     )
 
 
+def _scenario_prices(n: Any, query: dict[str, Any], weighting: str) -> pd.DataFrame:
+    """The grouped price per (scenario, group), one scenario at a time.
+
+    Rebuilt from pypsa's own series: each scenario's buses weigh `objective` times
+    their withdrawal (`load`; a bus withdrawal does not list counts 1) or
+    `objective` alone (`time`), and a group's price is `sum(w * price) / sum(w)`.
+    """
+    import pandas as pd
+
+    carriers = query.get("filters", {}).get("bus_carrier")
+    carriers = [carriers] if isinstance(carriers, str) else carriers
+    prices = n.c.buses.dynamic.marginal_price
+    static = n.c.buses.static
+    if carriers is not None:
+        prices = prices.loc[:, static.carrier.reindex(prices.columns).isin(carriers)]
+    objective = n.snapshot_weightings.objective
+    withdrawn = None
+    if weighting == "load":
+        withdrawn = (
+            n.statistics.withdrawal(
+                groupby="bus",
+                bus_carrier=carriers,
+                nice_names=False,
+                groupby_time=False,
+                drop_zero=False,
+                round=0,
+            )
+            .groupby(["scenario", "bus"])
+            .sum()
+        )
+    groupby = query.get("groupby") or ["name"]
+    rows = []
+    for scenario, bus in prices.columns:
+        if withdrawn is not None and (scenario, bus) in withdrawn.index:
+            weight = withdrawn.loc[(scenario, bus)]
+        else:
+            weight = pd.Series(1.0, index=prices.index)
+        w = objective * weight
+        keys = {
+            g: bus
+            if g == "name"
+            else static.loc[(scenario, bus), {"bus_carrier": "carrier"}.get(g, g)]
+            for g in groupby
+        }
+        rows.append(
+            {
+                "scenario": scenario,
+                **keys,
+                "a": (w * prices[(scenario, bus)]).sum(),
+                "b": w.sum(),
+            }
+        )
+    names = ["scenario", *groupby]
+    summed = pd.DataFrame(rows).groupby(names, dropna=True)[["a", "b"]].sum()
+    return (summed["a"] / summed["b"]).rename("value").reset_index()
+
+
 def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        from pypsa_app.backend.services.statistics.engine import compute_statistics
         from pypsa_app.backend.services.statistics.query import StatisticsFrame
         from tests.statistics.oracle import parity_failure, pypsa_statistics
 
-        # pypsa's load weights are all 1 on a stochastic network (see the
-        # load-weighting entry), so `time` is the like-for-like engine query.
+        n = fixture.members[0].network
+        weighting = query.get("weighting", "load")
+        # The engine's own answer: one value per scenario and group, weighted
+        # per scenario. On a stochastic network pypsa's load weights are all 1
+        # (see the load-weighting entry), so its like-for-like twin is `time`.
+        every = _scenario_prices(n, query, weighting)
+        assert "scenario" in frame.frame.columns
+        engine = StatisticsFrame(every, frame.unit, tuple(frame.dimensions))
+        assert parity_failure(engine, frame.frame) is None
+        keys = [d for d in every.columns if d not in {"scenario", "value"}]
+        # One bus per group on these fixtures, so a group's pypsa price is its
+        # scenarios' prices, not weighted by scenario probability.
+        twin = _scenario_prices(n, query, "time")
+        mean = twin.groupby(keys)["value"].mean().reset_index()
         options = StatisticsQuery(
             metric="prices",
             networks=fixture.networks,
             drop_zero=False,
             **{**query, "weighting": "time"},
         )
-        every = compute_statistics(options, fixture.records).frame
-        assert "scenario" in every.columns
-        keys = [d for d in every.columns if d not in {"scenario", "value"}]
-        # One bus per group on these fixtures, so a group's pypsa price is its
-        # scenarios' prices, not weighted by scenario probability.
-        mean = every.groupby(keys)["value"].mean().reset_index()
         expected = pypsa_statistics(options, fixture)
         assert "scenario" not in expected.columns
         assert (

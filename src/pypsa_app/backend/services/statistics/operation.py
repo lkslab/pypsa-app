@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa_app.backend.services.record import RecordSQL
-    from pypsa_app.backend.services.statistics.aggregate import TimeMode
+    from pypsa_app.backend.services.statistics.aggregate import TimeMode, Weighting
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
@@ -59,6 +59,7 @@ __all__ = [
     "dispatch_variable",
     "energy_balance",
     "energy_unit",
+    "grouped",
     "operation_variable",
     "supply",
     "transmission",
@@ -101,23 +102,36 @@ def _time_mode(ctx: Computation, default: TimeMode) -> TimeMode:
     return ctx.query.groupby_time or default
 
 
-def _reduced(ctx: Computation, values: str, mode: TimeMode) -> tuple[str, str | None]:
+def _reduced(
+    ctx: Computation,
+    values: str,
+    mode: TimeMode,
+    weighting: Weighting = "generators",
+) -> tuple[str, str | None]:
     query = ctx.query
     return weight_time(
         ctx,
         values,
-        weighting="generators",
+        weighting=weighting,
         mode=mode,
         step=query.step,
         window=query.window,
     )
 
 
-def _grouped(ctx: Computation, pieces: list[str], default: TimeMode) -> pd.DataFrame:
+def grouped(
+    ctx: Computation,
+    pieces: list[str],
+    default: TimeMode,
+    weighting: Weighting = "generators",
+) -> pd.DataFrame:
     """Reduce the union of per-component `pieces` over time, then group."""
     union = " UNION ALL ".join(f"SELECT * FROM ({p})" for p in pieces)  # noqa: S608
     relation, time_col = _reduced(
-        ctx, union if pieces else empty_values(ctx), _time_mode(ctx, default)
+        ctx,
+        union if pieces else empty_values(ctx),
+        _time_mode(ctx, default),
+        weighting,
     )
     return ctx.sql.query(group_sql(ctx, relation, time_col))
 
@@ -183,7 +197,7 @@ def withdrawal(ctx: Computation) -> pd.DataFrame:
 
 
 def _balance(ctx: Computation, direction: str) -> pd.DataFrame:
-    return _grouped(ctx, balance_pieces(ctx, direction), "sum")
+    return grouped(ctx, balance_pieces(ctx, direction), "sum")
 
 
 def balance_pieces(ctx: Computation, direction: str) -> list[str]:
@@ -244,7 +258,7 @@ def transmission(ctx: Computation) -> pd.DataFrame:
             pieces.append(f"{piece} AND p.name IN ({keep})")
     if pieces:
         check_bus_columns(ctx.sql, ctx.groupby)
-    return _grouped(ctx, pieces, "sum")
+    return grouped(ctx, pieces, "sum")
 
 
 # -- curtailment -------------------------------------------------------------
@@ -296,7 +310,7 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
             f"{_static_scenario(sql, c)} "
             f"WHERE p.component = {lit(c)}"
         )
-    return _grouped(ctx, pieces, "sum")
+    return grouped(ctx, pieces, "sum")
 
 
 def _static_scenario(sql: RecordSQL, c: str) -> str:

@@ -130,11 +130,14 @@ def test_load_weighting_counts_idle_and_unused_buses(
     stats_fixtures: FixtureStore,
 ) -> None:
     """b0 withdraws, b1 hosts an idle generator only (no price under load
-    weighting), b2 hosts no asset at all (weight 1, so its time-weighted price)."""
+    weighting), b2 hosts no asset at all (weight 1, so its time-weighted price),
+    b3 hosts an inactive generator only (listed by pypsa, so no price either)."""
     load = _compute(stats_fixtures, "price_buses", "prices").set_index("name")["value"]
     time = _compute(stats_fixtures, "price_buses", "prices", weighting="time")
     time = time.set_index("name")["value"]
     assert np.isnan(load["b1"])
+    assert np.isnan(load["b3"])
+    assert time["b3"] == pytest.approx(4.0)
     assert time["b1"] == pytest.approx(7.5)
     assert load["b2"] == pytest.approx(time["b2"])
     # Load of 1 and 2 MW: (10 * 1 + 12 * 2) / 3.

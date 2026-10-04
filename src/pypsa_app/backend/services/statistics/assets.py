@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 __all__ = [
     "BRANCH_COMPONENTS",
     "ONE_PORT_COMPONENTS",
+    "STAT_PORTS_ANY",
     "Computation",
     "check_bus_columns",
     "lit",
@@ -60,6 +61,9 @@ ONE_PORT_COMPONENTS = frozenset(
 SPARSE_PORT_COMPONENTS = frozenset({"Link", "Process"})
 
 STAT_PORTS = "stat_ports"
+# `stat_ports` before the active-asset mask and the carrier filter: pypsa's
+# withdrawal frame lists a bus that only inactive assets sit on.
+STAT_PORTS_ANY = "stat_ports_any"
 STAT_BUSES = "stat_buses"
 _INF = "CAST('Infinity' AS DOUBLE)"
 
@@ -155,6 +159,10 @@ def prepare(
 
     bus_filter = _bus_carrier_filter(sql, filters.bus_carrier)
     carrier_filter = _carrier_filter(sql, filters.carrier, present)
+    sql.query(
+        f"CREATE OR REPLACE VIEW {STAT_PORTS_ANY} AS "  # noqa: S608
+        f"SELECT * FROM ({base}) WHERE {bus_filter}"
+    )
     final = f"SELECT * FROM ({base}) WHERE active AND {bus_filter}"  # noqa: S608
     if carrier_filter is not None:
         final = (

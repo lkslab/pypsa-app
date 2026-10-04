@@ -30,9 +30,9 @@ from pypsa_app.backend.services.statistics.aggregate import (
     dimension_columns,
     empty_values,
     group_sql,
-    weight_time,
 )
 from pypsa_app.backend.services.statistics.assets import (
+    STAT_PORTS_ANY,
     Computation,
     lit,
     prepare,
@@ -41,13 +41,11 @@ from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
     StatisticsFilters,
     StatisticsQuery,
-    StatisticsQueryError,
 )
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.aggregate import TimeMode, Weighting
 
 __all__ = ["market_value", "market_value_unit", "prices", "prices_unit", "revenue"]
 
@@ -59,23 +57,6 @@ _DIRECTION_CLIP = {
     "output": "GREATEST({x}, 0.0)",
     "both": "{x}",
 }
-
-
-def _reduced_frame(
-    ctx: Computation, pieces: list[str], weighting: Weighting, default: TimeMode
-) -> pd.DataFrame:
-    """Reduce the union of per-component `pieces` over time, then group."""
-    union = " UNION ALL ".join(f"SELECT * FROM ({p})" for p in pieces)  # noqa: S608
-    query = ctx.query
-    relation, time_col = weight_time(
-        ctx,
-        union if pieces else empty_values(ctx),
-        weighting=weighting,
-        mode=query.groupby_time or default,
-        step=query.step,
-        window=query.window,
-    )
-    return ctx.sql.query(group_sql(ctx, relation, time_col))
 
 
 # -- prices of a bus ----------------------------------------------------------
@@ -140,7 +121,7 @@ def _revenue_pieces(ctx: Computation) -> list[str]:
 
 def revenue(ctx: Computation) -> pd.DataFrame:
     """Net revenue per asset port, the dispatch priced at its bus."""
-    return _reduced_frame(ctx, _revenue_pieces(ctx), "objective", "sum")
+    return operation.grouped(ctx, _revenue_pieces(ctx), "sum", "objective")
 
 
 # -- market value ------------------------------------------------------------
@@ -161,12 +142,12 @@ def _operation_frame(ctx: Computation) -> pd.DataFrame:
         )
         for c in ctx.components
     ]
-    return _reduced_frame(ctx, pieces, "generators", "mean")
+    return operation.grouped(ctx, pieces, "mean")
 
 
 def market_value(ctx: Computation) -> pd.DataFrame:
     """Revenue over the operation of the same group, mean over time by default."""
-    numerator = _reduced_frame(ctx, _revenue_pieces(ctx), "objective", "mean")
+    numerator = operation.grouped(ctx, _revenue_pieces(ctx), "mean", "objective")
     # `prepare` rebuilds `stat_ports`, so the numerator is fetched first.
     denominator_ctx = prepare(
         ctx.sql,
@@ -250,7 +231,7 @@ def _withdrawal_weights(ctx: Computation, spine: str) -> str:
     )
     return (
         "SELECT s.*, CASE WHEN s.bus IN "  # noqa: S608
-        f"(SELECT DISTINCT bus FROM {withdrawn.ports}) "
+        f"(SELECT DISTINCT bus FROM {STAT_PORTS_ANY}) "
         "THEN COALESCE(wd.w, 0.0) ELSE 1.0 END AS w "
         f"FROM ({spine}) s LEFT JOIN (SELECT scenario, period, bus, snapshot, "
         f"SUM(value) AS w FROM ({union}) GROUP BY ALL) wd "
@@ -294,12 +275,6 @@ def prices(ctx: Computation) -> pd.DataFrame:
     """Objective- and load-weighted bus prices, per period (and scenario)."""
     query = ctx.query
     if query.groupby_time == "none":
-        if ctx.groupby not in (None, ("name",)):
-            msg = (
-                "groupby: pypsa's per-bus price series is not aggregated, so "
-                'it cannot be grouped with groupby_time="none"'
-            )
-            raise StatisticsQueryError(msg)
         return _series(ctx)
 
     spine = _priced_spine(ctx)

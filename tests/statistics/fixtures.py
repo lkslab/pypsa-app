@@ -459,17 +459,30 @@ def _stochastic_costs() -> pypsa.Network:
 
 
 def _price_buses() -> pypsa.Network:
-    """One bus with load, one hosting only an idle generator, one with no asset.
+    """One bus with load, one hosting only an idle generator, one with no asset,
+    one hosting only an inactive generator.
 
-    Under load weighting the first has a price, the second withdraws nothing
-    (no price) and the third counts weight 1. The prices are set after the
-    solve, where the duals of the idle bus are degenerate.
+    Under load weighting the first has a price, the second and fourth withdraw
+    nothing (no price: pypsa lists a bus its inactive assets sit on) and the
+    third counts weight 1. The prices are set after the solve, where the duals
+    of the idle bus are degenerate.
     """
     n = _edge_network()
+    n.add("Bus", "b3", carrier="AC")
     n.add("Generator", "idle", bus="b1", carrier="gas", p_nom=10.0, marginal_cost=4.0)
+    n.add(
+        "Generator",
+        "off",
+        bus="b3",
+        carrier="gas",
+        p_nom=10.0,
+        marginal_cost=4.0,
+        active=False,
+    )
     solved(_declared(n))
     n.c.buses.dynamic.marginal_price = pd.DataFrame(
-        {"b0": [10.0, 12.0], "b1": [7.0, 8.0], "b2": [3.0, 5.0]}, index=n.snapshots
+        {"b0": [10.0, 12.0], "b1": [7.0, 8.0], "b2": [3.0, 5.0], "b3": [2.0, 6.0]},
+        index=n.snapshots,
     )
     return n
 

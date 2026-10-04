@@ -133,11 +133,16 @@ def test_prices_takes_the_per_bus_options_only() -> None:
     q = query(
         "prices",
         groupby=["bus_carrier", "country"],
-        groupby_time="none",
         filters={"bus_carrier": ["AC", "DC"]},
     )
     assert q.groupby == ["bus_carrier", "country"]
+    assert query("prices", groupby=["name"], groupby_time="none").groupby_time == "none"
     assert query("prices", groupby_time="mean").groupby_time == "mean"
+
+
+def test_prices_none_refuses_a_grouper_but_name() -> None:
+    with pytest.raises(StatisticsQueryError, match="groupby"):
+        query("prices", groupby=["bus_carrier"], groupby_time="none")
 
 
 @pytest.mark.parametrize(
