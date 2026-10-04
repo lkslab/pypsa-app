@@ -18,9 +18,13 @@ as its finding's one chart directive. The frame attributes
 title, subtitle, caption and source override whichever defaults the kind or
 bundle already carries. Call `query_network`, read-only SQL over the
 static_<component>, conn_<component>, input_<attribute>, output_<attribute>,
-dim_snapshot, snapshot_weightings, period_weightings, scenario_weightings and
-network_meta views (its response lists which exist), before quoting any
-number, and `list_plots` then `render_plot` before writing a plot line.
+dim_snapshot, snapshot_weightings, period_weightings, scenario_weightings,
+network_meta and network_metadata views (its response lists which exist),
+before quoting any number, and `list_plots` then `render_plot` before
+writing a plot line. network_metadata holds the network's n.meta, one row
+per top-level key with the value as JSON; filter by key and drill in with
+json_extract rather than selecting every row, since one value can run to
+tens of KB.
 Add a finding when a figure is worth keeping, revise it in place as the
 study moves, and remove it when a later run invalidates it. Prose, refs and
 cells may sit anywhere in the document; leave the user's prose untouched.

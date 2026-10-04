@@ -186,6 +186,61 @@ def test_single_period_deterministic_has_empty_axes(tmp_path: Path) -> None:
     assert bool(row["multi_period"]) is False
 
 
+def test_network_metadata_yields_one_row_per_top_level_key(tmp_path: Path) -> None:
+    n = _plain()
+    n.meta = {
+        "scalar": 1.5,
+        "countries": ["DE", "FR"],
+        "run": {"clustering": {"n_clusters": 37}},
+    }
+    path = _record(n, tmp_path)
+
+    with record_sql(path) as sql:
+        views = sql.materialize_views()
+        rows = sql.query(
+            f'SELECT key, value FROM "{sql.network_metadata}" ORDER BY key'
+        )
+        nested = sql.query(
+            "SELECT CAST(json_extract(value, '$.clustering.n_clusters') AS INTEGER) "
+            f"AS n FROM \"{sql.network_metadata}\" WHERE key = 'run'"
+        )
+
+    assert "network_metadata" in views
+    assert rows["key"].tolist() == ["countries", "run", "scalar"]
+    assert [json.loads(v) for v in rows["value"]] == [
+        ["DE", "FR"],
+        {"clustering": {"n_clusters": 37}},
+        1.5,
+    ]
+    assert nested["n"].tolist() == [37]
+
+
+def test_empty_meta_yields_the_view_with_zero_rows(tmp_path: Path) -> None:
+    path = _record(_plain(), tmp_path)
+
+    with record_sql(path) as sql:
+        df = sql.query(f'SELECT * FROM "{sql.network_metadata}"')
+
+    assert list(df.columns) == ["key", "value"]
+    assert df.empty
+
+
+def test_network_meta_columns_are_unchanged(tmp_path: Path) -> None:
+    path = _record(_plain(), tmp_path)
+
+    with record_sql(path) as sql:
+        df = sql.query(f'SELECT * FROM "{sql.network_meta}"')
+
+    assert list(df.columns) == [
+        "objective",
+        "objective_constant",
+        "solved",
+        "multi_period",
+        "period_count",
+        "scenario_count",
+    ]
+
+
 def test_meta_is_cached_on_the_door(tmp_path: Path) -> None:
     path = _record(_plain(), tmp_path)
     with record_sql(path) as sql:
