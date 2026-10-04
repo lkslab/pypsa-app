@@ -140,7 +140,7 @@ function AddModelField() {
       </div>
       <Button type="submit" variant="outline" disabled={trimmed === "" || add.isPending}>
         {add.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-        Add model
+        Enable model
       </Button>
     </form>
   )
@@ -369,7 +369,7 @@ export function AgentModelsPanel() {
             <AlertTitle>No default model yet</AlertTitle>
             <AlertDescription>
               The provider refused the first model it listed: {refusal.message} (checked{" "}
-              {formatRelative(refusal.checked_at)}). Add a model id below, or enable one and star it.
+              {formatRelative(refusal.checked_at)}). Enable a model id below, or enable one and star it.
             </AlertDescription>
           </Alert>
         )}
