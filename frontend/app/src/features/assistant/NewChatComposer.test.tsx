@@ -13,12 +13,12 @@ import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
 
 let agentModels: string[] = ["model-a", "model-b"]
-let canAdminister = false
+let canConfigureModels = false
 let deploymentMode: "local" | "server" = "server"
 let agent: "ready" | "unconfigured" = "ready"
 
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ agentModels, canAdminister, deploymentMode, agent }),
+  useAuth: () => ({ agentModels, canConfigureModels, deploymentMode, agent }),
 }))
 
 const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
@@ -63,7 +63,7 @@ const createProjectMutateAsync = vi.fn()
 
 beforeEach(() => {
   agentModels = ["model-a", "model-b"]
-  canAdminister = false
+  canConfigureModels = false
   deploymentMode = "server"
   agent = "ready"
   created.mockResolvedValue(session as never)
@@ -94,7 +94,7 @@ describe("NewChatComposer", () => {
 
   it("disables the composer with no working model and links an admin to the settings", () => {
     agent = "unconfigured"
-    canAdminister = true
+    canConfigureModels = true
     renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByPlaceholderText("No working model yet")).toBeDisabled()
@@ -104,11 +104,13 @@ describe("NewChatComposer", () => {
   it("points a local-mode user to Settings, and anyone else to an admin", () => {
     agent = "unconfigured"
     deploymentMode = "local"
+    canConfigureModels = true
     const { unmount } = renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
     expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/settings")
     unmount()
 
     deploymentMode = "server"
+    canConfigureModels = false
     renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
     expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
@@ -206,8 +208,8 @@ describe("NewChatComposer", () => {
     expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
   })
 
-  it("shows the Manage models… footer only when canAdminister", async () => {
-    canAdminister = true
+  it("shows the Manage models… footer only when canConfigureModels", async () => {
+    canConfigureModels = true
     renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: "model-a" }))

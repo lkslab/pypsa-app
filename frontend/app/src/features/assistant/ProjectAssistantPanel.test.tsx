@@ -591,7 +591,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {
-    routes({ agent: "unconfigured", mode: "server", permissions: ["users:manage"] })
+    routes({ agent: "unconfigured", mode: "server", permissions: ["system:manage"] })
     renderUi(
       <>
         <ProjectAssistantPanel projectId={ALPHA} />

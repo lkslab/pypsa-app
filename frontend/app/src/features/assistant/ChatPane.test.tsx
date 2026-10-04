@@ -663,11 +663,18 @@ describe("ChatPane stream teardown", () => {
     }
 
     it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
-      await failTurn(["users:manage"])
+      await failTurn(["system:manage"])
 
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
       const link = await screen.findByRole("link", { name: "Check model settings" })
       expect(link).toHaveAttribute("href", "/admin/models")
+    })
+
+    it("does not link a user who holds only users:manage", async () => {
+      await failTurn(["users:manage"])
+
+      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
     })
 
     it("tells anyone else to ask an admin, with no link", async () => {
@@ -707,7 +714,7 @@ describe("ChatPane stream teardown", () => {
 
   describe("with no working model", () => {
     it("disables the composer and says so, linking an admin to the model settings", async () => {
-      setup({ agent: "unconfigured", permissions: ["users:manage"] })
+      setup({ agent: "unconfigured", permissions: ["system:manage"] })
 
       const box = await screen.findByPlaceholderText("No working model yet")
       expect(box).toBeDisabled()
@@ -1175,7 +1182,7 @@ describe("ChatPane model selector", () => {
   })
 
   it("shows the Manage models… footer for an admin", async () => {
-    setup({ agentModels: ["model-a", "model-b"], permissions: ["users:manage"] })
+    setup({ agentModels: ["model-a", "model-b"], permissions: ["system:manage"] })
 
     await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
     expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(

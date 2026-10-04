@@ -10,11 +10,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ModelPicker } from "./ModelPicker"
 
 let agentModels: string[] = []
-let canAdminister = false
+let canConfigureModels = false
 let deploymentMode: "local" | "server" = "server"
 
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ agentModels, canAdminister, deploymentMode }),
+  useAuth: () => ({ agentModels, canConfigureModels, deploymentMode }),
 }))
 
 const renderPicker = (props: Partial<React.ComponentProps<typeof ModelPicker>> = {}) =>
@@ -26,7 +26,7 @@ const renderPicker = (props: Partial<React.ComponentProps<typeof ModelPicker>> =
 
 afterEach(() => {
   agentModels = []
-  canAdminister = false
+  canConfigureModels = false
   deploymentMode = "server"
 })
 
@@ -115,7 +115,7 @@ describe("ModelPicker", () => {
 
   it("shows the Manage models… footer for an admin, linking to Admin > Models", async () => {
     agentModels = ["model-a", "model-b"]
-    canAdminister = true
+    canConfigureModels = true
     deploymentMode = "server"
     renderPicker({ value: "model-a" })
 
@@ -124,9 +124,9 @@ describe("ModelPicker", () => {
     expect(link).toHaveAttribute("href", "/admin/models")
   })
 
-  it("shows the footer in local mode even for a non-admin flag, since the local user is the admin", async () => {
+  it("shows the footer in local mode since the local user is the admin", async () => {
     agentModels = ["model-a", "model-b"]
-    canAdminister = false
+    canConfigureModels = true
     deploymentMode = "local"
     renderPicker({ value: "model-a" })
 
@@ -137,7 +137,7 @@ describe("ModelPicker", () => {
 
   it("hides the footer for a non-admin on a server", async () => {
     agentModels = ["model-a", "model-b"]
-    canAdminister = false
+    canConfigureModels = false
     deploymentMode = "server"
     renderPicker({ value: "model-a" })
 

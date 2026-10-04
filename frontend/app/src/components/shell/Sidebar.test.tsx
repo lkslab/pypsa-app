@@ -24,6 +24,7 @@ let authState = {
   version: null as unknown,
   runsEnabled: true,
   canAdminister: true,
+  canConfigureModels: true,
   isDark: false,
 }
 
@@ -63,6 +64,7 @@ beforeEach(() => {
     version: null,
     runsEnabled: true,
     canAdminister: true,
+    canConfigureModels: true,
     isDark: false,
   }
   activeRunCount = { active: 0, failed: false }

@@ -114,7 +114,7 @@ export const ChatMessage = memo(function ChatMessage({
               <ModelSettingsHint
                 link="Check model settings"
                 ask="Ask an admin to check the assistant's model settings"
-                className="shrink-0 underline underline-offset-2"
+                className="shrink-0"
               />
             )}
             {onRetry && (

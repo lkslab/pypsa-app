@@ -344,6 +344,8 @@ def test_enabling_into_an_empty_table_stars_and_probes_the_row(
 def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An id the endpoint does not list is enabled anyway (a proxy's `/models`
+    is no authority on what it serves), shown as unavailable, and can be starred."""
     _mark_base_url_set_via_env(monkeypatch)
     calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
@@ -356,6 +358,7 @@ def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     added = _by_id(add_res.json())["hidden-model"]
     assert added["enabled"] is True
     assert added["available"] is False
+    assert _by_id(add_res.json())["llama3"]["default"] is True
 
     star_res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "hidden-model", "default": True}
@@ -366,6 +369,34 @@ def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     assert starred["available"] is False
     assert starred["probe_status"] == "ok"
     assert calls["probes"] == ["hidden-model"]
+
+
+def test_bootstrap_losing_a_race_to_a_competing_default_is_ignored(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A default inserted by a rival between the empty-table check and the
+    commit trips the partial unique index; the loser swallows it and the
+    winner's row survives."""
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    real_probe = llm.probe_model
+
+    def probe_then_lose_race(connection, model_id):
+        result = real_probe(connection, model_id)
+        with new_session() as rival:
+            rival.add(llm.AgentModel(id="winner", is_default=True))
+            rival.commit()
+        return result
+
+    monkeypatch.setattr(llm, "probe_model", probe_then_lose_race)
+
+    res = local_app.get(f"{API}/settings/agent-models")
+
+    assert res.status_code == 200, res.text
+    with new_session() as db:
+        defaults = [m.id for m in db.query(llm.AgentModel).filter_by(is_default=True)]
+        assert defaults == ["winner"]
+        assert db.query(llm.AgentModel).count() == 1
 
 
 def test_refresh_reprobes_the_current_default_only(
@@ -520,26 +551,6 @@ def test_disabling_the_default_is_422(
     )
 
     assert res.status_code == 422, res.text
-
-
-def test_enabling_an_unlisted_id_adds_it_as_unlisted(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An id the endpoint does not list is enabled anyway: a proxy's `/models`
-    is no authority on what it serves. The row shows as unavailable."""
-    _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
-
-    res = local_app.patch(
-        f"{API}/settings/agent-models", json={"id": "unlisted-model", "enabled": True}
-    )
-
-    assert res.status_code == 200, res.text
-    models = _by_id(res.json())
-    assert models["unlisted-model"]["enabled"] is True
-    assert models["unlisted-model"]["available"] is False
-    assert models["llama3"]["default"] is True
 
 
 def test_starring_an_enabled_but_vanished_model_moves_the_default(

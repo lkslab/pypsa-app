@@ -60,7 +60,7 @@ export default function ProjectAssistantPanel({
   projectId: string
   fill?: boolean
 }) {
-  const { agent, mode, deploymentMode, canAdminister } = useAuth()
+  const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
   const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -148,9 +148,6 @@ export default function ProjectAssistantPanel({
   }, [firstChatHandoff, projectId, setActiveSession, clearFirstChatHandoff])
 
   if (mode === "loading") return null
-
-  // Mirrors the model picker footer's own admin check, keep the two in sync.
-  const canConfigureModels = canAdminister || deploymentMode === "local"
 
   // Say what is missing in the panel's slot, so the surface exists before any key does.
   if (agent !== "ready") {
