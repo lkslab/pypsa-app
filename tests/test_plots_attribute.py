@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import duckdb
 import pandas as pd
 import pypsa
 import pytest
@@ -26,7 +25,13 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.plots import router as plots_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from tests.helpers.networks import dispatch_network, solved, write_record_network
+from tests.helpers.networks import (
+    dispatch_network,
+    drop_record_rows,
+    solved,
+    with_weightings,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -186,14 +191,11 @@ def _null_row(
     regression needed and the whole-member `_drop_output_rows` fixtures
     elsewhere in this file never exercise.
     """
-    con = duckdb.connect()
-    file = record_path / kind_dir / f"{attribute}.parquet"
-    frame = con.execute(f"SELECT * FROM read_parquet('{file}')").fetchdf()
-    mask = (frame["name"] == name) & (frame["snapshot"] == snapshot)
-    kept = frame[~mask]
-    con.register("_tmp", kept)
-    con.execute(f"COPY _tmp TO '{file}' (FORMAT PARQUET)")
-    con.unregister("_tmp")
+    drop_record_rows(
+        record_path / kind_dir / f"{attribute}.parquet",
+        "entity = ? AND timestep = ?",
+        [name, snapshot],
+    )
 
 
 def test_time_varying_member_mean_skips_a_single_null_snapshot(
@@ -487,14 +489,9 @@ def _drop_output_rows(record_path: Path, attribute: str, name: str) -> None:
     frames always carry a row for every member, so a genuinely row-less
     member can only be produced by editing the record directly.
     """
-    con = duckdb.connect()
-    file = record_path / "outputs" / f"{attribute}.parquet"
-    frame = con.execute(
-        f"SELECT * FROM read_parquet('{file}') WHERE name != ?", [name]
-    ).fetchdf()
-    con.register("_tmp", frame)
-    con.execute(f"COPY _tmp TO '{file}' (FORMAT PARQUET)")
-    con.unregister("_tmp")
+    drop_record_rows(
+        record_path / "outputs" / f"{attribute}.parquet", "entity = ?", [name]
+    )
 
 
 @pytest.fixture
@@ -678,7 +675,8 @@ def test_an_output_source_unsolved_by_the_records_own_definition_is_422(
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
     _remove_output_files(
-        record_path, ["p", "p0", "p_nom_opt", "s_nom_opt", "e_nom_opt"]
+        record_path,
+        ["p", "p_balance", "p_activity", "p_nom_opt", "s_nom_opt", "e_nom_opt"],
     )
     plots = PlotsClient(TestClient(app), network_id)
 
@@ -771,3 +769,20 @@ def test_option_has_no_title(app: FastAPI, tmp_path: Path) -> None:
     body = plots.render("attribute", component="Link", source="p_nom", over="member")
 
     assert "title" not in body["option"]
+
+
+def test_a_power_source_means_over_the_generators_weighted_horizon(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(with_weightings(dispatch_network()))
+    plots = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    body = plots.render("attribute", component="Generator", source="p")
+
+    generators = network.snapshot_weightings["generators"]
+    expected = (network.generators_t.p["wind1"] * generators).sum() / generators.sum()
+    actual = dict(body["frame"]["rows"])
+    assert actual["wind1"] == pytest.approx(float(expected), abs=1e-6)
+    assert actual["wind1"] != pytest.approx(
+        float(network.generators_t.p["wind1"].mean()), abs=1e-6
+    )

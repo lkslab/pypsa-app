@@ -337,6 +337,7 @@ def sample_network() -> pypsa.Network:
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Carrier", ["AC", "wind"])
     n.add("Bus", "b0", carrier="AC")
     n.add("Generator", "g0", bus="b0", p_nom=5, carrier="wind")
     return n

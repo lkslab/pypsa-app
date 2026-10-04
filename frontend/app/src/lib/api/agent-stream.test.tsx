@@ -396,18 +396,27 @@ describe("useAgentTurn", () => {
     })
 
     it("invalidates the bound report and the project's contents when save_report settles on a bound session", () => {
-      expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.projectContents("p1")])
+      expect(fireTool("save_report")).toEqual([
+        keys.report("r1"),
+        keys.reports(),
+        keys.projectContents("p1"),
+      ])
     })
 
     it("invalidates the bound report and the project's contents for each Findings tool", () => {
       for (const name of ["add_finding", "replace_finding", "remove_finding"]) {
-        expect(fireTool(name)).toEqual([keys.report("r1"), keys.projectContents("p1")])
+        expect(fireTool(name)).toEqual([
+          keys.report("r1"),
+          keys.reports(),
+          keys.projectContents("p1"),
+        ])
       }
     })
 
     it("invalidates the report root and the project's contents when write_artifact settles on an unbound session", () => {
       expect(fireTool("write_artifact", { boundReportId: null })).toEqual([
         keys.reportRoot(),
+        keys.reports(),
         keys.projectContents("p1"),
       ])
     })

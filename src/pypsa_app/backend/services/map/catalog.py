@@ -28,7 +28,6 @@ from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS, UNITS
 from pypsa_app.backend.services.statistics.sources import (
-    TOPOLOGY_ATTRIBUTE,
     RegistryAttr,
     duckdb_kind,
     member_rows,
@@ -40,6 +39,7 @@ from pypsa_app.backend.services.statistics.sources import (
     static_values,
     time_varying_values,
 )
+from pypsa_app.backend.services.statistics.support import require_flat_record
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
@@ -284,12 +284,12 @@ def _component_attributes(sql: RecordSQL, component: str) -> list[SourceEntry]:
     """Every selectable attribute source for `component`, sorted by name.
 
     Unions three sets: the manifest's own static and time-varying input
-    attributes (the topology `bus` column dropped; a non-numeric time-varying
-    attribute would be dropped too, but `attribute_specs` reports every
-    varying attribute as `DOUBLE`, so that branch is defensive and never
-    currently trips), the static frame's frame-only columns (present in
-    `static_columns` but not declared by the manifest), and the pypsa
-    registry's numeric Output attributes the record actually holds.
+    attributes (a non-numeric time-varying attribute would be dropped, but
+    `attribute_specs` reports every varying attribute as `DOUBLE`, so that
+    branch is defensive and never currently trips), the static frame's
+    frame-only columns (present in `static_columns` but not declared by the
+    manifest), and the pypsa registry's numeric Output attributes the record
+    actually holds.
     """
     specs = sql.attribute_specs(component)
     static_columns = sql.static_columns(component)
@@ -297,8 +297,6 @@ def _component_attributes(sql: RecordSQL, component: str) -> list[SourceEntry]:
     static_specs: dict[str, SourceSpec] = {}
     input_specs: dict[str, SourceSpec] = {}
     for name, spec in specs.items():
-        if name == TOPOLOGY_ATTRIBUTE:
-            continue
         kind = duckdb_kind(spec["dtype"])
         if spec["time_varying"]:
             if kind == "numeric":
@@ -429,6 +427,7 @@ def network_source_values(
     `start`/`end` window the snapshots inclusive/exclusive.
     """
     with record_sql(record_path) as sql:
+        require_flat_record(sql)
         if component not in MAP_COMPONENTS or component not in sql.components:
             msg = f"Component '{component}' not found"
             raise ComponentNotFoundError(msg)

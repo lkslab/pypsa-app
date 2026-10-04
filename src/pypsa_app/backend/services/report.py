@@ -14,6 +14,9 @@ import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Report, utcnow
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.figure_bundles import (
@@ -29,7 +32,7 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.services.refs import parse_entity_ref_offsets
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
     from sqlalchemy.orm import Session
@@ -39,6 +42,27 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.report_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
+
+
+class ReportSnippetNotFoundError(DomainError):
+    """Refused: an edit's ``old_string`` matches nothing in the report."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("old_string not found in the report")
+
+
+class ReportSnippetNotUniqueError(DomainError):
+    """Refused: an edit's ``old_string`` matches more than once."""
+
+    status_code = 422
+
+    def __init__(self, count: int) -> None:
+        super().__init__(
+            f"old_string is not unique in the report ({count} matches), "
+            "add more context"
+        )
 
 
 def _role(access: Access) -> ProjectRole:
@@ -139,15 +163,24 @@ def create_report(db: Session, project: Project, name: str, markdown: str) -> Re
     return report
 
 
-def save_report(
+def lock_report(db: Session, report_id: uuid.UUID) -> Report:
+    """Re-read the report row under ``SELECT ... FOR UPDATE``.
+
+    ``populate_existing`` refreshes an instance the session already holds, so
+    the caller sees the committed state, not a stale copy. SQLite ignores the
+    clause and its single writer serialises the same way.
+    """
+    return db.execute(
+        select(Report)
+        .where(Report.id == report_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+
+
+def _write_locked(
     db: Session, report: Report, *, name: str | None, markdown: str | None
 ) -> Report:
-    """Apply a validated name/markdown update, then stamp and commit.
-
-    The concurrency-token check and its 409 stay at the route (the sanctioned
-    `HTTPException` site): by the time this runs the write has already been
-    decided.
-    """
     if name is not None:
         report.name = name
     if markdown is not None:
@@ -159,6 +192,49 @@ def save_report(
     db.commit()
     db.refresh(report)
     return report
+
+
+def save_report(
+    db: Session,
+    report: Report,
+    *,
+    expected: datetime | None,
+    name: str | None,
+    markdown: str | None,
+    conflict: Callable[[Report], Exception],
+) -> Report:
+    """Whole-document save behind the ``updated_at`` token, checked under the row lock.
+
+    A missing or stale ``expected`` raises ``conflict(current_report)`` with
+    nothing written. The check and the write share one lock, so a concurrent
+    edit cannot slip between them.
+    """
+    locked = lock_report(db, report.id)
+    if expected is None or not is_current(locked, expected):
+        # End the transaction so the lock does not outlive the refusal.
+        current = conflict(locked)
+        db.rollback()
+        raise current
+    return _write_locked(db, locked, name=name, markdown=markdown)
+
+
+def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
+    """Replace the one occurrence of ``old`` in the current text, under the row lock.
+
+    No token: the text is re-read after the lock, so an edit composes with
+    whatever was saved in between. An empty ``old`` matches only an empty
+    document (the first write of a fresh report).
+    """
+    locked = lock_report(db, report.id)
+    text = read_report_file(locked.project, locked.id)
+    count = int(text == "") if old == "" else text.count(old)
+    if count == 0:
+        db.rollback()
+        raise ReportSnippetNotFoundError
+    if count > 1:
+        db.rollback()
+        raise ReportSnippetNotUniqueError(count)
+    return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
 async def delete_report(

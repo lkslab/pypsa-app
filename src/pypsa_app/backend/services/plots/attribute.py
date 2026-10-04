@@ -61,11 +61,13 @@ from pypsa_app.backend.services.statistics.sources import (
     source_aggregation,
     static_values,
     time_varying_values,
+    weight_crumb_threshold,
 )
 from pypsa_app.backend.services.statistics.time import (
     Step,
     Window,
     bucketed_axis,
+    horizon_weight,
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
@@ -146,10 +148,10 @@ def _reduce_over_horizon(
     `sum` is the sum of the buckets' own sums - exact for any bucketing,
     since `time_varying_values`'s `"sum"` rule never divides a bucket by its
     weight. `mean` is the buckets' own weighted mean (`weights`, each
-    bucket's snapshot count from `steps_meta["weight"]`), skipping a bucket
-    with no value at all (never treating it as 0) - the same formula a
-    `step="snapshot"` bucketing (every weight 1) used to compute one row at a
-    time; bucketing coarser only cuts how much `time_varying_values` ever
+    bucket's summed `generators` weighting from `steps_meta["weight"]`),
+    skipping a bucket with no value at all (never treating it as 0) - the
+    same formula a `step="snapshot"` bucketing computes one row at a time;
+    bucketing coarser only cuts how much `time_varying_values` ever
     has to materialise; it never changes the result.
     """
     if not step_values:
@@ -174,14 +176,14 @@ def _member_time_varying_values(
     """One value per member, exact over the WHOLE horizon, at any bucket size.
 
     Deliberately bypasses `time_varying_values`: its per-bucket coalesce
-    (`covered_sum + (weight - covered_count) * fallback`) fills in a NaN
+    (`covered_sum + (weight - covered_weight) * fallback`) fills in a NaN
     fallback for an uncovered snapshot too, which poisons that ENTIRE
     bucket's otherwise-genuine covered sum the moment even one snapshot in
     it is uncovered - wrong the instant a NaN-default source (`mu_upper`,
     `marginal_price`, ...) has just one unassigned snapshot in an otherwise
-    fully-covered bucket. `covered_grouped` gives the covered sum/count with
-    no such fill mixed in; summing it across buckets is exact for any
-    bucket size (a bucket boundary never changes what a plain SUM/COUNT
+    fully-covered bucket. `covered_grouped` gives the covered weighted
+    sum/weight with no such fill mixed in; summing it across buckets is exact
+    for any bucket size (a bucket boundary never changes what a plain SUM
     would report), so bucketing coarse (`"W"`) here is purely a query-size
     knob, never a source of the fallback-poisoning bug above.
 
@@ -202,37 +204,41 @@ def _member_time_varying_values(
     grouped = covered_grouped(sql, view, rows, resolved, window)
     if grouped.empty:
         covered_sum = pd.Series(0.0, index=member_names)
-        covered_count = pd.Series(0.0, index=member_names)
+        covered_weight = pd.Series(0.0, index=member_names)
     else:
-        totals = grouped.groupby("name")[["sum_value", "cnt"]].sum()
+        totals = grouped.groupby("name")[["weighted_sum", "weight"]].sum()
         totals = totals.reindex(member_names, fill_value=0.0)
-        covered_sum = totals["sum_value"]
-        covered_count = totals["cnt"]
+        covered_sum = totals["weighted_sum"]
+        covered_weight = totals["weight"]
 
     broadcast = broadcast_values(sql, view, rows, resolved)
     fallback = broadcast.reindex(member_names)
     fallback = fallback.where(fallback.notna(), resolved.default)
 
-    total_weight = float(sql.snapshot_count)
-    uncovered_count = pd.Series(total_weight, index=member_names).sub(covered_count)
+    total_weight = horizon_weight(sql)
+    uncovered_weight = pd.Series(total_weight, index=member_names).sub(covered_weight)
+    # Weights are floats, so a fully-covered member can leave a rounding crumb.
+    uncovered_weight = uncovered_weight.where(
+        uncovered_weight.abs() > weight_crumb_threshold(total_weight), 0.0
+    )
     # A NaN fallback contributes nothing at all, regardless of how many
     # snapshots it would otherwise have covered - never `uncovered * NaN`,
     # which is NaN even when there is nothing uncovered to poison with.
-    extra = uncovered_count.mul(fallback).where(fallback.notna(), 0.0)
+    extra = uncovered_weight.mul(fallback).where(fallback.notna(), 0.0)
     # A member with nothing covered at all and a NaN fallback has genuinely
     # nothing to sum - mask it to `None` rather than let `covered_sum`'s own
     # `fill_value=0.0` read back as a real zero (a `"mean"` source already
-    # divides by a zero `covered_count` into NaN below; `"sum"` never
+    # divides by a zero `covered_weight` into NaN below; `"sum"` never
     # divides at all, so it needs this mask to match).
-    total = covered_sum.add(extra).where(fallback.notna() | (covered_count > 0))
+    total = covered_sum.add(extra).where(fallback.notna() | (covered_weight > 0))
 
     if source_aggregation(resolved.unit) == "mean":
         # Divide by the full horizon once the fallback is real (an
-        # uncovered snapshot counts as that value); by the covered count
+        # uncovered snapshot counts as that value); by the covered weight
         # alone once it's NaN (skipna - an uncovered snapshot with nothing
         # to fall back to was never really "there" to average in).
         denominator = pd.Series(total_weight, index=member_names).where(
-            fallback.notna(), covered_count
+            fallback.notna(), covered_weight
         )
         total = total.div(denominator)
     return [clean_float(v) for v in total]

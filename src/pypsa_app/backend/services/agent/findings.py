@@ -209,7 +209,19 @@ def _require_bundle(project: Project, figure_id: str) -> None:
 
 def _write(db: Session, session: AgentSession, text: str) -> Report:
     report = ensure_session_report(db, session)
-    return save_report(db, report, name=None, markdown=text)
+
+    def conflict(_current: Report) -> Exception:
+        msg = "Findings changed while writing; re-read and retry the change"
+        return FindingsError(msg)
+
+    return save_report(
+        db,
+        report,
+        expected=report.updated_at,
+        name=None,
+        markdown=text,
+        conflict=conflict,
+    )
 
 
 def _current(db: Session, session: AgentSession) -> tuple[str, list[_Span]]:

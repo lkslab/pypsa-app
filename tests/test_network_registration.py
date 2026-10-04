@@ -27,8 +27,8 @@ from pypsa_app.backend.services.networks.registration import (
     register_single_file,
 )
 from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.record import build_network
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import dtype_clash_network
 from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
@@ -299,18 +299,14 @@ def test_registering_an_unreadable_file_is_refused(
     assert not db.scalars(select(Network)).all()
 
 
-def write_clashing_nc(path: Path) -> Path:
-    """A valid netCDF network whose names a record cannot key as they are.
+def write_unconvertible_nc(path: Path) -> Path:
+    """A valid netCDF network datarecord cannot represent.
 
-    The record format keys members by name across component types; pypsa-eur
-    names loads after their bus, so this is the common case, not an edge.
+    One record attribute has one dtype, so `voltage` as an integer on Bus and
+    a float on Line loads fine but cannot be stored.
     """
-    n = pypsa.Network()
-    n.add("Carrier", "same")
-    n.add("Bus", "same", carrier="same")
-    n.add("Load", "same", bus="same", p_set=1.0)
     path.parent.mkdir(parents=True, exist_ok=True)
-    n.export_to_netcdf(path)
+    dtype_clash_network().export_to_netcdf(path)
     return path
 
 
@@ -339,32 +335,11 @@ def test_an_uppercase_suffix_registers_fine(
     assert res.json()["filename"] == "STUDY.NC"
 
 
-def test_a_name_shared_across_types_registers_with_the_bus_kept(
+def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    """pypsa-eur's shape: the record renames the load, never the bus."""
     project = _project(db)
-    source = write_clashing_nc(tmp_path / "nets" / "toy.nc")
-
-    res = TestClient(app).post(
-        "/networks/register",
-        json={"path": str(source), "project_id": str(project.id)},
-    )
-
-    assert res.status_code == 201, res.text
-    back = build_network(Path(row_of(db, res.json()["id"]).record_path))
-    assert back.buses.index.tolist() == ["same"]
-    assert back.loads.index.tolist() == ["same [Load]"]
-    assert back.carriers.index.tolist() == ["same [Carrier]"]
-    assert back.buses.carrier.tolist() == ["same [Carrier]"]
-
-
-def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
-    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = _project(db)
-    source = write_nc(tmp_path / "nets" / "toy.nc")
-    break_conversion(monkeypatch)
+    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
 
     res = TestClient(app).post(
         "/networks/register",
@@ -374,7 +349,9 @@ def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
     assert res.status_code == 422, res.text
     # The record layer's own reason, prefixed by the file, never a bare "unreadable".
     detail = res.json()["detail"]
-    assert detail == "toy.nc: the network could not be converted into a record"
+    assert detail.startswith("toy.nc: ")
+    assert "custom attribute 'voltage'" in detail
+    assert str(tmp_path) not in detail
     assert not db.scalars(select(Network)).all()
     # The user dir may exist, but nothing was written inside it.
     assert not list(settings.networks_path.glob("*/*"))

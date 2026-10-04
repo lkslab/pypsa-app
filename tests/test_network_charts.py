@@ -63,8 +63,9 @@ def _sited_network(periods: int = 4, freq: str = "h") -> pypsa.Network:
     )
     for i in range(3):
         n.add("Bus", f"a{i}", carrier="AC", x=float(i), y=float(i), location=f"a{i}")
-    n.add("Bus", "nowhere", carrier="AC", x=0.0, y=0.0, location="nowhere")
-    n.buses.loc["nowhere", "x"] = float("nan")
+    # An out-of-range x stands for a missing coordinate: a NaN one is stored
+    # as the default 0.0 by the record, so cannot survive the round trip.
+    n.add("Bus", "nowhere", carrier="AC", x=500.0, y=0.0, location="nowhere")
     n.add("Bus", ["h0", "h1"], carrier="H2", location=["a0", "a1"])
     n.add(
         "Line",

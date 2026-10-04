@@ -28,7 +28,6 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.agent.figure_templates import kept_areas
 from pypsa_app.backend.services.figure_spec import MAX_SERIES
 from pypsa_app.backend.services.record import (
-    RESULT_OUTPUTS,
     RecordSQL,
     connection_table,
     record_sql,
@@ -43,6 +42,7 @@ from pypsa_app.backend.services.statistics.metrics import (
     COST_COLUMNS,
     HOURS_PER_YEAR,
     PIECEWISE_ATTRIBUTE,
+    RESULT_OUTPUTS,
     network_map_metrics,
     opt_column,
     periodized_cost,

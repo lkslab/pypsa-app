@@ -10,7 +10,6 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-import pypsa
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -21,7 +20,12 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, ProjectRole
 from pypsa_app.backend.settings import settings
-from tests.helpers.networks import await_task, imported_network, upload
+from tests.helpers.networks import (
+    await_task,
+    dtype_clash_network,
+    imported_network,
+    upload,
+)
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -33,6 +37,7 @@ from tests.helpers.users import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pypsa
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -227,27 +232,21 @@ def test_a_failed_import_tells_the_client_nothing_about_the_storage(
 
 
 def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
-    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    """A file pypsa reads happily but datarecord cannot store.
+    """A file pypsa reads happily but the record format cannot store.
 
-    Names shared across types are renamed on the way in, so the refusal is
-    stood in for by a writer that fails outright.
+    One record attribute has one dtype, so `voltage` as an integer on Bus and
+    a float on Line is refused by the exporter, whose message passes through.
     """
-    fine = pypsa.Network()
-    fine.add("Bus", "b")
-    fine.export_to_netcdf(tmp_path / "toy.nc")
-
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError(f"wrote nothing under {tmp_path}")
-
-    monkeypatch.setattr("pypsa_app.backend.services.record.write_record", refuse)
+    dtype_clash_network().export_to_netcdf(tmp_path / "toy.nc")
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
     result = await_task(client, upload(client, tmp_path / "toy.nc", str(project.id)))
 
     assert result["status"] == "error", result
+    assert "custom attribute 'voltage'" in result["error"]
     assert "/" not in result["error"]
     with new_session() as fresh:
         assert not fresh.scalars(select(Network)).all()

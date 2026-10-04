@@ -21,9 +21,13 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.record import RecordError, record_sql
-from tests.helpers.networks import sited_network, solved, write_record_network
+from tests.helpers.networks import (
+    sited_network,
+    solved,
+    with_weightings,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -162,18 +166,17 @@ def test_reading_metrics_never_builds_the_network(
     """The metrics route reads the record through the SQL door, never through
     a full `pypsa.Network` build.
 
-    Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `networks.load.load_network` imports
-    `build_network` by name, so a patch on the module attribute never reaches
-    that already-bound reference. `PyPSA` is a shared singleton, so patching
-    its `build` method catches every path that ends up calling it.
+    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
+    rather than `build_network`: callers import `build_network` by name, so a
+    patch on the module attribute never reaches that already-bound reference.
+    Every path that builds a network ends up calling the classmethod.
     """
 
     def _boom(record: object) -> pypsa.Network:
-        msg = f"PyPSA.build should never be called, got {record}"
+        msg = f"Network.from_datarecord should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
+    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
 
     sited.client.fetch()
 
@@ -675,3 +678,48 @@ def test_the_unsolved_twins_installed_capacity_is_unchanged(
     assert unsolved_installed[("a0", "wind")] == pytest.approx(
         solved_installed[("a0", "wind")]
     )
+
+
+# --- real snapshot weightings ----------------------------------------------
+
+
+@pytest.fixture
+def weighted_pair(app: FastAPI, tmp_path: Path) -> SolvedPair:
+    """`_extendable_network` solved under non-unit objective/generators/stores."""
+    network = solved(with_weightings(_extendable_network()))
+    network_id = write_record_network(network, tmp_path)
+    client = MetricsClient(TestClient(app), network_id)
+    return SolvedPair(solved=client, unsolved=client, network=network)
+
+
+@pytest.mark.parametrize("carrier", ["AC", "H2"])
+def test_weighted_results_match_pypsa_statistics(
+    weighted_pair: SolvedPair, carrier: str
+) -> None:
+    body = weighted_pair.solved.fetch(carrier=carrier)
+    optimal_ref, expanded_ref, capex_ref = _results_reference(
+        weighted_pair.network, carrier
+    )
+
+    _assert_metric_parity(_bus_metric_map(body, "optimal_capacity"), optimal_ref)
+    _assert_metric_parity(_bus_metric_map(body, "expanded_capacity"), expanded_ref)
+    _assert_metric_parity(_bus_metric_map(body, "capex"), capex_ref)
+
+
+def test_capex_annuitizes_over_the_objective_weighting_not_another_column(
+    weighted_pair: SolvedPair,
+) -> None:
+    n = weighted_pair.network
+    objective_years = n.snapshot_weightings["objective"].sum() / 8760
+    assert objective_years == pytest.approx(n.nyears)
+    for other in ("generators", "stores"):
+        assert n.snapshot_weightings[other].sum() / 8760 != pytest.approx(n.nyears)
+
+    body = weighted_pair.solved.fetch(carrier="H2")
+    capex = _bus_metric_map(body, "capex")[("h0", "hydrogen storage")]
+
+    store = n.stores.loc["store1"]
+    rate, life = store["discount_rate"], store["lifetime"]
+    annuity = rate / (1 - (1 + rate) ** -life)
+    expected = store["e_nom_opt"] * store["overnight_cost"] * annuity * n.nyears
+    assert capex == pytest.approx(expected, abs=1e-6)

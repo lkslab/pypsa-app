@@ -104,8 +104,8 @@ export const keys = {
   reports: () => ["reports"],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
-  /** Every open report's own query, across every id — a save_report tool call
-   * can rename whichever report the session owns without saying which. */
+  /** Every open report's own query, across every id — a session not yet bound
+   * to a report cannot say which one its save_report or edit_report wrote. */
   reportRoot: () => ["report"],
   reportOutputs: (reportId: string | undefined) => ["report", reportId, "outputs"],
 

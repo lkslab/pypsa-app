@@ -641,6 +641,15 @@ describe("inline reference chips in text", () => {
     expect(await screen.findByText("Overview")).toBeInTheDocument()
   })
 
+  it("renders a report-ref part as a single report chip", async () => {
+    const fetch = stubFetch()
+    fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
+    renderTurn(assistantTurn([{ type: "report-ref", report_id: REPORT_ID, name: "Overview" }]))
+
+    expect(await screen.findByText("Overview")).toBeInTheDocument()
+    expect(screen.getAllByText("Overview")).toHaveLength(1)
+  })
+
   it("leaves an unknown-kind directive and an id-less run directive as literal text", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: 'Task :task{id="x"} and empty :run{} stay literal.' }]))

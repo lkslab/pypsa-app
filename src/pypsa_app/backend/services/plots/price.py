@@ -13,7 +13,9 @@ silently reweighting it. `per_snapshot` first averages across the X buses
 that do have a row at each snapshot, then the outer query averages those
 per-snapshot means across the bucket - matching
 `n.buses_t.marginal_price[X].mean(axis=1).resample(step).mean()`, which
-skips a missing bus the same way.
+skips a missing bus the same way. The outer mean is weighted by the
+`generators` snapshot weighting, so a bucket of unequally weighted snapshots
+averages by the hours each stands for.
 """
 
 from __future__ import annotations
@@ -89,7 +91,7 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
 
     view = sql.output("marginal_price")
     rows = [{"name": name} for name in x_buses]
-    outer_step_expr = time.step_expr("snapshot", window)
+    outer_step_expr = time.step_expr("p.snapshot", window)
     where, bind = time.window_conditions("o.snapshot", window)
     null_guard = "o.snapshot IS NOT NULL"
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
@@ -98,8 +100,10 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
         f"per_snapshot AS (SELECT o.snapshot AS snapshot, AVG(o.value) AS value "
         f"FROM {view} o JOIN members m ON o.name = m.name {condition} "
         "GROUP BY o.snapshot) "
-        f"SELECT {outer_step_expr} AS step_start, AVG(value) AS value "
-        "FROM per_snapshot GROUP BY step_start"
+        f"SELECT {outer_step_expr} AS step_start, "
+        "SUM(p.value * w.generators) / SUM(w.generators) AS value "
+        f"FROM per_snapshot p JOIN {sql.snapshot_weightings} w "
+        "ON p.snapshot = w.snapshot GROUP BY step_start"
     )
     bind["rows"] = rows
     grouped = sql.query(query, bind)

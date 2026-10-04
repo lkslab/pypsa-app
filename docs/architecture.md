@@ -254,7 +254,7 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 - `options.py`: ECharts option builders shared across plot kinds.
 - `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
 - `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
-- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of mean `p0`, summed by carrier).
+- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
 ### src/pypsa_app/backend/services/projects
 
@@ -307,6 +307,7 @@ Record-backed statistics shared by the plot registry and the map lens.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
+- `support.py`: The record shapes the statistics layer can serve, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/tasks

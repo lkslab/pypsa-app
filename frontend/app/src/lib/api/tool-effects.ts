@@ -45,6 +45,7 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
     case "remove_finding":
       return [
         boundReportId ? keys.report(boundReportId) : keys.reportRoot(),
+        keys.reports(),
         ...(projectId ? [keys.projectContents(projectId)] : []),
       ]
     case "create_figure":
