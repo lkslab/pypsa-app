@@ -307,6 +307,8 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 The map lens: what is lens-specific and nothing shared.
 
 - `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
+- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -388,16 +390,14 @@ Record-backed statistics shared by the plot registry and the map lens.
 - `capacity.py`: Installed, optimal and expanded capacity.
 - `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
 - `engine.py`: The statistics engine: one query in, one tidy frame out.
-- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
 - `market.py`: Market metrics: revenue, market value and bus prices.
-- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 - `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
 - `query.py`: The one query model every statistics consumer passes, and its validation.
 - `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
-- `support.py`: The record shapes the statistics layer can serve, and the refusal for the rest.
+- `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/tasks

@@ -1,21 +1,9 @@
 """The `marginal_price` plot kind: mean marginal price of the X buses, per step.
 
-One series, named after the resolved bus carrier, over
-`output_marginal_price` joined to the X-bus member rows - the same
-UNNEST-CTE member-rows pattern `statistics.sources._member_rows_cte` uses for a
-source's per-step values, specialised to Bus's own long output view (no
-connection join, `o.name` is already the bus name).
-
-Averaged in two stages, never a single flat `AVG` over every (bus, snapshot)
-row: a bus with no row for a given snapshot (an unassigned dual) would
-otherwise change how many rows a snapshot contributes to the bucket average,
-silently reweighting it. `per_snapshot` first averages across the X buses
-that do have a row at each snapshot, then the outer query averages those
-per-snapshot means across the bucket - matching
-`n.buses_t.marginal_price[X].mean(axis=1).resample(step).mean()`, which
-skips a missing bus the same way. The outer mean is weighted by the
-`generators` snapshot weighting, so a bucket of unequally weighted snapshots
-averages by the hours each stands for.
+One series, named after the resolved bus carrier, read from the statistics
+engine's `prices` metric on that bus carrier, grouped by bus carrier and
+weighted by time (the engine's own combination of the X buses and of a step's
+snapshots). A step with no price reads as a gap.
 """
 
 from __future__ import annotations
@@ -25,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.services.map.frames import asked, on_steps, step_labels
+from pypsa_app.backend.services.map.metrics import resolve_carrier
 from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
@@ -33,13 +23,7 @@ from pypsa_app.backend.services.plots.base import (
     resolve_step,
 )
 from pypsa_app.backend.services.plots.options import time_series
-from pypsa_app.backend.services.statistics import time
-from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
-from pypsa_app.backend.services.statistics.time import (
-    Window,
-    bucketed_axis,
-    steps_metadata,
-)
+from pypsa_app.backend.services.statistics.time import Window
 
 if TYPE_CHECKING:
     from pypsa_app.backend.kernel.record import RecordSQL
@@ -67,55 +51,31 @@ def _empty_frame(carrier: str | None) -> pd.DataFrame:
 
 
 def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.DataFrame:
-    if "Bus" not in sql.components:
+    resolved = resolve_carrier(sql, params.bus_carrier)
+    if resolved is None:
         return _empty_frame(None)
-    buses = sql.query(f"SELECT name, carrier FROM {sql.static('Bus')}")  # noqa: S608
-    names = sorted(buses["carrier"].dropna().unique())
-    if not names:
-        return _empty_frame(None)
-    resolved = resolve_bus_carrier(names, params.bus_carrier)
-    x_buses = sorted(buses.loc[buses["carrier"] == resolved, "name"])
-    if not x_buses:
-        return _empty_frame(resolved)
 
     is_datetime = sql.snapshot_is_timestamp
     effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
-    bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
+    steps_meta, labels = step_labels(sql, window)
     steps = steps_meta["start"]
     if not steps:
         frame = _empty_frame(resolved)
         frame.attrs["datetime_axis"] = is_datetime
         return frame
 
-    view = sql.output("marginal_price")
-    rows = [{"name": name} for name in x_buses]
-    outer_step_expr = time.step_expr("p.snapshot", window)
-    where, bind = time.window_conditions("o.snapshot", window)
-    null_guard = "o.snapshot IS NOT NULL"
-    condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
-    query = (
-        "WITH members AS (SELECT r.name AS name FROM (SELECT UNNEST($rows) AS r)), "  # noqa: S608
-        f"per_snapshot AS (SELECT o.snapshot AS snapshot, AVG(o.value) AS value "
-        f"FROM {view} o JOIN members m ON o.name = m.name {condition} "
-        "GROUP BY o.snapshot) "
-        f"SELECT {outer_step_expr} AS step_start, "
-        "SUM(p.value * w.generators) / SUM(w.generators) AS value "
-        f"FROM per_snapshot p JOIN {sql.snapshot_weightings} w "
-        "ON p.snapshot = w.snapshot GROUP BY step_start"
+    grouped, _unit = asked(
+        sql,
+        "prices",
+        window,
+        bus_carrier=resolved,
+        groupby=["bus_carrier"],
+        weighting="time",
     )
-    bind["rows"] = rows
-    grouped = sql.query(query, bind)
-
-    by_step: dict[str, float] = {}
-    if not grouped.empty:
-        labelled = grouped.assign(
-            step_label=grouped["step_start"].map(step_start_to_label)
-        ).dropna(subset=["step_label"])
-        by_step = dict(zip(labelled["step_label"], labelled["value"], strict=True))
-
-    values = [by_step.get(step) for step in steps]
+    index = pd.Index([resolved], name="bus_carrier")
+    pivot = on_steps(grouped, ["bus_carrier"], index, steps_meta, labels)
+    values = [None if pd.isna(v) else float(v) for v in pivot.loc[resolved]]
     frame = pd.DataFrame({"step": steps, "value": values})
     frame.attrs["carrier"] = resolved
     frame.attrs["datetime_axis"] = is_datetime

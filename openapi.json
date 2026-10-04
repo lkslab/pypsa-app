@@ -3859,7 +3859,7 @@
     "type": "object"
    },
    "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map.frames.network_map_frames`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapFrameBranches"
@@ -4098,7 +4098,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"

@@ -100,8 +100,8 @@ class ResolvedSource:
     `location` names which record door to use: `"static"` for a column of the
     component's own static frame, `"input"` for a manifest attribute that only
     lives in the long `input_<name>` view, `"output"` for a numeric output
-    attribute. Statistics never resolve here - their values keep coming from
-    `metrics`/`frames`.
+    attribute. Statistics never resolve here - their values come from the
+    statistics engine.
     """
 
     location: Literal["static", "input", "output"]
@@ -175,7 +175,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
 
     Raises `ComponentNotFoundError` for a component the record does not hold,
     `UnknownSourceError` for a component it holds but names no such source.
-    Never resolves a statistic - those are `metrics`/`frames`' own
+    Never resolves a statistic - those are the statistics engine's
     values, not a column the record door can hand back by name. Carries no
     component-type restriction of its own; a caller exposing only some
     component types (the map lens' `MAP_COMPONENTS`) gates before calling in.
@@ -299,7 +299,7 @@ def broadcast_values(
     A broadcast row is a scalar override applying to every snapshot rather
     than a genuine per-snapshot series. Restricted to `rows`' own members
     (and their canonical port bus, when connection-scoped), and duplicate
-    rows for one member are summed, mirroring `metrics._opt_column`.
+    rows for one member are summed.
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
@@ -324,7 +324,7 @@ def covered_grouped(
     `weighted_sum` is `SUM(value * w)` and `weight` is `SUM(w)`, `w` being the
     snapshot's `generators` weighting.
 
-    Window-filtered and bucketed exactly like `frames`' own grouped-sum
+    Window-filtered and bucketed like the statistics engine's own
     queries: grouped to `(name, step_start)` in DuckDB rather than pulled
     whole into pandas, restricted to `rows`' own members (and their canonical
     port bus, when connection-scoped). A NULL `value` (pypsa's own encoding

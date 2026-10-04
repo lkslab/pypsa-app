@@ -28,7 +28,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-__all__ = ["METRICS", "MetricSpec", "compute_statistics"]
+    from pypsa_app.backend.services.record import RecordSQL
+
+__all__ = ["METRICS", "MetricSpec", "compute_on_record", "compute_statistics"]
 
 
 @dataclass(frozen=True)
@@ -165,33 +167,31 @@ def _with_at_port(query: StatisticsQuery, spec: MetricSpec) -> StatisticsQuery:
     return query.model_copy(update={"filters": filters})
 
 
-def compute_statistics(
-    query: StatisticsQuery, records: Sequence[Path]
-) -> StatisticsFrame:
-    """Compute `query`, `records` aligned with `query.networks`."""
+def _compute_record(
+    query: StatisticsQuery, spec: MetricSpec, sql: RecordSQL
+) -> tuple[pd.DataFrame, str | None]:
+    """`query` over one open record: the unfiltered frame and its unit."""
+    ctx = prepare(
+        sql,
+        _with_at_port(query, spec),
+        spec.components(query),
+        spec.default_groupby,
+        check_groupby=not spec.defer_groupby_check,
+    )
+    return spec.compute(ctx), spec.unit(ctx)
+
+
+def _spec_of(query: StatisticsQuery) -> MetricSpec:
     spec = METRICS.get(query.metric)
     if spec is None:
         msg = f"the {query.metric} statistic is not implemented yet"
         raise NotImplementedError(msg)
-    if len(records) != len(query.networks):
-        msg = "records must be aligned with query.networks"
-        raise ValueError(msg)
+    return spec
 
-    frames: list[pd.DataFrame] = []
-    units: set[str | None] = set()
-    for network, path in zip(query.networks, records, strict=True):
-        with record_sql(path) as sql:
-            ctx = prepare(
-                sql,
-                _with_at_port(query, spec),
-                spec.components(query),
-                spec.default_groupby,
-                check_groupby=not spec.defer_groupby_check,
-            )
-            frame = spec.compute(ctx)
-            units.add(spec.unit(ctx))
-        frames.append(frame.assign(network=network))
 
+def _finish(
+    query: StatisticsQuery, frames: list[pd.DataFrame], units: set[str | None]
+) -> StatisticsFrame:
     multi = len(query.networks) > 1
     frame = pd.concat(frames, ignore_index=True)
     columns = [c for c in frame.columns if c not in {"network", "value"}]
@@ -205,3 +205,36 @@ def compute_statistics(
         unit=unit,
         dimensions=tuple(c for c in frame.columns if c != "value"),
     )
+
+
+def compute_on_record(query: StatisticsQuery, sql: RecordSQL) -> StatisticsFrame:
+    """`query` over one already open record, so several metrics share one open.
+
+    `query.networks` names the single network (any label); the frame carries
+    no `network` column, as for a one-network `compute_statistics`.
+    """
+    spec = _spec_of(query)
+    if len(query.networks) != 1:
+        msg = "compute_on_record takes a single-network query"
+        raise ValueError(msg)
+    frame, unit = _compute_record(query, spec, sql)
+    return _finish(query, [frame.assign(network=query.networks[0])], {unit})
+
+
+def compute_statistics(
+    query: StatisticsQuery, records: Sequence[Path]
+) -> StatisticsFrame:
+    """Compute `query`, `records` aligned with `query.networks`."""
+    spec = _spec_of(query)
+    if len(records) != len(query.networks):
+        msg = "records must be aligned with query.networks"
+        raise ValueError(msg)
+
+    frames: list[pd.DataFrame] = []
+    units: set[str | None] = set()
+    for network, path in zip(query.networks, records, strict=True):
+        with record_sql(path) as sql:
+            frame, unit = _compute_record(query, spec, sql)
+        units.add(unit)
+        frames.append(frame.assign(network=network))
+    return _finish(query, frames, units)

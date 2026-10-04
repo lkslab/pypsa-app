@@ -514,10 +514,10 @@ def weighted(app: FastAPI, tmp_path: Path) -> Dispatched:
 
 
 def _weighted_energy_reference(n: pypsa.Network, bus_carrier: str) -> pd.DataFrame:
-    """`_energy_reference` times each component's own weighting column.
+    """`_energy_reference` times the `generators` weighting.
 
     `energy_balance(groupby_time=False)` is the unweighted power per snapshot;
-    `Store`/`StorageUnit` weigh by `stores`, everything else by `generators`.
+    pypsa weighs every component by `generators`, `Store`/`StorageUnit` too.
     """
     transmission = {c for _, c in get_transmission_carriers(n, bus_carrier)}
     non_transmission = [c for c in n.carriers.index if c not in transmission]
@@ -530,11 +530,8 @@ def _weighted_energy_reference(n: pypsa.Network, bus_carrier: str) -> pd.DataFra
         drop_zero=False,
         round=12,
     )
-    columns = [
-        "stores" if component in {"Store", "StorageUnit"} else "generators"
-        for component in raw.index.get_level_values("component")
-    ]
-    weights = np.array([n.snapshot_weightings[column].to_numpy() for column in columns])
+    generators = n.snapshot_weightings["generators"].to_numpy()
+    weights = np.tile(generators, (len(raw), 1))
     scaled = pd.DataFrame(
         raw.to_numpy() * weights, index=raw.index, columns=raw.columns
     )
@@ -546,7 +543,7 @@ def _row(frame: pd.DataFrame, key: tuple[str, str]) -> pd.Series:
 
 
 @pytest.mark.parametrize("carrier", ["AC", "H2"])
-def test_snapshot_step_energy_is_power_times_the_components_weighting(
+def test_snapshot_step_energy_is_power_times_the_generators_weighting(
     weighted: Dispatched, carrier: str
 ) -> None:
     body = weighted.solved.fetch(carrier=carrier, step="snapshot")
@@ -560,7 +557,7 @@ def test_snapshot_step_energy_is_power_times_the_components_weighting(
             assert row[step] == pytest.approx(float(reference.loc[key, step]), abs=1e-6)
 
 
-def test_the_storage_unit_reads_its_stores_weighting_not_generators(
+def test_the_storage_unit_reads_the_generators_weighting_like_pypsa(
     weighted: Dispatched,
 ) -> None:
     n = weighted.network
@@ -570,7 +567,7 @@ def test_the_storage_unit_reads_its_stores_weighting_not_generators(
 
     stores = power.to_numpy() * n.snapshot_weightings["stores"].to_numpy()
     generators = power.to_numpy() * n.snapshot_weightings["generators"].to_numpy()
-    assert actual.to_numpy() == pytest.approx(stores, abs=1e-6)
+    assert actual.to_numpy() == pytest.approx(generators, abs=1e-6)
     assert not np.allclose(stores, generators)
 
 
@@ -625,8 +622,8 @@ def test_an_integer_axis_labels_steps_by_their_index_values(
 # --- multi-period and stochastic records are refused -----------------------
 
 _REFUSAL = (
-    "statistics for {shape} networks are not available yet; "
-    "they arrive with the statistics engine"
+    "the map and plots show single-period deterministic networks; "
+    "ask the statistics endpoint for multi-period or stochastic results"
 )
 
 
@@ -653,12 +650,12 @@ def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
 def test_statistics_routes_refuse_a_record_with_a_second_axis(
     unsupported, path: str, params: dict[str, str]
 ) -> None:
-    shape, client, network_id = unsupported
+    _shape, client, network_id = unsupported
 
     res = client.get(f"/networks/{network_id}/{path}", params=params)
 
     assert res.status_code == 422, res.text
-    assert res.json()["detail"] == _REFUSAL.format(shape=shape)
+    assert res.json()["detail"] == _REFUSAL
 
 
 def test_a_record_with_a_second_axis_still_serves_geometry_tables_and_sql(

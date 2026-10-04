@@ -4001,7 +4001,7 @@ export interface components {
          * MapFramesResponse
          * @description Time-varying energy balance and flow for one bus carrier, per step.
          *
-         *     See `services.statistics.frames.network_map_frames`.
+         *     See `services.map.frames.network_map_frames`.
          */
         MapFramesResponse: {
             branches: components["schemas"]["MapFrameBranches"];
@@ -4078,7 +4078,7 @@ export interface components {
          * MapMetricsResponse
          * @description Capacity statistics for one bus carrier.
          *
-         *     See `services.statistics.metrics.network_map_metrics`.
+         *     See `services.map.metrics.network_map_metrics`.
          */
         MapMetricsResponse: {
             branches: components["schemas"]["MapBranchMetrics"];

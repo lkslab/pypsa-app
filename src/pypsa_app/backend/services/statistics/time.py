@@ -1,7 +1,7 @@
 """Shared window/step machinery for the map lens' time-varying queries.
 
-Bucketing, windowing and step-selection helpers used by both `frames` and
-`map.catalog`, kept in one module so they share one definition of a step, a
+Bucketing, windowing and step-selection helpers used by `map.frames`, the plot
+kinds and `map.catalog`, kept in one module so they share one definition of a step, a
 window and a horizon. `network_map_snapshots` also serves the
 `/map/snapshots` route directly, the whole axis the map's time strip scrubs
 over.
