@@ -116,13 +116,21 @@ _ALL_COST_TYPES: tuple[CostType, ...] = (
     "stand_by_cost",
 )
 
-Quantity = Literal["capex", "installed", "fom", "overnight"]
+Quantity = Literal["capex", "installed", "expanded", "fom", "overnight"]
 
 # The attributes each static quantity reads: `nom` and `opt` are the nominal
 # capacity and its optimum, `piece` the piecewise capex output.
 _NEEDS: dict[Quantity, tuple[str, ...]] = {
     "capex": ("opt", "capital_cost", "overnight_cost", "discount_rate", "lifetime"),
     "installed": ("nom", "capital_cost", "overnight_cost", "discount_rate", "lifetime"),
+    "expanded": (
+        "nom",
+        "opt",
+        "capital_cost",
+        "overnight_cost",
+        "discount_rate",
+        "lifetime",
+    ),
     "fom": ("opt", "fom_cost"),
     "overnight": (
         "opt",
@@ -159,35 +167,31 @@ def cost_unit(_ctx: Computation) -> str:
 
 def capex(ctx: Computation) -> pd.DataFrame:
     """`<nom>_opt * (cost + piecewise)`, period-weighted."""
-    return group_ports(ctx, _static_values(ctx, "capex", weighted=True))
+    return group_ports(ctx, _static_values(ctx, "capex"))
 
 
 def installed_capex(ctx: Computation) -> pd.DataFrame:
     """`<nom> * cost`, period-weighted."""
-    return group_ports(ctx, _static_values(ctx, "installed", weighted=True))
+    return group_ports(ctx, _static_values(ctx, "installed"))
 
 
 def expanded_capex(ctx: Computation) -> pd.DataFrame:
-    """`capex - installed_capex` per group, unclipped."""
-    return ctx.sql.query(
-        _combined(
-            ctx,
-            [
-                (1, group_sql(ctx, _static_values(ctx, "capex", weighted=True))),
-                (-1, group_sql(ctx, _static_values(ctx, "installed", weighted=True))),
-            ],
-        )
-    )
+    """`capex - installed_capex` per group, unclipped.
+
+    Subtracted per asset before grouping, so an unexpanded asset cancels to
+    exactly 0 instead of leaving float noise from two independent group sums.
+    """
+    return group_ports(ctx, _static_values(ctx, "expanded"))
 
 
 def fom(ctx: Computation) -> pd.DataFrame:
     """`<nom>_opt * fom_cost`, period-weighted."""
-    return group_ports(ctx, _static_values(ctx, "fom", weighted=True))
+    return group_ports(ctx, _static_values(ctx, "fom"))
 
 
 def overnight_cost(ctx: Computation) -> pd.DataFrame:
     """`<nom>_opt * overnight cost`, period-weighted."""
-    return group_ports(ctx, _static_values(ctx, "overnight", weighted=True))
+    return group_ports(ctx, _static_values(ctx, "overnight"))
 
 
 def _combined(ctx: Computation, parts: list[tuple[int, str]]) -> str:
@@ -268,7 +272,7 @@ def _base(ctx: Computation, c: str, quantity: Quantity) -> str | None:
         value, join = scenario_input(sql, need, scenario, alias, static=static)
         joins.append(join)
         selected.append(f"{value} AS {need}")
-    if quantity == "capex":
+    if quantity in {"capex", "expanded"}:
         joins.append(
             f'LEFT JOIN "{sql.output("capital_cost_piecewise_opt")}" pc ON pc.name = '
             f"s.name AND {in_scenario('pc.scenario', scenario)}"
@@ -313,7 +317,7 @@ def _check_derivable(ctx: Computation, c: str, base: str) -> None:
         raise StatisticsQueryError(msg)
 
 
-def _static_values(ctx: Computation, quantity: Quantity, *, weighted: bool) -> str:
+def _static_values(ctx: Computation, quantity: Quantity) -> str:
     """Per-port values of a static `quantity`: `PORT_COLUMNS` and `value`."""
     sql = ctx.sql
     years = _period_years(sql)
@@ -324,7 +328,7 @@ def _static_values(ctx: Computation, quantity: Quantity, *, weighted: bool) -> s
         base = _base(ctx, c, quantity)
         if base is None:
             continue
-        if quantity in {"capex", "installed"}:
+        if quantity in {"capex", "installed", "expanded"}:
             _check_periods(ctx, c, base, years)
         if quantity == "overnight":
             _check_derivable(ctx, c, base)
@@ -339,7 +343,7 @@ def _static_values(ctx: Computation, quantity: Quantity, *, weighted: bool) -> s
         )
     if sql.meta.multi_period:
         period = "pw.period"
-        weight = " * pw.objective" if weighted else ""
+        weight = " * pw.objective"
         expand = (
             f'JOIN "{sql.period_weightings}" pw '
             "ON pw.period >= p.build_year AND pw.period < p.build_year + p.lifetime"
@@ -368,12 +372,15 @@ def _quantity_sql(quantity: Quantity, nyears: float, mean_years: float) -> str:
             return f"opt * ({annual} + piece)"
         case "installed":
             return f"nom * ({annual})"
+        case "expanded":
+            return f"opt * ({annual} + piece) - nom * ({annual})"
         case "fom":
             return "opt * fom_cost"
         case "overnight":
+            # A zero annuity divides to inf, as pypsa's capital/0 does.
             derived = (
-                f"capital_cost / NULLIF({_annuity('discount_rate', 'lifetime')} "
-                f"* {mean_years!r}, 0.0)"
+                f"capital_cost / ({_annuity('discount_rate', 'lifetime')} "
+                f"* {mean_years!r})"
             )
             return (
                 f"opt * CASE WHEN {_missing('overnight_cost')} "
@@ -550,8 +557,8 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
         _combined(
             ctx,
             [
-                (1, group_sql(ctx, _static_values(ctx, "capex", weighted=True))),
-                (1, group_sql(ctx, _static_values(ctx, "fom", weighted=True))),
+                (1, group_sql(ctx, _static_values(ctx, "capex"))),
+                (1, group_sql(ctx, _static_values(ctx, "fom"))),
                 (1, group_sql(ctx, values, time_col)),
             ],
         )

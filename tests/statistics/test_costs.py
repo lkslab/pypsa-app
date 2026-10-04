@@ -82,6 +82,21 @@ def test_expanded_capex_is_capex_minus_installed(stats_fixtures: FixtureStore) -
     )
 
 
+def test_expanded_capex_is_deterministic(stats_fixtures: FixtureStore) -> None:
+    """Unexpanded assets cancel to exactly 0, not to run-to-run float noise."""
+    fixture = stats_fixtures.get("carbon_management")
+    query = StatisticsQuery(
+        metric="expanded_capex", networks=fixture.networks, groupby=["carrier"]
+    )
+    first = compute_statistics(query, fixture.records).frame
+    for _ in range(10):
+        again = compute_statistics(query, fixture.records).frame
+        # Grouped sums may differ in their last bits, but whether a group is
+        # exactly 0 (nothing expanded) must never flip.
+        assert ((first["value"] == 0) == (again["value"] == 0)).all()
+        pd.testing.assert_frame_equal(first, again, rtol=1e-12, atol=0)
+
+
 def test_overnight_cost_without_discount_rate_names_the_component(
     stats_fixtures: FixtureStore,
 ) -> None:
