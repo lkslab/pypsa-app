@@ -7,7 +7,9 @@ window and a horizon. `network_map_snapshots` also serves the
 over.
 
 A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. A record whose
-snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`.
+snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`. A
+step's weight is the sum of the `generators` snapshot weighting over its
+snapshots, the weighting every bucket mean divides by.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 import pandas as pd
 
 from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.statistics.support import require_flat_record
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -36,6 +39,7 @@ __all__ = [
     "bucketed_axis",
     "effective_step",
     "horizon",
+    "horizon_weight",
     "network_map_snapshots",
     "step_expr",
     "steps_metadata",
@@ -76,7 +80,12 @@ def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
         return None
     count = len(axis)
     if not is_datetime:
-        return MapHorizon(start="0", end=str(count), count=count)
+        # One past the last value, matching the frontend's `(t - start) / (end - start)`
+        return MapHorizon(
+            start=str(axis["snapshot"].iloc[0]),
+            end=str(int(axis["snapshot"].iloc[-1]) + 1),
+            count=count,
+        )
     snapshots = pd.to_datetime(axis["snapshot"])
     axis_start = snapshots.iloc[0]
     if count > 1:
@@ -98,17 +107,19 @@ class MapSnapshots(TypedDict):
 def network_map_snapshots(record_path: Path) -> MapSnapshots:
     """The record's whole snapshot axis, one entry per snapshot, ascending.
 
-    ISO (`pd.Timestamp.isoformat()`) on a timestamp axis, the 0-based rank
-    (`"0"`, `"1"`, ...) otherwise. `horizon` matches `horizon()` exactly.
+    ISO (`pd.Timestamp.isoformat()`) on a timestamp axis, the index value
+    itself otherwise (an integer axis is positional, its values are its
+    labels). `horizon` matches `horizon()` exactly.
     """
     with record_sql(record_path) as sql:
+        require_flat_record(sql)
         is_datetime = sql.snapshot_is_timestamp
         values = axis(sql)
         map_horizon = horizon(values, is_datetime=is_datetime)
         snapshots = (
             [pd.Timestamp(value).isoformat() for value in values["snapshot"]]
             if is_datetime
-            else [str(rank) for rank in range(len(values))]
+            else [str(value) for value in values["snapshot"]]
         )
         return MapSnapshots(
             datetime=is_datetime, horizon=map_horizon, snapshots=snapshots
@@ -184,19 +195,28 @@ def window_conditions(column: str, window: Window) -> tuple[str, dict[str, objec
 
 
 def bucketed_axis(sql: RecordSQL, window: Window) -> pd.DataFrame:
-    """`(snapshot, position, step_start)`, window-filtered on a timestamp axis.
+    """`(snapshot, step_start, weight)`, window-filtered on a timestamp axis.
 
-    `position` is the 0-based rank in the whole (unfiltered) axis, meaningful
-    only off a non-timestamp axis, where the window is never applied.
+    `weight` is the snapshot's `generators` weighting.
     """
     view = sql.snapshot_axis
-    where, params = window_conditions("snapshot", window)
-    expr = step_expr("snapshot", window)
+    weightings = sql.snapshot_weightings
+    where, params = window_conditions("s.snapshot", window)
+    expr = step_expr("s.snapshot", window)
     query = (
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS position, "  # noqa: S608
-        f"{expr} AS step_start FROM {view} {where} ORDER BY snapshot"
+        f"SELECT s.snapshot AS snapshot, {expr} AS step_start, "  # noqa: S608
+        f"w.generators AS weight FROM {view} s "
+        f"JOIN {weightings} w ON s.snapshot = w.snapshot {where} "
+        "ORDER BY s.snapshot"
     )
     return sql.query(query, params)
+
+
+def horizon_weight(sql: RecordSQL) -> float:
+    """The sum of the `generators` weighting over the whole axis."""
+    view = sql.snapshot_weightings
+    frame = sql.query(f"SELECT COALESCE(SUM(generators), 0.0) AS weight FROM {view}")  # noqa: S608
+    return float(frame["weight"].iloc[0])
 
 
 def steps_metadata(
@@ -210,8 +230,9 @@ def steps_metadata(
     without touching `snapshot` again.
 
     `"all"` is one bucket over the whole of `bucketed`, labelled with the
-    axis's first value (ISO of the first snapshot on a timestamp axis, `"0"`
-    otherwise) and weighted by the row count.
+    axis's first value (ISO of the first snapshot on a timestamp axis, the
+    first index value otherwise) and weighted by its summed `weight`. An
+    integer axis labels every other bucket by its index value too.
     """
     if bucketed.empty:
         return MapFrameSteps(start=[], weight=[]), {}
@@ -220,9 +241,11 @@ def steps_metadata(
         first_label = (
             pd.Timestamp(bucketed["snapshot"].iloc[0]).isoformat()
             if window.is_datetime
-            else "0"
+            else str(bucketed["snapshot"].iloc[0])
         )
-        steps_meta = MapFrameSteps(start=[first_label], weight=[float(len(bucketed))])
+        steps_meta = MapFrameSteps(
+            start=[first_label], weight=[float(bucketed["weight"].sum())]
+        )
         return steps_meta, {0: first_label}
 
     if window.is_datetime:
@@ -232,12 +255,12 @@ def steps_metadata(
         }
         working = bucketed.assign(_label=bucketed["step_start"].map(label_of))
     else:
-        working = bucketed.assign(_label=bucketed["position"].astype(str))
+        working = bucketed.assign(_label=bucketed["step_start"].astype(str))
 
     order = (
         working[["step_start", "_label"]].drop_duplicates().sort_values("step_start")
     )
-    weight_by_label = working.groupby("_label").size()
+    weight_by_label = working.groupby("_label")["weight"].sum()
     labels = list(order["_label"])
     steps_meta = MapFrameSteps(
         start=labels, weight=[float(weight_by_label[label]) for label in labels]

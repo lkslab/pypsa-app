@@ -249,7 +249,7 @@ here.
 Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
 back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
 `get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
-datarecord; `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. Agent
+datarecord (the `only-record-imports-datarecord` import-linter contract); `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. Agent
 tools never write a project path with host Python: writes go through the executor seam
 (`Executor.write_text`, or `stage` for a command's inputs), so under the `microvm` runtime
 the VM mount table stays the one write policy.

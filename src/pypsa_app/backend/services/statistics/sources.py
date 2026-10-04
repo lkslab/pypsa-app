@@ -72,6 +72,17 @@ _SUM_UNITS = frozenset({"MWh"})
 # color by.
 TOPOLOGY_ATTRIBUTE = "bus"
 
+# Relative to the weight (floored at 1), a smaller leftover is float rounding.
+WEIGHT_TOLERANCE = 1e-9
+
+
+def weight_crumb_threshold(weight: float | pd.Series) -> float | pd.Series:
+    """The leftover below which a `weight - covered` remainder is rounding."""
+    if isinstance(weight, pd.Series):
+        return weight.clip(lower=1.0) * WEIGHT_TOLERANCE
+    return max(1.0, weight) * WEIGHT_TOLERANCE
+
+
 # The registry's own name for whether a row is an input or an output attribute.
 _OUTPUT_STATUS = "Output"
 
@@ -308,7 +319,10 @@ def covered_grouped(
     resolved: ResolvedSource,
     window: Window,
 ) -> pd.DataFrame:
-    """`(step_start, name, sum_value, cnt)` of `view`'s per-snapshot, non-null rows.
+    """`(step_start, name, weighted_sum, weight)` of `view`'s per-snapshot rows.
+
+    `weighted_sum` is `SUM(value * w)` and `weight` is `SUM(w)`, `w` being the
+    snapshot's `generators` weighting.
 
     Window-filtered and bucketed exactly like `frames`' own grouped-sum
     queries: grouped to `(name, step_start)` in DuckDB rather than pulled
@@ -317,8 +331,8 @@ def covered_grouped(
     for an unassigned dual, e.g. a whole-column-NaN `mu_upper`) is excluded
     from the covered set entirely, so such a row falls through the coalesce
     to the member's broadcast/default like a genuinely absent one - counting
-    it would both skip it from `SUM` (NULL) and count it in `COUNT(*)`,
-    zeroing out the fallback term for a step that is actually uncovered.
+    its weight would zero out the fallback term for a step that is actually
+    uncovered.
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
@@ -329,8 +343,9 @@ def covered_grouped(
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
     query = (
         f"{cte} SELECT {step_expr} AS step_start, o.name AS name, "  # noqa: S608
-        "SUM(o.value) AS sum_value, COUNT(*) AS cnt "
+        "SUM(o.value * w.generators) AS weighted_sum, SUM(w.generators) AS weight "
         f"FROM {view} o JOIN members m ON o.name = m.name{bus_join} "
+        f"JOIN {sql.snapshot_weightings} w ON o.snapshot = w.snapshot "
         f"{condition} GROUP BY step_start, o.name"
     )
     return sql.query(query, params)
@@ -384,11 +399,12 @@ def time_varying_values(
 
     `coalesce(per-snapshot row, broadcast row, default)` over each step's
     snapshots, without ever materialising the member x snapshot grid:
-    per-snapshot rows are grouped to `(name, step_start) -> (sum, count)` in
+    per-snapshot rows are grouped to `(name, step_start) -> (sum, weight)` in
     DuckDB, each member's fallback (its broadcast value, else the source's
     own default) covers the rest of the step's weight -
-    `covered_sum + (step_weight - covered_count) * fallback`, divided by
-    `step_weight` too when the source means rather than sums.
+    `covered_sum + (step_weight - covered_weight) * fallback`, divided by
+    `step_weight` too when the source means rather than sums. Weights are the
+    `generators` snapshot weighting.
     """
     view = (
         sql.output(source) if resolved.location == "output" else sql.attribute(source)
@@ -408,35 +424,39 @@ def time_varying_values(
     grouped = covered_grouped(sql, view, rows, resolved, window)
     if grouped.empty:
         sums = pd.DataFrame(0.0, index=member_names, columns=steps)
-        counts = pd.DataFrame(0.0, index=member_names, columns=steps)
+        covered = pd.DataFrame(0.0, index=member_names, columns=steps)
     else:
         labelled = grouped.assign(
             step_label=grouped["step_start"].map(step_start_to_label)
         ).dropna(subset=["step_label"])
         if labelled.empty:
             sums = pd.DataFrame(0.0, index=member_names, columns=steps)
-            counts = pd.DataFrame(0.0, index=member_names, columns=steps)
+            covered = pd.DataFrame(0.0, index=member_names, columns=steps)
         else:
             sums = (
                 labelled.pivot_table(
                     index="name",
                     columns="step_label",
-                    values="sum_value",
+                    values="weighted_sum",
                     aggfunc="sum",
                 )
                 .reindex(index=member_names, columns=steps, fill_value=0.0)
                 .fillna(0.0)
             )
-            counts = (
+            covered = (
                 labelled.pivot_table(
-                    index="name", columns="step_label", values="cnt", aggfunc="sum"
+                    index="name", columns="step_label", values="weight", aggfunc="sum"
                 )
                 .reindex(index=member_names, columns=steps, fill_value=0.0)
                 .fillna(0.0)
             )
 
     weight = pd.Series(steps_meta["weight"], index=steps)
-    uncovered = counts.rsub(weight)
+    uncovered = covered.rsub(weight)
+    # Weights are floats, so a fully-covered cell can leave a rounding crumb.
+    uncovered = uncovered.where(
+        uncovered.abs().gt(weight_crumb_threshold(weight), axis=1), 0.0
+    )
     # A fully-covered cell must contribute exactly 0 regardless of `fallback`
     # (`0 * nan` is `nan`, not 0) - the fallback is irrelevant once every
     # snapshot in the step already has its own row.

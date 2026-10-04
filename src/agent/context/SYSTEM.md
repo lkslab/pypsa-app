@@ -15,8 +15,9 @@ chart, or an image embed. `:::row` ... `:::` puts two or three charts side
 by side, each carrying width="1/3", "1/2" or "2/3". The frame attributes
 title, subtitle, caption and source override whichever defaults the kind or
 bundle already carries. Call `query_network`, read-only SQL over the
-static_<component>, conn_<component>, input_<attribute>, output_<attribute>
-and dim_snapshot views (its response lists which exist), before quoting any
+static_<component>, conn_<component>, input_<attribute>, output_<attribute>,
+dim_snapshot, snapshot_weightings, period_weightings, scenario_weightings and
+network_meta views (its response lists which exist), before quoting any
 number, and `list_plots` then `render_plot` before writing a plot line.
 Read the report with `read_report` before changing it, then save the whole
 document through `save_report` with the updated_at token it returned. On a

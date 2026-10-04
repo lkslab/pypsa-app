@@ -271,9 +271,7 @@ class EnergyBalanceKind(PlotKind[EnergyBalanceParams]):
     params_model = EnergyBalanceParams
 
     def frame_defaults(self, _params: EnergyBalanceParams) -> FrameDefaults:
-        return FrameDefaults(
-            title=self.title, subtitle="Unit snapshot weights", unit=_DEFAULT_UNIT
-        )
+        return FrameDefaults(title=self.title, subtitle=None, unit=_DEFAULT_UNIT)
 
     def compute(self, sql: RecordSQL, params: EnergyBalanceParams) -> pd.DataFrame:
         return _energy_balance_frame(sql, params)

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -25,11 +26,12 @@ from pypsa.statistics.expressions import (
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services import record as record_module
+from pypsa_app.backend.services.record import record_sql
 from tests.helpers.networks import (
     dispatch_network,
-    rewrite_snapshot_axis_as_positions,
     solved,
+    two_period_network,
+    with_weightings,
     write_record_network,
 )
 
@@ -167,18 +169,17 @@ def test_reading_frames_never_builds_the_network(
     """The frames route reads the record through the SQL door, never through a
     full `pypsa.Network` build.
 
-    Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `networks.load.load_network` imports
-    `build_network` by name, so a patch on the module attribute never reaches
-    that already-bound reference. `PyPSA` is a shared singleton, so patching
-    its `build` method catches every path that ends up calling it.
+    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
+    rather than `build_network`: callers import `build_network` by name, so a
+    patch on the module attribute never reaches that already-bound reference.
+    Every path that builds a network ends up calling the classmethod.
     """
 
     def _boom(record: object) -> pypsa.Network:
-        msg = f"PyPSA.build should never be called, got {record}"
+        msg = f"Network.from_datarecord should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
+    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
 
     dispatched.solved.fetch()
 
@@ -448,41 +449,33 @@ def test_the_unit_is_taken_when_the_buses_share_one(
 # --- a non-timestamp snapshot axis --------------------------------------
 
 
-def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
+def test_an_integer_snapshot_axis_is_not_datetime_and_labels_by_index_value(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="D")
 
     assert body["datetime"] is False
     assert body["step"] == "snapshot"
-    assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
-    assert body["steps"]["start"] == [str(i) for i in range(6)]
+    assert body["horizon"] == {"start": "10", "end": "16", "count": 6}
+    assert body["steps"]["start"] == [str(i) for i in range(10, 16)]
 
 
 def test_an_integer_snapshot_axis_with_step_all_stays_all(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="all")
 
     assert body["datetime"] is False
     assert body["step"] == "all"
-    assert body["steps"]["start"] == ["0"]
+    assert body["steps"]["start"] == [body["horizon"]["start"]] == ["10"]
     assert body["steps"]["weight"] == [6.0]
 
 
@@ -502,3 +495,181 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
     assert body["has_results"] is False
     assert body["buses"]["bus"] == []
     assert body["branches"]["name"] == []
+
+
+# --- real snapshot weightings ----------------------------------------------
+
+
+@pytest.fixture
+def weighted(app: FastAPI, tmp_path: Path) -> Dispatched:
+    """The dispatch network solved under objective/generators/stores that differ."""
+    network = solved(with_weightings(dispatch_network()))
+    network_id = write_record_network(network, tmp_path)
+    return Dispatched(
+        solved=FramesClient(TestClient(app), network_id),
+        unsolved=FramesClient(TestClient(app), network_id),
+        network=network,
+    )
+
+
+def _weighted_energy_reference(n: pypsa.Network, bus_carrier: str) -> pd.DataFrame:
+    """`_energy_reference` times each component's own weighting column.
+
+    `energy_balance(groupby_time=False)` is the unweighted power per snapshot;
+    `Store`/`StorageUnit` weigh by `stores`, everything else by `generators`.
+    """
+    transmission = {c for _, c in get_transmission_carriers(n, bus_carrier)}
+    non_transmission = [c for c in n.carriers.index if c not in transmission]
+    raw = n.statistics.energy_balance(
+        bus_carrier=bus_carrier,
+        groupby=["bus", "carrier"],
+        carrier=non_transmission,
+        groupby_time=False,
+        nice_names=False,
+        drop_zero=False,
+        round=12,
+    )
+    columns = [
+        "stores" if component in {"Store", "StorageUnit"} else "generators"
+        for component in raw.index.get_level_values("component")
+    ]
+    weights = np.array([n.snapshot_weightings[column].to_numpy() for column in columns])
+    scaled = pd.DataFrame(
+        raw.to_numpy() * weights, index=raw.index, columns=raw.columns
+    )
+    return scaled.groupby(level=["bus", "carrier"]).sum()
+
+
+def _row(frame: pd.DataFrame, key: tuple[str, str]) -> pd.Series:
+    return frame.loc[key] if key in frame.index else pd.Series(0.0, index=frame.columns)
+
+
+@pytest.mark.parametrize("carrier", ["AC", "H2"])
+def test_snapshot_step_energy_is_power_times_the_components_weighting(
+    weighted: Dispatched, carrier: str
+) -> None:
+    body = weighted.solved.fetch(carrier=carrier, step="snapshot")
+    reference = _weighted_energy_reference(weighted.network, carrier)
+    reference.columns = [ts.isoformat() for ts in reference.columns]
+
+    actual = _energy_matrix(body)
+    for key in reference.index:
+        row = _row(actual, key)
+        for step in reference.columns:
+            assert row[step] == pytest.approx(float(reference.loc[key, step]), abs=1e-6)
+
+
+def test_the_storage_unit_reads_its_stores_weighting_not_generators(
+    weighted: Dispatched,
+) -> None:
+    n = weighted.network
+    power = n.storage_units_t.p["batt1"]
+    body = weighted.solved.fetch(carrier="AC", step="snapshot")
+    actual = _energy_matrix(body).loc[("a2", "battery")]
+
+    stores = power.to_numpy() * n.snapshot_weightings["stores"].to_numpy()
+    generators = power.to_numpy() * n.snapshot_weightings["generators"].to_numpy()
+    assert actual.to_numpy() == pytest.approx(stores, abs=1e-6)
+    assert not np.allclose(stores, generators)
+
+
+def test_all_step_energy_sums_the_weighted_snapshots(weighted: Dispatched) -> None:
+    body = weighted.solved.fetch(carrier="AC", step="all")
+    reference = _weighted_energy_reference(weighted.network, "AC").sum(axis=1)
+
+    actual = _energy_matrix(body).iloc[:, 0]
+    for key in reference.index:
+        got = actual[key] if key in actual.index else 0.0
+        assert got == pytest.approx(float(reference[key]), abs=1e-6)
+    generators = weighted.network.snapshot_weightings["generators"].sum()
+    assert body["steps"]["weight"] == [pytest.approx(generators)]
+
+
+def test_a_step_weight_is_the_generators_weighting_of_its_snapshots(
+    weighted: Dispatched,
+) -> None:
+    body = weighted.solved.fetch(carrier="AC", step="snapshot")
+
+    expected = weighted.network.snapshot_weightings["generators"].tolist()
+    assert body["steps"]["weight"] == pytest.approx(expected)
+
+
+def test_flow_is_the_generators_weighted_mean_of_p0(weighted: Dispatched) -> None:
+    body = weighted.solved.fetch(carrier="AC", step="all")
+    reference = _flow_reference(weighted.network, "AC")
+    generators = weighted.network.snapshot_weightings["generators"].to_numpy()
+
+    actual = _flow_matrix(body).iloc[:, 0]
+    for key in reference.index:
+        expected = (reference.loc[key].to_numpy() * generators).sum() / generators.sum()
+        assert actual[key] == pytest.approx(float(expected), abs=1e-6)
+
+
+# --- an integer snapshot axis labels steps by index value ------------------
+
+
+def test_an_integer_axis_labels_steps_by_their_index_values(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
+    client = FramesClient(TestClient(app), write_record_network(network, tmp_path))
+
+    by_snapshot = client.fetch(carrier="AC", step="snapshot")
+    by_all = client.fetch(carrier="AC", step="all")
+
+    assert by_snapshot["steps"]["start"] == [str(i) for i in range(10, 16)]
+    assert by_all["steps"]["start"] == ["10"]
+
+
+# --- multi-period and stochastic records are refused -----------------------
+
+_REFUSAL = (
+    "statistics for {shape} networks are not available yet; "
+    "they arrive with the statistics engine"
+)
+
+
+@pytest.fixture(params=["multi-period", "stochastic"])
+def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
+    network = (
+        two_period_network()
+        if request.param == "multi-period"
+        else pypsa.examples.stochastic_network()
+    )
+    network_id = write_record_network(network, tmp_path)
+    return request.param, TestClient(app), network_id
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        ("map/metrics", {}),
+        ("map/frames", {}),
+        ("map/snapshots", {}),
+        ("map/values", {"component": "Bus", "source": "v_nom"}),
+    ],
+)
+def test_statistics_routes_refuse_a_record_with_a_second_axis(
+    unsupported, path: str, params: dict[str, str]
+) -> None:
+    shape, client, network_id = unsupported
+
+    res = client.get(f"/networks/{network_id}/{path}", params=params)
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == _REFUSAL.format(shape=shape)
+
+
+def test_a_record_with_a_second_axis_still_serves_geometry_tables_and_sql(
+    unsupported,
+) -> None:
+    _shape, client, network_id = unsupported
+
+    assert client.get(f"/networks/{network_id}/map").status_code == 200
+    assert client.get(f"/networks/{network_id}/map/sources").status_code == 200
+    assert client.get(f"/networks/{network_id}/components/Bus").status_code == 200
+    with new_session() as db:
+        path = db.get(Network, network_id).record_path
+    with record_sql(Path(path)) as sql:
+        count = sql.query(f"SELECT count(*) AS n FROM {sql.static('Bus')}")
+    assert int(count["n"].iloc[0]) > 0

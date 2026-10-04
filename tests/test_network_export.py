@@ -22,7 +22,12 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from tests.helpers.networks import imported_network
+from tests.helpers.networks import (
+    dispatch_network,
+    imported_network,
+    solved,
+    write_record_network,
+)
 from tests.helpers.users import add_project, admin_user
 
 if TYPE_CHECKING:
@@ -75,6 +80,28 @@ def test_export_round_trips_the_uploaded_fixture(
     assert pd.DatetimeIndex(exported.snapshots).equals(
         pd.DatetimeIndex(sample_network.snapshots)
     )
+
+
+def test_export_round_trips_meta_and_the_objective(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """The record carries the network's `meta` and its solved objective, so
+    the exported file reads back with both."""
+    network = dispatch_network()
+    network.meta = {"study": "round trip", "revision": 3}
+    solved(network)
+    network_id = write_record_network(network, tmp_path)
+
+    res = TestClient(app).get(f"/networks/{network_id}/export")
+
+    assert res.status_code == 200, res.text
+    out = tmp_path / "exported.nc"
+    out.write_bytes(res.content)
+    exported = pypsa.Network(str(out))
+
+    assert exported.meta == network.meta
+    assert exported.objective == pytest.approx(network.objective)
+    assert exported.objective_constant == pytest.approx(network.objective_constant)
 
 
 def test_export_content_disposition_names_the_file(

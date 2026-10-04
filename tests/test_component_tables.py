@@ -8,9 +8,11 @@ between the assertion and what it is about.
 
 from __future__ import annotations
 
+import json
 import shutil
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -21,12 +23,9 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Project
-from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.record import write_network_record
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import httpx
     from fastapi import FastAPI
 
@@ -49,6 +48,7 @@ def network() -> pypsa.Network:
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Carrier", ["AC", "DC", "wind"])
     for i in range(BUS_COUNT):
         n.add("Bus", f"b{i:02d}", carrier="AC" if i % 2 == 0 else "DC", v_nom=380 + i)
     n.add(
@@ -229,20 +229,36 @@ def test_reading_a_page_never_builds_the_network(
     """The table route reads the record through the SQL door, never through a
     full `pypsa.Network` build.
 
-    Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `networks.load.load_network` imports
-    `build_network` by name, so a patch on the module attribute never reaches
-    that already-bound reference. `PyPSA` is a shared singleton, so patching
-    its `build` method catches every path that ends up calling it.
+    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
+    rather than `build_network`: callers import `build_network` by name, so a
+    patch on the module attribute never reaches that already-bound reference.
+    Every path that builds a network ends up calling the classmethod.
     """
 
     def _boom(record: object) -> pypsa.Network:
-        msg = f"PyPSA.build should never be called, got {record}"
+        msg = f"Network.from_datarecord should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
+    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
 
     tables.page("Bus")
+
+
+def test_a_record_from_an_older_format_asks_to_be_reimported(tables: Tables) -> None:
+    """A manifest without PyPSA's `meta.pypsa` is a record an older app wrote."""
+    with new_session() as db:
+        row = db.get(Network, tables.network_id)
+        manifest = Path(row.record_path) / "manifest.json"
+    body = json.loads(manifest.read_text())
+    body["meta"].pop("pypsa")
+    manifest.write_text(json.dumps(body))
+
+    res = tables.get("Bus")
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"] == (
+        "the network was stored by an older app version; re-import it"
+    )
 
 
 def test_an_unknown_component_is_a_404(tables: Tables) -> None:

@@ -31,6 +31,7 @@ from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     RecordError,
+    RecordWriteError,
     load_source_network,
     record_size,
 )
@@ -115,6 +116,10 @@ def register_network_path(
 
     try:
         return _register_or_refresh(db, path, user, project, existing)
+    except RecordWriteError as exc:
+        # The exporter's own message names the attribute or rule, never a path.
+        msg = f"{path.name} is not a readable network file: {exc.detail}"
+        raise RegistrationError(422, msg) from exc
     except (OSError, RecordError) as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"

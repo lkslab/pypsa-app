@@ -9,7 +9,7 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "linux-aarch64"]
 
 [dependencies]
-pypsa = "1.3.0"
+python = "3.13.*"
 pandas = "3.0.6"
 xarray = "2026.7.0"
 netcdf4 = "1.7.4"
@@ -20,3 +20,15 @@ matplotlib = "3.11.2"
 geopandas = "1.1.4"
 duckdb = "1.5.5"
 ipython = "9.17.1"
+
+# Pinned equal to pyproject.toml's pypsa/datarecord pins, so a tool call opens
+# an app-written record; drop once the dev-lkstrp changes land upstream in
+# PyPSA / datarecord. Keep in step with pyproject.toml.
+[pypi-dependencies]
+pypsa = { git = "https://github.com/lkstrp/PyPSA", rev = "0627ed820a6389ca071c7171660c760da9a1bf1c", extras = ["datarecord"] }
+datarecord = { git = "https://github.com/lkstrp/datarecord", rev = "8d90e97fee6629009a368efb22643f9beee96047" }
+
+# The PyPSA fork's own `datarecord` extra names the dev-lkstrp branch; pin that
+# requirement to the same commit so the lock does not read it as a conflicting ref.
+[pypi-options.dependency-overrides]
+datarecord = { git = "https://github.com/lkstrp/datarecord", rev = "8d90e97fee6629009a368efb22643f9beee96047" }

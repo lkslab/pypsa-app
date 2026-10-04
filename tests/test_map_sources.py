@@ -16,7 +16,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import duckdb
 import pandas as pd
 import pypsa
 import pytest
@@ -41,9 +40,10 @@ from pypsa_app.backend.services.statistics.sources import (
     member_rows,
     resolve_source,
     time_varying_values,
+    weight_crumb_threshold,
 )
 from pypsa_app.backend.services.statistics.time import Window
-from tests.helpers.networks import solved, write_record_network
+from tests.helpers.networks import drop_record_rows, solved, write_record_network
 
 if TYPE_CHECKING:
     import uuid
@@ -131,15 +131,17 @@ def test_a_time_varying_attributes_dtype_is_what_the_long_view_serves(
     assert specs["efficiency"]["dtype"] == "DOUBLE"
 
 
-def test_a_custom_frame_only_column_is_static_but_not_a_manifest_attribute(
+def test_a_custom_column_is_static_and_a_declared_attribute(
     record_path: Path,
 ) -> None:
+    """The record format grants a custom column to its type like any other."""
     with record_sql(record_path) as sql:
         columns = sql.static_columns("Bus")
         specs = sql.attribute_specs("Bus")
 
     assert columns["country"] == "VARCHAR"
-    assert "country" not in specs
+    assert specs["country"]["dtype"] == "VARCHAR"
+    assert specs["country"]["time_varying"] is False
 
 
 def test_static_columns_excludes_bookkeeping_columns(record_path: Path) -> None:
@@ -393,17 +395,19 @@ def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
     assert entry["signed"] is True
 
 
-def test_non_numeric_output_attributes_never_appear_even_when_the_record_holds_them(
+def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
     with record_sql(dispatch_record_path) as sql:
-        # Confirms the fixture actually exercises the exclusion: these are
-        # genuinely in the record's outputs, just not numeric.
-        assert {"control", "generator", "sub_network"} <= sql.outputs
+        # The record's results are all numeric, so a non-numeric attribute
+        # can only be an input column of the static frame.
+        assert sql.static_columns("Bus")["control"] == "VARCHAR"
+        assert "control" not in sql.outputs
 
-    names = {entry["name"] for entry in sources["attributes"]["Bus"]}
-    assert not ({"control", "generator", "sub_network"} & names)
+    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "control")
+    assert entry["dtype"] == "categorical"
+    assert entry["location"] == "static"
 
 
 # --- values service section ---------------------------------------------
@@ -757,19 +761,14 @@ def _drop_output_rows(record_path: Path, attribute: str, name: str) -> None:
     """Delete every `name` row from `record_path`'s `outputs/<attribute>.parquet`.
 
     A test-only surgical rewrite (in the style of
-    `tests.helpers.networks.rewrite_snapshot_axis_as_positions`): pypsa's own dense
+    the other record-surgery helpers): pypsa's own dense
     result frames always carry a row for every member (even inactive or
     non-extendable ones), so a genuinely row-less member can only be
     produced by editing the record directly.
     """
-    con = duckdb.connect()
-    file = record_path / "outputs" / f"{attribute}.parquet"
-    frame = con.execute(
-        f"SELECT * FROM read_parquet('{file}') WHERE name != ?", [name]
-    ).fetchdf()
-    con.register("_tmp", frame)
-    con.execute(f"COPY _tmp TO '{file}' (FORMAT PARQUET)")
-    con.unregister("_tmp")
+    drop_record_rows(
+        record_path / "outputs" / f"{attribute}.parquet", "entity = ?", [name]
+    )
 
 
 @pytest.fixture
@@ -848,44 +847,11 @@ def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
 # --- a non-timestamp snapshot axis ---------------------------------------
 
 
-def _rewrite_axis_as_positions(record_path: Path) -> None:
-    """Replace a record's timestamp snapshot axis with 0-based integer positions.
-
-    Mirrors `tests.helpers.networks.rewrite_snapshot_axis_as_positions`: every
-    parquet file carrying a `snapshot` column is rewritten consistently, so
-    the record reads as though solved against a non-timestamp axis.
-    """
-    con = duckdb.connect()
-    dim_file = record_path / "dims" / "snapshots.parquet"
-    mapping = con.execute(
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
-        f"FROM read_parquet('{dim_file}')"
-    ).fetchdf()
-    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
-
-    def _rewrite(path: Path, *, as_int: bool) -> None:
-        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
-        if "snapshot" not in frame.columns:
-            return
-        frame["snapshot"] = frame["snapshot"].map(position_of)
-        if as_int:
-            frame["snapshot"] = frame["snapshot"].astype("int64")
-        con.register("_tmp", frame)
-        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
-        con.unregister("_tmp")
-
-    _rewrite(dim_file, as_int=True)
-    for sub in ("inputs", "outputs"):
-        subdir = record_path / sub
-        if subdir.exists():
-            for file in subdir.glob("*.parquet"):
-                _rewrite(file, as_int=False)
-
-
-def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(
-    dispatch_record_path: Path,
-) -> None:
-    _rewrite_axis_as_positions(dispatch_record_path)
+def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(tmp_path: Path) -> None:
+    network = _dispatch_network()
+    network.set_snapshots(range(2))
+    dispatch_record_path = tmp_path / "positional-record"
+    write_network_record(solved(network), dispatch_record_path)
 
     result = network_source_values(
         dispatch_record_path, "Bus", "p", step="D", start=None, end=None
@@ -1117,3 +1083,20 @@ def test_an_unknown_source_is_a_404_through_http(http_client: SourcesClient) -> 
     res = http_client.values(component="Bus", source="nonesuch")
 
     assert res.status_code == 404, res.text
+
+
+def test_weight_crumb_threshold_scales_with_the_weight() -> None:
+    assert weight_crumb_threshold(0.5) == pytest.approx(1e-9)
+    assert weight_crumb_threshold(1000.0) == pytest.approx(1e-6)
+    scaled = weight_crumb_threshold(pd.Series([0.25, 1.0, 8760.0]))
+    assert scaled.tolist() == pytest.approx([1e-9, 1e-9, 8.76e-6])
+
+
+def test_weight_crumb_threshold_zeroes_rounding_at_a_large_weight() -> None:
+    weight = 8760.0
+    threshold = weight_crumb_threshold(weight)
+    # Float rounding left over from summing coverage: above the unscaled 1e-9.
+    crumb = 5e-9
+    assert crumb > 1e-9
+    assert crumb < threshold
+    assert 0.5 > threshold

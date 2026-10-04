@@ -84,7 +84,38 @@ def sited_network() -> pypsa.Network:
     return n
 
 
-def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Network:
+def drop_record_rows(
+    file: Path, where: str, params: list[object] | None = None
+) -> None:
+    """Delete the rows of one record parquet `file` matching the SQL `where`.
+
+    A test-only surgical edit: a record's own writer always emits a row for
+    every member, so a genuinely row-less one can only be made by editing the
+    file. Rewritten through DuckDB itself so the column types survive, which a
+    pandas round trip would not (an all-null column comes back as INTEGER).
+    """
+    scratch = file.with_suffix(".tmp")
+    con = duckdb.connect()
+    con.execute(
+        f"COPY (SELECT * FROM read_parquet('{file}') WHERE NOT ({where})) "
+        f"TO '{scratch}' (FORMAT PARQUET)",
+        params or [],
+    )
+    con.close()
+    scratch.replace(file)
+
+
+def dtype_clash_network() -> pypsa.Network:
+    """A valid network the record format refuses: `voltage` is an integer on
+    Bus and a float on Line, and one record attribute has one dtype."""
+    n = pypsa.Network()
+    n.add("Carrier", "AC")
+    n.add("Bus", ["b0", "b1"], carrier="AC", voltage=380)
+    n.add("Line", "l0", bus0="b0", bus1="b1", carrier="AC", voltage=380.5)
+    return n
+
+
+def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
     """The phase-1 sited shape, extended with 6 hourly snapshots to dispatch.
 
     Same buses and branches as `test_map_metrics._sited_network`: AC buses
@@ -96,7 +127,8 @@ def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Netw
     `marginal_cost` so the LP has a well-posed objective.
 
     `snapshots` defaults to 6 hourly snapshots from 2024-01-01. Pass a
-    differently-timed index of the same length to shift the time series.
+    differently-timed index of the same length to shift the time series, or
+    `pd.RangeIndex(6)` for an integer (positional) snapshot axis.
     """
     n = pypsa.Network()
     n.set_snapshots(
@@ -187,6 +219,41 @@ def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Netw
         carrier="hydrogen demand",
         p_set=pd.Series([0.5, 1.0, 1.5, 1.0, 0.5, 1.0], index=n.snapshots),
     )
+    return n
+
+
+def with_weightings(network: pypsa.Network) -> pypsa.Network:
+    """Give ``network`` three snapshot weightings that all differ and are not 1.
+
+    Per snapshot ``i`` the columns are ``objective = 2 + i``, ``generators =
+    1.5 + 0.25 i`` and ``stores = 0.3 + 0.1 i``, so no two columns agree on any
+    snapshot and a statistic reading the wrong column cannot match. Returns
+    ``network`` for chaining.
+    """
+    ranks = range(len(network.snapshots))
+    network.snapshot_weightings["objective"] = [2.0 + i for i in ranks]
+    network.snapshot_weightings["generators"] = [1.5 + 0.25 * i for i in ranks]
+    network.snapshot_weightings["stores"] = [0.3 + 0.1 * i for i in ranks]
+    return network
+
+
+def two_period_network() -> pypsa.Network:
+    """A two-investment-period network, two snapshots per period."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], [0, 1]]))
+    n.investment_periods = [2020, 2030]
+    n.add("Carrier", ["AC", "wind"])
+    n.add("Bus", "b", carrier="AC")
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="wind",
+        p_nom=1.0,
+        build_year=2020,
+        lifetime=20,
+    )
+    n.add("Load", "l", bus="b", p_set=0.5)
     return n
 
 
@@ -291,38 +358,3 @@ def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
     res = client.get(f"/networks/{network_id}")
     assert res.status_code == 200, res.text
     return res.json()
-
-
-def rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
-    """Replace a record's timestamp snapshot axis with its 0-based positions.
-
-    Rewrites every parquet file under ``record_path`` carrying a ``snapshot``
-    column (the dim axis, ``inputs/``, ``outputs/``) consistently, so the
-    record reads as though solved against an integer snapshot axis. A
-    test-only rewrite: production code never mutates a record after writing.
-    """
-    con = duckdb.connect()
-    dim_file = record_path / "dims" / "snapshots.parquet"
-    mapping = con.execute(
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
-        f"FROM read_parquet('{dim_file}')"
-    ).fetchdf()
-    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
-
-    def _rewrite(path: Path, *, as_int: bool) -> None:
-        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
-        if "snapshot" not in frame.columns:
-            return
-        frame["snapshot"] = frame["snapshot"].map(position_of)
-        if as_int:
-            frame["snapshot"] = frame["snapshot"].astype("int64")
-        con.register("_tmp", frame)
-        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
-        con.unregister("_tmp")
-
-    _rewrite(dim_file, as_int=True)
-    for sub in ("inputs", "outputs"):
-        subdir = record_path / sub
-        if subdir.exists():
-            for file in subdir.glob("*.parquet"):
-                _rewrite(file, as_int=False)

@@ -1,16 +1,16 @@
 """The map snapshots endpoint, the raw axis plus its timestamp flag.
 
 Asserted through HTTP, in the style of `tests/test_map_frames.py`, sharing its
-`write_record_network` and integer-axis rewrite helper via `tests/helpers/networks.py`.
+`write_record_network` and `dispatch_network` helpers via `tests/helpers/networks.py`.
 """
 
 from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -19,13 +19,13 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from tests.helpers.networks import (
     dispatch_network,
-    rewrite_snapshot_axis_as_positions,
     solved,
     write_record_network,
 )
 
 if TYPE_CHECKING:
     import uuid
+    from pathlib import Path
 
     import httpx
     import pypsa
@@ -89,22 +89,30 @@ def test_the_horizon_matches_the_frames_endpoint(dispatched: Dispatched) -> None
     assert body["horizon"] == frames_body["horizon"]
 
 
-def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
+def test_an_integer_snapshot_axis_is_not_datetime_and_horizon_spans_its_values(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    solved_network = solved(dispatch_network())
+    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
     network_id = write_record_network(solved_network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
-    rewrite_snapshot_axis_as_positions(record_path)
 
     client = SnapshotsClient(TestClient(app), network_id)
     body = client.fetch()
 
     assert body["datetime"] is False
-    assert body["snapshots"] == [str(i) for i in range(6)]
-    assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
+    assert body["snapshots"] == [str(i) for i in range(10, 16)]
+    assert body["horizon"] == {"start": "10", "end": "16", "count": 6}
+
+
+def test_an_integer_snapshot_axis_lists_its_index_values(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
+    client = SnapshotsClient(TestClient(app), write_record_network(network, tmp_path))
+
+    body = client.fetch()
+
+    assert body["datetime"] is False
+    assert body["snapshots"] == [str(i) for i in range(10, 16)]
 
 
 def test_a_missing_record_is_a_404(dispatched: Dispatched) -> None:

@@ -15,9 +15,8 @@ branches themselves (active `Line`/`Link`/`Transformer` members with more than
 one port on an `X` bus), independent of `T(X)` membership.
 
 `capex` for members priced with `overnight_cost` annuitizes over
-`nyears = snapshot_count / 8760`, assuming unit snapshot weights because the
-record carries no snapshot weightings. See
-https://github.com/lkslab/pypsa-app/issues/234.
+`nyears = SUM(objective) / 8760`, the record's own `objective` snapshot
+weighting. A multi-period or stochastic record is refused (`support`).
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
 )
+from pypsa_app.backend.services.statistics.support import require_flat_record
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -53,6 +53,7 @@ __all__ = [
     "member_port_counts",
     "network_map_metrics",
     "one_port_contributions",
+    "year_count",
 ]
 
 # Own nominal-capacity attribute per one-port component. `Load` has none and
@@ -83,9 +84,6 @@ UNITS: dict[str, str] = {
 # A record holding any of these output frames has been solved.
 RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
 
-# Mirrors `n.nyears` under the record's own no-weightings assumption. With
-# unit snapshot weightings (the record stores none), `nyears` is exactly the
-# snapshot count over the hours in a year.
 _HOURS_PER_YEAR = 8760
 
 # Static cost columns read for the periodized-cost formula, present on every
@@ -125,6 +123,13 @@ class MapMetrics(TypedDict):
     branches: MapBranchMetrics
 
 
+def year_count(sql: RecordSQL) -> float:
+    """`n.nyears`: the summed `objective` weighting over the hours in a year."""
+    view = sql.snapshot_weightings
+    frame = sql.query(f"SELECT COALESCE(SUM(objective), 0.0) AS hours FROM {view}")  # noqa: S608
+    return float(frame["hours"].iloc[0]) / _HOURS_PER_YEAR
+
+
 def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetrics:
     """Capacity statistics for one bus carrier of the record at `record_path`.
 
@@ -138,6 +143,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
     otherwise.
     """
     with record_sql(record_path) as sql:
+        require_flat_record(sql)
         has_results = bool(sql.outputs & RESULT_OUTPUTS)
         if "Bus" not in sql.components:
             return _empty_metrics()
@@ -150,7 +156,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         resolved = resolve_bus_carrier(names, bus_carrier)
 
         carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-        nyears = sql.snapshot_count / _HOURS_PER_YEAR
+        nyears = year_count(sql)
         ports = branch_ports(sql, carrier_of_bus, nyears)
         member_ports = member_port_counts(ports, resolved)
 
@@ -208,8 +214,9 @@ def branch_ports(
     (the port's 0-based position within its member, by connection
     `order_key`), `bus_carrier`, `own_carrier` (`None` for a component with no
     `carrier` attribute, such as `Transformer`), `nom`, `nom_opt`, `capex`,
-    `active`. `nom_opt` and `capex` are 0 for every member when the record has
-    no results, never missing.
+    `active`, `weighting` (the snapshot weighting column a branch's energy
+    reads, `generators`). `nom_opt` and `capex` are 0 for every member when
+    the record has no results, never missing.
     """
     frames = []
     for component in BRANCH_COMPONENTS:
@@ -240,6 +247,7 @@ def branch_ports(
         merged = conns.merge(statics, on="name", how="left")
         merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
         merged["component"] = component
+        merged["weighting"] = "generators"
         frames.append(merged)
     if not frames:
         return pd.DataFrame(
@@ -256,6 +264,7 @@ def branch_ports(
                 "nom_opt",
                 "capex",
                 "bus_carrier",
+                "weighting",
             ]
         )
     return pd.concat(frames, ignore_index=True)
@@ -331,12 +340,22 @@ def _capex_column(sql: RecordSQL, static: pd.DataFrame, nyears: float) -> pd.Ser
 
 
 def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
-    """`(name, bus) -> efficiency` for every link output port with a static value."""
-    view = sql.attribute("efficiency")  # our own `input_efficiency`, not request input
-    query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
-    frame = sql.query(query)
-    keys = zip(frame["name"], frame["bus"], strict=True)
-    return dict(zip(keys, frame["value"], strict=True))
+    """`(name, bus) -> efficiency` for every link output port with a static value.
+
+    pypsa names a link's per-port efficiencies `efficiency` (port 1),
+    `efficiency2`, ... and the record serves each as its own `input_<column>`
+    view, so every one the manifest declares is read.
+    """
+    factors: dict[tuple[str, str], float] = {}
+    for column, spec in sql.attribute_specs("Link").items():
+        if not (spec["connection"] and column.startswith("efficiency")):
+            continue
+        view = sql.attribute(column)  # our own `input_<column>`, not request input
+        query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+        frame = sql.query(query)
+        keys = zip(frame["name"], frame["bus"], strict=True)
+        factors.update(zip(keys, frame["value"], strict=True))
+    return factors
 
 
 def one_port_contributions(
