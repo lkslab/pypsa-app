@@ -49,6 +49,15 @@ PORT_COLUMNS = (
 _BUCKETS = {"M": "month", "W": "week", "D": "day"}
 
 TimeMode = Literal["sum", "mean", "none"]
+Weighting = Literal["objective", "generators", "stores", "unit"]
+
+# `unit` weighs every snapshot 1, as pypsa does for start-up and shut-down costs.
+_WEIGHT_SQL = {
+    "objective": "objective",
+    "generators": "generators",
+    "stores": "stores",
+    "unit": "1.0",
+}
 
 _SAFE_SUM = "COALESCE(SUM(CASE WHEN isnan(p.value) THEN NULL ELSE p.value END), 0.0)"
 
@@ -104,7 +113,7 @@ def weight_time(
     ctx: Computation,
     values: str,
     *,
-    weighting: Literal["objective", "generators", "stores"],
+    weighting: Weighting,
     mode: TimeMode,
     step: Literal["M", "W", "D", "snapshot"] | None = None,
     window: SnapshotWindow | None = None,
@@ -120,7 +129,7 @@ def weight_time(
     bucket = _bucket_sql(ctx, step)
     where = _window_sql(ctx, window)
     weights = (
-        f"SELECT period, snapshot, {weighting} AS w, {bucket} AS bucket "  # noqa: S608
+        f"SELECT period, snapshot, {_WEIGHT_SQL[weighting]} AS w, {bucket} AS bucket "  # noqa: S608
         f'FROM "{sql.snapshot_weightings}"{where}'
     )
     time_col: str | None

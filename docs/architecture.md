@@ -383,6 +383,7 @@ Record-backed statistics shared by the plot registry and the map lens.
 - `aggregate.py`: Time and group aggregation, all in DuckDB.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
 - `capacity.py`: Installed, optimal and expanded capacity.
+- `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
 - `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.

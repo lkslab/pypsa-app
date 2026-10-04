@@ -186,14 +186,24 @@ def _check_options(query: StatisticsQuery) -> None:
             )
     if "weighting" in query.model_fields_set and metric != "prices":
         _refuse("weighting", f"is not an option of {metric}")
-    if metric in STATIC_METRICS:
-        for field in ("groupby_time", "step", "window"):
-            if getattr(query, field) is not None:
-                _refuse(field, f"is not an option of {metric}, which has no time axis")
+    for field in _time_options_refused(metric):
+        if getattr(query, field) is not None:
+            _refuse(field, f"is not an option of {metric}, which has no time axis")
     if query.step is not None and query.groupby_time == "none":
         _refuse("step", 'cannot be combined with groupby_time="none"')
     _check_groupby(query.groupby)
     _check_components(query.filters.components)
+
+
+def _time_options_refused(metric: str) -> tuple[str, ...]:
+    """The time options `metric` takes none of: a static metric, or a cost sum.
+
+    `system_cost` adds a static capital cost to `opex`, so only its `groupby_time`
+    reaches a time axis; there is no step or window to apply to the whole.
+    """
+    if metric in STATIC_METRICS:
+        return ("groupby_time", "step", "window")
+    return ("step", "window") if metric == "system_cost" else ()
 
 
 def _check_groupby(groupby: list[str] | Literal[False] | None) -> None:

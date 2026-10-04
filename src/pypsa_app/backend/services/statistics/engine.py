@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from pypsa_app.backend.services.record import record_sql
-from pypsa_app.backend.services.statistics import capacity
+from pypsa_app.backend.services.statistics import capacity, costs
 from pypsa_app.backend.services.statistics.assets import Computation, prepare
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -54,15 +54,41 @@ _CAPACITY = {
     "expanded_capacity": capacity.expanded_capacity,
 }
 
+_STATIC_COSTS = {
+    "capex": costs.capex,
+    "installed_capex": costs.installed_capex,
+    "expanded_capex": costs.expanded_capex,
+    "overnight_cost": costs.overnight_cost,
+    "fom": costs.fom,
+    "system_cost": costs.system_cost,
+}
+
 # Later metrics register here, one entry each.
 METRICS: dict[str, MetricSpec] = {
-    name: MetricSpec(
+    **{
+        name: MetricSpec(
+            default_groupby=("carrier",),
+            compute=fn,
+            unit=capacity.capacity_unit,
+            components=capacity.capacity_components,
+        )
+        for name, fn in _CAPACITY.items()
+    },
+    **{
+        name: MetricSpec(
+            default_groupby=("carrier",),
+            compute=fn,
+            unit=costs.cost_unit,
+            components=costs.static_cost_components,
+        )
+        for name, fn in _STATIC_COSTS.items()
+    },
+    "opex": MetricSpec(
         default_groupby=("carrier",),
-        compute=fn,
-        unit=capacity.capacity_unit,
-        components=capacity.capacity_components,
-    )
-    for name, fn in _CAPACITY.items()
+        compute=costs.opex,
+        unit=costs.cost_unit,
+        components=costs.opex_components,
+    ),
 }
 
 

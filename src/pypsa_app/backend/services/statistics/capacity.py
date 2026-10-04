@@ -40,6 +40,7 @@ __all__ = [
     "expanded_capacity",
     "installed_capacity",
     "optimal_capacity",
+    "scenario_input",
 ]
 
 # pypsa's `nominal_attrs`: the capacity attribute of each component that has one.
@@ -102,22 +103,29 @@ def expanded_capacity(ctx: Computation) -> pd.DataFrame:
     )
 
 
-def _scenario_input(
-    sql: RecordSQL, attr: str, scenario: str, alias: str
+def scenario_input(
+    sql: RecordSQL,
+    attr: str,
+    scenario: str,
+    alias: str,
+    *,
+    static: str | None = None,
 ) -> tuple[str, str]:
     """(value expression, join) reading `attr` for each row's scenario.
 
     A record moves an attribute that differs between scenarios out of the
     static frame, which keeps only its default, into the long `input_<attr>`
     view. The long row of the row's scenario wins, the static cell is the
-    fallback.
+    fallback: `s.<attr>`, or the `static` expression when the type's static
+    frame has no such column.
     """
     view = sql.attribute(attr)
     join = (
         f'LEFT JOIN "{view}" {alias} ON {alias}.name = s.name '
         f"AND {alias}.snapshot IS NULL AND {in_scenario(f'{alias}.scenario', scenario)}"
     )
-    return f"COALESCE({alias}.value, CAST(s.{attr} AS DOUBLE))", join
+    fallback = f"CAST(s.{attr} AS DOUBLE)" if static is None else static
+    return f"COALESCE({alias}.value, {fallback})", join
 
 
 def _values(ctx: Computation, *, optimal: bool) -> str:
@@ -134,7 +142,7 @@ def _values(ctx: Computation, *, optimal: bool) -> str:
         joins = [cross]
         hours = "1.0"
         if storage and c == "StorageUnit" and "max_hours" in columns:
-            hours, join = _scenario_input(sql, "max_hours", scenario, "h")
+            hours, join = scenario_input(sql, "max_hours", scenario, "h")
             joins.append(join)
         if optimal:
             solution = sql.output(f"{attr}_opt")
@@ -144,7 +152,7 @@ def _values(ctx: Computation, *, optimal: bool) -> str:
             )
             value = "COALESCE(o.value, 0.0)"
         else:
-            value, join = _scenario_input(sql, attr, scenario, "v")
+            value, join = scenario_input(sql, attr, scenario, "v")
             joins.append(join)
         nominal.append(
             f"SELECT {lit(c)} AS component, s.name AS name, {scenario} AS scenario, "  # noqa: S608

@@ -53,9 +53,17 @@ def tidy(result: pd.Series | pd.DataFrame) -> pd.DataFrame:
     """pypsa's result as tidy rows: its index levels, then `value`.
 
     A DataFrame has the period (or snapshot) axis as columns, melted to a
-    level of that name.
+    level of that name. A multi-period network's snapshot axis is the pair
+    `(period, timestep)`, both melted, `timestep` renamed to the engine's
+    `snapshot`.
     """
     if isinstance(result, pd.DataFrame):
+        if isinstance(result.columns, pd.MultiIndex):
+            stacked = result.stack(  # noqa: PD013
+                level=list(range(result.columns.nlevels)), future_stack=True
+            )
+            frame = stacked.rename("value").reset_index()
+            return frame.rename(columns={"timestep": "snapshot"})
         axis = result.columns.name or "period"
         stacked = result.rename_axis(columns=axis).stack(future_stack=True)  # noqa: PD013
         return stacked.rename("value").reset_index()

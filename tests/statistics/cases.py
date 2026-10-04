@@ -64,11 +64,34 @@ class Profile:
     extras: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-# Task 1 registers the capacity metrics; later tasks add theirs here.
+# Task 1 registers the capacity metrics, task 2 the cost metrics; later tasks
+# add theirs here.
 PROFILES: dict[str, Profile] = {
     "installed_capacity": Profile(extras={"storage": {"storage": True}}),
     "optimal_capacity": Profile(extras={"storage": {"storage": True}}),
     "expanded_capacity": Profile(extras={"storage": {"storage": True}}),
+    "capex": Profile(),
+    "installed_capex": Profile(),
+    "expanded_capex": Profile(),
+    "overnight_cost": Profile(),
+    "fom": Profile(),
+    "opex": Profile(
+        time=True,
+        extras={
+            f"cost_types-{cost}": {"cost_types": [cost]}
+            for cost in (
+                "marginal_cost",
+                "marginal_cost_quadratic",
+                "marginal_cost_storage",
+                "spill_cost",
+                "start_up_cost",
+                "shut_down_cost",
+                "stand_by_cost",
+            )
+        }
+        | {"cost_types-pair": {"cost_types": ["marginal_cost", "stand_by_cost"]}},
+    ),
+    "system_cost": Profile(time=True),
 }
 
 
@@ -163,6 +186,11 @@ FOCUSED_CASES: dict[str, dict[str, dict[str, Any]]] = {
         "storage": {"storage": True},
         "at_port-all": {"filters": {"at_port": "all"}},
     },
+    "stochastic_costs": {
+        "default": {},
+        "groupby-name": {"groupby": ["name"]},
+        "at_port-all": {"filters": {"at_port": "all"}},
+    },
     "dynamic_efficiency": {
         "at_port-1": {"filters": {"at_port": [1]}},
         "at_port-all": {"filters": {"at_port": "all"}},
@@ -189,6 +217,8 @@ def build_cases() -> list[Case]:
             cases.extend(
                 Case(metric, fixture, slug, _fixed(**dict(options)))
                 for slug, options in focused.items()
+                # `storage` is an option of the capacity metrics only.
+                if "storage" not in options or "storage" in profile.extras
             )
     return cases
 

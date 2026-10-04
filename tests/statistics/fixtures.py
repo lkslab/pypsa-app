@@ -40,7 +40,12 @@ SMALL_FIXTURES = (
 LARGE_FIXTURES = ("carbon_management", "eur_validator")
 # Hand-built networks that pin one edge of the record each. They run the
 # `FOCUSED_CASES` of `cases.py` instead of the full grid.
-FOCUSED_FIXTURES = ("empty_ports", "stochastic_nominal", "dynamic_efficiency")
+FOCUSED_FIXTURES = (
+    "empty_ports",
+    "stochastic_nominal",
+    "dynamic_efficiency",
+    "stochastic_costs",
+)
 ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES + FOCUSED_FIXTURES
 
 
@@ -118,11 +123,9 @@ def multi_period_cost_network() -> pypsa.Network:
     n.add("Bus", "h2_bus", carrier="H2")
 
     n.add("Line", "ac01", bus0="b0", bus1="b1", carrier="AC line", x=0.1, r=0.01)
-    n.c.lines.static.loc["ac01", ["s_nom_extendable", "capital_cost", "build_year"]] = [
-        True,
-        100.0,
-        2030,
-    ]
+    n.c.lines.static.loc[
+        "ac01", ["s_nom_extendable", "capital_cost", "build_year", "discount_rate"]
+    ] = [True, 100.0, 2030, 0.05]
     n.add(
         "Link",
         "dc01",
@@ -131,6 +134,7 @@ def multi_period_cost_network() -> pypsa.Network:
         carrier="DC",
         p_nom_extendable=True,
         capital_cost=80.0,
+        discount_rate=0.05,
         efficiency=0.97,
         build_year=2030,
         lifetime=30,
@@ -186,6 +190,7 @@ def multi_period_cost_network() -> pypsa.Network:
         p_nom_extendable=True,
         p_nom_max=150.0,
         capital_cost=70.0,
+        discount_rate=0.05,
         fom_cost=8.0,
         build_year=2030,
         lifetime=25,
@@ -241,6 +246,7 @@ def multi_period_cost_network() -> pypsa.Network:
         p_nom_extendable=True,
         max_hours=4.0,
         capital_cost=90.0,
+        discount_rate=0.05,
         marginal_cost_storage=0.5,
         build_year=2030,
         lifetime=15,
@@ -252,6 +258,7 @@ def multi_period_cost_network() -> pypsa.Network:
         carrier="h2 store",
         e_nom_extendable=True,
         capital_cost=5.0,
+        discount_rate=0.05,
         marginal_cost_storage=0.2,
         build_year=2030,
         e_cyclic=True,
@@ -375,6 +382,63 @@ def _dynamic_efficiency() -> pypsa.Network:
     return solved(_declared(n))
 
 
+def _stochastic_costs() -> pypsa.Network:
+    """Two scenarios in which the capital, overnight, fom and marginal costs differ.
+
+    `wind` and `x` are extendable. `gas` has a marginal cost series, `wind` and
+    `x` a static one per scenario.
+    """
+    n = _edge_network()
+    n.add("Bus", "b3", carrier="AC")
+    n.add("Load", "load3", bus="b3", p_set=[1.0, 2.0])
+    n.add(
+        "Generator",
+        "wind",
+        bus="b0",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=1.0,
+        capital_cost=1.0,
+        discount_rate=0.05,
+        fom_cost=3.0,
+        marginal_cost=1.0,
+        p_max_pu=[0.5, 0.8],
+    )
+    n.add(
+        "Link",
+        "x",
+        bus0="b0",
+        bus1="b3",
+        carrier="conv",
+        p_nom_extendable=True,
+        overnight_cost=500.0,
+        discount_rate=0.05,
+        lifetime=20,
+        fom_cost=2.0,
+        marginal_cost=0.1,
+    )
+    n.set_scenarios({"s1": 0.5, "s2": 0.5})
+    generators = n.c.generators.static
+    generators.loc[("s2", "wind"), ["capital_cost", "fom_cost", "marginal_cost"]] = [
+        1.5,
+        5.0,
+        2.0,
+    ]
+    links = n.c.links.static
+    links.loc[("s2", "x"), ["overnight_cost", "fom_cost", "marginal_cost"]] = [
+        700.0,
+        4.0,
+        0.3,
+    ]
+    series = pd.DataFrame(
+        {("s1", "gen"): [10.0, 20.0], ("s2", "gen"): [30.0, 5.0]},
+        index=n.snapshots,
+    )
+    series.columns = series.columns.set_names(["scenario", "name"])
+    n.c.generators.dynamic.marginal_cost = series
+    return solved(_declared(n))
+
+
 def _eur() -> pypsa.Network:
     return pypsa.Network(str(EUR_VALIDATOR))
 
@@ -400,6 +464,7 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "empty_ports": _empty_ports,
     "stochastic_nominal": _stochastic_nominal,
     "dynamic_efficiency": _dynamic_efficiency,
+    "stochastic_costs": _stochastic_costs,
 }
 
 

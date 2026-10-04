@@ -10,14 +10,17 @@ outlives the pypsa behaviour it records.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
-from tests.statistics.cases import FOCUSED_CASES
-from tests.statistics.fixtures import SMALL_FIXTURES
+from tests.statistics.cases import CASES, FOCUSED_CASES
+from tests.statistics.fixtures import SMALL_FIXTURES, multi_period_cost_network
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import pandas as pd
 
     from pypsa_app.backend.services.statistics.query import StatisticsFrame
     from tests.statistics.fixtures import Fixture
@@ -48,6 +51,8 @@ class Divergence:
 def _stochastic_groupby_false(metric: str) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
         # The same rows as grouping by name, which pypsa does answer.
+        import pandas as pd
+
         from pypsa_app.backend.services.statistics.engine import compute_statistics
         from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
@@ -56,7 +61,8 @@ def _stochastic_groupby_false(metric: str) -> Divergence:
             fixture.records,
         )
         assert frame.dimensions == ("component", "scenario", "name")
-        assert frame.frame.equals(by_name.frame)
+        # Sums of floats in a different order differ in the last bits.
+        pd.testing.assert_frame_equal(frame.frame, by_name.frame, rtol=1e-9)
 
     return Divergence(
         slug=f"{metric}-stochastic-groupby-false",
@@ -178,10 +184,123 @@ def _nan_empty_port_efficiency(metric: str) -> Divergence:
     )
 
 
+def _period_objective(fixture: Fixture) -> pd.Series:
+    return fixture.members[0].network.investment_period_weightings["objective"]
+
+
+def _weighted_by_period(frame: pd.DataFrame, fixture: Fixture) -> pd.DataFrame:
+    """`frame`'s values times each row's period objective weight."""
+    weights = _period_objective(fixture)
+    factor = frame["period"].astype(int).map(weights)
+    return frame.assign(value=frame["value"] * factor)
+
+
+def _period_weighting(metric: str, slug: str, query: dict[str, Any]) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa's own unweighted value, times each period's objective weight.
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        options = StatisticsQuery(metric=metric, networks=fixture.networks, **query)
+        expected = _weighted_by_period(pypsa_statistics(options, fixture), fixture)
+        assert parity_failure(frame, expected) is None
+
+    name = metric.replace("_", "-")
+    return Divergence(
+        slug=f"{name}-period-weighting-{slug}",
+        metric=metric,
+        fixture="multi_period",
+        query=query,
+        reason=(
+            f"pypsa's `{metric}` leaves each investment period unweighted while "
+            "`capex`, `installed_capex` and `opex` multiply it by "
+            "`investment_period_weightings['objective']`, so the sum of the "
+            "metrics is not the objective on a multi-period network. The "
+            "engine weights it like its siblings."
+        ),
+        documented=documented,
+    )
+
+
+def _system_cost_fom(slug: str, query: dict[str, Any]) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa's system cost with its fom part weighted by the period objective.
+        import pandas as pd
+
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        options = StatisticsQuery(
+            metric="system_cost", networks=fixture.networks, **query
+        )
+        system = pypsa_statistics(options, fixture)
+        fom_options = options.model_copy(update={"metric": "fom", "groupby_time": None})
+        fom = pypsa_statistics(fom_options, fixture)
+        unweighted = fom.assign(value=-fom["value"])
+        extra = _weighted_by_period(fom, fixture)
+        keys = [c for c in system.columns if c != "value"]
+        expected = (
+            pd.concat([system, unweighted, extra])
+            .groupby(keys, dropna=False)["value"]
+            .sum(min_count=1)
+            .reset_index()
+        )
+        assert parity_failure(frame, expected) is None
+
+    return Divergence(
+        slug=f"system-cost-fom-period-weighting-{slug}",
+        metric="system_cost",
+        fixture="multi_period",
+        query=query,
+        reason=(
+            "pypsa's `system_cost` adds its unweighted `fom` to the period-weighted "
+            "`capex` and `opex` (see `fom-period-weighting`). The engine adds the "
+            "weighted `fom`, so it sums to the objective."
+        ),
+        documented=documented,
+    )
+
+
+# Multi-period cases where the fixture has no fom or overnight cost to weight
+# (carrier ccgt) or both sides refuse (no `country` column) agree with pypsa.
+_UNWEIGHTED_AGREES = {"carrier-exact", "carrier-regex", "groupby-country"}
+
+
+def _multi_period_queries(metric: str) -> dict[str, dict[str, Any]]:
+    """Each parity case of `metric` on `multi_period` that the weighting changes."""
+    # The case queries read carriers off the network, which solving leaves alone.
+    stand_in = SimpleNamespace(
+        members=(SimpleNamespace(network=multi_period_cost_network()),)
+    )
+    return {
+        case.slug: case.query(stand_in)  # type: ignore[arg-type]
+        for case in CASES
+        if (case.metric, case.fixture) == (metric, "multi_period")
+        and case.slug not in _UNWEIGHTED_AGREES
+    }
+
+
 DIVERGENCES: list[Divergence] = [
     *(
         _stochastic_groupby_false(m)
-        for m in ("installed_capacity", "optimal_capacity", "expanded_capacity")
+        for m in (
+            "installed_capacity",
+            "optimal_capacity",
+            "expanded_capacity",
+            "capex",
+            "installed_capex",
+            "expanded_capex",
+            "fom",
+            "opex",
+            "system_cost",
+        )
+    ),
+    *(
+        _period_weighting(m, slug, query)
+        for m in ("fom", "overnight_cost")
+        for slug, query in _multi_period_queries(m).items()
+    ),
+    *(
+        _system_cost_fom(slug, q)
+        for slug, q in _multi_period_queries("system_cost").items()
     ),
     *(_nan_empty_port_efficiency(m) for m in ("optimal_capacity", "expanded_capacity")),
     *(_expanded_storage(f) for f in (*SMALL_FIXTURES, "stochastic_nominal")),

@@ -57,6 +57,20 @@ def test_static_metric_refuses_time_options(metric: str, field: str) -> None:
         query(metric, **{field: value})
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("step", "M"), ("window", {"start": "2030-01-01T00:00:00"})],
+)
+def test_system_cost_refuses_step_and_window(field: str, value: Any) -> None:
+    with pytest.raises(StatisticsQueryError, match=field):
+        query("system_cost", **{field: value})
+
+
+def test_system_cost_takes_groupby_time_and_cost_types() -> None:
+    q = query("system_cost", groupby_time="mean", cost_types=["marginal_cost"])
+    assert q.groupby_time == "mean"
+
+
 def test_step_with_groupby_time_none_refused() -> None:
     with pytest.raises(StatisticsQueryError, match="step"):
         query("supply", step="M", groupby_time="none")
