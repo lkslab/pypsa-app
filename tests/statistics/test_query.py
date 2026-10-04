@@ -1,0 +1,137 @@
+"""`StatisticsQuery` validation: each refusal names the field."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from pypsa_app.backend.services.statistics.groupers import known_groupers
+from pypsa_app.backend.services.statistics.query import (
+    COMPONENTS,
+    STATIC_METRICS,
+    StatisticsQuery,
+    StatisticsQueryError,
+    parse_query,
+)
+
+NET = "00000000-0000-0000-0000-000000000001"
+
+
+def query(metric: str = "supply", **options: Any) -> StatisticsQuery:
+    return StatisticsQuery(metric=metric, networks=[NET], **options)
+
+
+def test_defaults() -> None:
+    q = query()
+    assert q.groupby is None
+    assert q.groupby_time is None
+    assert q.drop_zero is True
+    assert q.weighting == "load"
+    assert q.filters.at_port is None
+
+
+def test_unknown_grouper_lists_the_known_ones() -> None:
+    with pytest.raises(StatisticsQueryError) as err:
+        query(groupby=["carrier", "nonsense"])
+    assert err.value.status_code == 422
+    assert "groupby" in err.value.detail
+    assert "'nonsense'" in err.value.detail
+    for name in known_groupers():
+        assert name in err.value.detail
+
+
+@pytest.mark.parametrize("metric", sorted(STATIC_METRICS))
+@pytest.mark.parametrize("field", ["step", "groupby_time"])
+def test_static_metric_refuses_time_options(metric: str, field: str) -> None:
+    value = "M" if field == "step" else "sum"
+    with pytest.raises(StatisticsQueryError, match=field):
+        query(metric, **{field: value})
+
+
+def test_step_with_groupby_time_none_refused() -> None:
+    with pytest.raises(StatisticsQueryError, match="step"):
+        query("supply", step="M", groupby_time="none")
+    query("supply", step="M", groupby_time="sum")
+
+
+@pytest.mark.parametrize("metric", ["opex", "supply", "system_cost", "prices"])
+def test_storage_only_on_capacity_metrics(metric: str) -> None:
+    with pytest.raises(StatisticsQueryError, match="storage"):
+        query(metric, storage=True)
+
+
+@pytest.mark.parametrize(
+    "metric", ["installed_capacity", "optimal_capacity", "expanded_capacity"]
+)
+def test_storage_allowed_on_capacity_metrics(metric: str) -> None:
+    assert query(metric, storage=True).storage is True
+
+
+def test_cost_types_only_on_opex_and_system_cost() -> None:
+    query("opex", cost_types=["marginal_cost"])
+    query("system_cost", cost_types=["spill_cost"])
+    with pytest.raises(StatisticsQueryError, match="cost_types"):
+        query("supply", cost_types=["marginal_cost"])
+
+
+@pytest.mark.parametrize(
+    ("metric", "direction", "ok"),
+    [
+        ("energy_balance", "supply", True),
+        ("energy_balance", "withdrawal", True),
+        ("energy_balance", "both", True),
+        ("energy_balance", "input", False),
+        ("revenue", "input", True),
+        ("revenue", "output", True),
+        ("revenue", "both", True),
+        ("revenue", "supply", False),
+        ("supply", "both", False),
+    ],
+)
+def test_direction_is_the_metrics_own_set(
+    metric: str,
+    direction: str,
+    ok: bool,  # noqa: FBT001
+) -> None:
+    if ok:
+        assert query(metric, direction=direction).direction == direction
+    else:
+        with pytest.raises(StatisticsQueryError, match="direction"):
+            query(metric, direction=direction)
+
+
+def test_weighting_only_on_prices() -> None:
+    assert query("prices", weighting="time").weighting == "time"
+    with pytest.raises(StatisticsQueryError, match="weighting"):
+        query("supply", weighting="time")
+
+
+def test_unknown_component_refused() -> None:
+    with pytest.raises(StatisticsQueryError, match="Turbine"):
+        query(filters={"components": ["Generator", "Turbine"]})
+    for name in COMPONENTS:
+        query(filters={"components": [name]})
+
+
+@pytest.mark.parametrize("networks", [[], [NET] * 2, [str(i) for i in range(9)]])
+def test_network_count_and_uniqueness(networks: list[str]) -> None:
+    with pytest.raises((StatisticsQueryError, ValueError)):
+        StatisticsQuery(metric="supply", networks=networks)
+
+
+def test_up_to_eight_networks() -> None:
+    assert (
+        len(
+            StatisticsQuery(
+                metric="supply", networks=[str(i) for i in range(8)]
+            ).networks
+        )
+        == 8
+    )
+
+
+def test_parse_query_turns_schema_errors_into_domain_errors() -> None:
+    with pytest.raises(StatisticsQueryError, match="metric"):
+        parse_query({"metric": "nonsense", "networks": [NET]})
+    assert parse_query({"metric": "opex", "networks": [NET]}).metric == "opex"

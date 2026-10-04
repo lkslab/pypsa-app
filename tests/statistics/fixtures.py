@@ -1,0 +1,368 @@
+"""The networks the statistics parity suite runs on.
+
+Each fixture is built and solved once per session with HiGHS, then written
+through `write_network_record`. A `Fixture` holds one or more members, the
+pypsa network (the oracle's input) and the record the engine reads, each under
+a fresh id.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+import warnings
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pypsa
+
+from pypsa_app.backend.services.record import write_network_record
+from tests.helpers.networks import solved
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EUR_VALIDATOR = REPO_ROOT / "scripts" / "seed-networks" / "eur-validation-run.nc"
+
+# Fixtures the full case set runs on, and the two that run the defaults only.
+SMALL_FIXTURES = (
+    "ac_dc_meshed",
+    "storage_hvdc",
+    "model_energy",
+    "stochastic_network",
+    "scigrid_de",
+    "multi_period",
+    "comparison",
+)
+LARGE_FIXTURES = ("carbon_management", "eur_validator")
+ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES
+
+
+@dataclass(frozen=True)
+class Member:
+    """One network of a fixture: its id, the pypsa network and its record."""
+
+    id: str
+    network: pypsa.Network
+    record: Path
+
+
+@dataclass(frozen=True)
+class Fixture:
+    """A named set of networks (one, or two for the comparison)."""
+
+    name: str
+    members: tuple[Member, ...]
+
+    @property
+    def networks(self) -> list[str]:
+        """The members' ids, in order."""
+        return [m.id for m in self.members]
+
+    @property
+    def records(self) -> list[Path]:
+        """The members' records, aligned with `networks`."""
+        return [m.record for m in self.members]
+
+
+def _quiet() -> None:
+    logging.getLogger("pypsa").setLevel(logging.ERROR)
+    logging.getLogger("linopy").setLevel(logging.ERROR)
+    warnings.filterwarnings("ignore", category=FutureWarning)
+
+
+def multi_period_cost_network() -> pypsa.Network:
+    """An unsolved three-period network exercising every cost and weighting path.
+
+    Three equal-length investment periods whose objective weightings differ
+    from their years, snapshot weightings that all differ and are none of
+    them 1, assets retiring mid-horizon, overnight and plain capital costs,
+    fom costs, storage marginal costs, a committable generator with start-up,
+    shut-down and stand-by costs, a three-port link, a Store and a StorageUnit.
+    The quadratic marginal cost is set by `solve_multi_period`, since HiGHS
+    solves no quadratic mixed-integer problem.
+    """
+    periods = [2030, 2035, 2040]
+    n = pypsa.Network()
+    stamps = [
+        (period, ts)
+        for period in periods
+        for ts in pd.date_range(f"{period}-01-01", periods=3, freq="h")
+    ]
+    n.set_snapshots(pd.MultiIndex.from_tuples(stamps, names=["period", "timestep"]))
+    n.investment_periods = periods
+    n.investment_period_weightings["years"] = [5.0, 5.0, 5.0]
+    n.investment_period_weightings["objective"] = [1.0, 0.8, 0.6]
+    # The same three weights in every period: overnight_cost needs equal periods.
+    for column, (base, step) in {
+        "objective": (2.0, 1.0),
+        "generators": (1.5, 0.25),
+        "stores": (0.3, 0.1),
+    }.items():
+        n.snapshot_weightings[column] = [base + step * (i % 3) for i in range(9)]
+
+    n.add(
+        "Carrier",
+        ["AC", "gas", "H2", "wind", "solar", "ccgt", "battery", "DC", "h2 store"],
+    )
+    n.add("Carrier", ["gas supply", "load shedding", "electrolysis", "gas to power"])
+    n.add("Carrier", ["AC line", "demand"])
+    n.add("Bus", ["b0", "b1"], carrier="AC")
+    n.add("Bus", "gas_bus", carrier="gas")
+    n.add("Bus", "h2_bus", carrier="H2")
+
+    n.add("Line", "ac01", bus0="b0", bus1="b1", carrier="AC line", x=0.1, r=0.01)
+    n.c.lines.static.loc["ac01", ["s_nom_extendable", "capital_cost", "build_year"]] = [
+        True,
+        100.0,
+        2030,
+    ]
+    n.add(
+        "Link",
+        "dc01",
+        bus0="b0",
+        bus1="b1",
+        carrier="DC",
+        p_nom_extendable=True,
+        capital_cost=80.0,
+        efficiency=0.97,
+        build_year=2030,
+        lifetime=30,
+    )
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="b1",
+        bus1="h2_bus",
+        carrier="electrolysis",
+        p_nom_extendable=True,
+        overnight_cost=600.0,
+        discount_rate=0.06,
+        build_year=2030,
+        lifetime=8,
+        fom_cost=12.0,
+        efficiency=0.7,
+    )
+    n.add(
+        "Link",
+        "chp",
+        bus0="gas_bus",
+        bus1="b0",
+        bus2="h2_bus",
+        carrier="gas to power",
+        p_nom=30.0,
+        efficiency=0.5,
+        efficiency2=0.2,
+        build_year=2030,
+        lifetime=20,
+        marginal_cost=2.0,
+    )
+
+    n.add(
+        "Generator",
+        "wind_1",
+        bus="b0",
+        carrier="wind",
+        p_nom_extendable=True,
+        p_nom_max=200.0,
+        overnight_cost=1200.0,
+        discount_rate=0.07,
+        build_year=2030,
+        lifetime=25,
+        fom_cost=25.0,
+        p_max_pu=[0.2, 0.7, 0.4] * 3,
+    )
+    n.add(
+        "Generator",
+        "solar_1",
+        bus="b1",
+        carrier="solar",
+        p_nom_extendable=True,
+        p_nom_max=150.0,
+        capital_cost=70.0,
+        fom_cost=8.0,
+        build_year=2030,
+        lifetime=25,
+        p_max_pu=[0.0, 0.9, 0.3] * 3,
+    )
+    n.add(
+        "Generator",
+        "ccgt_old",
+        bus="b0",
+        carrier="ccgt",
+        p_nom=50.0,
+        build_year=2020,
+        lifetime=12,
+        marginal_cost=60.0,
+    )
+    n.add(
+        "Generator",
+        "peaker",
+        bus="b1",
+        carrier="ccgt",
+        p_nom=40.0,
+        committable=True,
+        p_min_pu=0.3,
+        start_up_cost=500.0,
+        shut_down_cost=200.0,
+        stand_by_cost=5.0,
+        marginal_cost=45.0,
+        build_year=2030,
+        lifetime=10,
+    )
+    n.add(
+        "Generator",
+        "gas_source",
+        bus="gas_bus",
+        carrier="gas supply",
+        p_nom=1000.0,
+        marginal_cost=25.0,
+    )
+    n.add(
+        "Generator",
+        "shedding",
+        bus="b0",
+        carrier="load shedding",
+        p_nom=500.0,
+        marginal_cost=900.0,
+    )
+
+    n.add(
+        "StorageUnit",
+        "batt_1",
+        bus="b1",
+        carrier="battery",
+        p_nom_extendable=True,
+        max_hours=4.0,
+        capital_cost=90.0,
+        marginal_cost_storage=0.5,
+        build_year=2030,
+        lifetime=15,
+    )
+    n.add(
+        "Store",
+        "h2_tank",
+        bus="h2_bus",
+        carrier="h2 store",
+        e_nom_extendable=True,
+        capital_cost=5.0,
+        marginal_cost_storage=0.2,
+        build_year=2030,
+        e_cyclic=True,
+    )
+
+    demand = pd.Series([40.0, 55.0, 45.0] * 3, index=n.snapshots)
+    n.add("Load", "load_b0", bus="b0", carrier="demand", p_set=demand)
+    n.add("Load", "load_b1", bus="b1", carrier="demand", p_set=demand * 0.6)
+    n.add("Load", "load_h2", bus="h2_bus", carrier="demand", p_set=demand * 0.1)
+    return n
+
+
+def solve_multi_period(n: pypsa.Network) -> pypsa.Network:
+    """Solve `n` over its investment periods, then add the quadratic cost."""
+    _status, condition = n.optimize(multi_investment_periods=True, solver_name="highs")
+    assert condition == "optimal", condition
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    n.c.generators.static.loc["ccgt_old", "marginal_cost_quadratic"] = 0.01
+    n.c.generators.static.loc["peaker", "marginal_cost_quadratic"] = 0.02
+    return n
+
+
+def _declared(n: pypsa.Network) -> pypsa.Network:
+    """`n` with every carrier its components name declared, which a record needs."""
+    named: set[str] = set()
+    for c in n.components:
+        if "carrier" in c.static:
+            named |= set(c.static["carrier"].dropna()) - {""}
+    declared = set(n.c.carriers.static.index.get_level_values("name"))
+    missing = sorted(named - declared)
+    if missing:
+        n.add("Carrier", missing)
+    return n
+
+
+def _scigrid() -> pypsa.Network:
+    n = pypsa.examples.scigrid_de()
+    for column in ("voltage", "frequency"):
+        first = n.c.buses.static[column].astype(str).str.split(";").str[0]
+        n.c.buses.static[column] = pd.to_numeric(first, errors="coerce")
+    return solved(_declared(n))
+
+
+def _loaded(example: str) -> Callable[[], pypsa.Network]:
+    def load() -> pypsa.Network:
+        n = _declared(getattr(pypsa.examples, example)())
+        if example == "carbon_management":
+            return n
+        return solved(n)
+
+    return load
+
+
+def _stochastic() -> pypsa.Network:
+    return solved(_declared(pypsa.examples.stochastic_network()))
+
+
+def _multi_period() -> pypsa.Network:
+    return solve_multi_period(multi_period_cost_network())
+
+
+def _eur() -> pypsa.Network:
+    return pypsa.Network(str(EUR_VALIDATOR))
+
+
+def _scaled_ac_dc_meshed(factor: float) -> pypsa.Network:
+    """A freshly solved `ac_dc_meshed` with every load scaled by `factor`."""
+    n = _declared(pypsa.examples.ac_dc_meshed())
+    n.c.loads.static["p_set"] = n.c.loads.static["p_set"] * factor
+    if not n.c.loads.dynamic.p_set.empty:
+        n.c.loads.dynamic.p_set = n.c.loads.dynamic.p_set * factor
+    return solved(n)
+
+
+BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
+    "ac_dc_meshed": _loaded("ac_dc_meshed"),
+    "storage_hvdc": _loaded("storage_hvdc"),
+    "model_energy": _loaded("model_energy"),
+    "stochastic_network": _stochastic,
+    "scigrid_de": _scigrid,
+    "multi_period": _multi_period,
+    "carbon_management": _loaded("carbon_management"),
+    "eur_validator": _eur,
+}
+
+
+class FixtureStore:
+    """Builds fixtures on demand into `root`, each once."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._built: dict[str, Fixture] = {}
+
+    def get(self, name: str) -> Fixture:
+        """The fixture `name`, solved and written on first use."""
+        if name not in self._built:
+            self._built[name] = self._build(name)
+        return self._built[name]
+
+    def _build(self, name: str) -> Fixture:
+        _quiet()
+        members: tuple[Member, ...]
+        if name == "comparison":
+            members = (
+                self._member(_scaled_ac_dc_meshed(1.0)),
+                self._member(_scaled_ac_dc_meshed(1.25)),
+            )
+        else:
+            members = (self._member(BUILDERS[name]()),)
+        return Fixture(name, members)
+
+    def _member(self, network: pypsa.Network) -> Member:
+        member_id = str(uuid.uuid4())
+        record = self.root / member_id
+        write_network_record(network, record)
+        return Member(member_id, network, record)

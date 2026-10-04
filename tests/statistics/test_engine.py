@@ -1,0 +1,151 @@
+"""Engine behaviour beyond parity: frame shape, units, refusals, retirement."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from pypsa_app.backend.services.statistics.engine import compute_statistics
+from pypsa_app.backend.services.statistics.query import StatisticsQuery
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from pypsa_app.backend.services.statistics.query import StatisticsFrame
+    from tests.statistics.fixtures import FixtureStore
+
+
+def run(
+    store: FixtureStore,
+    fixture: str,
+    metric: str = "installed_capacity",
+    **options: Any,
+) -> StatisticsFrame:
+    f = store.get(fixture)
+    query = StatisticsQuery(metric=metric, networks=f.networks, **options)
+    return compute_statistics(query, f.records)
+
+
+def test_unregistered_metric_fails_naming_it(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    query = StatisticsQuery(metric="supply", networks=f.networks)
+    with pytest.raises(NotImplementedError, match="supply"):
+        compute_statistics(query, f.records)
+
+
+def test_records_must_align_with_networks(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("comparison")
+    query = StatisticsQuery(metric="installed_capacity", networks=f.networks)
+    with pytest.raises(ValueError, match="aligned"):
+        compute_statistics(query, f.records[:1])
+
+
+def test_plain_frame_shape(stats_fixtures: FixtureStore) -> None:
+    result = run(stats_fixtures, "ac_dc_meshed")
+    assert result.dimensions == ("component", "carrier")
+    assert list(result.frame.columns) == ["component", "carrier", "value"]
+    assert result.unit == "MW"
+    assert (result.frame["value"] != 0).all()
+
+
+def test_groupby_false_reports_names(stats_fixtures: FixtureStore) -> None:
+    result = run(stats_fixtures, "ac_dc_meshed", groupby=False)
+    assert result.dimensions == ("component", "name")
+
+
+def test_groupby_list_gives_one_column_per_grouper(
+    stats_fixtures: FixtureStore,
+) -> None:
+    result = run(stats_fixtures, "ac_dc_meshed", groupby=["bus", "carrier"])
+    assert result.dimensions == ("component", "bus", "carrier")
+
+
+def test_period_and_scenario_columns(stats_fixtures: FixtureStore) -> None:
+    assert run(stats_fixtures, "multi_period").dimensions == (
+        "component",
+        "period",
+        "carrier",
+    )
+    assert run(stats_fixtures, "stochastic_network").dimensions == (
+        "component",
+        "scenario",
+        "carrier",
+    )
+
+
+def test_several_networks_lead_with_network(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("comparison")
+    both = run(stats_fixtures, "comparison", metric="optimal_capacity")
+    assert both.dimensions == ("network", "component", "carrier")
+    assert list(both.frame["network"].unique()) == f.networks
+    for member in f.members:
+        alone = compute_statistics(
+            StatisticsQuery(metric="optimal_capacity", networks=[member.id]),
+            [member.record],
+        ).frame
+        part = both.frame[both.frame["network"] == member.id].drop(columns="network")
+        assert part.reset_index(drop=True).equals(alone.reset_index(drop=True))
+    # The scaled copy needs different capacities, or the comparison proves nothing.
+    totals = both.frame.groupby("network")["value"].sum()
+    assert totals.iloc[0] != pytest.approx(totals.iloc[1])
+
+
+def test_drop_zero_is_optional(stats_fixtures: FixtureStore) -> None:
+    kept = run(stats_fixtures, "model_energy", groupby=False, drop_zero=False)
+    dropped = run(stats_fixtures, "model_energy", groupby=False)
+    assert (kept.frame["value"] == 0).any()
+    assert len(kept.frame) > len(dropped.frame)
+
+
+def test_units(stats_fixtures: FixtureStore) -> None:
+    assert run(stats_fixtures, "model_energy").unit == "MW"
+    result = run(stats_fixtures, "model_energy", "optimal_capacity", storage=True)
+    assert result.unit == "MWh"
+    assert set(result.frame["component"]) <= {"Store", "StorageUnit"}
+
+
+def test_storage_overrides_the_requested_components(
+    stats_fixtures: FixtureStore,
+) -> None:
+    result = run(
+        stats_fixtures,
+        "model_energy",
+        "optimal_capacity",
+        storage=True,
+        filters={"components": ["Generator"]},
+    )
+    assert set(result.frame["component"]) == {"Store", "StorageUnit"}
+
+
+def test_storage_unit_counts_energy_through_max_hours(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("multi_period")
+    power = run(stats_fixtures, "multi_period", groupby=False)
+    energy = run(stats_fixtures, "multi_period", groupby=False, storage=True)
+
+    def pick(result: StatisticsFrame) -> pd.Series:
+        rows = result.frame.query("name == 'batt_1'")
+        return rows.set_index("period")["value"]
+
+    assert f.members[0].network.c.storage_units.static.loc["batt_1", "max_hours"] == 4
+    assert (pick(energy) == pytest.approx(4 * pick(power))).all()
+
+
+def test_assets_report_only_the_periods_they_are_active_in(
+    stats_fixtures: FixtureStore,
+) -> None:
+    frame = run(stats_fixtures, "multi_period", groupby=False, drop_zero=False).frame
+    periods = frame.groupby("name")["period"].apply(lambda s: sorted(s))
+    assert periods["ccgt_old"] == [2030]  # built 2020, lifetime 12
+    assert periods["peaker"] == [2030, 2035]  # built 2030, lifetime 10
+    assert periods["wind_1"] == [2030, 2035, 2040]
+    assert periods["electrolyser"] == [2030, 2035]  # built 2030, lifetime 8
+
+
+def test_the_comparison_networks_are_one_record_each(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    assert len(set(f.records)) == 2

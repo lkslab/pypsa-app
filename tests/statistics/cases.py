@@ -1,0 +1,161 @@
+"""The parity case table: one-factor-at-a-time from each metric's defaults.
+
+`PROFILES` registers a metric. Registering one is the whole job for a task
+that adds metrics: give it a `Profile` (does it have a time axis, and which
+metric-specific cases does it add). The case set below is generated from it.
+
+A case's query is built from the fixture it runs on, since the carriers to
+filter by differ per network. The small fixtures run every case, the large
+ones (`carbon_management`, the eur validator) only the defaults,
+`bus_carrier="AC"` and `groupby=False`.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from tests.statistics.fixtures import LARGE_FIXTURES, SMALL_FIXTURES
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tests.statistics.fixtures import Fixture
+
+BUILTIN_GROUPERS = (
+    "bus",
+    "bus_carrier",
+    "carrier",
+    "country",
+    "location",
+    "name",
+    "unit",
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    """One parity case: a metric on a fixture with one option varied."""
+
+    metric: str
+    fixture: str
+    slug: str
+    build: Callable[[Fixture], dict[str, Any]]
+
+    @property
+    def id(self) -> str:
+        """The pytest id."""
+        return f"{self.metric}-{self.fixture}-{self.slug}"
+
+    def query(self, fixture: Fixture) -> dict[str, Any]:
+        """The `StatisticsQuery` options, bar `metric` and `networks`."""
+        return self.build(fixture)
+
+
+@dataclass(frozen=True)
+class Profile:
+    """What the case generator needs to know about a metric.
+
+    `extras` are metric-specific one-factor cases, slug to the options.
+    """
+
+    time: bool = False
+    extras: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+# Task 1 registers the capacity metrics; later tasks add theirs here.
+PROFILES: dict[str, Profile] = {
+    "installed_capacity": Profile(extras={"storage": {"storage": True}}),
+    "optimal_capacity": Profile(extras={"storage": {"storage": True}}),
+    "expanded_capacity": Profile(extras={"storage": {"storage": True}}),
+}
+
+
+def _most_common(values: list[str]) -> list[str]:
+    return [v for v, _ in Counter(v for v in values if v).most_common()]
+
+
+def _carrier(fixture: Fixture) -> str:
+    network = fixture.members[0].network
+    for component in ("generators", "links", "stores", "storage_units"):
+        carriers = _most_common(
+            network.components[component].static.get("carrier", []).tolist()
+        )
+        if carriers:
+            return carriers[0]
+    return "AC"
+
+
+def _bus_carriers(fixture: Fixture) -> list[str]:
+    carriers = _most_common(fixture.members[0].network.c.buses.static.carrier.tolist())
+    if "AC" in carriers:
+        carriers.remove("AC")
+        carriers.insert(0, "AC")
+    return carriers
+
+
+def _regex_of(name: str) -> str:
+    """A regex matching `name` that is not itself a carrier name."""
+    return f"{name[1:]}$" if len(name) > 1 else f"{name}.*"
+
+
+def _fixed(**options: Any) -> Callable[[Fixture], dict[str, Any]]:
+    return lambda _fixture: dict(options)
+
+
+def _filters(**make: Callable[[Fixture], Any]) -> Callable[[Fixture], dict[str, Any]]:
+    def build(fixture: Fixture) -> dict[str, Any]:
+        return {"filters": {k: f(fixture) for k, f in make.items()}}
+
+    return build
+
+
+def _option_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
+    cases: dict[str, Callable[[Fixture], dict[str, Any]]] = {"default": _fixed()}
+    for grouper in BUILTIN_GROUPERS:
+        cases[f"groupby-{grouper}"] = _fixed(groupby=[grouper])
+    cases["groupby-bus-carrier"] = _fixed(groupby=["bus", "carrier"])
+    cases["groupby-false"] = _fixed(groupby=False)
+    cases["carrier-exact"] = _filters(carrier=_carrier)
+    cases["carrier-regex"] = _filters(carrier=lambda f: _regex_of(_carrier(f)))
+    cases["bus_carrier-exact"] = _filters(bus_carrier=lambda f: _bus_carriers(f)[0])
+    cases["bus_carrier-regex"] = _filters(
+        bus_carrier=lambda f: _regex_of(_bus_carriers(f)[0])
+    )
+    cases["bus_carrier-list"] = _filters(bus_carrier=lambda f: _bus_carriers(f)[:2])
+    cases["at_port-0"] = _filters(at_port=lambda _f: 0)
+    cases["at_port-all"] = _filters(at_port=lambda _f: "all")
+    cases["at_port-0-1"] = _filters(at_port=lambda _f: [0, 1])
+    cases["components-subset"] = _filters(
+        components=lambda _f: ["Generator", "Link", "StorageUnit"]
+    )
+    return cases
+
+
+_LARGE_CASES = {
+    "default": _fixed(),
+    "bus_carrier-AC": _filters(bus_carrier=lambda _f: "AC"),
+    "groupby-false": _fixed(groupby=False),
+}
+
+
+def build_cases() -> list[Case]:
+    """Every parity case of every registered metric."""
+    cases: list[Case] = []
+    options = _option_cases()
+    for metric, profile in PROFILES.items():
+        variants = dict(options)
+        if profile.time:
+            for mode in ("sum", "mean", "none"):
+                variants[f"groupby_time-{mode}"] = _fixed(groupby_time=mode)
+        for slug, extra in profile.extras.items():
+            variants[slug] = _fixed(**extra)
+        for fixture in SMALL_FIXTURES:
+            cases.extend(Case(metric, fixture, s, b) for s, b in variants.items())
+        for fixture in LARGE_FIXTURES:
+            cases.extend(Case(metric, fixture, s, b) for s, b in _LARGE_CASES.items())
+    return cases
+
+
+CASES = build_cases()
