@@ -53,6 +53,16 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _provider_message(e: Exception) -> str:
+    """The provider's own message for an HTTP refusal, else the exception text."""
+    if isinstance(e, ModelHTTPError) and isinstance(e.body, dict):
+        err = e.body.get("error")
+        found = err.get("message") if isinstance(err, dict) else e.body.get("message")
+        if isinstance(found, str) and found.strip():
+            return found.strip()
+    return str(e)
+
+
 async def turn_sse(
     request: TurnRequest, *, executor: Executor | None = None
 ) -> AsyncIterator[str]:
@@ -205,8 +215,9 @@ async def turn_events(
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR)
                 status = e.status_code if isinstance(e, ModelHTTPError) else None
+                message = _provider_message(e)
                 yield (
                     "error",
-                    {"kind": "provider", "message": str(e)[:500], "status": status},
+                    {"kind": "provider", "message": message[:500], "status": status},
                 )
             yield ("done", {})

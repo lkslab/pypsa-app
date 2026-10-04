@@ -691,6 +691,8 @@ describe("ChatPane stream teardown", () => {
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
       const link = await screen.findByRole("link", { name: "Check model settings" })
       expect(link).toHaveAttribute("href", "/admin/models")
+      expect(link.className).toContain("border")
+      expect(link.className).not.toContain("underline")
     })
 
     it("does not link a user who holds only users:manage", async () => {

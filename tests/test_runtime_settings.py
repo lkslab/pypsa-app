@@ -272,6 +272,21 @@ def test_bootstrap_with_a_refused_probe_enables_nothing_and_shows_the_refusal(
     assert calls["probes"] == ["llama3", "llama3"]
 
 
+def test_bootstrap_refusal_shows_the_providers_sentence_from_a_json_body(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(
+        monkeypatch,
+        {"data": [{"id": "llama3"}]},
+        probes={"llama3": '{"error": {"message": "no access to llama3", "code": 1}}'},
+    )
+
+    body = local_app.get(f"{API}/settings/agent-models").json()
+
+    assert body["bootstrap_refusal"]["message"] == "no access to llama3"
+
+
 def test_starring_probes_once_and_a_refused_star_still_saves(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

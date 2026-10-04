@@ -205,6 +205,20 @@ def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _Fetc
     return result
 
 
+def _refusal_text(raw: str) -> str:
+    """The provider's own sentence from a JSON body, else the trimmed text."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw.strip()
+    if isinstance(data, dict):
+        err = data.get("error")
+        found = err.get("message") if isinstance(err, dict) else data.get("message")
+        if isinstance(found, str) and found.strip():
+            return found.strip()
+    return raw.strip()
+
+
 def probe_model(connection: Connection, model_id: str) -> ProbeResult:
     """One minimal chat completion against `model_id`, ok or refused."""
     url = connection.base_url.rstrip("/") + "/chat/completions"
@@ -222,7 +236,7 @@ def probe_model(connection: Connection, model_id: str) -> ProbeResult:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(url, headers=headers, json=body)
         ok = resp.is_success
-        message = None if ok else resp.text.strip()[:_PROBE_MESSAGE_LIMIT]
+        message = None if ok else _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT]
         if not ok and not message:
             message = f"HTTP {resp.status_code}"
     except Exception as exc:

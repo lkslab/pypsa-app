@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/password-input"
@@ -130,12 +131,16 @@ function AddModelField() {
           id="agent-add-model"
           value={id}
           onChange={(e) => setId(e.target.value)}
-          placeholder="For a model the endpoint serves without listing it"
+          placeholder="gpt-4o-mini"
+          aria-describedby="agent-add-model-description"
         />
+        <FieldDescription id="agent-add-model-description">
+          For a model the endpoint serves without listing it.
+        </FieldDescription>
       </div>
       <Button type="submit" variant="outline" disabled={trimmed === "" || add.isPending}>
         {add.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-        Add
+        Add model
       </Button>
     </form>
   )

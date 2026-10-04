@@ -190,7 +190,9 @@ describe("AgentModelsPanel model table", () => {
     setup()
     await screen.findByText("gpt-4o")
     const field = screen.getByLabelText("Add model id")
-    const add = screen.getByRole("button", { name: "Add" })
+    expect(field).toHaveAttribute("placeholder", "gpt-4o-mini")
+    expect(screen.getByText("For a model the endpoint serves without listing it.")).toBeInTheDocument()
+    const add = screen.getByRole("button", { name: "Add model" })
     expect(add).toBeDisabled()
 
     await userEvent.type(field, "  gpt-5.6-sol ")

@@ -570,8 +570,8 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
-  it("renders the unconfigured gate through Empty for a local-mode user, without fetching sessions, linking to Settings", async () => {
-    routes({ agent: "unconfigured", mode: "local", sessions: [session("s1", "x", ALPHA)] })
+  it("renders the unconfigured gate through Empty for a local-mode user with no sessions, linking to Settings", async () => {
+    routes({ agent: "unconfigured", mode: "local" })
     renderUi(
       <>
         <ProjectAssistantPanel projectId={ALPHA} />
@@ -584,10 +584,25 @@ describe("ProjectAssistantPanel", () => {
     expect(await screen.findByText("Configure a model")).toBeInTheDocument()
     expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
-    expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
 
     await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
     expect(await screen.findByText("SETTINGS PAGE")).toBeInTheDocument()
+  })
+
+  it("keeps an existing session readable with a disabled composer when unconfigured", async () => {
+    routes({
+      agent: "unconfigured",
+      mode: "server",
+      permissions: ["system:manage"],
+      sessions: [session("s1", "Grid capacity", ALPHA)],
+    })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByText("Grid capacity")).toBeInTheDocument()
+    expect(screen.queryByText("Configure a model")).not.toBeInTheDocument()
+    const composer = await screen.findByPlaceholderText("No working model yet")
+    expect(composer).toBeDisabled()
+    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {

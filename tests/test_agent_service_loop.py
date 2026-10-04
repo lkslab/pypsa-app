@@ -1347,6 +1347,24 @@ async def test_provider_http_error_event_carries_its_status() -> None:
     assert error["status"] == 401
 
 
+@pytest.mark.parametrize(
+    "body",
+    [{"message": "model not allowed"}, {"error": {"message": "model not allowed"}}],
+)
+async def test_provider_http_error_event_carries_the_providers_message(
+    body: dict,
+) -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(status_code=400, model_name="llama3", body=body)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["message"] == "model not allowed"
+
+
 async def test_non_http_provider_failure_event_has_null_status() -> None:
     async def stream_boom(messages, info: AgentInfo):
         msg = "connection reset"
