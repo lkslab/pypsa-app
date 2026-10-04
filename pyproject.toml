@@ -29,6 +29,7 @@ dependencies = [
     # are read by pandas, which needs openpyxl and pytables to do it. The
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
+    # Keep in step with docker/guest/tools/pixi.toml.
     "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkstrp/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.

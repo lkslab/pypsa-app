@@ -6,16 +6,20 @@ facts back through `record_sql` / `record_meta`.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
+import duckdb
 import pandas as pd
 import pypsa
 import pytest
 
 from pypsa_app.backend.services.record import (
+    CorruptRecordError,
     PeriodWeighting,
     RecordMeta,
     ScenarioWeight,
+    open_record,
     record_meta,
     record_sql,
     write_network_record,
@@ -186,3 +190,40 @@ def test_meta_is_cached_on_the_door(tmp_path: Path) -> None:
     path = _record(_plain(), tmp_path)
     with record_sql(path) as sql:
         assert sql.meta is sql.meta
+
+
+def test_missing_weighting_column_fails_at_the_door(tmp_path: Path) -> None:
+    path = _record(_plain(), tmp_path)
+    file = path / "dims" / "timestep.parquet"
+    scratch = file.with_suffix(".tmp")
+    con = duckdb.connect()
+    con.execute(
+        f"COPY (SELECT * EXCLUDE (generators) FROM read_parquet('{file}')) "
+        f"TO '{scratch}' (FORMAT PARQUET)"
+    )
+    con.close()
+    scratch.replace(file)
+
+    with record_sql(path) as sql, pytest.raises(CorruptRecordError):
+        _ = sql.snapshot_weightings
+
+
+def test_invalid_manifest_json_is_a_record_error(tmp_path: Path) -> None:
+    path = _record(_plain(), tmp_path)
+    (path / "manifest.json").write_text('{"meta": ')
+
+    with pytest.raises(CorruptRecordError, match="manifest"):
+        open_record(path)
+    with pytest.raises(CorruptRecordError):
+        record_meta(path)
+
+
+def test_non_numeric_objective_is_a_record_error(tmp_path: Path) -> None:
+    path = _record(_plain(), tmp_path)
+    manifest = path / "manifest.json"
+    doc = json.loads(manifest.read_text())
+    doc["meta"]["pypsa"]["attributes"]["_objective"] = "not-a-number"
+    manifest.write_text(json.dumps(doc))
+
+    with pytest.raises(CorruptRecordError, match="objective"):
+        record_meta(path)

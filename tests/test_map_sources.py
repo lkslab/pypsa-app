@@ -40,6 +40,7 @@ from pypsa_app.backend.services.statistics.sources import (
     member_rows,
     resolve_source,
     time_varying_values,
+    weight_crumb_threshold,
 )
 from pypsa_app.backend.services.statistics.time import Window
 from tests.helpers.networks import drop_record_rows, solved, write_record_network
@@ -1082,3 +1083,20 @@ def test_an_unknown_source_is_a_404_through_http(http_client: SourcesClient) -> 
     res = http_client.values(component="Bus", source="nonesuch")
 
     assert res.status_code == 404, res.text
+
+
+def test_weight_crumb_threshold_scales_with_the_weight() -> None:
+    assert weight_crumb_threshold(0.5) == pytest.approx(1e-9)
+    assert weight_crumb_threshold(1000.0) == pytest.approx(1e-6)
+    scaled = weight_crumb_threshold(pd.Series([0.25, 1.0, 8760.0]))
+    assert scaled.tolist() == pytest.approx([1e-9, 1e-9, 8.76e-6])
+
+
+def test_weight_crumb_threshold_zeroes_rounding_at_a_large_weight() -> None:
+    weight = 8760.0
+    threshold = weight_crumb_threshold(weight)
+    # Float rounding left over from summing coverage: above the unscaled 1e-9.
+    crumb = 5e-9
+    assert crumb > 1e-9
+    assert crumb < threshold
+    assert 0.5 > threshold

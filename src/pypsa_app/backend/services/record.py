@@ -39,6 +39,7 @@ from functools import cache, cached_property, reduce
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict, cast
 
+import duckdb
 import narwhals as nw
 import pypsa
 from datarecord import Record, connect, write_record
@@ -114,6 +115,24 @@ class StaleRecordError(RecordError):
         super().__init__("the network was stored by an older app version; re-import it")
 
 
+class CorruptRecordError(RecordError):
+    """A stored record is malformed, so part of it cannot be read."""
+
+
+@contextmanager
+def _corrupt(fact: str) -> Iterator[None]:
+    """Translate a DuckDB failure on a malformed record into `CorruptRecordError`.
+
+    `fact` names the record fact that could not be read; the DuckDB message
+    stays on the cause chain, since it can carry file paths.
+    """
+    try:
+        yield
+    except duckdb.Error as exc:
+        msg = f"the stored record is malformed: {fact} could not be read"
+        raise CorruptRecordError(msg) from exc
+
+
 class ComponentNotFoundError(DomainError):
     """The record holds no such component type."""
 
@@ -155,6 +174,10 @@ def _dispatchable(path: Path) -> Iterator[Path]:
         yield link
 
 
+# The fork's own "experimental format" warning, the only one worth silencing.
+_EXPERIMENTAL = "The datarecord format is experimental"
+
+
 def _quiet_experimental() -> None:
     """Inside a `catch_warnings` block, drop the fork's "experimental format" notice."""
     warnings.filterwarnings("ignore", message=_EXPERIMENTAL, category=UserWarning)
@@ -191,7 +214,11 @@ def open_record(path: Path) -> Record:
     """
     manifest = path / "manifest.json"
     if manifest.is_file():
-        meta = json.loads(manifest.read_text()).get("meta") or {}
+        try:
+            meta = json.loads(manifest.read_text()).get("meta") or {}
+        except (ValueError, AttributeError) as exc:
+            msg = "the stored record is malformed: its manifest could not be read"
+            raise CorruptRecordError(msg) from exc
         if "attributes" not in (meta.get("pypsa") or {}):
             raise StaleRecordError
     with warnings.catch_warnings():
@@ -425,9 +452,6 @@ class SourceSpec(TypedDict):
     connection: bool
 
 
-# The fork's own "experimental format" warning, the only one worth silencing.
-_EXPERIMENTAL = "The datarecord format is experimental"
-
 # Prefix keeping internal view names clear of the public ones.
 _INTERNAL_PREFIX = "_rec_"
 
@@ -495,8 +519,12 @@ def record_meta(record_path: Path) -> RecordMeta:
         return sql.meta
 
 
-def _optional_float(value: object) -> float | None:
-    return None if value is None else float(cast("Any", value))
+def _optional_float(value: object, fact: str) -> float | None:
+    try:
+        return None if value is None else float(cast("Any", value))
+    except (TypeError, ValueError) as exc:
+        msg = f"the stored record is malformed: {fact} is not a number"
+        raise CorruptRecordError(msg) from exc
 
 
 class _Column(NamedTuple):
@@ -761,7 +789,8 @@ class RecordSQL:
             relation = cast(
                 "DuckDBPyRelation", self._record.dims["timestep"].to_native()
             )
-            relation.project("timestep AS snapshot").create_view(view)
+            with _corrupt("the snapshot axis"):
+                relation.project("timestep AS snapshot").create_view(view)
             self._views.add(view)
         return view
 
@@ -784,13 +813,10 @@ class RecordSQL:
         if view not in self._views:
             relation = self._record.dims["timestep"]
             raw = self._frame(f"{_INTERNAL_PREFIX}timestep", relation)
-            present = set(self.con.table(raw.strip('"')).columns)
-            period = "CAST(period AS BIGINT)" if "period" in present else "NULL::BIGINT"
+            multi_period = "period" in self._record.schema.dimensions["timestep"].within
+            period = "CAST(period AS BIGINT)" if multi_period else "NULL::BIGINT"
             weights = ", ".join(
-                f"CAST({col} AS DOUBLE) AS {col}"
-                if col in present
-                else f"CAST(1.0 AS DOUBLE) AS {col}"
-                for col in _WEIGHTINGS
+                f"CAST({col} AS DOUBLE) AS {col}" for col in _WEIGHTINGS
             )
             snapshot = f"CAST(timestep AS {self._null_types['snapshot']}) AS snapshot"
             self._create(
@@ -891,8 +917,10 @@ class RecordSQL:
             ).itertuples(index=False)
             scenarios = tuple(ScenarioWeight(str(s), float(w)) for s, w in rows)
         return RecordMeta(
-            objective=_optional_float(attributes.get("_objective")),
-            objective_constant=_optional_float(attributes.get("_objective_constant")),
+            objective=_optional_float(attributes.get("_objective"), "its objective"),
+            objective_constant=_optional_float(
+                attributes.get("_objective_constant"), "its objective constant"
+            ),
             periods=periods,
             scenarios=scenarios,
             multi_period="period" in record.schema.dimensions["timestep"].within,
@@ -932,7 +960,8 @@ class RecordSQL:
         return str(self._custom[component].get(record, pypsa_name(component, record)))
 
     def _create(self, view: str, sql: str) -> None:
-        self.con.execute(f"CREATE OR REPLACE VIEW {_quoted(view)} AS {sql}")
+        with _corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} view"):
+            self.con.execute(f"CREATE OR REPLACE VIEW {_quoted(view)} AS {sql}")
         self._views.add(view)
 
     def _frame(
@@ -942,11 +971,12 @@ class RecordSQL:
         if view not in self._internal:
             native = cast("DuckDBPyRelation", cast("Any", relation).to_native())
             raw = f"{view}_raw"
-            native.create_view(raw)
-            self.con.execute(
-                f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
-                f"{select} FROM {_quoted(raw)} {tail}"
-            )
+            with _corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} frame"):
+                native.create_view(raw)
+                self.con.execute(
+                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
+                    f"{select} FROM {_quoted(raw)} {tail}"
+                )
             self._internal.add(view)
         return _quoted(view)
 
@@ -999,21 +1029,24 @@ class RecordSQL:
         return self._frame(view, relation, select, tail)
 
     def _port_labels(self) -> tuple[str, ...]:
-        rows = self.con.execute(
-            f"SELECT DISTINCT value FROM {self._shared('port')} ORDER BY value"  # noqa: S608
-        ).fetchall()
+        with _corrupt("its port labels"):
+            rows = self.con.execute(
+                f"SELECT DISTINCT value FROM {self._shared('port')} ORDER BY value"  # noqa: S608
+            ).fetchall()
         return tuple(str(row[0]) for row in rows if row[0] is not None) or ("",)
 
     def _connected_types(self) -> frozenset[str]:
-        rows = self.con.execute(
-            f"SELECT DISTINCT e.entity_type FROM {self._shared('connection')} c "  # noqa: S608
-            f"JOIN {self._shared('entity')} e ON e.entity = c.entity"
-        ).fetchall()
+        with _corrupt("its connections"):
+            rows = self.con.execute(
+                f"SELECT DISTINCT e.entity_type FROM {self._shared('connection')} c "  # noqa: S608
+                f"JOIN {self._shared('entity')} e ON e.entity = c.entity"
+            ).fetchall()
         return frozenset(str(row[0]) for row in rows) & self.components
 
     def _snapshot_count(self) -> int:
         relation = cast("DuckDBPyRelation", self._record.dims["timestep"].to_native())
-        row = relation.aggregate("count(*) AS n").fetchone()
+        with _corrupt("the snapshot axis"):
+            row = relation.aggregate("count(*) AS n").fetchone()
         return int(row[0]) if row else 0
 
     def _static_sql(self, component: str) -> str:

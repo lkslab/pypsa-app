@@ -1,7 +1,7 @@
 /**
  * The map lens' time axis, bucket resolutions, labels and request windows
  * for a single-point scrubber selection, plus frame lookup by bucket start.
- * Axis positions are epoch ms on a timestamp axis and integer ranks
+ * Axis positions are epoch ms on a timestamp axis and index values
  * otherwise. Pure module, no side effects.
  */
 
@@ -29,7 +29,7 @@ export interface TimeSelection {
 
 export const ALL: TimeSelection = { step: "all", index: 0 }
 
-/** The snapshot axis, positions in epoch ms (timestamp) or integer ranks (non-timestamp), ascending. */
+/** The snapshot axis, positions in epoch ms (timestamp) or index values (non-timestamp), ascending. */
 export interface Axis {
   datetime: boolean
   snapshots: number[]
@@ -153,7 +153,7 @@ export function parseSelection(field: string, axis: Axis): TimeSelection {
   return { step, index }
 }
 
-/** The `t` URL field for a selection - empty for `all`, `<step>/<iso>` or `<step>/<rank>` otherwise. */
+/** The `t` URL field for a selection - empty for `all`, `<step>/<iso>` or `<step>/<index>` otherwise. */
 export function formatSelection(sel: TimeSelection, axis: Axis): string {
   if (sel.step === "all") return ""
   const start = bucketStarts(axis, sel.step)[sel.index]!
