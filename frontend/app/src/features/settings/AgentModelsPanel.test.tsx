@@ -3,10 +3,12 @@
  * prefix, open/closed defaults driven by whether a group holds an enabled
  * model, the enabled/search filters, the switch and star PATCH bodies, and
  * that the connection form never renders or sends a key value it doesn't
- * have to, plus enabling a typed id the endpoint does not list.
+ * have to, the probe badges, the visible Add model id field, the starring
+ * warning and the no-default notice carrying the bootstrap refusal.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentModelsResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -25,19 +27,32 @@ const settings = {
   configured: true,
 }
 
+/** A naive-UTC timestamp (no trailing Z), the shape the backend serializes. */
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString().replace("Z", "")
+
+const PROBE_NONE = { probe_status: null, probe_message: null, probe_checked_at: null } as const
+
 const MODELS: AgentModelsResponse = {
   error: null,
+  bootstrap_refusal: null,
   models: [
-    { id: "openai/gpt-4o", context_length: 128000, enabled: true, default: true, available: true },
-    { id: "openai/gpt-4o-mini", context_length: 128000, enabled: false, default: false, available: true },
-    { id: "anthropic/claude-3", context_length: 200000, enabled: false, default: false, available: true },
-    { id: "mistral-large", context_length: null, enabled: true, default: false, available: false },
+    { id: "openai/gpt-4o", context_length: 128000, enabled: true, default: true, available: true, ...PROBE_NONE },
+    { id: "openai/gpt-4o-mini", context_length: 128000, enabled: false, default: false, available: true, ...PROBE_NONE },
+    { id: "anthropic/claude-3", context_length: 200000, enabled: false, default: false, available: true, ...PROBE_NONE },
+    { id: "mistral-large", context_length: null, enabled: true, default: false, available: false, ...PROBE_NONE },
   ],
 }
+
+/** MODELS with `patch` merged onto the row `id`. */
+const withRow = (id: string, patch: Partial<AgentModelsResponse["models"][number]>): AgentModelsResponse => ({
+  ...MODELS,
+  models: MODELS.models.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+})
 
 let http: FetchStub
 
 beforeEach(() => {
+  vi.mocked(toast.warning).mockClear()
   http = stubFetch()
 })
 
@@ -127,24 +142,93 @@ describe("AgentModelsPanel model table", () => {
     expect(screen.getByText("–")).toBeInTheDocument()
   })
 
-  it("enables a typed id the endpoint does not list, clearing the search", async () => {
-    setup()
+  it("badges a verified model with when it was checked", async () => {
+    setup(withRow("openai/gpt-4o", { probe_status: "ok", probe_checked_at: minutesAgo(5) }))
     await screen.findByText("gpt-4o")
-    const search = screen.getByLabelText("Search models")
-    await userEvent.type(search, "gpt-5.6-sol")
-    await userEvent.click(screen.getByRole("button", { name: "Enable gpt-5.6-sol" }))
-
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
-    const patch = http.requests.find((r) => r.method === "PATCH")
-    expect(patch?.body).toEqual({ id: "gpt-5.6-sol", enabled: true })
-    await waitFor(() => expect(search).toHaveValue(""))
+    expect(screen.getByText("Verified")).toBeInTheDocument()
+    expect(screen.getByText("checked 5 minutes ago")).toBeInTheDocument()
   })
 
-  it("offers no enable button for a search that names an existing id", async () => {
+  it("badges a refused model with its message and check time", async () => {
+    setup(
+      withRow("mistral-large", {
+        probe_status: "refused",
+        probe_message: "model not found",
+        probe_checked_at: minutesAgo(2),
+      }),
+    )
+    await screen.findByText("mistral-large")
+    expect(screen.getByText("Refused")).toBeInTheDocument()
+    expect(screen.getByText("model not found")).toBeInTheDocument()
+    expect(screen.getByText("checked 2 minutes ago")).toBeInTheDocument()
+  })
+
+  it("shows no probe badge for a model that was never probed", async () => {
     setup()
     await screen.findByText("gpt-4o")
-    await userEvent.type(screen.getByLabelText("Search models"), "mistral-large")
-    expect(screen.queryByRole("button", { name: /^Enable / })).toBeNull()
+    expect(screen.queryByText("Verified")).toBeNull()
+    expect(screen.queryByText("Refused")).toBeNull()
+  })
+
+  it("warns when starring a model the provider refused", async () => {
+    setup(withRow("mistral-large", { probe_status: "refused", probe_message: "model not found" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalled())
+    expect(vi.mocked(toast.warning).mock.calls[0][0]).toContain("mistral-large")
+    expect(vi.mocked(toast.warning).mock.calls[0][0]).toContain("model not found")
+  })
+
+  it("does not warn when starring a model that was not refused", async () => {
+    setup()
+    await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("adds a typed model id the endpoint does not list, then clears the field", async () => {
+    setup()
+    await screen.findByText("gpt-4o")
+    const field = screen.getByLabelText("Add model id")
+    expect(field).toHaveAttribute("placeholder", "gpt-4o-mini")
+    expect(screen.getByText("For a model the endpoint serves without listing it.")).toBeInTheDocument()
+    const add = screen.getByRole("button", { name: "Enable model" })
+    expect(add).toBeDisabled()
+
+    await userEvent.type(field, "  gpt-5.6-sol ")
+    await userEvent.click(add)
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PATCH")?.body).toEqual({ id: "gpt-5.6-sol", enabled: true })
+    await waitFor(() => expect(field).toHaveValue(""))
+  })
+
+  it("adds on Enter and never from the search box", async () => {
+    setup()
+    await screen.findByText("gpt-4o")
+    await userEvent.type(screen.getByLabelText("Search models"), "gpt-5.6-sol")
+    expect(screen.queryByRole("button", { name: /^Enable gpt-5/ })).toBeNull()
+    expect(http.requests.some((r) => r.method === "PATCH")).toBe(false)
+
+    await userEvent.type(screen.getByLabelText("Add model id"), "gpt-5.6-sol{Enter}")
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
+  })
+
+  it("shows the bootstrap refusal while no model is the default", async () => {
+    setup({
+      error: null,
+      models: MODELS.models.map((m) => ({ ...m, default: false })),
+      bootstrap_refusal: { message: "model_not_found: gpt-4o", checked_at: minutesAgo(3) },
+    })
+    expect(await screen.findByText("No default model yet")).toBeInTheDocument()
+    expect(screen.getByText(/model_not_found: gpt-4o/)).toBeInTheDocument()
+    expect(screen.getByText(/checked 3 minutes ago/)).toBeInTheDocument()
+  })
+
+  it("shows no notice when a default exists, even with a stale refusal", async () => {
+    setup({ ...MODELS, bootstrap_refusal: { message: "old refusal", checked_at: minutesAgo(3) } })
+    await screen.findByText("gpt-4o")
+    expect(screen.queryByText("No default model yet")).toBeNull()
   })
 
   it("renders the inline error when the catalogue reports one", async () => {

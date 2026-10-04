@@ -241,5 +241,9 @@ async def turn_events(
                 logger.exception("Turn failed")
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR)
-                yield ("error", {"kind": "provider", "message": error_text(e)})
+                status = e.status_code if isinstance(e, ModelHTTPError) else None
+                yield (
+                    "error",
+                    {"kind": "provider", "message": error_text(e), "status": status},
+                )
             yield ("done", {})

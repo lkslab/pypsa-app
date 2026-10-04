@@ -17,7 +17,8 @@ describe("toTurnView error", () => {
   })
 
   it("prefers the live stream's line", () => {
-    expect(toTurnView(FAILED, "s1", "live line").error).toBe("live line")
+    const failure = { error: "live line", configError: false }
+    expect(toTurnView(FAILED, "s1", failure).error).toBe("live line")
   })
 
   it("has no error for a message without one", () => {

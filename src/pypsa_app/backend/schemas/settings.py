@@ -1,5 +1,8 @@
 """Instance-wide assistant connection and curated-model schemas."""
 
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -23,11 +26,22 @@ class AgentModelEntry(BaseModel):
     context_length: int | None
     enabled: bool
     default: bool
+    # False on an enabled row the endpoint's model list does not return.
     available: bool
+    probe_status: Literal["ok", "refused"] | None
+    probe_message: str | None
+    probe_checked_at: datetime | None
+
+
+class AgentBootstrapRefusal(BaseModel):
+    message: str
+    checked_at: datetime
 
 
 class AgentModelsResponse(BaseModel):
     models: list[AgentModelEntry]
+    # Set while the first-contact probe was refused and no default exists.
+    bootstrap_refusal: AgentBootstrapRefusal | None
     error: str | None
 
 

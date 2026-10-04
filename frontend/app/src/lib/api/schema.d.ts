@@ -3089,6 +3089,16 @@ export interface components {
             /** Profile Hint */
             profile_hint: string | null;
         };
+        /** AgentBootstrapRefusal */
+        AgentBootstrapRefusal: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Message */
+            message: string;
+        };
         /**
          * AgentBundlePreviewResponse
          * @description What the next submit would dispatch, or why it would not.
@@ -3473,6 +3483,12 @@ export interface components {
             enabled: boolean;
             /** Id */
             id: string;
+            /** Probe Checked At */
+            probe_checked_at: string | null;
+            /** Probe Message */
+            probe_message: string | null;
+            /** Probe Status */
+            probe_status: ("ok" | "refused") | null;
         };
         /** AgentModelUpdate */
         AgentModelUpdate: {
@@ -3485,6 +3501,7 @@ export interface components {
         };
         /** AgentModelsResponse */
         AgentModelsResponse: {
+            bootstrap_refusal: components["schemas"]["AgentBootstrapRefusal"] | null;
             /** Error */
             error: string | null;
             /** Models */

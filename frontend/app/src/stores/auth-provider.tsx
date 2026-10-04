@@ -44,9 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   else mode = me?.mode ?? "loading"
 
   const user = me?.user ?? null
+  const deploymentMode = version?.mode ?? "server"
   const value: AuthState = {
     mode,
-    deploymentMode: version?.mode ?? "server",
+    deploymentMode,
     user,
     version: version ?? null,
     runsEnabled: version?.runs_enabled ?? false,
@@ -59,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     oidcEnabled,
     oidcProviderName,
     sharing,
-    ...capabilities(mode, user),
+    ...capabilities(mode, user, deploymentMode),
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
