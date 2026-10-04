@@ -11,7 +11,9 @@ metric with `bus_carrier=X` grouped by `(bus, carrier)`, drops `T(X)` and sums
 over component, the expanded gate having been applied per component by the
 engine. The branch table asks the same metrics of the branch types at their
 first port, grouped by `(name, carrier)`, restricted to the transmission
-branches of `X`. A multi-period or stochastic record is refused (`support`).
+branches of `X`; a transmission branch whose port 0 is off `X` is dropped
+(pypsa's own rule, not the earlier two-ports-on-`X` listing).
+A multi-period or stochastic record is refused (`support`).
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ __all__ = [
     "MapBusMetrics",
     "MapMetrics",
     "UnknownBusCarrierError",
+    "bus_energy_unit",
     "engine_frame",
     "network_map_metrics",
     "resolve_carrier",
@@ -139,6 +142,20 @@ def engine_frame(
     return answer.frame, answer.unit
 
 
+def bus_energy_unit(sql: RecordSQL, resolved: str, default: str = "MWh") -> str:
+    """The unit of the `X` buses, blank units ignored; `default` when none or mixed.
+
+    The engine keeps pypsa's rule (a blank unit counts as a unit of its own);
+    the map and plots display the one real unit a blank is mixed with.
+    """
+    buses = sql.query(
+        f"SELECT DISTINCT unit FROM {sql.static('Bus')} WHERE carrier = $carrier",  # noqa: S608
+        {"carrier": resolved},
+    )
+    units = {u for u in buses["unit"].dropna() if u}
+    return units.pop() if len(units) == 1 else default
+
+
 def resolve_carrier(sql: RecordSQL, requested: str | None) -> str | None:
     """`X`, the bus carrier asked for or the default one.
 
@@ -159,14 +176,14 @@ def transmission_carriers(sql: RecordSQL, resolved: str) -> list[str]:
     """`T(X)`: the own carriers of the transmission branches of `X`.
 
     A type with no `carrier` attribute at all (a `Transformer`) never
-    contributes one, nor does a branch whose carrier is unset.
+    contributes one, nor does a branch whose carrier is unset (NULL or blank).
     """
     branches = transmission_branches(sql, resolved)
     has_carrier = {
         c: "carrier" in sql.static_columns(c) for c in branches["component"].unique()
     }
     kept = branches[branches["component"].map(has_carrier).astype(bool)]
-    return sorted(c for c in kept["carrier"].dropna().unique() if c is not None)
+    return sorted(c for c in kept["carrier"].dropna().unique() if c)
 
 
 def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetrics:

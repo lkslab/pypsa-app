@@ -3,7 +3,7 @@
 One series, named after the resolved bus carrier, read from the statistics
 engine's `prices` metric on that bus carrier, grouped by bus carrier and
 weighted by time (the engine's own combination of the X buses and of a step's
-snapshots). A step with no price reads as a gap.
+snapshots). A step with no price reads as 0, as the engine's step pivot fills it.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
     )
     index = pd.Index([resolved], name="bus_carrier")
     pivot = on_steps(grouped, ["bus_carrier"], index, steps_meta, labels)
-    values = [None if pd.isna(v) else float(v) for v in pivot.loc[resolved]]
+    values: list[float | None] = [float(v) for v in pivot.loc[resolved]]
     frame = pd.DataFrame({"step": steps, "value": values})
     frame.attrs["carrier"] = resolved
     frame.attrs["datetime_axis"] = is_datetime
@@ -84,7 +84,7 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
 
 def _option(frame: pd.DataFrame) -> dict[str, Any]:
     steps = list(frame["step"])
-    values = [None if pd.isna(v) else float(v) for v in frame["value"]]
+    values: list[float | None] = [float(v) for v in frame["value"]]
     carrier = frame.attrs.get("carrier") or "price"
     datetime_axis = bool(frame.attrs.get("datetime_axis", True))
     return time_series(

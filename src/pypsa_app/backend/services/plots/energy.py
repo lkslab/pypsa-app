@@ -31,6 +31,7 @@ from pydantic import (
 
 from pypsa_app.backend.services.map.frames import asked, on_steps, step_labels
 from pypsa_app.backend.services.map.metrics import (
+    bus_energy_unit,
     engine_frame,
     resolve_carrier,
     transmission_carriers,
@@ -111,14 +112,14 @@ def _total_frame(
     sql: RecordSQL, resolved: str, carriers: list[str]
 ) -> tuple[pd.DataFrame, str]:
     """`(frame, unit)`: the engine's energy balance per carrier over the horizon."""
-    frame, unit = engine_frame(
+    frame, _unit = engine_frame(
         sql, "energy_balance", bus_carrier=resolved, groupby=["carrier"]
     )
     frame = frame[~frame["carrier"].isin(carriers)]
     totals = frame.groupby("carrier")["value"].sum().reset_index()
     totals = totals[totals["value"] != 0].sort_values("value", ascending=False)
     shaped = totals.rename(columns={"carrier": "group"})[_TOTAL_COLUMNS]
-    return shaped.reset_index(drop=True), unit or _DEFAULT_UNIT
+    return shaped.reset_index(drop=True), bus_energy_unit(sql, resolved)
 
 
 def _step_frame(
@@ -137,7 +138,7 @@ def _step_frame(
     if not steps:
         return None
 
-    frame, unit = asked(
+    frame, _unit = asked(
         sql, "energy_balance", window, bus_carrier=resolved, groupby=["carrier"]
     )
     frame = frame[~frame["carrier"].isin(carriers)]
@@ -149,7 +150,7 @@ def _step_frame(
     )
     shaped = melted[_STEP_COLUMNS].reset_index(drop=True)
     shaped.attrs["datetime_axis"] = is_datetime
-    return shaped, unit or _DEFAULT_UNIT
+    return shaped, bus_energy_unit(sql, resolved)
 
 
 def _energy_balance_frame(sql: RecordSQL, params: EnergyBalanceParams) -> pd.DataFrame:
@@ -170,7 +171,7 @@ def _energy_balance_frame(sql: RecordSQL, params: EnergyBalanceParams) -> pd.Dat
             is_datetime=sql.snapshot_is_timestamp,
         )
         if stepped is None:
-            return _empty_frame(columns, _DEFAULT_UNIT)
+            return _empty_frame(columns, bus_energy_unit(sql, resolved))
         frame, unit = stepped
     frame.attrs["unit"] = unit
     return frame

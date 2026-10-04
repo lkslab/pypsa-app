@@ -1,7 +1,7 @@
 """The map metrics and frames payloads and the plot totals equal the engine's numbers.
 
 `network_map_metrics`, `network_map_frames` and the plot kinds read through
-`compute_statistics`; each number is checked against the engine asked the same
+`compute_on_record`; each number is checked against the engine asked the same
 question directly, on the eur validator.
 """
 
@@ -9,18 +9,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pytest
 
 from pypsa_app.backend.services.map.frames import network_map_frames
-from pypsa_app.backend.services.map.metrics import network_map_metrics
+from pypsa_app.backend.services.map.metrics import (
+    branch_members,
+    network_map_metrics,
+)
 from pypsa_app.backend.services.plots.service import render_plot
+from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pandas as pd
 
     from tests.statistics.fixtures import FixtureStore
 
@@ -82,6 +85,8 @@ def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -
             assert actual.get(key, 0.0) == pytest.approx(
                 expected.get(key, 0.0), rel=1e-9, abs=1e-6
             ), (metric, key)
+        nonzero = {k for k, v in expected.items() if abs(v) > 1e-6}
+        assert nonzero <= set(actual), (metric, nonzero - set(actual))
 
 
 def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
@@ -90,6 +95,9 @@ def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
     branches = body["branches"]
     keys = list(zip(branches["component"], branches["name"], strict=True))
     assert keys
+    with record_sql(record) as sql:
+        members = branch_members(sql, resolved)
+    member_keys = set(zip(members["component"], members["name"], strict=True))
 
     for metric, column in {
         "installed_capacity": "nominal_capacity",
@@ -108,11 +116,29 @@ def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
         assert values is not None
         for key, value in zip(keys, values, strict=True):
             assert value == pytest.approx(float(frame[key]), rel=1e-9, abs=1e-6)
+        nonzero = {k for k, v in frame.items() if abs(v) > 1e-6} & member_keys
+        assert nonzero <= set(keys), (metric, nonzero - set(keys))
 
 
-@pytest.mark.parametrize("step", ["all", "M", "snapshot"])
-def test_map_frames_equal_the_engine(record: Path, step: str) -> None:
-    body = network_map_frames(record, None, step=step, start=None, end=None)  # type: ignore[arg-type]
+@pytest.mark.parametrize(
+    ("step", "windowed"),
+    [("all", False), ("M", False), ("snapshot", False), ("D", True), ("W", True)],
+)
+def test_map_frames_equal_the_engine(
+    record: Path, step: str, *, windowed: bool
+) -> None:
+    start = end = None
+    window: dict[str, Any] = {}
+    if windowed:
+        with record_sql(record) as sql:
+            snapshots = sql.query(f"SELECT snapshot FROM {sql.snapshot_weightings}")
+        stamps = sorted(pd.to_datetime(snapshots["snapshot"]))
+        start, end = (
+            stamps[len(stamps) // 4].to_pydatetime(),
+            stamps[min(len(stamps) - 1, len(stamps) // 4 + 24 * 10)].to_pydatetime(),
+        )
+        window = {"window": {"start": start, "end": end}}
+    body = network_map_frames(record, None, step=step, start=start, end=end)  # type: ignore[arg-type]
     resolved = body["carrier"]
     assert body["has_results"]
     engine_step = None if step == "all" else step
@@ -124,6 +150,7 @@ def test_map_frames_equal_the_engine(record: Path, step: str) -> None:
         bus_carrier=resolved,
         groupby=["bus", "carrier"],
         step=engine_step,
+        **window,
     )
     energy = energy[~energy["carrier"].isin(carriers)]
     by_step = "step" in energy.columns
@@ -144,6 +171,14 @@ def test_map_frames_equal_the_engine(record: Path, step: str) -> None:
                 float(summed.get(key, 0.0)), rel=1e-9, abs=1e-6
             )
 
+    nonzero_energy = {k for k, v in summed.items() if abs(v) > 1e-6}
+    listed = {
+        (bus, carrier, engine_key) if by_step else (bus, carrier)
+        for bus, carrier in zip(buses["bus"], buses["carrier"], strict=True)
+        for engine_key in engine_steps
+    }
+    assert {k[:2] for k in nonzero_energy} <= {k[:2] for k in listed}
+
     flow = _engine(
         record,
         "transmission",
@@ -151,6 +186,7 @@ def test_map_frames_equal_the_engine(record: Path, step: str) -> None:
         groupby=["name", "carrier"],
         groupby_time="mean",
         step=engine_step,
+        **window,
     ).set_index(["component", "name", *(["step"] if by_step else [])])["value"]
     branches = body["branches"]
     assert branches["name"]
@@ -162,6 +198,13 @@ def test_map_frames_equal_the_engine(record: Path, step: str) -> None:
             assert branches["flow"][k][i] == pytest.approx(
                 float(flow.get(key, 0.0)), rel=1e-9, abs=1e-6
             )
+    with record_sql(record) as sql:
+        members = branch_members(sql, resolved)
+    member_keys = set(zip(members["component"], members["name"], strict=True))
+    nonzero_flow = {k[:2] for k, v in flow.items() if abs(v) > 1e-6} & member_keys
+    assert nonzero_flow <= set(
+        zip(branches["component"], branches["name"], strict=True)
+    )
 
 
 def test_the_energy_balance_plot_total_equals_the_engine(record: Path) -> None:

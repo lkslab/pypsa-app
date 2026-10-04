@@ -25,6 +25,7 @@ from pypsa_app.backend.services.map.metrics import (
     EngineOptions,
     UnknownBusCarrierError,
     branch_members,
+    bus_energy_unit,
     engine_frame,
     resolve_carrier,
     transmission_carriers,
@@ -144,7 +145,12 @@ def network_map_frames(
                 is_datetime=is_datetime,
                 step=effective_step,
                 horizon=horizon,
-                units={"energy_balance": _energy_unit(sql, resolved), "flow": "MW"},
+                units={
+                    "energy_balance": bus_energy_unit(
+                        sql, resolved, _DEFAULT_ENERGY_UNIT
+                    ),
+                    "flow": "MW",
+                },
                 transmission_carriers=carriers,
             )
 
@@ -187,13 +193,6 @@ def _empty_frames(
         buses=MapFrameBuses(bus=[], carrier=[], energy=[]),
         branches=MapFrameBranches(name=[], component=[], carrier=[], flow=[]),
     )
-
-
-def _energy_unit(sql: RecordSQL, resolved: str) -> str:
-    _frame, unit = engine_frame(
-        sql, "energy_balance", bus_carrier=resolved, groupby=["bus", "carrier"]
-    )
-    return unit or _DEFAULT_ENERGY_UNIT
 
 
 def step_labels(
@@ -256,10 +255,10 @@ def _bus_energy(
     labels: dict[object, str],
 ) -> tuple[MapFrameBuses, str]:
     """Per-`(bus, carrier)` energy, one column per step, all-zero rows dropped."""
-    frame, unit = asked(
+    frame, _unit = asked(
         sql, "energy_balance", window, bus_carrier=resolved, groupby=["bus", "carrier"]
     )
-    unit = unit or _DEFAULT_ENERGY_UNIT
+    unit = bus_energy_unit(sql, resolved, _DEFAULT_ENERGY_UNIT)
     frame = frame[~frame["carrier"].isin(carriers)]
     if frame.empty or not steps_meta["start"]:
         return MapFrameBuses(bus=[], carrier=[], energy=[]), unit
