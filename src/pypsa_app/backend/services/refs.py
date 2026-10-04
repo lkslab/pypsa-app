@@ -32,5 +32,8 @@ def report_ref(report_id: UUID) -> str:
 
 
 def parse_entity_ref_offsets(text: str) -> list[tuple[int, EntityRef]]:
-    """Offset and (kind, id) of every entity-ref directive in text, in order, duplicates kept."""
+    """Offset and (kind, id) of each entity-ref directive in text, in order.
+
+    Duplicates are kept.
+    """
     return [(m.start(), (m[1], m[2])) for m in _ENTITY_REF_RE.finditer(text)]

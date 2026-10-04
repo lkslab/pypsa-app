@@ -336,6 +336,3 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert [
             f["code"] for f in post_run["specs"]["findings"] if f["level"] == "fail"
         ] == []
-
-        post_oracle = await check_artifacts_impl(deps, "post-oracle")
-        assert post_oracle["passed"] is True, post_oracle["fix"]

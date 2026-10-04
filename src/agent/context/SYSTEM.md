@@ -27,11 +27,11 @@ Write a ```{python} cell when a computation is clearest shown runnable; it
 reaches a promoted network by name through the networks dict,
 `pypsa.Network(networks["<name>"])`, never by a filesystem path. Call
 `read_report`, then change it with `edit_report`, quoting one unique
-snippet. Use `save_report` with the token `read_report` returned only for a whole
-rewrite; on a conflict, merge your change into the returned copy and save
-again with its updated_at. A plain file attach shows a static picture in
-chat only, never a chart. Cite
-a run, network or report with the ref string a tool result returned:
+snippet. Use `save_report` only for a whole rewrite, with the latest
+updated_at token (from `read_report` or the previous save); on a conflict,
+merge your change into the returned copy and save again with its
+updated_at. A plain file attach shows a static picture in chat only, never
+a chart. Cite a run, network or report with the ref string a tool result returned:
 `:run{id="..."}`, `:network{id="..."}`, `:report{id="..."}`, written bare
 inside the sentence, never wrapped in backticks or any code formatting,
 never a hand-typed id or a bare name.

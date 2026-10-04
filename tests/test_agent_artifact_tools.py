@@ -204,7 +204,7 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
             200,
             json={
                 "name": "specs.yaml",
-                "verdict": {"checker": "report", "findings": []},
+                "verdict": {"checker": "specs", "findings": []},
             },
         )
     )
@@ -214,7 +214,7 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"old_string": "a", "new_string": "b"}
-    assert result["verdict"]["checker"] == "report"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock

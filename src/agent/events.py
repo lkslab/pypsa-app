@@ -89,6 +89,8 @@ def ref_event(name: str | None, content: object) -> TurnEvent | None:
     """The chip event a tool result fires, if any."""
     ref = _REF_EVENTS.get(name) if name is not None else None
     if ref is not None and isinstance(content, dict) and ref[1] in content:
+        if ref[0] == "report-ref":
+            return (ref[0], {k: content.get(k) for k in ("report_id", "name")})
         return (ref[0], content)
     return None
 

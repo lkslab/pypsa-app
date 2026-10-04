@@ -273,7 +273,7 @@ def check_session_artifacts(
     run_prefix = (
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
-    verdicts = check_artifacts(db, session, stage)
+    verdicts = check_artifacts(session, stage)
     specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
@@ -296,7 +296,7 @@ def get_session_artifact(
     A fresh specs.yaml stays unwritten.
     """
     session = _own_session(db, user, session_id)
-    content = peek_artifact(db, session, name)
+    content = peek_artifact(session, name)
     return ArtifactContent(name=name, content=content)
 
 

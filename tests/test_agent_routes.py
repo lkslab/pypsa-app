@@ -55,7 +55,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.agent.session_report import ensure_session_report
+from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
@@ -825,7 +825,7 @@ def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
-    with no clone gate. report.md/specs.yaml are usable from turn one."""
+    with no clone gate. Artifacts are usable from turn one."""
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -2954,7 +2954,7 @@ def test_owner_peek_refuses_report_md_as_an_unknown_artifact(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     # Even with a bound Findings report, report.md is not an artifact name.
-    ensure_session_report(db, session)
+    save_session_report(db, session, expected=None, markdown="x")
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
 
@@ -2968,7 +2968,7 @@ def test_owner_artifact_reads_back_exact_written_content(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     content = 'schema_version: "1"\nkeys: {}\n'
-    write_artifact(db, session, "specs.yaml", content)
+    write_artifact(session, "specs.yaml", content)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
 
@@ -3059,7 +3059,7 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
     assert session is not None
 
     with pytest.raises(ArtifactNotFoundError):
-        peek_artifact(db, session, "specs.yaml")
+        peek_artifact(session, "specs.yaml")
 
     assert not (session_dir(project, uuid.UUID(session_id)) / "specs.yaml").is_file()
 

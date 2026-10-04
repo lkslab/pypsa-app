@@ -1,8 +1,7 @@
 """A session's own report: one row, created lazily on first write.
 
-report.md used to be a session-dir file; it is now the session's `Report`
-row (`AgentSession.report_id`), so the study agent's report artifact and a
-saved report are the same document.
+The session's Findings document is its `Report` row
+(`AgentSession.report_id`), the same document a saved report is.
 """
 
 from __future__ import annotations
@@ -92,14 +91,6 @@ def _ensure(db: Session, session: AgentSession) -> tuple[Report, bool]:
     locked.report_id = report.id
     db.flush()
     return report, True
-
-
-def ensure_session_report(db: Session, session: AgentSession) -> Report:
-    """The session's report row, creating it ("Findings") on first call.
-
-    Flush only: the caller's next write commits the new row with it.
-    """
-    return _ensure(db, session)[0]
 
 
 def edit_session_report(

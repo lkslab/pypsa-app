@@ -62,7 +62,7 @@ def _require_known(name: str) -> None:
         raise ArtifactError(msg)
 
 
-def read_artifact(db: Session, session: AgentSession, name: str) -> str:  # noqa: ARG001 - db kept so every artifact entry point shares one signature
+def read_artifact(session: AgentSession, name: str) -> str:
     """Read an artifact, scaffolding specs.yaml on first read.
 
     bundle.yaml has no scaffold, it does not exist until the agent's first
@@ -80,7 +80,7 @@ def read_artifact(db: Session, session: AgentSession, name: str) -> str:  # noqa
     return scaffold
 
 
-def peek_artifact(db: Session, session: AgentSession, name: str) -> str:  # noqa: ARG001 - db kept so every artifact entry point shares one signature
+def peek_artifact(session: AgentSession, name: str) -> str:
     """Read an artifact without scaffolding.
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
@@ -98,7 +98,7 @@ def peek_artifact(db: Session, session: AgentSession, name: str) -> str:  # noqa
     return path.read_text()
 
 
-def _check(db: Session, session: AgentSession, name: str, text: str) -> Verdict:
+def _check(session: AgentSession, name: str, text: str) -> Verdict:
     sdir = session_dir(session.project, session.id)
     if name == "specs.yaml":
         return check_specs(sdir, _STAGE)
@@ -109,16 +109,14 @@ def _check(db: Session, session: AgentSession, name: str, text: str) -> Verdict:
                 bundle,
                 project_dir(session.project),
                 settings.knowledge_path,
-                specs=settled_entries(read_artifact(db, session, "specs.yaml")),
+                specs=settled_entries(read_artifact(session, "specs.yaml")),
                 workflow_sha=session.project.workflow_sha,
             )
         )
     return verdict
 
 
-def write_artifact(
-    db: Session, session: AgentSession, name: str, content: str
-) -> Verdict:
+def write_artifact(session: AgentSession, name: str, content: str) -> Verdict:
     """Write an artifact and return its verdict. Persists even on a failing verdict.
 
     A specs.yaml write that rewrites `runs` raises ArtifactError before
@@ -126,15 +124,14 @@ def write_artifact(
     """
     _require_known(name)
     if name == "specs.yaml":
-        refusal = runs_rewrite(read_artifact(db, session, name), content)
+        refusal = runs_rewrite(read_artifact(session, name), content)
         if refusal is not None:
             raise ArtifactError(refusal)
     (session_dir(session.project, session.id) / name).write_text(content)
-    return _check(db, session, name, content)
+    return _check(session, name, content)
 
 
 def edit_artifact(
-    db: Session,
     session: AgentSession,
     name: str,
     old_string: str,
@@ -146,7 +143,7 @@ def edit_artifact(
     anything is written.
     """
     _require_known(name)
-    content = read_artifact(db, session, name)
+    content = read_artifact(session, name)
     count = content.count(old_string)
     if count == 0:
         msg = f"old_string not found in {name}"
@@ -155,7 +152,7 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(db, session, name, new_content)
+    return write_artifact(session, name, new_content)
 
 
 def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
@@ -177,12 +174,10 @@ def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
     return str(run.id) if run is not None else None
 
 
-def check_artifacts(
-    db: Session, session: AgentSession, stage: Stage
-) -> dict[str, Verdict]:
+def check_artifacts(session: AgentSession, stage: Stage) -> dict[str, Verdict]:
     """Run the specs check at stage. Read-only, scaffolds specs.yaml on
     first read."""
-    read_artifact(db, session, "specs.yaml")
+    read_artifact(session, "specs.yaml")
     sdir = session_dir(session.project, session.id)
     return {
         "specs.yaml": check_specs(sdir, stage),

@@ -162,6 +162,13 @@ _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "report-ref": ("report-ref", ("report_id", "name")),
 }
+# Event name -> the key identifying the document it points at; a repeat
+# event with the same key replaces the earlier part.
+_REF_KEYS = {
+    "figure": "figure_id",
+    "custom-figure": "figure_id",
+    "report-ref": "report_id",
+}
 
 
 class _PartsAccumulator:
@@ -241,8 +248,8 @@ class _PartsAccumulator:
         `report_id`) instead of appending a second chip for the same edit."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        key = {"report-ref": "report_id"}.get(event.event, "figure_id")
-        if event.event in ("figure", "custom-figure", "report-ref"):
+        key = _REF_KEYS.get(event.event)
+        if key is not None:
             for i, existing in enumerate(self.parts):
                 if existing["type"] == part_type and existing.get(key) == part.get(key):
                     self.parts[i] = part

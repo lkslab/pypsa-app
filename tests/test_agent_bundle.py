@@ -306,7 +306,7 @@ def test_gate_bundle_passes(app: FastAPI, db: Session, tmp_path: Path) -> None:
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    bundle = gate_bundle(db, session)
+    bundle = gate_bundle(session)
 
     assert bundle.problem == "test bundle"
 
@@ -322,7 +322,7 @@ def test_gate_bundle_passes_for_a_session_with_no_report(
     db.commit()
     _write_passing_session(db, project, session, _bundle_text())
 
-    gate_bundle(db, session)
+    gate_bundle(session)
 
     db.refresh(session)
     assert session.report_id is None
@@ -343,7 +343,7 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     _write_passing_session(db, project, session)
 
     with pytest.raises(ArtifactError):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_code_change_fails_kind_not_executable(
@@ -372,7 +372,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     )
 
     with pytest.raises(BundleError, match="kind-not-executable"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_extraction_while_exec_inactive_fails(
@@ -396,7 +396,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="extraction-disabled"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_missing_extraction_script_fails(
@@ -422,7 +422,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="script-missing"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_failing_specs_gate_fails(
@@ -445,7 +445,7 @@ def test_gate_bundle_failing_specs_gate_fails(
     (sdir / "specs.yaml").write_text(specs_text)
 
     with pytest.raises(BundleError, match="key-missing"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def _specs_citing_bundle(card: str = "emissions_target") -> str:
@@ -470,7 +470,7 @@ def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
     _write_passing_session(db, project, session, _specs_citing_bundle("assumptions"))
 
     with pytest.raises(BundleError, match="specs-key-unsettled"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
@@ -491,7 +491,7 @@ def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
         )
     )
 
-    gate_bundle(db, session)
+    gate_bundle(session)
 
 
 def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
@@ -506,7 +506,7 @@ def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
@@ -536,7 +536,7 @@ def test_build_run_spec_config_change_wins_over_the_base_solver(
     }
     _write_passing_session(db, project, session, _bundle_text(extra_changes=[change]))
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["solving"]["solver"]["name"] == "cbc"
@@ -565,7 +565,7 @@ def test_build_run_spec_pypsa_earth_bundle_raises_profile_error(
     )
 
     with pytest.raises(ProfileError, match="pypsa-eur only"):
-        build_run_spec(db, session)
+        build_run_spec(session)
 
 
 def test_build_run_spec_renders_invocation_extra_targets(
@@ -581,7 +581,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
     invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
     _write_passing_session(db, project, session, _bundle_text(invocation=invocation))
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     assert "results/extra_5.nc" in spec.targets
 

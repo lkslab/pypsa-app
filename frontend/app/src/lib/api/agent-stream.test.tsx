@@ -395,7 +395,7 @@ describe("useAgentTurn", () => {
       expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
     })
 
-    it("invalidates the bound report and the project's contents when save_report settles on a bound session", () => {
+    it("invalidates the bound report, the reports list and the project's contents when save_report settles on a bound session", () => {
       expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.reports(), keys.projectContents("p1")])
     })
 
