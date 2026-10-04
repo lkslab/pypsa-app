@@ -248,15 +248,11 @@ def _stored_refusal(db: Session) -> BootstrapRefusal | None:
     raw = runtime_settings.get_value(db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL)
     if raw is None:
         return None
-    try:
-        data = json.loads(raw)
-        return BootstrapRefusal(
-            message=data["message"],
-            checked_at=datetime.fromisoformat(data["checked_at"]),
-        )
-    except (ValueError, KeyError, TypeError):
-        logger.warning("Ignoring a malformed stored bootstrap refusal", exc_info=True)
-        return None
+    data = json.loads(raw)
+    return BootstrapRefusal(
+        message=data["message"],
+        checked_at=datetime.fromisoformat(data["checked_at"]),
+    )
 
 
 def _store_refusal(db: Session, refusal: BootstrapRefusal | None) -> None:
@@ -295,19 +291,20 @@ def _bootstrap(
         return
     candidate = fetched[0][0]
     result = probe_model(connection, candidate)
-    if result.ok:
-        row = AgentModel(id=candidate, is_default=True)
-        _apply_probe(row, result)
-        db.add(row)
-        _store_refusal(db, None)
-    else:
-        _store_refusal(
-            db,
-            BootstrapRefusal(
-                message=result.message or "", checked_at=result.checked_at
-            ),
-        )
     try:
+        if result.ok:
+            row = AgentModel(id=candidate, is_default=True)
+            _apply_probe(row, result)
+            db.add(row)
+            _store_refusal(db, None)
+        else:
+            if result.message is None:
+                msg = "A refused probe must carry a message"
+                raise RuntimeError(msg)
+            _store_refusal(
+                db,
+                BootstrapRefusal(message=result.message, checked_at=result.checked_at),
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
