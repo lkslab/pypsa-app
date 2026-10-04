@@ -1,0 +1,102 @@
+"""The statistics engine: one query in, one tidy frame out.
+
+`compute_statistics` runs a `StatisticsQuery` against records, each under its
+own `RecordSQL`, and concatenates the per-network frames with a `network`
+column. A metric is one entry of `METRICS`, a `MetricSpec` naming its pypsa
+default grouping, the components it counts, its compute function and its unit.
+The metrics that are not registered yet fail with `NotImplementedError`
+naming them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import pandas as pd
+
+from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.statistics import capacity
+from pypsa_app.backend.services.statistics.assets import Computation, prepare
+from pypsa_app.backend.services.statistics.query import (
+    COMPONENTS,
+    StatisticsFrame,
+    StatisticsQuery,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+__all__ = ["METRICS", "MetricSpec", "compute_statistics"]
+
+
+@dataclass(frozen=True)
+class MetricSpec:
+    """How the engine computes one metric.
+
+    `compute` returns the tidy frame for one record, without `network`:
+    `dimension_columns` then `value`, unfiltered. `unit` names the frame's
+    unit for one record, `None` when it is not one thing.
+    """
+
+    default_groupby: tuple[str, ...] | None
+    compute: Callable[[Computation], pd.DataFrame]
+    unit: Callable[[Computation], str | None]
+    components: Callable[[StatisticsQuery], tuple[str, ...]] = lambda query: tuple(
+        query.filters.components or COMPONENTS
+    )
+
+
+_CAPACITY = {
+    "installed_capacity": capacity.installed_capacity,
+    "optimal_capacity": capacity.optimal_capacity,
+    "expanded_capacity": capacity.expanded_capacity,
+}
+
+# Later metrics register here, one entry each.
+METRICS: dict[str, MetricSpec] = {
+    name: MetricSpec(
+        default_groupby=("carrier",),
+        compute=fn,
+        unit=capacity.capacity_unit,
+        components=capacity.capacity_components,
+    )
+    for name, fn in _CAPACITY.items()
+}
+
+
+def compute_statistics(
+    query: StatisticsQuery, records: Sequence[Path]
+) -> StatisticsFrame:
+    """Compute `query`, `records` aligned with `query.networks`."""
+    spec = METRICS.get(query.metric)
+    if spec is None:
+        msg = f"the {query.metric} statistic is not implemented yet"
+        raise NotImplementedError(msg)
+    if len(records) != len(query.networks):
+        msg = "records must be aligned with query.networks"
+        raise ValueError(msg)
+
+    frames: list[pd.DataFrame] = []
+    units: set[str | None] = set()
+    for network, path in zip(query.networks, records, strict=True):
+        with record_sql(path) as sql:
+            ctx = prepare(sql, query, spec.components(query), spec.default_groupby)
+            frame = spec.compute(ctx)
+            units.add(spec.unit(ctx))
+        frames.append(frame.assign(network=network))
+
+    multi = len(query.networks) > 1
+    frame = pd.concat(frames, ignore_index=True)
+    columns = [c for c in frame.columns if c not in {"network", "value"}]
+    frame = frame[(["network"] if multi else []) + columns + ["value"]]
+    if query.drop_zero:
+        frame = frame[frame["value"].notna() & (frame["value"] != 0)]
+    frame = frame.reset_index(drop=True)
+    unit = units.pop() if len(units) == 1 else None
+    return StatisticsFrame(
+        frame=frame,
+        unit=unit,
+        dimensions=tuple(c for c in frame.columns if c != "value"),
+    )

@@ -1,0 +1,174 @@
+"""Time and group aggregation, all in DuckDB.
+
+A metric hands over a relation of per-port values and gets back a tidy frame,
+so pandas only ever sees grouped rows.
+
+Time first: `weight_time` joins the values to `snapshot_weightings` on
+`(period, snapshot)` and reduces the snapshot axis per period.
+
+- `sum` is the weighted sum, sum(w * x).
+- `mean` is sum(w * x) / sum(w), with sum(w) over every snapshot of the period
+  (a record drops default-valued rows, so absent snapshots still weigh).
+- `none` keeps every snapshot and applies no weight.
+
+`step` buckets the axis (month, week, day, or the snapshot itself) and
+reduces inside each bucket instead.
+
+Then groups: `group_ports` evaluates the groupers over the port rows and sums
+the ports that land in one group. A NULL key drops the row. A NaN value adds
+nothing to its group, as pandas' `groupby.sum` skips it.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
+
+from pypsa_app.backend.services.statistics.assets import lit
+from pypsa_app.backend.services.statistics.groupers import GROUPERS
+from pypsa_app.backend.services.statistics.query import StatisticsQueryError
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from pypsa_app.backend.services.statistics.assets import Computation
+    from pypsa_app.backend.services.statistics.query import SnapshotWindow
+
+__all__ = ["dimension_columns", "group_ports", "group_sql", "weight_time"]
+
+# Columns of a values relation that identify the asset-port, in this order.
+PORT_COLUMNS = (
+    "component",
+    "scenario",
+    "period",
+    "name",
+    "bus",
+    "bus_carrier",
+    "carrier",
+)
+
+_BUCKETS = {"M": "month", "W": "week", "D": "day"}
+
+TimeMode = Literal["sum", "mean", "none"]
+
+_SAFE_SUM = "COALESCE(SUM(CASE WHEN isnan(p.value) THEN NULL ELSE p.value END), 0.0)"
+
+
+def dimension_columns(ctx: Computation, time_col: str | None = None) -> list[str]:
+    """The frame's dimension columns, in frame order, `value` excluded."""
+    meta = ctx.sql.meta
+    cols = ["component"]
+    if meta.multi_period:
+        cols.append("period")
+    if meta.stochastic:
+        cols.append("scenario")
+    cols.extend(ctx.groupby if ctx.groupby is not None else ("name",))
+    if time_col is not None:
+        cols.append(time_col)
+    return cols
+
+
+def group_sql(ctx: Computation, relation: str, time_col: str | None = None) -> str:
+    """SQL grouping and summing `relation`'s per-port values.
+
+    `relation` carries `PORT_COLUMNS` (and `time_col` when the time axis is
+    kept) plus `value`. The result's columns are `dimension_columns` then
+    `value`.
+    """
+    keys = ctx.groupby if ctx.groupby is not None else ("name",)
+    expressions = {name: GROUPERS[name].sql for name in keys}
+    select = ["p.component AS component"]
+    meta = ctx.sql.meta
+    if meta.multi_period:
+        select.append("p.period AS period")
+    if meta.stochastic:
+        select.append("p.scenario AS scenario")
+    select.extend(f"{expr} AS {name}" for name, expr in expressions.items())
+    if time_col is not None:
+        select.append(f"p.{time_col} AS {time_col}")
+    not_null = " AND ".join(f"({expr}) IS NOT NULL" for expr in expressions.values())
+    return (
+        f"SELECT {', '.join(select)}, {_SAFE_SUM} AS value "  # noqa: S608
+        f"FROM ({relation}) p LEFT JOIN {ctx.buses} b ON b.name = p.bus "
+        f"WHERE {not_null} GROUP BY ALL ORDER BY ALL"
+    )
+
+
+def group_ports(
+    ctx: Computation, relation: str, time_col: str | None = None
+) -> pd.DataFrame:
+    """The grouped frame of `relation`, fetched."""
+    return ctx.sql.query(group_sql(ctx, relation, time_col))
+
+
+def weight_time(
+    ctx: Computation,
+    values: str,
+    *,
+    weighting: Literal["objective", "generators", "stores"],
+    mode: TimeMode,
+    step: Literal["M", "W", "D", "snapshot"] | None = None,
+    window: SnapshotWindow | None = None,
+) -> tuple[str, str | None]:
+    """Reduce `values`' snapshot axis, and name the time column left over.
+
+    `values` carries `PORT_COLUMNS`, `snapshot` and `value`. Returns the
+    relation, with the same columns bar `snapshot`, and the name of the time
+    column it keeps: `snapshot` for `mode="none"`, `step` when bucketed, else
+    `None`.
+    """
+    sql = ctx.sql
+    bucket = _bucket_sql(ctx, step)
+    where = _window_sql(ctx, window)
+    weights = (
+        f"SELECT period, snapshot, {weighting} AS w, {bucket} AS bucket "  # noqa: S608
+        f'FROM "{sql.snapshot_weightings}"{where}'
+    )
+    time_col: str | None
+    time_expr: str | None
+    if mode == "none":
+        time_col = "snapshot" if step is None else "step"
+        time_expr = "ws.snapshot" if step is None else "ws.bucket"
+        value = "v.value"
+        reduce = ""
+        wsum = ""
+    else:
+        time_col = None if step is None else "step"
+        time_expr = None if step is None else "ws.bucket"
+        wsum = ", SUM(w) OVER (PARTITION BY period, bucket) AS wsum"
+        weighted = "SUM(v.value * ws.w)"
+        value = weighted if mode == "sum" else f"{weighted} / max(ws.wsum)"
+        reduce = " GROUP BY ALL"
+    port = ", ".join(f"v.{col}" for col in PORT_COLUMNS)
+    select = f"{port}, " + (f"{time_expr} AS {time_col}, " if time_col else "")
+    relation = (
+        f"SELECT {select}{value} AS value "  # noqa: S608
+        f"FROM ({values}) v JOIN (SELECT *{wsum} FROM ({weights})) ws "
+        "ON ws.snapshot = v.snapshot AND ws.period IS NOT DISTINCT FROM v.period"
+        f"{reduce}"
+    )
+    return relation, time_col
+
+
+def _bucket_sql(ctx: Computation, step: str | None) -> str:
+    if step is None:
+        return "0"
+    if step == "snapshot":
+        return "snapshot"
+    if not ctx.sql.snapshot_is_timestamp:
+        msg = f"step: {step!r} needs timestamp snapshots, this network's are positions"
+        raise StatisticsQueryError(msg)
+    return f"CAST(date_trunc('{_BUCKETS[step]}', snapshot) AS TIMESTAMP)"
+
+
+def _window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
+    if window is None or (window.start is None and window.end is None):
+        return ""
+    if not ctx.sql.snapshot_is_timestamp:
+        msg = "window: needs timestamp snapshots, this network's are positions"
+        raise StatisticsQueryError(msg)
+    bounds = []
+    if window.start is not None:
+        bounds.append(f"snapshot >= CAST({lit(window.start.isoformat())} AS TIMESTAMP)")
+    if window.end is not None:
+        bounds.append(f"snapshot <= CAST({lit(window.end.isoformat())} AS TIMESTAMP)")
+    return " WHERE " + " AND ".join(bounds)
