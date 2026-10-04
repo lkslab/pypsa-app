@@ -11,7 +11,8 @@ import-linter contract) and the storage format stays swappable from one file.
 The record's own layout is rebuilt here into the stable named SQL views every
 consumer reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`,
 `dim_snapshot`, `snapshot_weightings`, `period_weightings`,
-`scenario_weightings` and `network_meta` (typed as `RecordMeta`).
+`scenario_weightings`, `network_meta` (typed as `RecordMeta`) and
+`network_metadata` (the network's `n.meta`, one row per top-level key).
 
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
@@ -895,6 +896,30 @@ class RecordSQL:
             )
         return view
 
+    @property
+    def network_metadata(self) -> str:
+        """The `network_metadata` view name, one row per top-level `n.meta` key.
+
+        `key` is the key, `value` its value serialised as JSON, so a nested
+        value is reachable with DuckDB's JSON functions. An empty meta is the
+        view with zero rows.
+        """
+        view = "network_metadata"
+        if view not in self._views:
+            meta = (self._record.schema.meta.get("pypsa") or {}).get("meta") or {}
+            parts = [
+                f"SELECT {_literal(key)} AS key, "
+                f"CAST({_literal(json.dumps(value))} AS JSON) AS value"
+                for key, value in meta.items()
+            ] or [
+                (
+                    "SELECT CAST(NULL AS VARCHAR) AS key, "
+                    "CAST(NULL AS JSON) AS value WHERE FALSE"
+                )
+            ]
+            self._create(view, " UNION ALL ".join(parts))
+        return view
+
     @cached_property
     def meta(self) -> RecordMeta:
         """The network-level facts, read once from the manifest and axis frames."""
@@ -951,6 +976,7 @@ class RecordSQL:
         _ = self.period_weightings
         _ = self.scenario_weightings
         _ = self.network_meta
+        _ = self.network_metadata
         return sorted(self._views)
 
     # -- internals ----------------------------------------------------------
