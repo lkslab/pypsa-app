@@ -4,8 +4,6 @@
 own `RecordSQL`, and concatenates the per-network frames with a `network`
 column. A metric is one entry of `METRICS`, a `MetricSpec` naming its pypsa
 default grouping, the components it counts, its compute function and its unit.
-The metrics that are not registered yet fail with `NotImplementedError`
-naming them.
 """
 
 from __future__ import annotations
@@ -70,7 +68,6 @@ _STATIC_COSTS = {
     "system_cost": costs.system_cost,
 }
 
-# Later metrics register here, one entry each.
 METRICS: dict[str, MetricSpec] = {
     **{
         name: MetricSpec(
@@ -210,7 +207,7 @@ def _finish(
 def compute_on_record(query: StatisticsQuery, sql: RecordSQL) -> StatisticsFrame:
     """`query` over one already open record, so several metrics share one open.
 
-    `query.networks` names the single network (any label); the frame carries
+    `query.networks` names the single network, under any label. The frame has
     no `network` column, as for a one-network `compute_statistics`.
     """
     spec = _spec_of(query)

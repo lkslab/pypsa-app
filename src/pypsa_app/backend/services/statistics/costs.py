@@ -8,17 +8,15 @@ nyears`, else its `capital_cost`. `nyears` is the period's objective weight sum
 over 8760 h, and a record whose periods differ in length cannot carry an
 overnight cost (pypsa raises, so does the engine).
 
-- `capex` is `<nom>_opt * (cost + capital_cost_piecewise_opt)`, `installed_capex`
-  is `<nom> * cost`, `expanded_capex` their unclipped difference.
-- `fom` is `<nom>_opt * fom_cost`, `overnight_cost` is `<nom>_opt * overnight
-  cost`, where an asset without a stored overnight cost has it derived from
-  `capital_cost / (annuity * nyears)`.
-- `opex` sums, per cost type present, the dispatch variable times the
-  switchable cost (a series where the record has one, else its static value)
-  plus its piecewise output, weighted by the objective snapshot weights. Start-up
-  and shut-down costs weigh every snapshot 1 and count committable assets only,
-  stand-by costs weigh the commitment status.
-- `system_cost` is capex + fom + opex under the same filters.
+`capex` is `<nom>_opt * (cost + capital_cost_piecewise_opt)`, `installed_capex`
+is `<nom> * cost` and `expanded_capex` their unclipped difference. `fom` is
+`<nom>_opt * fom_cost`. `overnight_cost` is `<nom>_opt * overnight cost`, derived
+from `capital_cost / (annuity * nyears)` where none is stored. `opex` sums, per
+cost type present, the dispatch variable times the switchable cost (series if
+the record has one, else static) plus its piecewise output, weighted by the
+objective snapshot weights. Start-up and shut-down costs weigh every snapshot 1
+and count committable assets only, stand-by costs weigh the commitment status.
+`system_cost` is capex + fom + opex under the same filters.
 
 On a multi-period record every value is multiplied by its period's objective
 weight, which pypsa skips for `fom` and `overnight_cost` (registered divergences).
@@ -108,7 +106,7 @@ _COMMITTABLE_VARIABLE: dict[str, tuple[str, Weighting]] = {
     "stand_by_cost": ("status", "objective"),
 }
 
-# pypsa's order is irrelevant to the sum; this one is for stable SQL.
+# Fixed order, for stable SQL.
 _ALL_COST_TYPES: tuple[CostType, ...] = (
     "marginal_cost",
     "marginal_cost_storage",
@@ -165,9 +163,6 @@ def cost_unit(_ctx: Computation) -> str:
     return "currency"
 
 
-# -- static metrics ----------------------------------------------------------
-
-
 def capex(ctx: Computation) -> pd.DataFrame:
     """`<nom>_opt * (cost + piecewise)`, period-weighted."""
     return group_ports(ctx, _static_values(ctx, "capex"))
@@ -182,7 +177,7 @@ def expanded_capex(ctx: Computation) -> pd.DataFrame:
     """`capex - installed_capex` per group, unclipped.
 
     Subtracted per asset before grouping, so an unexpanded asset cancels to
-    exactly 0 instead of leaving float noise from two independent group sums.
+    exactly 0.
     """
     return group_ports(ctx, _static_values(ctx, "expanded"))
 
@@ -393,9 +388,6 @@ def _quantity_sql(quantity: Quantity, nyears: float, mean_years: float) -> str:
             )
 
 
-# -- opex --------------------------------------------------------------------
-
-
 def opex(ctx: Computation) -> pd.DataFrame:
     """Dispatch times switchable cost per cost type, period-weighted."""
     return group_ports(ctx, *_opex_values(ctx, _opex_mode(ctx)))
@@ -518,8 +510,7 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
             f'"{sql.static(c)}" WHERE committable)'
         )
     multi_period = sql.meta.multi_period
-    # What holds per asset (the static cost) joins before the series multiply
-    # the rows; only the two cost series join after.
+    # Per-asset statics join before the series multiply the rows.
     return (
         "SELECT b.pid AS pid, o.period AS period, o.snapshot AS snapshot, "  # noqa: S608
         f"{power} * (COALESCE(ts.value, b.cost_static) "
@@ -540,9 +531,6 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
         f"AND {same_key('pc.period', 'o.period', varies=multi_period)} "
         f"AND {in_scenario('pc.scenario', 'b.scenario', stochastic=stochastic)}"
     )
-
-
-# -- system cost -------------------------------------------------------------
 
 
 def system_cost(ctx: Computation) -> pd.DataFrame:
@@ -574,10 +562,9 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
 def _in_windowed_periods(ctx: Computation, grouped: str, time_col: str | None) -> str:
     """A static cost frame kept for the periods the window intersects.
 
-    A window filters time, and capex and fom are per-period statics: a period
-    the window touches keeps its full cost, one it misses drops it, with or
-    without a step. With a step the cost also lands in the period's first
-    bucket.
+    Capex and fom are per-period statics: a period the window touches keeps
+    its full cost, one it misses drops it. With a step the cost lands in the
+    period's first bucket.
     """
     query = ctx.query
     firsts = first_buckets(ctx, query.step, query.window)

@@ -1,24 +1,25 @@
 """Market metrics: revenue, market value and bus prices.
 
 Mirrors pypsa's `n.statistics.revenue`, `market_value` and `prices`. The price
-of a bus is its `marginal_price` output series; a bus the record holds no price
-for reads 0, as pypsa's `reindex(fill_value=0)` does.
+of a bus is its `marginal_price` output series, and a bus the record holds no
+price for reads 0, as pypsa's `reindex(fill_value=0)` does.
 
-- `revenue` is `clip(sign * p<port>) * marginal_price(bus of the port)` per asset
-  port and snapshot, weighted by `objective` (no period weighting). `direction`
-  clips the dispatch before the price multiplies it: `input` at 0 from above,
-  `output` from below, `both` not at all.
-- `market_value` is revenue over `|operation|`. pypsa forces the denominator's
-  options: `generators` weights, `at_port=[0]`, no `bus_carrier`, the query's
-  carrier filter and grouping. The default `groupby_time` is `mean`.
-- `prices` is a bus's `sum(objective * w * price) / sum(objective * w)` per
-  period (pypsa sums across periods, the registered `prices-per-period`
-  divergence). `w` is the bus's withdrawal per snapshot under `load` weighting,
-  where a bus no asset withdraws from counts 1 and a bus that withdraws nothing
-  has no price, and 1 under `time`. A group's price combines its buses as
-  `sum(price * b) / sum(b)` with `b = sum(objective * w)`. With a `step` the
-  numerator and denominator are bucketed first and divided per bucket, as
-  `market_value` divides its bucketed revenue and operation.
+`revenue` is `clip(sign * p<port>) * marginal_price(bus of the port)` per asset
+port and snapshot, weighted by `objective` (no period weighting). `direction`
+clips the dispatch before the price multiplies it, `input` at 0 from above,
+`output` from below, `both` not at all.
+
+`market_value` is revenue over `|operation|`, with the denominator's options
+forced as pypsa does (`generators` weights, `at_port=[0]`, no `bus_carrier`,
+the query's carrier filter and grouping). Its default `groupby_time` is `mean`.
+
+`prices` is a bus's `sum(objective * w * price) / sum(objective * w)` per
+period (pypsa sums across periods, the registered `prices-per-period`
+divergence). `w` is the bus's withdrawal per snapshot under `load` weighting,
+where a bus no asset withdraws from counts 1 and a bus that withdraws nothing
+has no price, and 1 under `time`. A group's price combines its buses as
+`sum(price * b) / sum(b)` with `b = sum(objective * w)`. With a `step` the
+numerator and denominator are bucketed first and divided per bucket.
 """
 
 from __future__ import annotations
@@ -53,9 +54,7 @@ if TYPE_CHECKING:
 
 __all__ = ["market_value", "market_value_unit", "prices", "prices_unit", "revenue"]
 
-# The clip applied to the signed dispatch `x` of one asset in one snapshot,
-# before the price multiplies it. Unlike the energy balance's clips, neither
-# side is a magnitude.
+# Clip of the signed dispatch `x` before the price multiplies it.
 _DIRECTION_CLIP = {
     "input": "LEAST({x}, 0.0)",
     "output": "GREATEST({x}, 0.0)",
@@ -63,18 +62,14 @@ _DIRECTION_CLIP = {
 }
 
 
-# -- prices of a bus ----------------------------------------------------------
-
 STAT_PRICE = "stat_price"
 
 
 def _price_view(ctx: Computation) -> str:
     """The `stat_price` view: every bus price, its scenario never shared (NULL).
 
-    A price row of a stochastic record may hold for every scenario, which a
-    join would have to express as an `OR`, and DuckDB plans a left join with an
-    `OR` in its condition as a nested loop. Crossing the shared rows with the
-    scenario list instead leaves a plain equality.
+    A price row shared by every scenario is crossed with the scenario list, as
+    an `OR` in the join condition makes DuckDB plan a nested loop.
     """
     sql = ctx.sql
     output = sql.output("marginal_price")
@@ -101,8 +96,7 @@ def _price_view(ctx: Computation) -> str:
 def _same_period_scenario(ctx: Computation, left: str, right: str) -> str:
     """Join conditions matching `left` to `right` on period and scenario.
 
-    A key the record never varies is dropped (`same_key`), which keeps the
-    joins over a full-year series from hashing NULLs.
+    A key the record never varies is dropped (`same_key`).
     """
     meta = ctx.sql.meta
     period = same_key(f"{left}.period", f"{right}.period", varies=meta.multi_period)
@@ -110,15 +104,11 @@ def _same_period_scenario(ctx: Computation, left: str, right: str) -> str:
     return f"{period} AND {scenario}"
 
 
-# -- revenue -----------------------------------------------------------------
-
-
 def _revenue_pieces(ctx: Computation) -> list[str]:
     """The priced dispatch of every asset port, as one relation.
 
-    The ports are unioned first and the price joined once, over the port number
-    alone: joined per port type, every join would probe the whole price series
-    again, and with the port's strings along it costs several times as much.
+    The ports are unioned first and the price joined once over the port number,
+    since a join per port type would probe the whole price series each time.
     """
     price = _price_view(ctx)
     clip = _DIRECTION_CLIP[ctx.query.direction or "both"]
@@ -148,9 +138,6 @@ def _revenue_pieces(ctx: Computation) -> list[str]:
 def revenue(ctx: Computation) -> pd.DataFrame:
     """Net revenue per asset port, the dispatch priced at its bus."""
     return operation.grouped(ctx, _revenue_pieces(ctx), "sum", "objective")
-
-
-# -- market value ------------------------------------------------------------
 
 
 def _denominator_query(ctx: Computation) -> StatisticsQuery:
@@ -195,9 +182,6 @@ def market_value(ctx: Computation) -> pd.DataFrame:
 def market_value_unit(_ctx: Computation) -> str:
     """pypsa labels a market value per unit of the operational variable."""
     return "currency / operational unit"
-
-
-# -- prices ------------------------------------------------------------------
 
 
 def _bus_carriers(bus_carrier: str | list[str] | None) -> list[str] | None:

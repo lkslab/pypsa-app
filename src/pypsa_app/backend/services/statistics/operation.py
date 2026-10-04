@@ -2,21 +2,19 @@
 curtailment and capacity factor.
 
 Mirrors pypsa's `n.statistics` of the same names. All of them weigh a snapshot
-by `generators` (pypsa: "Generator weightings are factors for ... energy
-balances"), Store and StorageUnit included, and read the dispatch of a port from
+by `generators`, Store and StorageUnit included, and read a port's dispatch from
 the record's long `output_p<port>` views, where an absent row is a zero.
 
-- `energy_balance` is `sign * p<port>`, clipped per asset and snapshot by
-  `direction` (`supply` below 0, `withdrawal` above 0 as a positive magnitude,
-  `both` unclipped). `supply` and `withdrawal` are the same with one direction.
-- `transmission` is the raw `p<port>` of the branches that join two buses of one
-  bus carrier (`assets.transmission_branches`), first port by default.
-- `curtailment` is `clip(p_max_pu * p_nom_opt - p, lower=0)` for the assets that
-  carry a time-varying `p_max_pu` series. pypsa also counts an asset whose
-  `p_max_pu` is static; that is a registered divergence.
-- `capacity_factor` is `|operation|` over `optimal_capacity` of the same query,
-  per group. The operation variable is `p0` for a Line or Transformer, `e` for a
-  Store and `p` otherwise.
+`energy_balance` is `sign * p<port>`, clipped per asset and snapshot by
+`direction` (`supply` below 0, `withdrawal` above 0 as a positive magnitude,
+`both` unclipped). `supply` and `withdrawal` are the same with one direction.
+`transmission` is the raw `p<port>` of the branches that join two buses of one
+bus carrier (`assets.transmission_branches`), first port by default.
+`curtailment` is `clip(p_max_pu * p_nom_opt - p, lower=0)` for the assets that
+carry a time-varying `p_max_pu` series (pypsa also counts a static one, a
+registered divergence). `capacity_factor` is `|operation|` over
+`optimal_capacity` of the same query, per group, with `p0` as the operation
+variable for a Line or Transformer, `e` for a Store and `p` otherwise.
 """
 
 from __future__ import annotations
@@ -69,9 +67,8 @@ __all__ = [
     "withdrawal",
 ]
 
-# A group's capacity within this share of the sum of its magnitudes is zero: a
-# branch's `+s` and `-s` over two ports sum to rounding noise in DuckDB, where
-# pandas adds each port first and gets exactly 0.
+# A group's capacity within this share of its summed magnitudes is zero, as a
+# branch's `+s` and `-s` over two ports sum to rounding noise in DuckDB.
 _NOISE = 1e-9
 
 Direction = Literal["supply", "withdrawal", "both"]
@@ -91,7 +88,7 @@ def balance_components(query: StatisticsQuery) -> tuple[str, ...]:
 
 
 def transmission_components(query: StatisticsQuery) -> tuple[str, ...]:
-    """The branch types asked for; any other type has no transmission."""
+    """The branch types asked for, any other type having no transmission."""
     requested = query.filters.components
     return tuple(
         c
@@ -161,10 +158,10 @@ def dispatch(
 ) -> str:
     """Per-snapshot rows of `variable` for `c`'s port rows, `expression` of `o.value`.
 
-    `expression` may read the port's `sign` as `p.sign`, and whatever the extra
-    `joins` (placed after the output join, over `p` and `o`) bring in. A branch
-    port's row also matches on the bus it sits at, which tells it from a
-    same-named asset of another branch type in the shared `output_p<port>` view.
+    `expression` may read the port's `sign` as `p.sign` and whatever the extra
+    `joins` (after the output join, over `p` and `o`) bring in. A branch port's
+    row also matches on its bus, to tell it from a same-named asset of another
+    branch type in the shared `output_p<port>` view.
     """
     out = ctx.sql.output(variable)
     stochastic = ctx.sql.meta.stochastic
@@ -180,9 +177,6 @@ def dispatch(
         f"{on_bus}{joins} "
         f"WHERE p.component = {lit(c)}{on_port}"
     )
-
-
-# -- energy balance, supply, withdrawal --------------------------------------
 
 
 def energy_balance(ctx: Computation) -> pd.DataFrame:
@@ -234,9 +228,6 @@ def energy_unit(ctx: Computation) -> str | None:
     return units.pop() if len(units) == 1 else None
 
 
-# -- transmission ------------------------------------------------------------
-
-
 def transmission(ctx: Computation) -> pd.DataFrame:
     """Raw `p<port>` of the branches that transmit between buses of one carrier."""
     bus_carrier = ctx.query.filters.bus_carrier
@@ -265,9 +256,6 @@ def transmission(ctx: Computation) -> pd.DataFrame:
     return grouped(ctx, pieces, "sum")
 
 
-# -- curtailment -------------------------------------------------------------
-
-
 def curtailment(ctx: Computation) -> pd.DataFrame:
     """`clip(p_max_pu * p_nom_opt - p, lower=0)` for assets with a `p_max_pu` series."""
     sql = ctx.sql
@@ -291,8 +279,7 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
         stochastic = sql.meta.stochastic
         multi_period = sql.meta.multi_period
         mine = names_of(ctx, c)
-        # What holds per asset (the static limit, the capacity) joins before the
-        # snapshots multiply the rows; only the two series join after.
+        # Per-asset statics join before the snapshots multiply the rows.
         pieces.append(
             "SELECT b.component AS component, b.scenario AS scenario, "  # noqa: S608
             "sw.period AS period, b.pid AS pid, b.name AS name, b.bus AS bus, "
@@ -334,15 +321,11 @@ def _static_scenario(sql: RecordSQL, c: str) -> str:
     return ""
 
 
-# -- capacity factor ---------------------------------------------------------
-
-
 def _p_unstored(ctx: Computation, c: str) -> bool:
     """Whether a branch type's `p` was never stored but its `p0` was.
 
-    Such a record comes from a network that only carried `p0` for its links,
-    where pypsa's `dynamic.p` is empty: `get_operation` falls back to `p0`, and
-    curtailment, which reads `p` directly, gets NaN and counts nothing.
+    pypsa's `get_operation` then falls back to `p0`, while curtailment reads `p`
+    directly, gets NaN and counts nothing.
     """
     if c not in BRANCH_COMPONENTS:
         return False

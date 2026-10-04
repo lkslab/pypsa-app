@@ -461,8 +461,6 @@ def _regex_divergences() -> list[Divergence]:
     return found
 
 
-# -- prices ------------------------------------------------------------------
-
 # Small fixtures whose buses carry a `country` column: on the others a
 # `country` grouper is refused by both sides, which is agreement.
 _COUNTRY_FIXTURES = {"ac_dc_meshed", "comparison"}
@@ -579,7 +577,7 @@ def _scenario_prices(n: Any, query: dict[str, Any], weighting: str) -> pd.DataFr
     """The grouped price per (scenario, group), one scenario at a time.
 
     Rebuilt from pypsa's own series: each scenario's buses weigh `objective` times
-    their withdrawal (`load`; a bus withdrawal does not list counts 1) or
+    their withdrawal (`load`, where a bus withdrawal does not list counts 1) or
     `objective` alone (`time`), and a group's price is `sum(w * price) / sum(w)`.
     """
     import pandas as pd

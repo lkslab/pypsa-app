@@ -5,9 +5,8 @@ snapshots (`tests/helpers/scale_network.py`), about 280M series cells. A metric
 that stops being a grouped DuckDB scan, say one that pulls series into pandas,
 blows its budget here long before it would show on the small parity fixtures.
 
-Marked `scale`, so a plain `pytest` skips it; the `Statistics scale` CI job runs
-it. The first run writes the record (minutes) into pytest's cache directory,
-later runs reuse it.
+Marked `scale`, so a plain `pytest` skips it and the `Statistics scale` CI job
+runs it. The first run writes the record into pytest's cache directory.
 """
 
 from __future__ import annotations

@@ -5,24 +5,19 @@ query. Every statistic starts from these rows, so the filters pypsa applies
 before it computes (the active-asset mask, `at_port`, `bus_carrier`, `carrier`)
 live here once, and a metric only adds the values it multiplies in.
 
-`stat_ports` columns:
-
-- `pid`, a number unique to the row, which a metric carries through its joins
-  and group-bys in place of the string columns it stands for
-- `component`, `scenario` (NULL on a deterministic record), `name`
-- `port_index` (0 for a one-port) and `port` (its label, `""` for a one-port)
-- `bus` (`""` for a link's unused port), its `bid`, and `bus_carrier` (NULL there, so a
-  `bus_carrier` filter never matches it), and the asset's own `carrier` (`""`
-  when the type has none)
-- `active`, `build_year`, `lifetime` (as stored, `0` and infinity when absent)
-- `efficiency`, pypsa's static `port_efficiency`. The record keeps no static
-  value for an attribute that also has a series, nor for an unused port, so
-  those read as the attribute default
-- `sign`, the energy sign: -1 for every branch, else the static `sign`
+`stat_ports` carries `pid` (a number unique to the row, which a metric joins
+and groups by in place of the string columns), `component`, `scenario` (NULL on
+a deterministic record), `name`, `port_index` and `port` (`""` for a one-port),
+`bus` (`""` for a link's unused port), its `bid`, `bus_carrier` (NULL for an
+unused port, so a `bus_carrier` filter never matches it), `carrier` (`""` when
+the type has none), `active`, `build_year`, `lifetime`, `efficiency` and `sign`.
+`efficiency` is pypsa's static `port_efficiency`, which reads as the attribute
+default where the record keeps no static value (a series attribute, an unused
+port). `sign` is -1 for every branch, else the static `sign`.
 
 `stat_buses` is the buses' static view with one row per name, for the groupers
-that read through the bus. Its `bid` numbers the buses, and a port carries its
-bus's `bid` (NULL for an unused port) so a join on the bus hashes an integer.
+that read through the bus. A port carries its bus's `bid` (NULL for an unused
+port) so a join on the bus hashes an integer.
 """
 
 from __future__ import annotations
@@ -61,8 +56,7 @@ ONE_PORT_COMPONENTS = frozenset(
     {"Generator", "Load", "ShuntImpedance", "StorageUnit", "Store"}
 )
 
-# Types whose ports are optional: a link has as many as its widest member and
-# leaves the rest of its own empty.
+# Types whose ports are optional: a link has as many as its widest member.
 SPARSE_PORT_COMPONENTS = frozenset({"Link", "Process"})
 
 STAT_PORTS = "stat_ports"
@@ -82,8 +76,8 @@ def scenario_scope(sql: RecordSQL, view: str, alias: str = "s") -> tuple[str, st
     """The scenario of `view`'s rows, as (expression, join to put after the view).
 
     A record files a type once, without a `scenario` column, when nothing in
-    its static frame differs between scenarios. Those rows then belong to every
-    scenario, so they are crossed with the scenario list.
+    its static frame differs between scenarios, so those rows are crossed with
+    the scenario list.
     """
     if not sql.meta.stochastic:
         return "NULL::VARCHAR", ""
@@ -95,10 +89,8 @@ def scenario_scope(sql: RecordSQL, view: str, alias: str = "s") -> tuple[str, st
 def in_scenario(column: str, scenario: str, *, stochastic: bool = True) -> str:
     """`column` holds the value of `scenario`, or holds one shared by every scenario.
 
-    Without scenarios every scenario cell is NULL and the test always holds, so a
-    deterministic record gets `TRUE`. That matters on a join over a time series:
-    DuckDB cannot hash an outer join whose condition mixes both sides in an `OR`
-    and falls back to a nested loop, minutes over a full-year record.
+    A deterministic record gets `TRUE`. DuckDB cannot hash an outer join whose
+    condition mixes both sides in an `OR`, which is minutes over a full-year series.
     """
     if not stochastic:
         return "TRUE"
@@ -108,9 +100,8 @@ def in_scenario(column: str, scenario: str, *, stochastic: bool = True) -> str:
 def names_of(ctx: Computation, c: str) -> str:
     """A subquery of the names of `c`'s ports, to restrict a series `c` joins to.
 
-    DuckDB cannot filter the scan of a series that sits under a left join by
-    the keys of the other side, so every one of the record's assets is read;
-    this puts the restriction on the scan itself.
+    DuckDB cannot push the other side's keys into a series scan under a left
+    join, so this restricts the scan itself.
     """
     return f"(SELECT name FROM {ctx.ports} WHERE component = {lit(c)})"  # noqa: S608
 
@@ -118,8 +109,8 @@ def names_of(ctx: Computation, c: str) -> str:
 def same_key(left: str, right: str, *, varies: bool) -> str:
     """`left` and `right` are the same key, a constant `TRUE` where it never varies.
 
-    A period or scenario column that is NULL throughout makes the test always
-    hold; stating it as `TRUE` leaves the join one column fewer to hash.
+    A period or scenario column that is NULL throughout is stated as `TRUE`, so
+    the join hashes one column fewer.
     """
     return f"{left} IS NOT DISTINCT FROM {right}" if varies else "TRUE"
 
@@ -161,8 +152,7 @@ def prepare(
     """Build `stat_ports` on `sql`'s connection and return the query's context.
 
     A grouper over a Bus column the record lacks is refused here unless
-    `check_groupby` is off, for a metric that refuses it itself once it has
-    rows to group (pypsa never reaches the grouper of an empty answer).
+    `check_groupby` is off, for a metric that refuses it itself once it has rows.
     """
     present = tuple(
         c
@@ -237,9 +227,6 @@ def transmission_branches(sql: RecordSQL, bus_carrier: str | None) -> pd.DataFra
     return pd.concat(frames, ignore_index=True)
 
 
-# -- groupby -----------------------------------------------------------------
-
-
 def _resolve_groupby(
     query: StatisticsQuery, default: tuple[str, ...] | None
 ) -> tuple[str, ...] | None:
@@ -257,9 +244,6 @@ def check_bus_columns(sql: RecordSQL, groupby: tuple[str, ...] | None) -> None:
         if needed is not None and needed not in columns:
             msg = f"groupby: the network's buses carry no {needed!r} column"
             raise StatisticsQueryError(msg)
-
-
-# -- ports -------------------------------------------------------------------
 
 
 def _port_count(sql: RecordSQL, component: str) -> int:
@@ -317,9 +301,7 @@ def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
         "-1.0" if branch else ("CAST(s.sign AS DOUBLE)" if "sign" in columns else "1.0")
     )
     label = "''" if not branch else "CAST(k.order_key AS VARCHAR)"
-    # A link's unused ports (empty bus) hold no connection row, yet pypsa
-    # counts them: a row with an empty bus and no bus carrier, so only a
-    # `bus_carrier` filter, which an empty port never matches, drops it.
+    # A link's unused ports hold no connection row, yet pypsa counts them.
     sparse = c in SPARSE_PORT_COMPONENTS
 
     parts = []
@@ -396,9 +378,6 @@ def _coefficient(c: str, port: int) -> str:
     return f"rate{port}"
 
 
-# -- filters -----------------------------------------------------------------
-
-
 def _create_buses(sql: RecordSQL) -> None:
     """`stat_buses`: the buses' static columns, one row per name, numbered `bid`."""
     columns = sql.static_columns("Bus")
@@ -447,10 +426,9 @@ def _carrier_filter(
 ) -> tuple[str, str] | None:
     """(hit expression over the rows, where clause) for the `carrier` filter.
 
-    Whether a string is exact or a regex depends on the carriers still
-    present at that port after the earlier filters, so the presence test is a
-    window over (component, port_index). A type without a `carrier` column is
-    never filtered, as in pypsa.
+    Exact or regex depends on the carriers still present at that port after
+    the earlier filters, so the presence test is a window over
+    (component, port_index). A type without a `carrier` column is never filtered.
     """
     if carrier is None:
         return None

@@ -5,13 +5,12 @@ A thin adapter over the statistics engine (`compute_on_record`), like
 A bus's energy is the engine's `energy_balance` on `X` grouped by
 `(bus, carrier)`, `T(X)` dropped and summed over component. A branch's flow is
 the engine's `transmission` as a time mean, grouped by `(name, carrier)`. Both
-are asked for the frame's step and window; the engine buckets by the first
-snapshot of each step and `time` labels the steps, so the answers are laid out
-on `time`'s own step metadata.
+are asked for the frame's step and window and laid out on `time`'s step
+metadata, since the engine buckets by the first snapshot of each step.
 
-A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`, where `"all"` is
-no step. A record whose snapshot axis is not a timestamp supports only `"all"`
-and `"snapshot"`. A multi-period or stochastic record is refused (`support`).
+A step is one of `"all"` (no step), `"M"`, `"W"`, `"D"` or `"snapshot"`. A
+record whose snapshot axis is not a timestamp supports only `"all"` and
+`"snapshot"`. A multi-period or stochastic record is refused (`support`).
 """
 
 from __future__ import annotations
@@ -268,7 +267,6 @@ def _bus_energy(
     )
     pivot = on_steps(frame, keys, index, steps_meta, labels)
     kept = pivot[(pivot != 0.0).any(axis=1)]
-    # `energy[k][j]`: outer index is the step, so transpose the row-major table.
     return MapFrameBuses(
         bus=[bus for bus, _ in kept.index],
         carrier=[carrier for _, carrier in kept.index],

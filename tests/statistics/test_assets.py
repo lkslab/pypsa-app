@@ -101,7 +101,7 @@ def test_at_port_beyond_the_ports_gives_nothing(sql: RecordSQL) -> None:
 
 
 def test_unused_link_ports_are_rows_with_an_empty_bus(sql: RecordSQL) -> None:
-    # pypsa counts a link's empty port; only a bus_carrier filter drops it.
+    # pypsa counts a link's empty port, which only a bus_carrier filter drops.
     frame = ports(sql, at_port=[2]).set_index("name")
     assert set(frame.index) == {"conv3", "dc1", "electro1", "pipeline1"}
     assert frame.loc["conv3", "bus"] != ""

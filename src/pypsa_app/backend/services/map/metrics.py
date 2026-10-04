@@ -1,19 +1,16 @@
 """The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
 A thin adapter over the statistics engine (`compute_on_record`): every number
-is the engine's, for the same query asked of the statistics endpoint. The
-adapter only chooses the queries and shapes the answers into `MapMetrics`.
+is the engine's, the adapter only chooses the queries and shapes `MapMetrics`.
 
-Vocabulary. `X` is the resolved bus carrier, `T(X)` its transmission carriers
-(the own carrier of a branch with more than one port on an `X` bus, a type
-with no `carrier` attribute never contributing one). The bus table asks each
-metric with `bus_carrier=X` grouped by `(bus, carrier)`, drops `T(X)` and sums
-over component, the expanded gate having been applied per component by the
-engine. The branch table asks the same metrics of the branch types at their
-first port, grouped by `(name, carrier)`, restricted to the transmission
-branches of `X`; a transmission branch whose port 0 is off `X` is dropped
-(pypsa's own rule, not the earlier two-ports-on-`X` listing).
-A multi-period or stochastic record is refused (`support`).
+`X` is the resolved bus carrier, `T(X)` its transmission carriers (the own
+carrier of a branch with more than one port on an `X` bus, a type with no
+`carrier` attribute never contributing one). The bus table asks each metric
+with `bus_carrier=X` grouped by `(bus, carrier)`, drops `T(X)` and sums over
+component. The branch table asks the same metrics of the branch types at their
+first port, grouped by `(name, carrier)` and restricted to the transmission
+branches of `X`. A transmission branch whose port 0 is off `X` is dropped, as
+in pypsa. A multi-period or stochastic record is refused (`support`).
 """
 
 from __future__ import annotations
@@ -143,10 +140,10 @@ def engine_frame(
 
 
 def bus_energy_unit(sql: RecordSQL, resolved: str, default: str = "MWh") -> str:
-    """The unit of the `X` buses, blank units ignored; `default` when none or mixed.
+    """The unit of the `X` buses, blank units ignored, `default` when none or mixed.
 
-    The engine keeps pypsa's rule (a blank unit counts as a unit of its own);
-    the map and plots display the one real unit a blank is mixed with.
+    The engine counts a blank unit as a unit of its own, as pypsa does, while
+    the map and plots show the one real unit a blank is mixed with.
     """
     buses = sql.query(
         f"SELECT DISTINCT unit FROM {sql.static('Bus')} WHERE carrier = $carrier",  # noqa: S608

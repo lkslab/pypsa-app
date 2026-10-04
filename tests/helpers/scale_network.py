@@ -4,7 +4,7 @@
 24 snapshots, each weighing 365 h. The scale record tiles it to 8760 hourly
 snapshots with unit weightings and no noise, so every series is its 24-step
 pattern repeated 365 times: about 280M series cells, the size of a real
-full-resolution record. Nothing is solved; the tiled outputs are the seed's
+full-resolution record. Nothing is solved, the tiled outputs are the seed's
 own.
 
 Writing the record takes minutes, so `scale_record` builds it once into a cache

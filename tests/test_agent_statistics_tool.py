@@ -44,9 +44,6 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 
 
-# --- tool -----------------------------------------------------------------
-
-
 @pytest.fixture
 async def deps(tmp_path: Path):
     workdir = tmp_path / "projects" / PROJECT_ID
@@ -133,9 +130,6 @@ async def test_tool_refusal_is_retried_with_the_detail(deps: TurnDeps) -> None:
 
     with pytest.raises(ModelRetry, match="unknown grouper"):
         await statistics_impl(deps, [NETWORK_ID], "supply", groupby=["nope"])
-
-
-# --- back channel ---------------------------------------------------------
 
 
 @pytest.fixture

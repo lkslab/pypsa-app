@@ -1,8 +1,8 @@
 """The map metrics and frames payloads and the plot totals equal the engine's numbers.
 
 `network_map_metrics`, `network_map_frames` and the plot kinds read through
-`compute_on_record`; each number is checked against the engine asked the same
-question directly, on the eur validator.
+`compute_on_record`, so each number is checked against the engine asked the
+same question directly, on the eur validator.
 """
 
 from __future__ import annotations

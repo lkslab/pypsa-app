@@ -3,23 +3,18 @@
 A metric hands over a relation of per-port values and gets back a tidy frame,
 so pandas only ever sees grouped rows.
 
-Time first: `weight_time` joins the values to `snapshot_weightings` on
-`(period, snapshot)` and reduces the snapshot axis per period.
+`weight_time` joins the values to `snapshot_weightings` on `(period, snapshot)`
+and reduces the snapshot axis per period. `sum` is sum(w * x), `mean` is
+sum(w * x) / sum(w) with sum(w) over every snapshot of the period (a record
+drops default-valued rows, so absent snapshots still weigh), `none` keeps every
+snapshot unweighted.
 
-- `sum` is the weighted sum, sum(w * x).
-- `mean` is sum(w * x) / sum(w), with sum(w) over every snapshot of the period
-  (a record drops default-valued rows, so absent snapshots still weigh).
-- `none` keeps every snapshot and applies no weight.
+`step` buckets the axis and reduces inside each bucket, labelled by its first
+snapshot. `window` drops snapshots first. A composite metric buckets each
+operand and then combines them per bucket.
 
-`step` buckets the axis (month, week, day, or the snapshot itself) and
-reduces inside each bucket instead; a bucket is labelled by its first
-snapshot, and an integer axis supports only `snapshot`. `window` drops
-snapshots first, start inclusive and end exclusive. A composite metric buckets
-each operand and then combines them per bucket.
-
-Then groups: `group_ports` evaluates the groupers over the port rows and sums
-the ports that land in one group. A NULL key drops the row. A NaN value adds
-nothing to its group, as pandas' `groupby.sum` skips it.
+`group_ports` evaluates the groupers over the port rows and sums each group. A
+NULL key drops the row and a NaN value adds nothing, as in pandas.
 """
 
 from __future__ import annotations
@@ -134,11 +129,9 @@ def weight_time(
 ) -> tuple[str, str | None]:
     """Reduce `values`' snapshot axis, and name the time column left over.
 
-    `values` carries the `keys` (`PORT_COLUMNS` unless the caller reduces over a
-    narrower key, see `weight_time_ports`), `snapshot` and `value`. Returns the
-    relation, with the same columns bar `snapshot`, and the name of the time
-    column it keeps: `snapshot` for `mode="none"`, `step` when bucketed, else
-    `None`.
+    `values` carries the `keys` (`PORT_COLUMNS` by default), `snapshot` and
+    `value`. Returns the relation without `snapshot` and the time column it
+    keeps: `snapshot` for `mode="none"`, `step` when bucketed, else `None`.
     """
     weights = (
         f"SELECT period, snapshot, {_WEIGHT_SQL[weighting]} AS w, bucket "  # noqa: S608
@@ -182,11 +175,8 @@ def weight_time_ports(
     """`weight_time` of `values` per port, as a relation of `PORT_COLUMNS`.
 
     `values` carries `pid` (the port's number in `stat_ports`) and `period`
-    beside `snapshot` and `value`, and need not carry the port's strings. The
-    reduction runs over those two integers alone and the strings are joined
-    back once the rows have shrunk to one per port: carried through the joins
-    over the full snapshot axis, seven string columns cost several times the
-    arithmetic.
+    beside `snapshot` and `value`. The reduction runs over those integers and
+    the port strings are joined back once, after the rows shrink to one per port.
     """
     narrow, time_col = weight_time(
         ctx,
@@ -224,9 +214,8 @@ def bucketed_weightings(
     """SQL of the snapshot weightings inside `window`, with each row's `bucket`.
 
     A bucket is the first snapshot (per period) of the row's calendar step, the
-    snapshot itself for `snapshot`, and the constant `0` without a step. A
-    calendar step needs a timestamp axis; an integer axis supports only
-    `snapshot`.
+    snapshot itself for `snapshot`, and the constant `0` without a step. An
+    integer axis supports only `snapshot`.
     """
     base = (
         f'SELECT * FROM "{ctx.sql.snapshot_weightings}"'  # noqa: S608

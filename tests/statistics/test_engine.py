@@ -37,7 +37,7 @@ def run(
 def test_unregistered_metric_fails_naming_it(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Every metric of the query model is registered now, so unregister one.
+    # Unregister one metric to reach the unregistered-metric refusal.
     monkeypatch.delitem(METRICS, "revenue")
     f = stats_fixtures.get("ac_dc_meshed")
     query = StatisticsQuery(metric="revenue", networks=f.networks)

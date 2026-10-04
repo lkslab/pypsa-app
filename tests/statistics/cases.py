@@ -1,8 +1,7 @@
 """The parity case table: one-factor-at-a-time from each metric's defaults.
 
-`PROFILES` registers a metric. Registering one is the whole job for a task
-that adds metrics: give it a `Profile` (does it have a time axis, and which
-metric-specific cases does it add). The case set below is generated from it.
+`PROFILES` registers a metric with a `Profile` (does it have a time axis, and
+which metric-specific cases does it add), and the case set is generated from it.
 
 A case's query is built from the fixture it runs on, since the carriers to
 filter by differ per network. The small fixtures run every case, the large
@@ -69,8 +68,6 @@ class Profile:
     focused: dict[str, frozenset[str]] | None = None
 
 
-# Task 1 registers the capacity metrics, task 2 the cost metrics, task 3 the
-# energy and operation metrics; later tasks add theirs here.
 PROFILES: dict[str, Profile] = {
     "installed_capacity": Profile(extras={"storage": {"storage": True}}),
     "optimal_capacity": Profile(extras={"storage": {"storage": True}}),

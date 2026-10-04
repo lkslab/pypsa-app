@@ -459,8 +459,8 @@ def test_marginal_price_reads_an_unassigned_dual_as_zero_like_pypsa(
 ) -> None:
     """The plot reads the engine's `prices`, which counts a bus with no row at
     a snapshot as priced 0 there, as `n.statistics.prices` does
-    (`reindex(fill_value=0)`), instead of skipping it: `a1`'s missing first
-    snapshot pulls the three-bus mean down.
+    (`reindex(fill_value=0)`), so `a1`'s missing first snapshot pulls the
+    three-bus mean down.
     """
     network = solved(dispatch_network())
     network_id = write_record_network(network, tmp_path)

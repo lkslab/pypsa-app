@@ -1,14 +1,12 @@
 """Installed, optimal and expanded capacity.
 
-Mirrors pypsa's `n.statistics.{installed,optimal,expanded}_capacity`. The value
-of a port is the nominal capacity (`p_nom`, `s_nom` or `e_nom`, or its `_opt`
-solution) times the port's efficiency, so a conversion link counts what it
-delivers at each port. It is made absolute only when the query resolves to the
-first port alone. A multi-period record gets one row per investment period an
-asset is active in. `storage=True` narrows to Store and StorageUnit and counts
-a StorageUnit in MWh through `max_hours`. A nominal capacity or `max_hours`
-that differs between scenarios is read per scenario from the record's long
-input view.
+Mirrors pypsa's `n.statistics.{installed,optimal,expanded}_capacity`. A port's
+value is the nominal capacity (or its `_opt` solution) times the port's
+efficiency, made absolute only when the query resolves to the first port alone.
+A multi-period record gets one row per period an asset is active in.
+`storage=True` narrows to Store and StorageUnit and counts a StorageUnit in MWh
+through `max_hours`. A value that differs between scenarios is read per
+scenario from the long input view.
 """
 
 from __future__ import annotations
@@ -114,11 +112,10 @@ def scenario_input(
 ) -> tuple[str, str]:
     """(value expression, join) reading `attr` for each row's scenario.
 
-    A record moves an attribute that differs between scenarios out of the
-    static frame, which keeps only its default, into the long `input_<attr>`
-    view. The long row of the row's scenario wins, the static cell is the
-    fallback: `s.<attr>`, or the `static` expression when the type's static
-    frame has no such column.
+    An attribute that differs between scenarios lives in the long `input_<attr>`
+    view, the static frame keeping only its default. The scenario's long row
+    wins, else the static cell (`s.<attr>`, or `static` when the frame has no
+    such column).
     """
     view = sql.attribute(attr)
     join = (

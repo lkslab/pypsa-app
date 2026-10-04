@@ -194,7 +194,7 @@ async def query_network(
     )
 
 
-# The rows of a statistics table the model sees; the rest stay on the server.
+# Rows of a statistics table the model sees, the rest stay on the server.
 STATISTICS_ROW_CAP = 200
 
 

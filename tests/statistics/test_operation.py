@@ -98,7 +98,7 @@ def test_transmission_ignores_non_branch_components(
 
 
 def test_curtailment_counts_series_assets_only(stats_fixtures: FixtureStore) -> None:
-    """Only wind has a `p_max_pu` series on ac_dc_meshed; gas has a static one."""
+    """Only wind has a `p_max_pu` series on ac_dc_meshed, gas has a static one."""
     frame = _frame(stats_fixtures, "ac_dc_meshed", "curtailment")
     assert set(frame["carrier"]) == {"wind"}
     assert (frame["value"] > 0).all()
