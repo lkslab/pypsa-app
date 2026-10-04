@@ -15,9 +15,10 @@ import { NewChatComposer } from "./NewChatComposer"
 let agentModels: string[] = ["model-a", "model-b"]
 let canAdminister = false
 let deploymentMode: "local" | "server" = "server"
+let agent: "ready" | "unconfigured" = "ready"
 
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ agentModels, canAdminister, deploymentMode }),
+  useAuth: () => ({ agentModels, canAdminister, deploymentMode, agent }),
 }))
 
 const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
@@ -64,6 +65,7 @@ beforeEach(() => {
   agentModels = ["model-a", "model-b"]
   canAdminister = false
   deploymentMode = "server"
+  agent = "ready"
   created.mockResolvedValue(session as never)
   reportQuery.mockReturnValue({ data: undefined } as never)
   createProjectMutateAsync.mockReset().mockResolvedValue({ id: NEW_PROJECT })
@@ -88,6 +90,28 @@ describe("NewChatComposer", () => {
     ).toBeNull()
     expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
     expect(document.querySelector(".lucide-sparkles")).toBeNull()
+  })
+
+  it("disables the composer with no working model and links an admin to the settings", () => {
+    agent = "unconfigured"
+    canAdminister = true
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    expect(screen.getByPlaceholderText("No working model yet")).toBeDisabled()
+    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
+  })
+
+  it("points a local-mode user to Settings, and anyone else to an admin", () => {
+    agent = "unconfigured"
+    deploymentMode = "local"
+    const { unmount } = renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/settings")
+    unmount()
+
+    deploymentMode = "server"
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+    expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
   })
 
   it("shows the default model as a plain label when only one is configured", () => {

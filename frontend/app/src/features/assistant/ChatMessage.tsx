@@ -11,6 +11,7 @@ import {
   Unplug,
 } from "lucide-react"
 import { memo, useEffect, useRef, useState } from "react"
+import { ModelSettingsHint } from "./ModelSettingsHint"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
@@ -109,6 +110,13 @@ export const ChatMessage = memo(function ChatMessage({
           <div className="flex items-center gap-2 text-xs text-destructive">
             <TriangleAlert className="size-3.5 shrink-0" />
             {view.error ?? "Something went wrong"}
+            {view.configError && (
+              <ModelSettingsHint
+                link="Check model settings"
+                ask="Ask an admin to check the assistant's model settings"
+                className="shrink-0 underline underline-offset-2"
+              />
+            )}
             {onRetry && (
               <Button variant="outline" size="xs" onClick={onRetry}>
                 <RotateCw />

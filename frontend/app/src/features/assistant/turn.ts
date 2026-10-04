@@ -21,6 +21,9 @@ export interface TurnView {
   createdAt?: string
   usage?: AgentUsage | null
   error?: string | null
+  /** The error is the provider refusing the model settings, so no Retry and a
+   * pointer to the settings instead. */
+  configError?: boolean
   /** The turn's own thumbs rating, server mode only. Undefined for the live
    * turn until ChatPane reloads it from the list once the turn settles. */
   rating?: 1 | -1 | null
@@ -39,9 +42,15 @@ export function partsText(parts: MessagePart[]): string {
   return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
 }
 
-/** A persisted message as a TurnView. `error` overrides the generic status text
- * with the live stream's own wording. */
-export function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
+/** The live stream's own account of why a turn failed, kept past the handover. */
+export interface TurnFailure {
+  error: string
+  configError: boolean
+}
+
+/** A persisted message as a TurnView. `failure` overrides the generic status
+ * text with the live stream's own wording. */
+export function toTurnView(message: AgentMessageResponse, sessionId: string, failure?: TurnFailure): TurnView {
   const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
   return {
     id: message.id,
@@ -50,7 +59,8 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, err
     parts: message.parts.parts ?? [],
     status: message.status,
     createdAt: message.created_at,
-    error,
+    error: failure?.error,
+    configError: failure?.configError,
     rating: message.rating,
     usage:
       input_tokens != null && output_tokens != null
@@ -66,13 +76,13 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, err
 
 interface TurnViewCacheEntry {
   message: AgentMessageResponse
-  error: string | undefined
+  failure: TurnFailure | undefined
   view: TurnView
 }
 
 /**
  * Builds one `TurnView` per persisted message, keeping the same object across
- * renders unless that message's own data or error text changed. `ChatMessage`
+ * renders unless that message's own data or failure changed. `ChatMessage`
  * is memoized on these views, so a stream flush that only touches the live
  * turn - the caller filters that one out of `messages` - never hands a
  * persisted message a fresh prop and re-renders it. The map is keyed by
@@ -82,18 +92,18 @@ interface TurnViewCacheEntry {
 export function useCachedTurnViews(
   messages: AgentMessageResponse[],
   sessionId: string,
-  errorFor: (message: AgentMessageResponse, index: number) => string | undefined,
+  failureFor: (message: AgentMessageResponse, index: number) => TurnFailure | undefined,
 ): TurnView[] {
   const cacheRef = useRef<Map<string, TurnViewCacheEntry>>(new Map())
   const next = new Map<string, TurnViewCacheEntry>()
 
   const views = messages.map((message, index) => {
-    const error = errorFor(message, index)
+    const failure = failureFor(message, index)
     const cached = cacheRef.current.get(message.id)
     const entry: TurnViewCacheEntry =
-      cached && cached.message === message && cached.error === error
+      cached && cached.message === message && cached.failure === failure
         ? cached
-        : { message, error, view: toTurnView(message, sessionId, error) }
+        : { message, failure, view: toTurnView(message, sessionId, failure) }
     next.set(message.id, entry)
     return entry.view
   })

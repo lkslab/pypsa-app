@@ -40,6 +40,13 @@ function friendlyError(message: string): string {
   return m
 }
 
+/** A provider 4xx other than 429 means the model or its credentials are wrong,
+ * so a resend cannot help and the admin has to fix the settings. */
+function isConfigError(data: { kind?: string; status?: number | null }): boolean {
+  const { status } = data
+  return data.kind === "provider" && typeof status === "number" && status >= 400 && status < 500 && status !== 429
+}
+
 export function useAgentTurn(
   sessionId: string | null,
   messageId: string | null,
@@ -49,6 +56,9 @@ export function useAgentTurn(
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
   const [usage, setUsage] = useState<AgentUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The error is a provider refusal of the model settings: shown verbatim,
+  // not retryable.
+  const [configError, setConfigError] = useState(false)
   // Events land faster than a render is worth, so they fold into a ref and the
   // flush timer publishes a fresh array.
   const partsRef = useRef<MessagePart[]>([])
@@ -72,6 +82,7 @@ export function useAgentTurn(
     setParts([])
     setUsage(null)
     setError(null)
+    setConfigError(false)
     setStatus("streaming")
     // One fired set per message id, deliberately not cleared in `onopen`: a
     // reconnect replays the whole buffer from the top, and a tool-result this
@@ -121,6 +132,7 @@ export function useAgentTurn(
       setParts([])
       setUsage(null)
       setError(null)
+      setConfigError(false)
     }
     source.addEventListener("text-delta", (e) => {
       const data = parse<{ delta: string }>(e, "text-delta")
@@ -265,14 +277,19 @@ export function useAgentTurn(
         }
         return
       }
-      const data = parse<{ kind?: string; message: string }>(e, "error")
+      const data = parse<{ kind?: string; message: string; status?: number | null }>(e, "error")
       if (!data) return
       failed = true
       if (data.kind === "cancelled") {
         setStatus("cancelled")
         return
       }
-      setError(friendlyError(data.message))
+      if (isConfigError(data)) {
+        setError(data.message?.trim() || "The model provider refused the request.")
+        setConfigError(true)
+      } else {
+        setError(friendlyError(data.message))
+      }
       setStatus("error")
     })
     source.addEventListener("done", () => {
@@ -308,5 +325,5 @@ export function useAgentTurn(
     }
   }, [sessionId, messageId])
 
-  return { parts, status, usage, error }
+  return { parts, status, usage, error, configError }
 }
