@@ -222,6 +222,32 @@ jobs:
       if: always() && matrix.backend == 'postgres'
       run: docker rm -f "$CI_PG_NAME" 2>/dev/null || true
 
+  statistics-scale:
+    name: Statistics scale
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # The first run writes the 8760-snapshot record (minutes) before timing
+    # anything; the metrics themselves have seconds of budget each.
+    timeout-minutes: 45
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      with:
+        enable-cache: true
+        python-version: "3.13"
+
+    - name: Install dependencies
+      run: uv sync --extra dev --extra server
+
+    # `scale` is excluded from plain pytest runs; pytest exits 5 when the
+    # marker selects nothing, so a collection bug fails this job.
+    - name: Run scale-marked statistics tests
+      run: uv run --no-sync pytest -m scale tests/statistics/test_scale.py -v --durations=0
+
   kvm:
     name: Sandbox (KVM)
     # Blacksmith x64 runners of any size expose /dev/kvm, and this job boots no

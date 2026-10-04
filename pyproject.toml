@@ -184,12 +184,13 @@ markers = [
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
     "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
     "slurm: needs the Slurm fixture container in the test stack",
+    "scale: statistics over a full-year hourly record, run by the Statistics scale job",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
 # model, so both stay out of a plain run. `pytest tests/integration -m
 # integration` (or tests/evals -m eval) re-selects one, because a
 # command-line -m overrides this one.
-addopts = "-m 'not integration and not eval'"
+addopts = "-m 'not integration and not eval and not scale'"
 
 [tool.coverage.run]
 branch = true

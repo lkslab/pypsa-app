@@ -57,13 +57,9 @@ def test_static_metric_refuses_time_options(metric: str, field: str) -> None:
         query(metric, **{field: value})
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [("step", "M"), ("window", {"start": "2030-01-01T00:00:00"})],
-)
-def test_system_cost_refuses_step_and_window(field: str, value: Any) -> None:
-    with pytest.raises(StatisticsQueryError, match=field):
-        query("system_cost", **{field: value})
+def test_system_cost_takes_step_and_window() -> None:
+    q = query("system_cost", step="M", window={"start": "2030-01-01T00:00:00"})
+    assert q.step == "M"
 
 
 def test_system_cost_takes_groupby_time_and_cost_types() -> None:
@@ -154,8 +150,6 @@ def test_prices_none_refuses_a_grouper_but_name() -> None:
         ({"filters": {"carrier": "wind"}}, "filters.carrier"),
         ({"filters": {"at_port": 0}}, "filters.at_port"),
         ({"filters": {"components": ["Load"]}}, "filters.components"),
-        ({"step": "D"}, "step"),
-        ({"window": {}}, "window"),
     ],
 )
 def test_prices_refusals_name_the_field(options: dict[str, Any], field: str) -> None:

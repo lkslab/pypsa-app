@@ -158,8 +158,8 @@ def test_window_restricts_the_axis(ctx: Computation, network: pypsa.Network) -> 
     got = ctx.sql.query(
         f"SELECT sum(value) AS v FROM ({relation}) WHERE component = 'Generator'"
     )["v"].iloc[0]
-    p = network.c.generators.dynamic.p.sum(axis=1).iloc[:3]
-    w = network.snapshot_weightings[WEIGHTING].iloc[:3]
+    p = network.c.generators.dynamic.p.sum(axis=1).iloc[:2]
+    w = network.snapshot_weightings[WEIGHTING].iloc[:2]
     assert got == pytest.approx((w * p).sum())
 
 

@@ -87,8 +87,16 @@ def scenario_scope(sql: RecordSQL, view: str, alias: str = "s") -> tuple[str, st
     return "sc.scenario", f'CROSS JOIN "{sql.scenario_weightings}" sc'
 
 
-def in_scenario(column: str, scenario: str) -> str:
-    """`column` holds the value of `scenario`, or holds one shared by every scenario."""
+def in_scenario(column: str, scenario: str, *, stochastic: bool = True) -> str:
+    """`column` holds the value of `scenario`, or holds one shared by every scenario.
+
+    Without scenarios every scenario cell is NULL and the test always holds, so a
+    deterministic record gets `TRUE`. That matters on a join over a time series:
+    DuckDB cannot hash an outer join whose condition mixes both sides in an `OR`
+    and falls back to a nested loop, minutes over a full-year record.
+    """
+    if not stochastic:
+        return "TRUE"
     return f"({column} IS NULL OR {column} IS NOT DISTINCT FROM {scenario})"
 
 

@@ -165,6 +165,7 @@ def dispatch(
     same-named asset of another branch type in the shared `output_p<port>` view.
     """
     out = ctx.sql.output(variable)
+    stochastic = ctx.sql.meta.stochastic
     on_port = "" if port is None else f" AND p.port_index = {port}"
     on_bus = " AND o.bus = p.bus" if c in BRANCH_COMPONENTS and port is not None else ""
     return (
@@ -173,7 +174,8 @@ def dispatch(
         "p.bus_carrier AS bus_carrier, p.carrier AS carrier, "
         f"o.snapshot AS snapshot, {expression} AS value "
         f'FROM {ctx.ports} p JOIN "{out}" o ON o.name = p.name '
-        f"AND {in_scenario('o.scenario', 'p.scenario')}{on_bus}{joins} "
+        f"AND {in_scenario('o.scenario', 'p.scenario', stochastic=stochastic)}"
+        f"{on_bus}{joins} "
         f"WHERE p.component = {lit(c)}{on_port}"
     )
 
@@ -284,6 +286,7 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
         nominal = sql.output("p_nom_opt")
         dispatch = sql.output("p")
         scenario = "p.scenario"
+        stochastic = sql.meta.stochastic
         pieces.append(
             "SELECT p.component AS component, p.scenario AS scenario, "  # noqa: S608
             "sw.period AS period, p.name AS name, p.bus AS bus, "
@@ -293,19 +296,19 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
             "* COALESCE(nom.value, 0.0) - COALESCE(po.value, 0.0), 0.0) AS value "
             f'FROM {ctx.ports} p JOIN (SELECT DISTINCT name, scenario FROM "{limit}" '
             "WHERE snapshot IS NOT NULL) a ON a.name = p.name "
-            f"AND {in_scenario('a.scenario', scenario)} "
+            f"AND {in_scenario('a.scenario', scenario, stochastic=stochastic)} "
             f'CROSS JOIN "{sql.snapshot_weightings}" sw '
             f'LEFT JOIN "{limit}" ts ON ts.name = p.name AND ts.snapshot = sw.snapshot '
             "AND ts.period IS NOT DISTINCT FROM sw.period "
-            f"AND {in_scenario('ts.scenario', scenario)} "
+            f"AND {in_scenario('ts.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{limit}" st ON st.name = p.name AND st.snapshot IS NULL '
-            f"AND {in_scenario('st.scenario', scenario)} "
+            f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{nominal}" nom ON nom.name = p.name '
-            f"AND {in_scenario('nom.scenario', scenario)} "
+            f"AND {in_scenario('nom.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{dispatch}" po ON po.name = p.name '
             "AND po.snapshot = sw.snapshot "
             "AND po.period IS NOT DISTINCT FROM sw.period "
-            f"AND {in_scenario('po.scenario', scenario)} "
+            f"AND {in_scenario('po.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name'
             f"{_static_scenario(sql, c)} "
             f"WHERE p.component = {lit(c)}"

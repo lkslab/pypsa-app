@@ -1,0 +1,87 @@
+"""A full-year hourly record for the statistics scale gate.
+
+`scripts/seed-networks/eur-validation-run.nc` is a solved PyPSA-Eur network on
+24 snapshots, each weighing 365 h. The scale record tiles it to 8760 hourly
+snapshots with unit weightings and no noise, so every series is its 24-step
+pattern repeated 365 times: about 280M series cells, the size of a real
+full-resolution record. Nothing is solved; the tiled outputs are the seed's
+own.
+
+Writing the record takes minutes, so `scale_record` builds it once into a cache
+directory keyed on the seed file's hash and `pypsa.__version__`: a repeat run
+reuses it, and a new seed or pypsa version builds a fresh one.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pypsa
+
+from pypsa_app.backend.services.record import write_network_record
+
+__all__ = [
+    "SCALE_SEED",
+    "SCALE_SNAPSHOTS",
+    "build_scale_network",
+    "scale_key",
+    "scale_record",
+]
+
+SCALE_SEED = (
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "seed-networks"
+    / "eur-validation-run.nc"
+)
+SCALE_SNAPSHOTS = 8760
+# Bump when the tiling below changes what it writes, so old caches are not reused.
+_RECIPE = "tile-hourly-unit-weights-v1"
+_WEIGHTINGS = ("objective", "stores", "generators")
+
+
+def scale_key() -> str:
+    """The cache key: the seed's hash, pypsa's version and the tiling recipe."""
+    digest = hashlib.sha256(SCALE_SEED.read_bytes()).hexdigest()[:16]
+    version = pypsa.__version__.replace("+", "-")
+    return f"{digest}-{version}-{_RECIPE}"
+
+
+def build_scale_network() -> pypsa.Network:
+    """The seed network tiled to `SCALE_SNAPSHOTS` hourly snapshots, weights 1."""
+    network = pypsa.Network(str(SCALE_SEED))
+    steps = len(network.snapshots)
+    index = pd.date_range(
+        "2013-01-01", periods=SCALE_SNAPSHOTS, freq="h", name="snapshot"
+    )
+    pattern = np.arange(SCALE_SNAPSHOTS) % steps
+    tiled = {
+        (c.name, attr): frame.iloc[pattern].set_axis(index)
+        for c in network.components
+        for attr, frame in c.dynamic.items()
+        if frame.shape[1]
+    }
+    network.set_snapshots(index)
+    for c in network.components:
+        for attr, frame in tiled.items():
+            if attr[0] == c.name:
+                c.dynamic[attr[1]] = frame
+    for column in _WEIGHTINGS:
+        network.snapshot_weightings[column] = 1.0
+    return network
+
+
+def scale_record(cache_dir: Path) -> Path:
+    """The scale record under `cache_dir`, written on first use.
+
+    `write_network_record` renames its staging directory into place, so a
+    `record` that exists is complete.
+    """
+    dest = cache_dir / scale_key() / "record"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        write_network_record(build_scale_network(), dest)
+    return dest

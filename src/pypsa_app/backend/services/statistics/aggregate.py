@@ -12,7 +12,10 @@ Time first: `weight_time` joins the values to `snapshot_weightings` on
 - `none` keeps every snapshot and applies no weight.
 
 `step` buckets the axis (month, week, day, or the snapshot itself) and
-reduces inside each bucket instead.
+reduces inside each bucket instead; a bucket is labelled by its first
+snapshot, and an integer axis supports only `snapshot`. `window` drops
+snapshots first, start inclusive and end exclusive. A composite metric buckets
+each operand and then combines them per bucket.
 
 Then groups: `group_ports` evaluates the groupers over the port rows and sums
 the ports that land in one group. A NULL key drops the row. A NaN value adds
@@ -26,19 +29,24 @@ from typing import TYPE_CHECKING, Literal
 from pypsa_app.backend.services.statistics.assets import lit
 from pypsa_app.backend.services.statistics.groupers import GROUPERS
 from pypsa_app.backend.services.statistics.query import StatisticsQueryError
+from pypsa_app.backend.services.statistics.time import Window, step_expr, to_naive_utc
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import SnapshotWindow
+    from pypsa_app.backend.services.statistics.time import Step
 
 __all__ = [
+    "bucketed_weightings",
     "dimension_columns",
     "empty_values",
+    "first_buckets",
     "group_ports",
     "group_sql",
     "weight_time",
+    "window_sql",
 ]
 
 # Columns of a values relation that identify the asset-port, in this order.
@@ -51,8 +59,6 @@ PORT_COLUMNS = (
     "bus_carrier",
     "carrier",
 )
-
-_BUCKETS = {"M": "month", "W": "week", "D": "day"}
 
 TimeMode = Literal["sum", "mean", "none"]
 Weighting = Literal["objective", "generators", "stores", "unit"]
@@ -131,12 +137,9 @@ def weight_time(
     column it keeps: `snapshot` for `mode="none"`, `step` when bucketed, else
     `None`.
     """
-    sql = ctx.sql
-    bucket = _bucket_sql(ctx, step)
-    where = _window_sql(ctx, window)
     weights = (
-        f"SELECT period, snapshot, {_WEIGHT_SQL[weighting]} AS w, {bucket} AS bucket "  # noqa: S608
-        f'FROM "{sql.snapshot_weightings}"{where}'
+        f"SELECT period, snapshot, {_WEIGHT_SQL[weighting]} AS w, bucket "  # noqa: S608
+        f"FROM ({bucketed_weightings(ctx, step, window)})"
     )
     time_col: str | None
     time_expr: str | None
@@ -175,18 +178,37 @@ def empty_values(ctx: Computation) -> str:
     )
 
 
-def _bucket_sql(ctx: Computation, step: str | None) -> str:
+def bucketed_weightings(
+    ctx: Computation, step: Step | None, window: SnapshotWindow | None
+) -> str:
+    """SQL of the snapshot weightings inside `window`, with each row's `bucket`.
+
+    A bucket is the first snapshot (per period) of the row's calendar step, the
+    snapshot itself for `snapshot`, and the constant `0` without a step. A
+    calendar step needs a timestamp axis; an integer axis supports only
+    `snapshot`.
+    """
+    base = (
+        f'SELECT * FROM "{ctx.sql.snapshot_weightings}"'  # noqa: S608
+        f"{window_sql(ctx, window)}"
+    )
     if step is None:
-        return "0"
-    if step == "snapshot":
-        return "snapshot"
-    if not ctx.sql.snapshot_is_timestamp:
+        bucket = "0"
+    elif step == "snapshot":
+        bucket = "snapshot"
+    elif not ctx.sql.snapshot_is_timestamp:
         msg = f"step: {step!r} needs timestamp snapshots, this network's are positions"
         raise StatisticsQueryError(msg)
-    return f"CAST(date_trunc('{_BUCKETS[step]}', snapshot) AS TIMESTAMP)"
+    else:
+        truncated = step_expr(
+            "snapshot", Window(is_datetime=True, step=step, start=None, end=None)
+        )
+        bucket = f"MIN(snapshot) OVER (PARTITION BY period, {truncated})"
+    return f"SELECT *, {bucket} AS bucket FROM ({base})"  # noqa: S608
 
 
-def _window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
+def window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
+    """A `WHERE` clause over `snapshot`, start inclusive and end exclusive."""
     if window is None or (window.start is None and window.end is None):
         return ""
     if not ctx.sql.snapshot_is_timestamp:
@@ -194,7 +216,21 @@ def _window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
         raise StatisticsQueryError(msg)
     bounds = []
     if window.start is not None:
-        bounds.append(f"snapshot >= CAST({lit(window.start.isoformat())} AS TIMESTAMP)")
+        start = to_naive_utc(window.start).isoformat()
+        bounds.append(f"snapshot >= CAST({lit(start)} AS TIMESTAMP)")
     if window.end is not None:
-        bounds.append(f"snapshot <= CAST({lit(window.end.isoformat())} AS TIMESTAMP)")
+        end = to_naive_utc(window.end).isoformat()
+        bounds.append(f"snapshot < CAST({lit(end)} AS TIMESTAMP)")
     return " WHERE " + " AND ".join(bounds)
+
+
+def first_buckets(
+    ctx: Computation,
+    step: Step | None,
+    window: SnapshotWindow | None,
+) -> str:
+    """SQL `(period, step)`: each period's first bucket of the windowed axis."""
+    return (
+        "SELECT period, MIN(bucket) AS step "  # noqa: S608
+        f"FROM ({bucketed_weightings(ctx, step, window)}) GROUP BY period"
+    )

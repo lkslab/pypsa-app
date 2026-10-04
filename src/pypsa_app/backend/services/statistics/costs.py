@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Literal
 from pypsa_app.backend.services.statistics.aggregate import (
     dimension_columns,
     empty_values,
+    first_buckets,
     group_ports,
     group_sql,
     weight_time,
@@ -195,9 +196,11 @@ def overnight_cost(ctx: Computation) -> pd.DataFrame:
     return group_ports(ctx, _static_values(ctx, "overnight"))
 
 
-def _combined(ctx: Computation, parts: list[tuple[int, str]]) -> str:
+def _combined(
+    ctx: Computation, parts: list[tuple[int, str]], time_col: str | None = None
+) -> str:
     """SQL summing grouped frames, each with a sign, a missing key counting 0."""
-    keys = ", ".join(dimension_columns(ctx))
+    keys = ", ".join(dimension_columns(ctx, time_col))
     union = " UNION ALL ".join(
         f"SELECT {keys}, {sign} * value AS value FROM ({part})"  # noqa: S608
         for sign, part in parts
@@ -505,6 +508,7 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
     piece = sql.output(f"{cost_type}_piecewise_opt")
     out = sql.output(variable)
     scenario = "p.scenario"
+    stochastic = sql.meta.stochastic
     power = "o.value * o.value" if squared else "o.value"
     only = ""
     if committable:
@@ -519,15 +523,15 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
         f"{power} * (COALESCE(ts.value, st.value, "
         f"{static}) + COALESCE(pc.value, 0.0)) AS value "
         f'FROM {ctx.ports} p JOIN "{out}" o ON o.name = p.name '
-        f"AND {in_scenario('o.scenario', scenario)} "
+        f"AND {in_scenario('o.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{cost}" ts ON ts.name = o.name AND ts.snapshot = o.snapshot '
         f"AND ts.period IS NOT DISTINCT FROM o.period "
-        f"AND {in_scenario('ts.scenario', scenario)} "
+        f"AND {in_scenario('ts.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{cost}" st ON st.name = o.name AND st.snapshot IS NULL '
-        f"AND {in_scenario('st.scenario', scenario)} "
+        f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{piece}" pc ON pc.name = o.name AND pc.snapshot = o.snapshot '
         f"AND pc.period IS NOT DISTINCT FROM o.period "
-        f"AND {in_scenario('pc.scenario', scenario)} "
+        f"AND {in_scenario('pc.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name '
         f"WHERE p.component = {lit(c)} AND p.port_index = {port}{only}"
     )
@@ -544,13 +548,26 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
     """
     mode: TimeMode = "sum" if _opex_mode(ctx) == "none" else _opex_mode(ctx)
     values, time_col = _opex_values(ctx, mode)
+    capex = group_sql(ctx, _static_values(ctx, "capex"))
+    fom = group_sql(ctx, _static_values(ctx, "fom"))
+    if time_col is not None:
+        capex, fom = (_in_first_bucket(ctx, part) for part in (capex, fom))
     return ctx.sql.query(
         _combined(
             ctx,
-            [
-                (1, group_sql(ctx, _static_values(ctx, "capex"))),
-                (1, group_sql(ctx, _static_values(ctx, "fom"))),
-                (1, group_sql(ctx, values, time_col)),
-            ],
+            [(1, capex), (1, fom), (1, group_sql(ctx, values, time_col))],
+            time_col,
         )
     )
+
+
+def _in_first_bucket(ctx: Computation, grouped: str) -> str:
+    """A static cost frame placed in each period's first time bucket."""
+    query = ctx.query
+    firsts = first_buckets(ctx, query.step, query.window)
+    on = (
+        "f.period IS NOT DISTINCT FROM g.period"
+        if ctx.sql.meta.multi_period
+        else "TRUE"
+    )
+    return f"SELECT g.*, f.step FROM ({grouped}) g JOIN ({firsts}) f ON {on}"  # noqa: S608

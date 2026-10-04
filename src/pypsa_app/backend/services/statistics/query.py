@@ -205,13 +205,10 @@ PRICE_GROUPERS: frozenset[str] = frozenset(
 
 
 def _check_prices(query: StatisticsQuery) -> None:
-    """`prices` is per bus: no asset filters, no sum over time, no time buckets."""
+    """`prices` is per bus: no asset filters, no sum over time."""
     for field in ("carrier", "at_port", "components"):
         if getattr(query.filters, field) is not None:
             _refuse(f"filters.{field}", "is not an option of prices, which is per bus")
-    for field in ("step", "window"):
-        if getattr(query, field) is not None:
-            _refuse(field, "is not an option of prices")
     if query.groupby_time == "sum":
         _refuse("groupby_time", 'prices are averaged, use "mean" or "none"')
     if (
@@ -235,14 +232,10 @@ def _check_prices(query: StatisticsQuery) -> None:
 
 
 def _time_options_refused(metric: str) -> tuple[str, ...]:
-    """The time options `metric` takes none of: a static metric, or a cost sum.
-
-    `system_cost` adds a static capital cost to `opex`, so only its `groupby_time`
-    reaches a time axis; there is no step or window to apply to the whole.
-    """
+    """The time options `metric` takes none of: a static metric has no time axis."""
     if metric in STATIC_METRICS:
         return ("groupby_time", "step", "window")
-    return ("step", "window") if metric == "system_cost" else ()
+    return ()
 
 
 def _check_groupby(groupby: list[str] | Literal[False] | None) -> None:

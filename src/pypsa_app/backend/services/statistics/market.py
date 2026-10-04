@@ -16,7 +16,9 @@ for reads 0, as pypsa's `reindex(fill_value=0)` does.
   divergence). `w` is the bus's withdrawal per snapshot under `load` weighting,
   where a bus no asset withdraws from counts 1 and a bus that withdraws nothing
   has no price, and 1 under `time`. A group's price combines its buses as
-  `sum(price * b) / sum(b)` with `b = sum(objective * w)`.
+  `sum(price * b) / sum(b)` with `b = sum(objective * w)`. With a `step` the
+  numerator and denominator are bucketed first and divided per bucket, as
+  `market_value` divides its bucketed revenue and operation.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ import numpy as np
 
 from pypsa_app.backend.services.statistics import operation
 from pypsa_app.backend.services.statistics.aggregate import (
+    bucketed_weightings,
     dimension_columns,
     empty_values,
     group_sql,
@@ -181,9 +184,13 @@ def _bus_carriers(bus_carrier: str | list[str] | None) -> list[str] | None:
 
 
 def _priced_spine(ctx: Computation) -> str:
-    """Every (bus, scenario, snapshot) with its objective weight and price."""
+    """Every (bus, scenario, snapshot) with its objective weight and price.
+
+    Only the query's window, and `bucket` is the step bucket (`0` without a step).
+    """
     sql = ctx.sql
-    wanted = _bus_carriers(ctx.query.filters.bus_carrier)
+    query = ctx.query
+    wanted = _bus_carriers(query.filters.bus_carrier)
     where = (
         ""
         if wanted is None
@@ -194,12 +201,13 @@ def _priced_spine(ctx: Computation) -> str:
     price = _price_view(ctx)
     return (
         "SELECT s.bus AS bus, s.bus_carrier AS bus_carrier, s.scenario AS scenario, "  # noqa: S608
-        "s.period AS period, s.snapshot AS snapshot, s.objective AS objective, "
-        "COALESCE(mp.value, 0.0) AS price FROM ("
+        "s.period AS period, s.snapshot AS snapshot, s.bucket AS bucket, "
+        "s.objective AS objective, COALESCE(mp.value, 0.0) AS price FROM ("
         f"SELECT b.name AS bus, b.carrier AS bus_carrier, {scenario} AS scenario, "
-        "sw.period AS period, sw.snapshot AS snapshot, sw.objective AS objective "
-        f'FROM (SELECT name, carrier FROM {ctx.buses}{where}) b CROSS JOIN "'
-        f'{sql.snapshot_weightings}" sw {cross}) s '
+        "sw.period AS period, sw.snapshot AS snapshot, sw.objective AS objective, "
+        "sw.bucket AS bucket "
+        f"FROM (SELECT name, carrier FROM {ctx.buses}{where}) b CROSS JOIN "
+        f"({bucketed_weightings(ctx, query.step, query.window)}) sw {cross}) s "
         f"LEFT JOIN {price} mp ON mp.name = s.bus AND mp.snapshot = s.snapshot "
         "AND mp.period IS NOT DISTINCT FROM s.period "
         "AND mp.scenario IS NOT DISTINCT FROM s.scenario"
@@ -249,6 +257,10 @@ def _per_bus_columns(ctx: Computation) -> list[str]:
     ]
 
 
+def _step_column(ctx: Computation) -> str | None:
+    return None if ctx.query.step is None else "step"
+
+
 def _series(ctx: Computation) -> pd.DataFrame:
     """Every bus's raw price per snapshot (`groupby_time="none"`)."""
     spine = _priced_spine(ctx)
@@ -259,7 +271,7 @@ def _series(ctx: Computation) -> pd.DataFrame:
     )
 
 
-def _mean_relation(spine: str, column: str) -> str:
+def _mean_relation(spine: str, column: str, *, step: bool = False) -> str:
     """Per-bus `column` (`a` or `b`) as a values relation for `group_sql`.
 
     A bus has no asset carrier: pypsa's `carrier` Bus column is the bus carrier.
@@ -267,12 +279,17 @@ def _mean_relation(spine: str, column: str) -> str:
     return (
         "SELECT NULL::VARCHAR AS component, scenario, period, bus AS name, "  # noqa: S608
         "bus, bus_carrier, bus_carrier AS carrier, "
-        f"{column} AS value FROM ({spine})"
+        f"{'bucket AS step, ' if step else ''}{column} AS value FROM ({spine})"
     )
 
 
 def prices(ctx: Computation) -> pd.DataFrame:
-    """Objective- and load-weighted bus prices, per period (and scenario)."""
+    """Objective- and load-weighted bus prices, per period (and scenario).
+
+    A `step` buckets the numerator `sum(objective * w * price)` and the
+    denominator `sum(objective * w)` per bus, then divides them per bucket, the
+    rule the other composite metrics follow. A `window` drops snapshots first.
+    """
     query = ctx.query
     if query.groupby_time == "none":
         return _series(ctx)
@@ -283,17 +300,26 @@ def prices(ctx: Computation) -> pd.DataFrame:
     else:
         spine = f"SELECT *, 1.0 AS w FROM ({spine})"  # noqa: S608
     per_bus = (
-        "SELECT period, scenario, bus, bus_carrier, "  # noqa: S608
+        "SELECT period, scenario, bus, bus_carrier, bucket, "  # noqa: S608
         "SUM(objective * w * price) AS a, SUM(objective * w) AS b "
         f"FROM ({spine}) GROUP BY ALL"
     )
     lead = _per_bus_columns(ctx)
+    step = _step_column(ctx)
     if ctx.groupby is None:
-        select = ", ".join([*lead, "bus AS name", "a / b AS value"])
+        select = ", ".join(
+            [
+                *lead,
+                "bus AS name",
+                *(["bucket AS step"] if step else []),
+                "a / b AS value",
+            ]
+        )
         return ctx.sql.query(f"SELECT {select} FROM ({per_bus}) ORDER BY ALL")  # noqa: S608
-    numerator = ctx.sql.query(group_sql(ctx, _mean_relation(per_bus, "a")))
-    denominator = ctx.sql.query(group_sql(ctx, _mean_relation(per_bus, "b")))
-    keys = [c for c in dimension_columns(ctx) if c != "component"]
+    relation = {c: _mean_relation(per_bus, c, step=step is not None) for c in "ab"}
+    numerator = ctx.sql.query(group_sql(ctx, relation["a"], step))
+    denominator = ctx.sql.query(group_sql(ctx, relation["b"], step))
+    keys = [c for c in dimension_columns(ctx, step) if c != "component"]
     both = numerator.drop(columns="component").merge(
         denominator.drop(columns="component"), on=keys, suffixes=("_a", "_b")
     )
