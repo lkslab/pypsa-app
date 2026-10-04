@@ -302,10 +302,10 @@ def load_networks(
 ) -> list[Network]:
     """Load networks by id, checking VIEWER on each one's project.
 
-    Raises 404 if any id is malformed, missing, or the caller lacks a role on
-    its project. A plain helper, not a dependency factory: the ids come from a
-    request body, not the path, so routes call it directly rather than
-    declaring it.
+    Returned in the order of `network_ids`. Raises 404 if any id is malformed,
+    missing, or the caller lacks a role on its project. A plain helper, not a
+    dependency factory: the ids come from a request body, not the path, so
+    routes call it directly rather than declaring it.
     """
     # SQLite's Uuid bind processor expects uuid.UUID, not str.
     try:
@@ -313,16 +313,18 @@ def load_networks(
     except ValueError as e:
         raise HTTPException(404, "One or more networks not found") from e
 
-    networks = list(
-        db.scalars(
+    by_id = {
+        network.id: network
+        for network in db.scalars(
             select(Network)
             .options(joinedload(Network.project).selectinload(Project.members))
             .where(Network.id.in_(uuids))
         ).all()
-    )
+    }
 
-    if len(networks) != len(network_ids):
+    if not all(uuid in by_id for uuid in uuids):
         raise HTTPException(404, "One or more networks not found")
+    networks = [by_id[uuid] for uuid in uuids]
 
     for network in networks:
         access = effective_role(
