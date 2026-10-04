@@ -220,19 +220,188 @@ def test_env_only_connection_lists_fetched_models(
     assert ids == ["llama3", "mistral"]
 
 
-def test_bootstrap_enables_first_model_as_default(
+def test_bootstrap_with_a_succeeding_probe_enables_and_stars_the_candidate(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    calls = stub_models_fetch(
+        monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]}
+    )
 
     res = local_app.get(f"{API}/settings/agent-models")
 
     models = _by_id(res.json())
     assert models["llama3"]["enabled"] is True
     assert models["llama3"]["default"] is True
+    assert models["llama3"]["probe_status"] == "ok"
+    assert models["llama3"]["probe_checked_at"] is not None
     assert models["mistral"]["enabled"] is False
     assert models["mistral"]["default"] is False
+    assert models["mistral"]["probe_status"] is None
+    assert res.json()["bootstrap_refusal"] is None
+    assert calls["probes"] == ["llama3"]
+
+
+def test_bootstrap_with_a_refused_probe_enables_nothing_and_shows_the_refusal(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(
+        monkeypatch,
+        {"data": [{"id": "llama3"}, {"id": "mistral"}]},
+        probes={"llama3": "model llama3 is not available to this key"},
+    )
+
+    res = local_app.get(f"{API}/settings/agent-models")
+
+    body = res.json()
+    models = _by_id(body)
+    assert not any(m["enabled"] for m in models.values())
+    assert not any(m["default"] for m in models.values())
+    assert body["bootstrap_refusal"]["message"] == (
+        "model llama3 is not available to this key"
+    )
+    assert body["bootstrap_refusal"]["checked_at"] is not None
+    assert calls["probes"] == ["llama3"]
+
+    # A stored refusal stops the per-request re-probe...
+    local_app.get(f"{API}/settings/agent-models")
+    assert calls["probes"] == ["llama3"]
+    # ...until an explicit Refresh retries the bootstrap probe.
+    local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+    assert calls["probes"] == ["llama3", "llama3"]
+
+
+def test_starring_probes_once_and_a_refused_star_still_saves(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(
+        monkeypatch,
+        {"data": [{"id": "llama3"}, {"id": "mistral"}]},
+        probes={"mistral": "no access to mistral"},
+    )
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    calls["probes"].clear()
+
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
+    )
+
+    assert res.status_code == 200, res.text
+    models = _by_id(res.json())
+    assert models["mistral"]["default"] is True
+    assert models["mistral"]["enabled"] is True
+    assert models["mistral"]["probe_status"] == "refused"
+    assert models["mistral"]["probe_message"] == "no access to mistral"
+    assert models["llama3"]["default"] is False
+    assert calls["probes"] == ["mistral"]
+
+
+def test_enabling_into_a_non_empty_table_does_not_probe(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(
+        monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]}
+    )
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    assert calls["probes"] == ["llama3"]
+
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
+    )
+
+    assert res.status_code == 200, res.text
+    assert _by_id(res.json())["mistral"]["probe_status"] is None
+    assert calls["probes"] == ["llama3"]
+
+
+def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    calls["probes"].clear()
+
+    add_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "hidden-model", "enabled": True}
+    )
+    assert add_res.status_code == 200, add_res.text
+    added = _by_id(add_res.json())["hidden-model"]
+    assert added["enabled"] is True
+    assert added["available"] is False
+
+    star_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "hidden-model", "default": True}
+    )
+    assert star_res.status_code == 200, star_res.text
+    starred = _by_id(star_res.json())["hidden-model"]
+    assert starred["default"] is True
+    assert starred["available"] is False
+    assert starred["probe_status"] == "ok"
+    assert calls["probes"] == ["hidden-model"]
+
+
+def test_refresh_reprobes_the_current_default_only(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
+    )
+
+    calls = stub_models_fetch(
+        monkeypatch,
+        {"data": [{"id": "llama3"}, {"id": "mistral"}]},
+        probes={"llama3": "key revoked"},
+    )
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+
+    assert calls["probes"] == ["llama3"]
+    models = _by_id(res.json())
+    assert models["llama3"]["probe_status"] == "refused"
+    assert models["llama3"]["probe_message"] == "key revoked"
+    assert models["mistral"]["probe_status"] is None
+
+
+def test_probe_results_persist_across_a_fresh_session(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    first = _by_id(local_app.get(f"{API}/settings/agent-models").json())["llama3"]
+    assert first["probe_status"] == "ok"
+
+    llm._discovery_cache.clear()
+    second = _by_id(local_app.get(f"{API}/settings/agent-models").json())["llama3"]
+
+    assert second["probe_status"] == "ok"
+    assert second["probe_checked_at"] == first["probe_checked_at"]
+    assert calls["probes"] == ["llama3"]
+
+
+def test_base_url_change_rebootstraps_with_a_probe(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
+    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
+    put_res = local_app.put(
+        f"{API}/settings/agent-llm", json={"base_url": "http://new-proxy/v1"}
+    )
+    assert put_res.status_code == 200, put_res.text
+    assert calls["probes"] == []
+
+    models = _by_id(local_app.get(f"{API}/settings/agent-models").json())
+    assert models["gpt-x"]["default"] is True
+    assert models["gpt-x"]["probe_status"] == "ok"
+    assert calls["probes"] == ["gpt-x"]
 
 
 def test_no_connection_lists_no_models(local_app: TestClient) -> None:

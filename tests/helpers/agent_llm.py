@@ -30,19 +30,41 @@ def seed_agent_models(db: Session, *ids: str, default: str | None = None) -> Non
 
 
 def stub_models_fetch(
-    monkeypatch: pytest.MonkeyPatch, payload: dict | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict | None = None,
+    probes: dict[str, str | None] | None = None,
 ) -> dict:
-    """Patch `httpx.Client` to serve `payload` from `/models`, counting fetches.
+    """Patch `httpx.Client` into one endpoint fake: `GET .../models` serves
+    `payload`, `POST .../chat/completions` answers the probe.
 
-    `payload=None` fails every fetch instead (an unreachable endpoint), so
+    `payload=None` fails every request instead (an unreachable endpoint), so
     `allowed_models`/`list_models` fall back to trusting every already-curated
-    row as available with no described response.
+    row as available with no described response, and every probe fails too.
+
+    `probes` maps a model id to its probe outcome: `None` or an absent id
+    succeeds, a string refuses with that string as the provider's response
+    body (HTTP 400). `calls["n"]` counts fetches, `calls["probes"]` lists the
+    probed model ids in order.
     """
-    calls = {"n": 0}
+    outcomes = probes or {}
+    calls: dict = {"n": 0, "probes": []}
 
     class _Resp:
+        def __init__(self, status_code: int = 200, text: str = "") -> None:
+            self.status_code = status_code
+            self.text = text
+            self.is_success = 200 <= status_code < 300
+
         def raise_for_status(self) -> None:
-            pass
+            if not self.is_success:
+                request = httpx.Request("POST", "http://stub")
+                raise httpx.HTTPStatusError(
+                    self.text,
+                    request=request,
+                    response=httpx.Response(
+                        self.status_code, text=self.text, request=request
+                    ),
+                )
 
         def json(self) -> dict:
             assert payload is not None
@@ -63,6 +85,22 @@ def stub_models_fetch(
             if payload is None:
                 raise httpx.ConnectError("stubbed: no endpoint in tests")
             return _Resp()
+
+        def post(
+            self,
+            url: str,
+            headers: dict | None = None,
+            json: dict | None = None,
+            **kwargs: object,
+        ) -> _Resp:
+            if payload is None:
+                raise httpx.ConnectError("stubbed: no endpoint in tests")
+            model_id = (json or {}).get("model", "")
+            calls["probes"].append(model_id)
+            refusal = outcomes.get(model_id)
+            if refusal is None:
+                return _Resp(200, "{}")
+            return _Resp(400, refusal)
 
     monkeypatch.setattr("httpx.Client", _Client)
     return calls
