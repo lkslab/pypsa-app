@@ -5,10 +5,10 @@ runtime setting or hand-roll an `httpx.Client` fake.
 Seeding rows alone is not enough to make `allowed_models`/`agent_capability`
 see them. `resolve_connection` also needs a resolved connection (an api key
 via `runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, ...)` is
-the simplest), and `allowed_models` fetches `/models` before trusting a row,
-so a seeded test also calls `stub_models_fetch`, with a payload naming the
-seeded ids as available, or with no payload at all so a failed fetch falls
-back to trusting every curated row.
+the simplest), and `allowed_models` fetches `/models` (to bootstrap an empty
+table) before reading the rows, so a seeded test also calls
+`stub_models_fetch`, with a payload or with none so every fetch fails; every
+enabled row is allowed either way.
 """
 
 from typing import Self
@@ -44,7 +44,8 @@ def stub_models_fetch(
     `probes` maps a model id to its probe outcome: `None` or an absent id
     succeeds, a string refuses with that string as the provider's response
     body (HTTP 400). `calls["n"]` counts fetches, `calls["probes"]` lists the
-    probed model ids in order.
+    probed model ids in order, failed attempts against an unreachable
+    endpoint included.
     """
     outcomes = probes or {}
     calls: dict = {"n": 0, "probes": []}
@@ -93,10 +94,10 @@ def stub_models_fetch(
             json: dict | None = None,
             **kwargs: object,
         ) -> _Resp:
-            if payload is None:
-                raise httpx.ConnectError("stubbed: no endpoint in tests")
             model_id = (json or {}).get("model", "")
             calls["probes"].append(model_id)
+            if payload is None:
+                raise httpx.ConnectError("stubbed: no endpoint in tests")
             refusal = outcomes.get(model_id)
             if refusal is None:
                 return _Resp(200, "{}")

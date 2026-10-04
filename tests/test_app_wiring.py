@@ -261,12 +261,12 @@ def test_version_reports_agent_tri_state_in_server_mode(
     assert client.get(VERSION_PATH).json()["agent"] == "ready"
 
 
-def test_version_lists_enabled_models_default_first_and_drops_vanished(
+def test_version_lists_enabled_models_default_first_and_keeps_unlisted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """`agent_models` mirrors `allowed_models`, default first, rest sorted,
-    and a later fetch that stops offering an enabled model drops it from the
-    list (its row survives, merely unavailable, until curated away)."""
+    and a later fetch that stops listing an enabled model keeps it: the
+    curated table is the allowlist, not the endpoint's `/models`."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
@@ -277,11 +277,11 @@ def test_version_lists_enabled_models_default_first_and_drops_vanished(
 
     assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
 
-    # The endpoint stops offering "a", the cache must not paper over that.
+    # The endpoint stops listing "a", which stays allowed.
     stub_models_fetch(monkeypatch, {"data": [{"id": "b"}]})
     llm._discovery_cache.clear()
 
-    assert client.get(VERSION_PATH).json()["agent_models"] == ["b"]
+    assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
 
 
 def test_version_keeps_every_enabled_model_when_the_fetch_fails(
