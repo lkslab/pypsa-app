@@ -9,9 +9,13 @@ live here once, and a metric only adds the values it multiplies in.
 
 - `component`, `scenario` (NULL on a deterministic record), `name`
 - `port_index` (0 for a one-port) and `port` (its label, `""` for a one-port)
-- `bus`, `bus_carrier`, and the asset's own `carrier` (`""` when the type has none)
+- `bus` (`""` for a link's unused port) and `bus_carrier` (NULL there, so a
+  `bus_carrier` filter never matches it), and the asset's own `carrier` (`""`
+  when the type has none)
 - `active`, `build_year`, `lifetime` (as stored, `0` and infinity when absent)
-- `efficiency`, pypsa's static `port_efficiency`
+- `efficiency`, pypsa's static `port_efficiency`. The record keeps no static
+  value for an attribute that also has a series, nor for an unused port, so
+  those read as the attribute default
 - `sign`, the energy sign: -1 for every branch, else the static `sign`
 
 `stat_buses` is the buses' static view with one row per name, for the groupers
@@ -23,7 +27,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import duckdb
 import pandas as pd
 
 from pypsa_app.backend.services.record import RecordError, RecordSQL
@@ -50,6 +53,10 @@ BRANCH_COMPONENTS = frozenset({"Line", "Link", "Process", "Transformer"})
 ONE_PORT_COMPONENTS = frozenset(
     {"Generator", "Load", "ShuntImpedance", "StorageUnit", "Store"}
 )
+
+# Types whose ports are optional: a link has as many as its widest member and
+# leaves the rest of its own empty.
+SPARSE_PORT_COMPONENTS = frozenset({"Link", "Process"})
 
 STAT_PORTS = "stat_ports"
 STAT_BUSES = "stat_buses"
@@ -126,8 +133,9 @@ def prepare(
     at_port = filters.at_port
     if at_port is None:
         at_port = "all" if filters.bus_carrier else [0]
-    ports = {c: _port_list(sql, c, at_port) for c in present}
-    single = frozenset(c for c, p in ports.items() if p == [0])
+    requested = {c: _port_list(sql, c, at_port) for c in present}
+    single = frozenset(c for c, p in requested.items() if p == [0])
+    ports = {c: _existing(sql, c, p) for c, p in requested.items()}
 
     parts: list[str] = []
     for c in present:
@@ -144,7 +152,7 @@ def prepare(
             f"SELECT * EXCLUDE (_hit) FROM (SELECT *, {carrier_filter[0]} AS _hit "  # noqa: S608
             f"FROM ({final})) WHERE {carrier_filter[1]}"
         )
-    _execute(sql, f"CREATE OR REPLACE VIEW {STAT_PORTS} AS {final}")
+    sql.query(f"CREATE OR REPLACE VIEW {STAT_PORTS} AS {final}")
     return Computation(sql, query, present, groupby, single)
 
 
@@ -222,6 +230,12 @@ def _port_list(
     return list(at_port)
 
 
+def _existing(sql: RecordSQL, component: str, ports: list[int]) -> list[int]:
+    """`ports` the component type has, as pypsa skips the others (`IndexError`)."""
+    count = _port_count(sql, component)
+    return [p for p in ports if p < count]
+
+
 def _empty_ports() -> str:
     return (
         "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
@@ -249,21 +263,35 @@ def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
     sign = (
         "-1.0" if branch else ("CAST(s.sign AS DOUBLE)" if "sign" in columns else "1.0")
     )
-    label = "''" if not branch else "CAST(c.order_key AS VARCHAR)"
-    port_index = "CAST(c.order_key AS BIGINT)"
+    label = "''" if not branch else "CAST(k.order_key AS VARCHAR)"
+    # A link's unused ports (empty bus) hold no connection row, yet pypsa
+    # counts them: a row with an empty bus and no bus carrier, so only a
+    # `bus_carrier` filter, which an empty port never matches, drops it.
+    sparse = c in SPARSE_PORT_COMPONENTS
 
     parts = []
     for efficiency, join, order_keys in _efficiency_parts(sql, c, ports, scenario):
-        keys = ", ".join(str(k) for k in order_keys)
+        keys = ", ".join(f"({k})" for k in order_keys)
+        if sparse:
+            ends = (
+                f"CROSS JOIN (VALUES {keys}) k(order_key) "
+                f'LEFT JOIN "{conn}" c ON c.name = s.name AND c.order_key = k.order_key'
+            )
+            bus = "COALESCE(c.bus, '')"
+        else:
+            ends = (
+                f'JOIN "{conn}" c ON c.name = s.name '
+                f"JOIN (VALUES {keys}) k(order_key) ON k.order_key = c.order_key"
+            )
+            bus = "c.bus"
         parts.append(
             f"SELECT {lit(c)} AS component, {scenario} AS scenario, s.name AS name, "  # noqa: S608
-            f"{port_index} AS port_index, {label} AS port, c.bus AS bus, "
+            f"k.order_key::BIGINT AS port_index, {label} AS port, {bus} AS bus, "
             f"bb.carrier AS bus_carrier, {carrier} AS carrier, "
             f"{active} AS active, {build_year} AS build_year, {lifetime} AS lifetime, "
             f"{efficiency} AS efficiency, {sign} AS sign "
-            f'FROM "{static}" s {cross} JOIN "{conn}" c ON c.name = s.name '
-            f"LEFT JOIN {STAT_BUSES} bb ON bb.name = c.bus {join} "
-            f"WHERE c.order_key IN ({keys})"
+            f'FROM "{static}" s {cross} {ends} '
+            f"LEFT JOIN {STAT_BUSES} bb ON bb.name = {bus} {join}"
         )
     return parts
 
@@ -328,10 +356,9 @@ def _create_buses(sql: RecordSQL) -> None:
     view = sql.static("Bus")
     shared = "scenario" not in sql.con.table(view).columns
     order = "name" if shared else "name, scenario"
-    _execute(
-        sql,
+    sql.query(
         f"CREATE OR REPLACE VIEW {STAT_BUSES} AS SELECT DISTINCT ON (name) "  # noqa: S608
-        f'name, {selected} FROM "{view}" ORDER BY {order}',
+        f'name, {selected} FROM "{view}" ORDER BY {order}'
     )
 
 
@@ -356,6 +383,8 @@ def _bus_carrier_filter(sql: RecordSQL, bus_carrier: str | list[str] | None) -> 
             {"c": bus_carrier},
         )
         present = "TRUE" if int(found["n"].iloc[0]) else "FALSE"
+        if present == "FALSE":
+            _check_regex(sql, "filters.bus_carrier", bus_carrier)
     return _match("bus_carrier", bus_carrier, present)
 
 
@@ -378,6 +407,8 @@ def _carrier_filter(
     else:
         bypass = ""
     if isinstance(carrier, str):
+        if not _is_a_carrier(sql, carrier, components):
+            _check_regex(sql, "filters.carrier", carrier)
         present = (
             "bool_or(carrier = "
             f"{lit(carrier)}) OVER (PARTITION BY component, port_index)"
@@ -386,9 +417,24 @@ def _carrier_filter(
     return "NULL", f"{bypass}({_match('carrier', carrier, 'FALSE')})"
 
 
-def _execute(sql: RecordSQL, statement: str) -> None:
+def _is_a_carrier(sql: RecordSQL, name: str, components: tuple[str, ...]) -> bool:
+    """Whether some component of `components` carries exactly `name`."""
+    for c in components:
+        if "carrier" not in sql.static_columns(c):
+            continue
+        found = sql.query(
+            f'SELECT count(*) AS n FROM "{sql.static(c)}" WHERE carrier = $c',  # noqa: S608
+            {"c": name},
+        )
+        if int(found["n"].iloc[0]):
+            return True
+    return False
+
+
+def _check_regex(sql: RecordSQL, field: str, pattern: str) -> None:
+    """Refuse a `pattern` the record's regex engine (RE2) cannot compile."""
     try:
-        sql.con.execute(statement)
-    except duckdb.Error as exc:
-        msg = "the record could not be queried"
-        raise RecordError(msg) from exc
+        sql.query("SELECT regexp_matches('', $p)", {"p": pattern})
+    except RecordError as exc:
+        msg = f"{field}: {pattern!r} is not a valid regular expression"
+        raise StatisticsQueryError(msg) from exc

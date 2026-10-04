@@ -6,7 +6,9 @@ solution) times the port's efficiency, so a conversion link counts what it
 delivers at each port. It is made absolute only when the query resolves to the
 first port alone. A multi-period record gets one row per investment period an
 asset is active in. `storage=True` narrows to Store and StorageUnit and counts
-a StorageUnit in MWh through `max_hours`.
+a StorageUnit in MWh through `max_hours`. A nominal capacity or `max_hours`
+that differs between scenarios is read per scenario from the record's long
+input view.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from pypsa_app.backend.services.statistics.assets import (
 if TYPE_CHECKING:
     import pandas as pd
 
+    from pypsa_app.backend.services.record import RecordSQL
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
@@ -99,6 +102,24 @@ def expanded_capacity(ctx: Computation) -> pd.DataFrame:
     )
 
 
+def _scenario_input(
+    sql: RecordSQL, attr: str, scenario: str, alias: str
+) -> tuple[str, str]:
+    """(value expression, join) reading `attr` for each row's scenario.
+
+    A record moves an attribute that differs between scenarios out of the
+    static frame, which keeps only its default, into the long `input_<attr>`
+    view. The long row of the row's scenario wins, the static cell is the
+    fallback.
+    """
+    view = sql.attribute(attr)
+    join = (
+        f'LEFT JOIN "{view}" {alias} ON {alias}.name = s.name '
+        f"AND {alias}.snapshot IS NULL AND {in_scenario(f'{alias}.scenario', scenario)}"
+    )
+    return f"COALESCE({alias}.value, CAST(s.{attr} AS DOUBLE))", join
+
+
 def _values(ctx: Computation, *, optimal: bool) -> str:
     """Per-port capacity values as a relation of `PORT_COLUMNS` and `value`."""
     sql = ctx.sql
@@ -109,25 +130,26 @@ def _values(ctx: Computation, *, optimal: bool) -> str:
         columns = sql.static_columns(c)
         if attr not in columns:
             continue
-        hours = (
-            "CAST(s.max_hours AS DOUBLE)"
-            if storage and c == "StorageUnit" and "max_hours" in columns
-            else "1.0"
-        )
         scenario, cross = scenario_scope(sql, sql.static(c))
+        joins = [cross]
+        hours = "1.0"
+        if storage and c == "StorageUnit" and "max_hours" in columns:
+            hours, join = _scenario_input(sql, "max_hours", scenario, "h")
+            joins.append(join)
         if optimal:
             solution = sql.output(f"{attr}_opt")
-            source = (
-                f'FROM "{sql.static(c)}" s {cross} LEFT JOIN "{solution}" o '
+            joins.append(
+                f'LEFT JOIN "{solution}" o '
                 f"ON o.name = s.name AND {in_scenario('o.scenario', scenario)}"
             )
             value = "COALESCE(o.value, 0.0)"
         else:
-            source = f'FROM "{sql.static(c)}" s {cross}'
-            value = f"CAST(s.{attr} AS DOUBLE)"
+            value, join = _scenario_input(sql, attr, scenario, "v")
+            joins.append(join)
         nominal.append(
-            f"SELECT {lit(c)} AS component, s.name AS name, {scenario} AS scenario, "
-            f"{value} * {hours} AS nom {source}"
+            f"SELECT {lit(c)} AS component, s.name AS name, {scenario} AS scenario, "  # noqa: S608
+            f"{value} * {hours} AS nom "
+            f'FROM "{sql.static(c)}" s {" ".join(joins)}'
         )
     if not nominal:
         nominal.append(

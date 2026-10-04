@@ -44,7 +44,7 @@ class MetricSpec:
     compute: Callable[[Computation], pd.DataFrame]
     unit: Callable[[Computation], str | None]
     components: Callable[[StatisticsQuery], tuple[str, ...]] = lambda query: tuple(
-        query.filters.components or COMPONENTS
+        query.filters.components if query.filters.components is not None else COMPONENTS
     )
 
 

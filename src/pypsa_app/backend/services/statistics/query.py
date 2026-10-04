@@ -187,7 +187,7 @@ def _check_options(query: StatisticsQuery) -> None:
     if "weighting" in query.model_fields_set and metric != "prices":
         _refuse("weighting", f"is not an option of {metric}")
     if metric in STATIC_METRICS:
-        for field in ("groupby_time", "step"):
+        for field in ("groupby_time", "step", "window"):
             if getattr(query, field) is not None:
                 _refuse(field, f"is not an option of {metric}, which has no time axis")
     if query.step is not None and query.groupby_time == "none":
@@ -197,8 +197,10 @@ def _check_options(query: StatisticsQuery) -> None:
 
 
 def _check_groupby(groupby: list[str] | Literal[False] | None) -> None:
-    if not groupby:
+    if groupby is None or groupby is False:
         return
+    if not groupby:
+        _refuse("groupby", "names no grouper, pass false to keep every asset")
     known = known_groupers()
     for name in groupby:
         if name not in known:

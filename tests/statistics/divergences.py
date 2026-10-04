@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from tests.statistics.cases import FOCUSED_CASES
 from tests.statistics.fixtures import SMALL_FIXTURES
 
 if TYPE_CHECKING:
@@ -108,12 +110,86 @@ def _expanded_storage(fixture: str) -> Divergence:
     )
 
 
+def _dynamic_efficiency(metric: str, slug: str, query: dict[str, Any]) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa with the overridden static efficiency at the attribute default,
+        # the only value the record can offer for it.
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        # A solved network cannot be copied, so set the value and put it back.
+        static = fixture.members[0].network.c.links.static
+        stored = static.loc["x", "efficiency"]
+        static.loc["x", "efficiency"] = 1.0
+        try:
+            options = StatisticsQuery(metric=metric, networks=fixture.networks, **query)
+            expected = pypsa_statistics(options, fixture)
+        finally:
+            static.loc["x", "efficiency"] = stored
+        assert parity_failure(frame, expected) is None
+
+    return Divergence(
+        slug=f"{metric}-dynamic_efficiency-{slug}",
+        metric=metric,
+        fixture="dynamic_efficiency",
+        query=query,
+        reason=(
+            "pypsa's `port_efficiency(dynamic=False)` reads the static "
+            "`efficiency` of a link even when a series exists for it, but the "
+            "record keeps only the series (its static cell is dropped on "
+            "write), so the static value is gone. The engine uses the "
+            "attribute default for such a port."
+        ),
+        documented=documented,
+    )
+
+
+def _nan_empty_port_efficiency(metric: str) -> Divergence:
+    query: dict[str, Any] = {"filters": {"at_port": "all"}}
+
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa with the NaN of every empty port at the attribute default, the
+        # value the record reads for a port it stores no efficiency for.
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        static = fixture.members[0].network.c.links.static
+        stored = static.copy()
+        for column in [c for c in static.columns if c.startswith("efficiency")]:
+            static[column] = static[column].fillna(1.0)
+        try:
+            options = StatisticsQuery(metric=metric, networks=fixture.networks, **query)
+            expected = pypsa_statistics(options, fixture)
+        finally:
+            fixture.members[0].network.c.links.static = stored
+        assert parity_failure(frame, expected) is None
+
+    return Divergence(
+        slug=f"{metric}-multi_period-nan-empty-port-efficiency",
+        metric=metric,
+        fixture="multi_period",
+        query=query,
+        reason=(
+            "A link added before another link's `bus2` exists keeps NaN in "
+            "`efficiency2` in pypsa, so its empty port adds nothing, while a "
+            "link added after it holds the default 1. The record stores a cell "
+            "for neither, so both read as the default and the engine counts "
+            "`p_nom * 1` at such a port."
+        ),
+        documented=documented,
+    )
+
+
 DIVERGENCES: list[Divergence] = [
     *(
         _stochastic_groupby_false(m)
         for m in ("installed_capacity", "optimal_capacity", "expanded_capacity")
     ),
-    *(_expanded_storage(f) for f in SMALL_FIXTURES),
+    *(_nan_empty_port_efficiency(m) for m in ("optimal_capacity", "expanded_capacity")),
+    *(_expanded_storage(f) for f in (*SMALL_FIXTURES, "stochastic_nominal")),
+    *(
+        _dynamic_efficiency(metric, slug, query)
+        for metric in ("installed_capacity", "optimal_capacity")
+        for slug, query in FOCUSED_CASES["dynamic_efficiency"].items()
+    ),
 ]
 
 

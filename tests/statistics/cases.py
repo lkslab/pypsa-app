@@ -140,6 +140,36 @@ _LARGE_CASES = {
 }
 
 
+# The hand-built fixtures run these cases only, for every registered metric.
+FOCUSED_CASES: dict[str, dict[str, dict[str, Any]]] = {
+    "empty_ports": {
+        "default": {},
+        "at_port-all": {"filters": {"at_port": "all"}},
+        "at_port-2": {"filters": {"at_port": [2]}},
+        "at_port-all-groupby-bus": {
+            "filters": {"at_port": "all"},
+            "groupby": ["bus"],
+        },
+        "at_port-all-groupby-false": {
+            "filters": {"at_port": "all"},
+            "groupby": False,
+        },
+        "bus_carrier-H2": {"filters": {"bus_carrier": "H2"}},
+        "bus_carrier-regex": {"filters": {"bus_carrier": "H.*"}},
+    },
+    "stochastic_nominal": {
+        "default": {},
+        "groupby-name": {"groupby": ["name"]},
+        "storage": {"storage": True},
+        "at_port-all": {"filters": {"at_port": "all"}},
+    },
+    "dynamic_efficiency": {
+        "at_port-1": {"filters": {"at_port": [1]}},
+        "at_port-all": {"filters": {"at_port": "all"}},
+    },
+}
+
+
 def build_cases() -> list[Case]:
     """Every parity case of every registered metric."""
     cases: list[Case] = []
@@ -155,6 +185,11 @@ def build_cases() -> list[Case]:
             cases.extend(Case(metric, fixture, s, b) for s, b in variants.items())
         for fixture in LARGE_FIXTURES:
             cases.extend(Case(metric, fixture, s, b) for s, b in _LARGE_CASES.items())
+        for fixture, focused in FOCUSED_CASES.items():
+            cases.extend(
+                Case(metric, fixture, slug, _fixed(**dict(options)))
+                for slug, options in focused.items()
+            )
     return cases
 
 

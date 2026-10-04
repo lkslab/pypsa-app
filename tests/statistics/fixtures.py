@@ -38,7 +38,10 @@ SMALL_FIXTURES = (
     "comparison",
 )
 LARGE_FIXTURES = ("carbon_management", "eur_validator")
-ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES
+# Hand-built networks that pin one edge of the record each. They run the
+# `FOCUSED_CASES` of `cases.py` instead of the full grid.
+FOCUSED_FIXTURES = ("empty_ports", "stochastic_nominal", "dynamic_efficiency")
+ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES + FOCUSED_FIXTURES
 
 
 @dataclass(frozen=True)
@@ -311,6 +314,67 @@ def _multi_period() -> pypsa.Network:
     return solve_multi_period(multi_period_cost_network())
 
 
+def _edge_network() -> pypsa.Network:
+    """Three buses and a generator, the base of the hand-built focused networks."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "heat", "H2", "gas", "conv", "store"])
+    n.add("Bus", "b0", carrier="AC")
+    n.add("Bus", "b1", carrier="heat")
+    n.add("Bus", "b2", carrier="H2")
+    n.add("Generator", "gen", bus="b0", carrier="gas", p_nom=100.0, marginal_cost=10.0)
+    n.add("Load", "load", bus="b0", p_set=[1.0, 2.0])
+    return n
+
+
+def _empty_ports() -> pypsa.Network:
+    """A two-port link beside a three-port one: the first has an empty `bus2`.
+
+    pypsa leaves NaN in `efficiency2` for a link added before the column
+    exists, which the record cannot carry, so it is set to the default here.
+    """
+    n = _edge_network()
+    n.add("Link", "x", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.5, carrier="conv")
+    n.add(
+        "Link",
+        "y",
+        bus0="b0",
+        bus1="b1",
+        bus2="b2",
+        p_nom=10.0,
+        efficiency=0.9,
+        efficiency2=0.2,
+        carrier="conv",
+    )
+    n.add("Link", "z", bus0="b0", bus1="b1", p_nom=4.0, efficiency=0.8, carrier="conv")
+    n.c.links.static["efficiency2"] = n.c.links.static["efficiency2"].fillna(1.0)
+    return solved(_declared(n))
+
+
+def _stochastic_nominal() -> pypsa.Network:
+    """Two scenarios in which `p_nom`, `s_nom`-like nominals and `max_hours` differ."""
+    n = _edge_network()
+    n.add("Generator", "wind", bus="b0", carrier="gas", p_nom=5.0)
+    n.add("StorageUnit", "su", bus="b0", carrier="store", p_nom=1.0, max_hours=6.0)
+    n.add("Link", "x", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.5, carrier="conv")
+    n.set_scenarios({"s1": 0.5, "s2": 0.5})
+    static = n.c.generators.static
+    static.loc[("s2", "wind"), "p_nom"] = 8.0
+    n.c.storage_units.static.loc[("s2", "su"), "max_hours"] = 2.0
+    n.c.storage_units.static.loc[("s2", "su"), "p_nom"] = 3.0
+    n.c.links.static.loc[("s2", "x"), "p_nom"] = 7.0
+    return solved(_declared(n))
+
+
+def _dynamic_efficiency() -> pypsa.Network:
+    """A link with a static `efficiency` of 0.5 and a series that overrides it."""
+    n = _edge_network()
+    n.add("Link", "x", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.5, carrier="conv")
+    n.add("Link", "y", bus0="b0", bus1="b2", p_nom=10.0, efficiency=0.9, carrier="conv")
+    n.c.links.dynamic.efficiency = pd.DataFrame({"x": [0.3, 0.4]}, index=n.snapshots)
+    return solved(_declared(n))
+
+
 def _eur() -> pypsa.Network:
     return pypsa.Network(str(EUR_VALIDATOR))
 
@@ -333,6 +397,9 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "multi_period": _multi_period,
     "carbon_management": _loaded("carbon_management"),
     "eur_validator": _eur,
+    "empty_ports": _empty_ports,
+    "stochastic_nominal": _stochastic_nominal,
+    "dynamic_efficiency": _dynamic_efficiency,
 }
 
 

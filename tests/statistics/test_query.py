@@ -41,10 +41,18 @@ def test_unknown_grouper_lists_the_known_ones() -> None:
         assert name in err.value.detail
 
 
+def test_empty_groupby_is_refused_naming_the_field() -> None:
+    with pytest.raises(StatisticsQueryError, match="groupby"):
+        query(groupby=[])
+    assert query(groupby=False).groupby is False
+
+
 @pytest.mark.parametrize("metric", sorted(STATIC_METRICS))
-@pytest.mark.parametrize("field", ["step", "groupby_time"])
+@pytest.mark.parametrize("field", ["step", "groupby_time", "window"])
 def test_static_metric_refuses_time_options(metric: str, field: str) -> None:
-    value = "M" if field == "step" else "sum"
+    value = {"step": "M", "groupby_time": "sum", "window": {"start": "2030-01-01"}}[
+        field
+    ]
     with pytest.raises(StatisticsQueryError, match=field):
         query(metric, **{field: value})
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pandas as pd
 import pytest
 
 from pypsa_app.backend.services.record import record_sql, write_network_record
@@ -17,8 +18,6 @@ from tests.helpers.networks import dispatch_network
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-    import pandas as pd
 
     from pypsa_app.backend.services.record import RecordSQL
 
@@ -98,8 +97,19 @@ def test_carrier_filter_exact_regex_and_list(sql: RecordSQL) -> None:
 
 
 def test_at_port_beyond_the_ports_gives_nothing(sql: RecordSQL) -> None:
-    frame = ports(sql, at_port=[2])
-    assert set(frame["name"]) == {"conv3"}
+    assert ports(sql, at_port=[3]).empty
+
+
+def test_unused_link_ports_are_rows_with_an_empty_bus(sql: RecordSQL) -> None:
+    # pypsa counts a link's empty port; only a bus_carrier filter drops it.
+    frame = ports(sql, at_port=[2]).set_index("name")
+    assert set(frame.index) == {"conv3", "dc1", "electro1", "pipeline1"}
+    assert frame.loc["conv3", "bus"] != ""
+    for name in ("dc1", "electro1", "pipeline1"):
+        assert frame.loc[name, "bus"] == ""
+        assert pd.isna(frame.loc[name, "bus_carrier"])
+        assert frame.loc[name, "efficiency"] == 1  # the default, no stored row
+    assert set(ports(sql, at_port=[2], bus_carrier=".*")["name"]) == {"conv3"}
 
 
 def test_components_without_a_carrier_column_ignore_the_carrier_filter(

@@ -6,8 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from pypsa_app.backend.services.statistics.engine import (
+    METRICS,
+    MetricSpec,
+    compute_statistics,
+)
+from pypsa_app.backend.services.statistics.query import (
+    StatisticsQuery,
+    StatisticsQueryError,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -149,3 +156,35 @@ def test_the_comparison_networks_are_one_record_each(
 ) -> None:
     f = stats_fixtures.get("comparison")
     assert len(set(f.records)) == 2
+
+
+def test_no_components_counts_nothing(stats_fixtures: FixtureStore) -> None:
+    result = run(stats_fixtures, "ac_dc_meshed", filters={"components": []})
+    assert result.frame.empty
+    assert (
+        METRICS["installed_capacity"].components(
+            StatisticsQuery(
+                metric="installed_capacity",
+                networks=["n"],
+                filters={"components": []},
+            )
+        )
+        == ()
+    )
+    # The seam's default must read `[]` as none as well, for later metrics.
+    base = METRICS["installed_capacity"]
+    default = MetricSpec(base.default_groupby, base.compute, base.unit).components
+    assert (
+        default(
+            StatisticsQuery(metric="supply", networks=["n"], filters={"components": []})
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize("field", ["carrier", "bus_carrier"])
+def test_a_regex_the_record_cannot_compile_is_refused(
+    stats_fixtures: FixtureStore, field: str
+) -> None:
+    with pytest.raises(StatisticsQueryError, match=f"filters.{field}"):
+        run(stats_fixtures, "ac_dc_meshed", filters={field: "(?=g)en"})
