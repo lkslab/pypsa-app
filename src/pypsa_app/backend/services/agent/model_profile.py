@@ -51,8 +51,11 @@ class ModelProfile(BaseModel):
     verify: dict[VerifyStage, str]
     # Layer zero of every fold: deployment facts, never study decisions.
     base_config: dict[str, Any]
-    # Snakemake flags every run of this model needs besides its targets.
+    # Snakemake flags every local run of this model needs besides its targets.
     flags: list[str] = []
+    # The same for a run on a cluster backend, whose own Snakemake profile
+    # sets the job and core counts.
+    cluster_flags: list[str] = []
     # `run.shared_resources.exclude` under policy "base": resource file name
     # prefixes kept per scenario although they carry no run wildcard.
     shared_resources_exclude: list[str] = []
@@ -203,6 +206,7 @@ PROFILES: dict[ModelName, ModelProfile] = {
         # profile only selects a logger the app replaces with its own, so
         # it is switched off.
         flags=["--workflow-profile", "none", "--cores", "1", "--keep-going"],
+        cluster_flags=["--workflow-profile", "none", "--keep-going"],
         # process_cost_data writes costs_{horizon}_processed.csv per run
         # (the wildcard keeps it per scenario) but compose_network asks for
         # it with the horizon already substituted, a wildcard-free path the

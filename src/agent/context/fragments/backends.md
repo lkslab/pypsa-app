@@ -1,5 +1,5 @@
 These are the compute backends the user can run on. `snakemake` with
-execute=True and `run_config` take one's name as their backend argument;
+execute=True, `run_config` and `submit_bundle` take one's name as their backend argument;
 $fallback
 
 $list

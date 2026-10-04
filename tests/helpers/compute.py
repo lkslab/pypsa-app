@@ -58,6 +58,10 @@ class FakeComputeBackend:
     of returned, same as a ``statuses`` entry.
     """
 
+    @property
+    def study_config(self) -> dict[str, object]:
+        return {}
+
     def __init__(
         self,
         statuses: list[JobStatusResponse | Exception] = (),  # type: ignore[assignment]

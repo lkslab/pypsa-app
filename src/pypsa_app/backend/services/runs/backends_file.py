@@ -7,7 +7,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 import yaml
 from pydantic import (
@@ -95,6 +95,10 @@ class SlurmSshBackendSpec(BaseModel):
     profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
     pull_exclude: list[str] = Field(default_factory=list)
+    # Workflow config a study submission on this backend starts from: the
+    # facts of the cluster (its licensed solver, the cores and memory a
+    # solve should ask for), layered over the model profile's own.
+    config: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _expand_env_references(self) -> Self:

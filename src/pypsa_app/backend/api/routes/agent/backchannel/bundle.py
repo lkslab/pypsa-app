@@ -15,6 +15,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentBundlePreviewResponse,
+    AgentBundleSubmitRequest,
     AgentBundleSubmitResponse,
     AgentOverlayFile,
     AgentSharedResources,
@@ -56,18 +57,25 @@ async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
+    body: AgentBundleSubmitRequest | None = None,
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch its one run.
 
-    No request body. The model, the frame and every scenario are read off
-    the session's own artifacts, never handed in by the caller.
+    The model, the frame and every scenario are read off the session's own
+    artifacts, never handed in by the caller. The body names at most the
+    backend, one of the caller's own; omitted, the default one runs it.
     """
     user = context.user
     session = context.turn.session
     project = context.project
 
     submitted = await submit_bundle(
-        db, user=user, session=session, project=project, registry=registry
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=registry,
+        backend_name=body.backend if body else None,
     )
     run, submission = submitted.run, submitted.submission
     name = f"bundle-s{submission.index}"

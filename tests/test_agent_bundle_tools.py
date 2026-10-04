@@ -98,17 +98,17 @@ async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_submit_bundle_posts_empty_body_and_returns_json(
+async def test_submit_bundle_posts_the_backend_and_returns_json(
     deps: TurnDeps,
 ) -> None:
     route = respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
         return_value=httpx.Response(201, json=SUCCESS_BODY)
     )
 
-    result = await bundle_tools.submit_bundle_impl(deps)
+    result = await bundle_tools.submit_bundle_impl(deps, "z3")
 
     assert route.called
-    assert json.loads(route.calls[0].request.content) == {}
+    assert json.loads(route.calls[0].request.content) == {"backend": "z3"}
     assert result == SUCCESS_BODY
     assert deps.halt == "monitor mon-1 armed on run bundle-run-1"
 

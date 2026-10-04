@@ -14,7 +14,7 @@ is the one place a `ComputeBackendRow` becomes one or the other.
 from __future__ import annotations
 
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel
 
@@ -81,6 +81,11 @@ class ComputeBackend(Protocol):
     the seam is sync too, each adapter hides its own async surface (an
     in-process event loop, a blocking SSH session) behind it.
     """
+
+    @property
+    def study_config(self) -> dict[str, Any]:
+        """Workflow config a study submission on this backend starts from."""
+        ...
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         """Launch a new run, or hand back the existing one for the same id."""

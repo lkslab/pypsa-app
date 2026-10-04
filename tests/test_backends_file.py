@@ -78,6 +78,7 @@ def test_alias_only_entry_leaves_ssh_to_its_own_config(tmp_path: Path) -> None:
     assert spec.user is None
     assert spec.key_path is None
     assert spec.known_hosts is None
+    assert spec.config == {}
     assert spec.remote_root == DEFAULT_REMOTE_ROOT == "~/pypsa-app"
     assert spec.pixi_cache_dir is None
 

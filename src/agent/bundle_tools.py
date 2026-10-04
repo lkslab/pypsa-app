@@ -28,10 +28,14 @@ async def _bundle_enabled(
     return tool_def
 
 
-async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
+async def submit_bundle_impl(
+    deps: TurnDeps, backend: str | None = None
+) -> dict[str, Any]:
     """POST the session's bundle for execution, returning the created runs."""
     try:
-        body = json_dict(await send(deps, "POST", "/bundle/submit", json={}))
+        body = json_dict(
+            await send(deps, "POST", "/bundle/submit", json={"backend": backend})
+        )
     except BackChannelError as e:
         return await error_result(deps, e)
     if body.get("monitor_id") is not None:
@@ -40,15 +44,18 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
 
 
 @bundle_toolset.tool(prepare=_bundle_enabled)
-async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+async def submit_bundle(
+    ctx: RunContext[TurnDeps], backend: str | None = None
+) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution, one run carrying every scenario.
 
-    No parameters: the model, the frame and every scenario come from
-    bundle.yaml and specs.yaml, nothing to pass. The bundle must already
+    The model, the frame and every scenario come from bundle.yaml and
+    specs.yaml. `backend` names one of the user's compute backends; left
+    out, the default one runs it. The bundle must already
     pass the specs and bundle checks, or this call fails. A 422 lists
     exactly what the referee still rejects, fix the named artifacts and call
     again. On success, report the run and its scenarios to the user and end
     the turn. The session resumes automatically when the run settles, with
     every scenario's verdict already applied, so never poll it.
     """
-    return await submit_bundle_impl(ctx.deps)
+    return await submit_bundle_impl(ctx.deps, backend)

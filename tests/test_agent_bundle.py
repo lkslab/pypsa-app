@@ -23,7 +23,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -45,6 +44,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     BundleRunKey,
+    RunPlace,
     build_submission,
     bundle_run_key,
     bundle_run_submission,
@@ -606,6 +606,33 @@ def test_build_submission_folds_one_base_config_and_the_scenarios_file(
     assert submission.snakemake_args == [*FLAGS, *submission.targets]
 
 
+def test_build_submission_for_a_cluster_starts_from_the_backends_own_facts(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """On a cluster the fold layers the backend's config over the profile's
+    and leaves the core count to the cluster's own Snakemake profile."""
+    _user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    place = RunPlace(
+        local=False,
+        config={"solving": {"solver": {"name": "gurobi"}, "mem_mb": 24000}},
+    )
+
+    submission = build_submission(project, session.id, None, index=1, place=place)
+
+    solving = submission.config["solving"]
+    assert solving["solver"] == {"name": "gurobi", "options": "highs-default"}
+    assert solving["mem_mb"] == 24000
+    assert "--cores" not in submission.snakemake_args
+    assert submission.snakemake_args == [
+        *PROFILES["pypsa-eur"].cluster_flags,
+        *submission.targets,
+    ]
+    # The profile itself is left as it was.
+    assert PROFILES["pypsa-eur"].base_config["solving"]["solver"]["name"] == "highs"
+
+
 def test_build_submission_writes_only_the_differences_per_scenario(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -1083,22 +1110,6 @@ async def test_submit_bundle_refuses_to_revert_a_hand_edited_stitched_file(
     assert (workdir / "rules" / "patched.smk").read_text().endswith("'x'\n")
 
 
-async def test_submit_bundle_on_hpc_backend_raises(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    user, project, session = _system_session(db, tmp_path)
-    _add_backend(app, db, name="remote", local=False)
-
-    with pytest.raises(DomainError, match="local backend"):
-        await submit_bundle(
-            db,
-            user=user,
-            session=session,
-            project=project,
-            registry=app.state.backend_registry,
-        )
-
-
 @pytest.mark.prefect
 def test_route_submits_and_returns_the_one_run(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
@@ -1235,51 +1246,6 @@ def test_route_no_bundle_yet_is_422(
     )
 
     assert r.status_code == 422, r.text
-
-
-def test_route_on_hpc_backend_is_422_with_local_only_message(
-    client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
-    _add_backend(client.app, db, name="remote", local=False)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422, r.text
-    assert "local backend" in r.json()["detail"]
-
-
-@pytest.mark.prefect
-def test_route_beside_a_cluster_lands_on_local(
-    client: TestClient, db: Session, tmp_path: Path, pixi: None
-) -> None:
-    """An empty body with the local sentinel beside a cluster picks local."""
-    user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    create_session_dir(project, session.id)
-    _write_passing_session(db, project, session, _bundle_text())
-    local = _add_backend(db)
-    _add_backend(db, name="zecm", local=False)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 201, r.text
-    assert db.get(Run, uuid.UUID(r.json()["run_id"])).backend_id == local.id
 
 
 # --- settle_bundle_run --------------------------------------------------------

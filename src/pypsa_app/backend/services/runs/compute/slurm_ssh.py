@@ -33,7 +33,7 @@ import stat
 import tempfile
 import time
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
@@ -259,6 +259,11 @@ class SlurmSshComputeBackend:
                 raise ComputeError(500, msg)
             self._home = home
         return f"{self._home}{path[1:]}"
+
+    @property
+    def study_config(self) -> dict[str, Any]:
+        """The spec's `config`, the cluster's facts a study's config starts from."""
+        return self._spec.config
 
     @property
     def remote_root(self) -> str:

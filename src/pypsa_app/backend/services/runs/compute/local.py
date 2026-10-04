@@ -19,7 +19,7 @@ import asyncio
 import logging
 import threading
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
@@ -164,6 +164,11 @@ class LocalComputeBackend:
         runs that probe lazily on its first `create` (see `create`).
         """
         return cls(build_backend(runner_config_from_settings(settings)))
+
+    @property
+    def study_config(self) -> dict[str, Any]:
+        """Nothing: the model profile already describes this deployment."""
+        return {}
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         """Launch `job_id`, starting the shell first if this is its first call.

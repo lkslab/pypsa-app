@@ -582,8 +582,9 @@ export interface paths {
          * Create Agent Bundle Submit
          * @description Gate the session's bundle.yaml and dispatch its one run.
          *
-         *     No request body. The model, the frame and every scenario are read off
-         *     the session's own artifacts, never handed in by the caller.
+         *     The model, the frame and every scenario are read off the session's own
+         *     artifacts, never handed in by the caller. The body names at most the
+         *     backend, one of the caller's own; omitted, the default one runs it.
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
         delete?: never;
@@ -3134,6 +3135,14 @@ export interface components {
             verify?: {
                 [key: string]: components["schemas"]["AgentVerifyPath"][];
             };
+        };
+        /**
+         * AgentBundleSubmitRequest
+         * @description Submit the session's bundle, optionally naming the backend.
+         */
+        AgentBundleSubmitRequest: {
+            /** Backend */
+            backend?: string | null;
         };
         /**
          * AgentBundleSubmitResponse
@@ -7712,7 +7721,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentBundleSubmitRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

@@ -34,7 +34,7 @@ import copy
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -317,6 +317,15 @@ def fold_scenarios(
     return out
 
 
+@dataclass(frozen=True)
+class RunPlace:
+    """Where a submission executes, as far as its fold cares: the local
+    backend, or a cluster with its own facts to start the config from."""
+
+    local: bool = True
+    config: dict[str, Any] = field(default_factory=dict)
+
+
 def fold_base_config(
     profile: ModelProfile,
     method_changes: list[tuple[str, ConfigChange]],
@@ -324,11 +333,12 @@ def fold_base_config(
     run_names: list[str],
     scenarios_file: str,
     sharing: SharingDecision,
+    place: RunPlace = RunPlace(),
 ) -> dict[str, Any]:
     """The submission's base config overlay: the profile's deployment
-    overlay, then the methods' entries, then the common changes, then the
-    `run:` block only the harness writes."""
-    overlay = copy.deepcopy(profile.base_config)
+    overlay, then the backend's own, then the methods' entries, then the
+    common changes, then the `run:` block only the harness writes."""
+    overlay = copy.deepcopy(deep_merge(profile.base_config, place.config))
     for _addr, change in method_changes:
         deep_set(overlay, change.payload.key, change.payload.value)
     for _addr, change in common:
@@ -356,6 +366,7 @@ def _assemble(
     overlay: Overlay,
     *,
     index: int,
+    place: RunPlace = RunPlace(),
 ) -> tuple[BundleSubmission | None, Verdict]:
     """Fold a gated bundle into a submission addressed under `index`.
 
@@ -383,7 +394,13 @@ def _assemble(
     configfile = submission_file_relpath(session_id, index, SUBMISSION_CONFIG)
     scenarios_file = submission_file_relpath(session_id, index, SUBMISSION_SCENARIOS)
     config = fold_base_config(
-        profile, method_changes, common, list(overrides), scenarios_file, sharing
+        profile,
+        method_changes,
+        common,
+        list(overrides),
+        scenarios_file,
+        sharing,
+        place,
     )
     config_text = yaml.safe_dump(config)
     scenarios_text = yaml.safe_dump(overrides, sort_keys=False)
@@ -418,7 +435,10 @@ def _assemble(
         scenarios_text=scenarios_text,
         sharing=sharing,
         targets=targets,
-        snakemake_args=[*profile.flags, *targets],
+        snakemake_args=[
+            *(profile.flags if place.local else profile.cluster_flags),
+            *targets,
+        ],
         configfile=configfile,
         scenarios_file=scenarios_file,
         overlay=overlay,
@@ -432,12 +452,20 @@ def build_submission(
     knowledge_root: Path | None,
     *,
     index: int,
+    place: RunPlace = RunPlace(),
 ) -> BundleSubmission:
-    """The submission a gated bundle folds into, addressed under `index`.
-    Raises `BundleError` on any gate or fold failure."""
+    """The submission a gated bundle folds into, addressed under `index`,
+    for the backend `place` describes. Raises `BundleError` on any gate or
+    fold failure."""
     gated = gate_bundle(project, session_id)
     submission, verdict = _assemble(
-        project, session_id, gated.bundle, knowledge_root, gated.overlay, index=index
+        project,
+        session_id,
+        gated.bundle,
+        knowledge_root,
+        gated.overlay,
+        index=index,
+        place=place,
     )
     if submission is None:
         raise BundleError(verdict.fail_lines())
@@ -552,6 +580,7 @@ async def submit_bundle(
     project: Project,
     registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
+    backend_name: str | None = None,
 ) -> SubmittedBundle:
     """Gate the session's bundle, stitch its overlay onto the checkout,
     materialize the submission's config, scenarios file and manifest, and
@@ -559,8 +588,8 @@ async def submit_bundle(
 
     The backend and workflow resolve like every other run
     (`resolve_run_target`: a registered project runs in place, a provisioned
-    one runs its cloned workflow), then the local-backend restriction bundle
-    runs carry applies. The overlay is applied while no other run of the
+    one runs its cloned workflow), and the fold starts from that backend's
+    own config and flags. The overlay is applied while no other run of the
     project is live (taking the previous submission's files off under a
     running snakemake would corrupt it) and, like the files, before the
     dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
@@ -572,15 +601,17 @@ async def submit_bundle(
         user=user,
         project=project,
         backend_id=backend_id,
+        backend_name=backend_name,
         registry=registry,
     )
-    if not is_local_backend(backend):
-        msg = "Bundle runs execute on the local backend only"
-        raise BundleError(msg)
+    place = RunPlace(
+        local=is_local_backend(backend),
+        config=registry.require_backend(backend.id).study_config,
+    )
 
     index = next_submission_index(project, session.id)
     submission = build_submission(
-        project, session.id, settings.knowledge_path, index=index
+        project, session.id, settings.knowledge_path, index=index, place=place
     )
     bundle_text = read_session_artifact(project, session.id, "bundle.yaml")
     bundle_sha = hashlib.sha256(bundle_text.encode()).hexdigest()

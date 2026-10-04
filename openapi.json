@@ -622,6 +622,24 @@
     "title": "AgentBundlePreviewResponse",
     "type": "object"
    },
+   "AgentBundleSubmitRequest": {
+    "description": "Submit the session's bundle, optionally naming the backend.",
+    "properties": {
+     "backend": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend"
+     }
+    },
+    "title": "AgentBundleSubmitRequest",
+    "type": "object"
+   },
    "AgentBundleSubmitResponse": {
     "description": "A submitted bundle: the one run that carries every scenario.",
     "properties": {
@@ -11747,7 +11765,7 @@
   },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch its one run.\n\nNo request body. The model, the frame and every scenario are read off\nthe session's own artifacts, never handed in by the caller.",
+    "description": "Gate the session's bundle.yaml and dispatch its one run.\n\nThe model, the frame and every scenario are read off the session's own\nartifacts, never handed in by the caller. The body names at most the\nbackend, one of the caller's own; omitted, the default one runs it.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {
@@ -11760,6 +11778,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/AgentBundleSubmitRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "201": {
       "content": {
