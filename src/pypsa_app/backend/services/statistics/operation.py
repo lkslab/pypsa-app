@@ -29,7 +29,7 @@ from pypsa_app.backend.services.statistics.aggregate import (
     dimension_columns,
     empty_values,
     group_sql,
-    weight_time,
+    weight_time_ports,
 )
 from pypsa_app.backend.services.statistics.assets import (
     BRANCH_COMPONENTS,
@@ -37,6 +37,8 @@ from pypsa_app.backend.services.statistics.assets import (
     check_bus_columns,
     in_scenario,
     lit,
+    names_of,
+    same_key,
     transmission_branches,
 )
 from pypsa_app.backend.services.statistics.query import COMPONENTS
@@ -109,7 +111,7 @@ def _reduced(
     weighting: Weighting = "generators",
 ) -> tuple[str, str | None]:
     query = ctx.query
-    return weight_time(
+    return weight_time_ports(
         ctx,
         values,
         weighting=weighting,
@@ -170,8 +172,8 @@ def dispatch(
     on_bus = " AND o.bus = p.bus" if c in BRANCH_COMPONENTS and port is not None else ""
     return (
         "SELECT p.component AS component, p.scenario AS scenario, "  # noqa: S608
-        "o.period AS period, p.name AS name, p.bus AS bus, "
-        "p.bus_carrier AS bus_carrier, p.carrier AS carrier, "
+        "o.period AS period, p.pid AS pid, p.bid AS bid, p.name AS name, "
+        "p.bus AS bus, p.bus_carrier AS bus_carrier, p.carrier AS carrier, "
         f"o.snapshot AS snapshot, {expression} AS value "
         f'FROM {ctx.ports} p JOIN "{out}" o ON o.name = p.name '
         f"AND {in_scenario('o.scenario', 'p.scenario', stochastic=stochastic)}"
@@ -287,31 +289,40 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
         dispatch = sql.output("p")
         scenario = "p.scenario"
         stochastic = sql.meta.stochastic
+        multi_period = sql.meta.multi_period
+        mine = names_of(ctx, c)
+        # What holds per asset (the static limit, the capacity) joins before the
+        # snapshots multiply the rows; only the two series join after.
         pieces.append(
-            "SELECT p.component AS component, p.scenario AS scenario, "  # noqa: S608
-            "sw.period AS period, p.name AS name, p.bus AS bus, "
-            "p.bus_carrier AS bus_carrier, p.carrier AS carrier, "
+            "SELECT b.component AS component, b.scenario AS scenario, "  # noqa: S608
+            "sw.period AS period, b.pid AS pid, b.name AS name, b.bus AS bus, "
+            "b.bus_carrier AS bus_carrier, b.carrier AS carrier, "
             "sw.snapshot AS snapshot, "
-            f"GREATEST(COALESCE(ts.value, st.value, {static}) "
-            "* COALESCE(nom.value, 0.0) - COALESCE(po.value, 0.0), 0.0) AS value "
+            "GREATEST(COALESCE(ts.value, b.limit_static) * b.nominal "
+            "- COALESCE(po.value, 0.0), 0.0) AS value FROM ("
+            "SELECT p.component, p.scenario, p.pid, p.name, p.bus, p.bus_carrier, "
+            f"p.carrier, COALESCE(st.value, {static}) AS limit_static, "
+            "COALESCE(nom.value, 0.0) AS nominal "
             f'FROM {ctx.ports} p JOIN (SELECT DISTINCT name, scenario FROM "{limit}" '
             "WHERE snapshot IS NOT NULL) a ON a.name = p.name "
             f"AND {in_scenario('a.scenario', scenario, stochastic=stochastic)} "
-            f'CROSS JOIN "{sql.snapshot_weightings}" sw '
-            f'LEFT JOIN "{limit}" ts ON ts.name = p.name AND ts.snapshot = sw.snapshot '
-            "AND ts.period IS NOT DISTINCT FROM sw.period "
-            f"AND {in_scenario('ts.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{limit}" st ON st.name = p.name AND st.snapshot IS NULL '
             f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{nominal}" nom ON nom.name = p.name '
             f"AND {in_scenario('nom.scenario', scenario, stochastic=stochastic)} "
-            f'LEFT JOIN "{dispatch}" po ON po.name = p.name '
-            "AND po.snapshot = sw.snapshot "
-            "AND po.period IS NOT DISTINCT FROM sw.period "
-            f"AND {in_scenario('po.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name'
             f"{_static_scenario(sql, c)} "
-            f"WHERE p.component = {lit(c)}"
+            f"WHERE p.component = {lit(c)}) b "
+            f'CROSS JOIN "{sql.snapshot_weightings}" sw '
+            f'LEFT JOIN (SELECT * FROM "{limit}" WHERE name IN {mine}) ts '
+            "ON ts.name = b.name AND ts.snapshot = sw.snapshot "
+            f"AND {same_key('ts.period', 'sw.period', varies=multi_period)} "
+            f"AND {in_scenario('ts.scenario', 'b.scenario', stochastic=stochastic)} "
+            f'LEFT JOIN (SELECT * FROM "{dispatch}" WHERE name IN {mine}) po '
+            "ON po.name = b.name "
+            "AND po.snapshot = sw.snapshot "
+            f"AND {same_key('po.period', 'sw.period', varies=multi_period)} "
+            f"AND {in_scenario('po.scenario', 'b.scenario', stochastic=stochastic)}"
         )
     return grouped(ctx, pieces, "sum")
 

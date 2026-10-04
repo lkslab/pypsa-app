@@ -7,9 +7,11 @@ live here once, and a metric only adds the values it multiplies in.
 
 `stat_ports` columns:
 
+- `pid`, a number unique to the row, which a metric carries through its joins
+  and group-bys in place of the string columns it stands for
 - `component`, `scenario` (NULL on a deterministic record), `name`
 - `port_index` (0 for a one-port) and `port` (its label, `""` for a one-port)
-- `bus` (`""` for a link's unused port) and `bus_carrier` (NULL there, so a
+- `bus` (`""` for a link's unused port), its `bid`, and `bus_carrier` (NULL there, so a
   `bus_carrier` filter never matches it), and the asset's own `carrier` (`""`
   when the type has none)
 - `active`, `build_year`, `lifetime` (as stored, `0` and infinity when absent)
@@ -19,7 +21,8 @@ live here once, and a metric only adds the values it multiplies in.
 - `sign`, the energy sign: -1 for every branch, else the static `sign`
 
 `stat_buses` is the buses' static view with one row per name, for the groupers
-that read through the bus.
+that read through the bus. Its `bid` numbers the buses, and a port carries its
+bus's `bid` (NULL for an unused port) so a join on the bus hashes an integer.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ __all__ = [
     "Computation",
     "check_bus_columns",
     "lit",
+    "names_of",
     "prepare",
     "scenario_scope",
     "transmission_branches",
@@ -98,6 +102,25 @@ def in_scenario(column: str, scenario: str, *, stochastic: bool = True) -> str:
     if not stochastic:
         return "TRUE"
     return f"({column} IS NULL OR {column} IS NOT DISTINCT FROM {scenario})"
+
+
+def names_of(ctx: Computation, c: str) -> str:
+    """A subquery of the names of `c`'s ports, to restrict a series `c` joins to.
+
+    DuckDB cannot filter the scan of a series that sits under a left join by
+    the keys of the other side, so every one of the record's assets is read;
+    this puts the restriction on the scan itself.
+    """
+    return f"(SELECT name FROM {ctx.ports} WHERE component = {lit(c)})"  # noqa: S608
+
+
+def same_key(left: str, right: str, *, varies: bool) -> str:
+    """`left` and `right` are the same key, a constant `TRUE` where it never varies.
+
+    A period or scenario column that is NULL throughout makes the test always
+    hold; stating it as `TRUE` leaves the join one column fewer to hash.
+    """
+    return f"{left} IS NOT DISTINCT FROM {right}" if varies else "TRUE"
 
 
 @dataclass(frozen=True)
@@ -177,7 +200,11 @@ def prepare(
             f"SELECT * EXCLUDE (_hit) FROM (SELECT *, {carrier_filter[0]} AS _hit "  # noqa: S608
             f"FROM ({final})) WHERE {carrier_filter[1]}"
         )
-    sql.query(f"CREATE OR REPLACE VIEW {STAT_PORTS} AS {final}")
+    sql.query(
+        f"CREATE OR REPLACE VIEW {STAT_PORTS} AS "  # noqa: S608
+        "SELECT * FROM (SELECT (row_number() OVER (ORDER BY component, scenario, "
+        f"name, port_index))::BIGINT AS pid, * FROM ({final})) ORDER BY pid"
+    )
     return Computation(sql, query, present, groupby, single)
 
 
@@ -265,7 +292,7 @@ def _empty_ports() -> str:
     return (
         "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
         "NULL::VARCHAR AS name, NULL::BIGINT AS port_index, NULL::VARCHAR AS port, "
-        "NULL::VARCHAR AS bus, NULL::VARCHAR AS bus_carrier, "
+        "NULL::VARCHAR AS bus, NULL::VARCHAR AS bus_carrier, NULL::BIGINT AS bid, "
         "NULL::VARCHAR AS carrier, NULL::BOOLEAN AS active, "
         "NULL::BIGINT AS build_year, NULL::DOUBLE AS lifetime, "
         "NULL::DOUBLE AS efficiency, NULL::DOUBLE AS sign WHERE FALSE"
@@ -312,7 +339,7 @@ def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
         parts.append(
             f"SELECT {lit(c)} AS component, {scenario} AS scenario, s.name AS name, "  # noqa: S608
             f"k.order_key::BIGINT AS port_index, {label} AS port, {bus} AS bus, "
-            f"bb.carrier AS bus_carrier, {carrier} AS carrier, "
+            f"bb.carrier AS bus_carrier, bb.bid AS bid, {carrier} AS carrier, "
             f"{active} AS active, {build_year} AS build_year, {lifetime} AS lifetime, "
             f"{efficiency} AS efficiency, {sign} AS sign "
             f'FROM "{static}" s {cross} {ends} '
@@ -372,7 +399,7 @@ def _coefficient(c: str, port: int) -> str:
 
 
 def _create_buses(sql: RecordSQL) -> None:
-    """`stat_buses`: the buses' static columns, one row per name."""
+    """`stat_buses`: the buses' static columns, one row per name, numbered `bid`."""
     columns = sql.static_columns("Bus")
     selected = ", ".join(
         f"{col} AS {col}" if col in columns else f"NULL::VARCHAR AS {col}"
@@ -382,8 +409,9 @@ def _create_buses(sql: RecordSQL) -> None:
     shared = "scenario" not in sql.con.table(view).columns
     order = "name" if shared else "name, scenario"
     sql.query(
-        f"CREATE OR REPLACE VIEW {STAT_BUSES} AS SELECT DISTINCT ON (name) "  # noqa: S608
-        f'name, {selected} FROM "{view}" ORDER BY {order}'
+        f"CREATE OR REPLACE VIEW {STAT_BUSES} AS SELECT "  # noqa: S608
+        "(row_number() OVER (ORDER BY name))::BIGINT AS bid, * FROM ("
+        f'SELECT DISTINCT ON (name) name, {selected} FROM "{view}" ORDER BY {order})'
     )
 
 

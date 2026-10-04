@@ -18,7 +18,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend.services.statistics.engine import METRICS, compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from pypsa_app.backend.services.statistics.query import (
+    StatisticsQuery,
+    StatisticsQueryError,
+)
 from tests.helpers.scale_network import scale_record
 
 if TYPE_CHECKING:
@@ -35,6 +38,12 @@ SCALE_BUDGET_SECONDS: dict[str, float] = {
     "market_value": 20.0,
     "prices": 20.0,
 }
+
+# Metrics the engine refuses at defaults on this record, as pypsa does: its
+# assets carry a capital_cost but no discount_rate, so `overnight_cost` cannot
+# be derived. The refusal must come back inside the budget too, since it is the
+# metric's whole answer.
+REFUSED_AT_DEFAULTS = {"overnight_cost"}
 
 CASES: list[tuple[str, dict[str, Any]]] = [
     *((metric, {}) for metric in sorted(METRICS)),
@@ -61,7 +70,11 @@ def test_metric_within_budget(
 ) -> None:
     query = StatisticsQuery(metric=metric, networks=["scale"], **options)
     started = time.perf_counter()
-    compute_statistics(query, [record])
+    if metric in REFUSED_AT_DEFAULTS and not options:
+        with pytest.raises(StatisticsQueryError, match="cannot derive overnight_cost"):
+            compute_statistics(query, [record])
+    else:
+        compute_statistics(query, [record])
     elapsed = time.perf_counter() - started
     record_property("seconds", round(elapsed, 2))
     budget = SCALE_BUDGET_SECONDS.get(metric, DEFAULT_BUDGET_SECONDS)

@@ -35,11 +35,12 @@ from pypsa_app.backend.services.statistics.aggregate import (
     first_buckets,
     group_ports,
     group_sql,
-    weight_time,
+    weight_time_ports,
 )
 from pypsa_app.backend.services.statistics.assets import (
     in_scenario,
     lit,
+    same_key,
     scenario_scope,
 )
 from pypsa_app.backend.services.statistics.capacity import (
@@ -418,7 +419,7 @@ def _opex_values(ctx: Computation, mode: TimeMode) -> tuple[str, str | None]:
     reduced: list[str] = []
     time_col: str | None = None
     for relation, weighting in terms or [(empty_values(ctx), "objective")]:
-        weighted, time_col = weight_time(
+        weighted, time_col = weight_time_ports(
             ctx,
             relation,
             weighting=weighting,
@@ -516,24 +517,28 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
             " AND p.name IN (SELECT name FROM "  # noqa: S608
             f'"{sql.static(c)}" WHERE committable)'
         )
+    multi_period = sql.meta.multi_period
+    # What holds per asset (the static cost) joins before the series multiply
+    # the rows; only the two cost series join after.
     return (
-        "SELECT p.component AS component, p.scenario AS scenario, o.period AS period, "  # noqa: S608
-        "p.name AS name, p.bus AS bus, p.bus_carrier AS bus_carrier, "
-        "p.carrier AS carrier, o.snapshot AS snapshot, "
-        f"{power} * (COALESCE(ts.value, st.value, "
-        f"{static}) + COALESCE(pc.value, 0.0)) AS value "
-        f'FROM {ctx.ports} p JOIN "{out}" o ON o.name = p.name '
-        f"AND {in_scenario('o.scenario', scenario, stochastic=stochastic)} "
-        f'LEFT JOIN "{cost}" ts ON ts.name = o.name AND ts.snapshot = o.snapshot '
-        f"AND ts.period IS NOT DISTINCT FROM o.period "
-        f"AND {in_scenario('ts.scenario', scenario, stochastic=stochastic)} "
-        f'LEFT JOIN "{cost}" st ON st.name = o.name AND st.snapshot IS NULL '
+        "SELECT b.pid AS pid, o.period AS period, o.snapshot AS snapshot, "  # noqa: S608
+        f"{power} * (COALESCE(ts.value, b.cost_static) "
+        "+ COALESCE(pc.value, 0.0)) AS value FROM ("
+        "SELECT p.pid, p.name, p.scenario, "
+        f"COALESCE(st.value, {static}) AS cost_static "
+        f'FROM {ctx.ports} p LEFT JOIN "{cost}" st ON st.name = p.name '
+        f"AND st.snapshot IS NULL "
         f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
-        f'LEFT JOIN "{piece}" pc ON pc.name = o.name AND pc.snapshot = o.snapshot '
-        f"AND pc.period IS NOT DISTINCT FROM o.period "
-        f"AND {in_scenario('pc.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name '
-        f"WHERE p.component = {lit(c)} AND p.port_index = {port}{only}"
+        f"WHERE p.component = {lit(c)} AND p.port_index = {port}{only}) b "
+        f'JOIN "{out}" o ON o.name = b.name '
+        f"AND {in_scenario('o.scenario', 'b.scenario', stochastic=stochastic)} "
+        f'LEFT JOIN "{cost}" ts ON ts.name = o.name AND ts.snapshot = o.snapshot '
+        f"AND {same_key('ts.period', 'o.period', varies=multi_period)} "
+        f"AND {in_scenario('ts.scenario', 'b.scenario', stochastic=stochastic)} "
+        f'LEFT JOIN "{piece}" pc ON pc.name = o.name AND pc.snapshot = o.snapshot '
+        f"AND {same_key('pc.period', 'o.period', varies=multi_period)} "
+        f"AND {in_scenario('pc.scenario', 'b.scenario', stochastic=stochastic)}"
     )
 
 

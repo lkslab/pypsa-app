@@ -39,6 +39,7 @@ from pypsa_app.backend.services.statistics.assets import (
     Computation,
     lit,
     prepare,
+    same_key,
 )
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -90,20 +91,36 @@ def _price_view(ctx: Computation) -> str:
             "SELECT name, snapshot, period, NULL::VARCHAR AS scenario, value "  # noqa: S608
             f'FROM "{output}"'
         )
-    sql.query(f"CREATE OR REPLACE VIEW {STAT_PRICE} AS {body}")
+    sql.query(
+        f"CREATE OR REPLACE VIEW {STAT_PRICE} AS SELECT b.bid, s.* "  # noqa: S608
+        f"FROM ({body}) s JOIN {ctx.buses} b ON b.name = s.name"
+    )
     return STAT_PRICE
+
+
+def _same_period_scenario(ctx: Computation, left: str, right: str) -> str:
+    """Join conditions matching `left` to `right` on period and scenario.
+
+    A key the record never varies is dropped (`same_key`), which keeps the
+    joins over a full-year series from hashing NULLs.
+    """
+    meta = ctx.sql.meta
+    period = same_key(f"{left}.period", f"{right}.period", varies=meta.multi_period)
+    scenario = same_key(f"{left}.scenario", f"{right}.scenario", varies=meta.stochastic)
+    return f"{period} AND {scenario}"
 
 
 # -- revenue -----------------------------------------------------------------
 
 
 def _revenue_pieces(ctx: Computation) -> list[str]:
+    """The priced dispatch of every asset port, as one relation.
+
+    The ports are unioned first and the price joined once, over the port number
+    alone: joined per port type, every join would probe the whole price series
+    again, and with the port's strings along it costs several times as much.
+    """
     price = _price_view(ctx)
-    joins = (
-        f" LEFT JOIN {price} mp ON mp.name = p.bus AND mp.snapshot = o.snapshot "
-        "AND mp.period IS NOT DISTINCT FROM o.period "
-        "AND mp.scenario IS NOT DISTINCT FROM p.scenario"
-    )
     clip = _DIRECTION_CLIP[ctx.query.direction or "both"]
     pieces = []
     for c in ctx.components:
@@ -111,15 +128,21 @@ def _revenue_pieces(ctx: Computation) -> list[str]:
             signed = clip.format(x="p.sign * o.value")
             pieces.append(
                 operation.dispatch(
-                    ctx,
-                    c,
-                    operation.dispatch_variable(c, port),
-                    f"{signed} * COALESCE(mp.value, 0.0)",
-                    port,
-                    joins,
+                    ctx, c, operation.dispatch_variable(c, port), signed, port
                 )
             )
-    return pieces
+    if not pieces:
+        return []
+    union = " UNION ALL ".join(f"SELECT * FROM ({p})" for p in pieces)  # noqa: S608
+    return [
+        (
+            "SELECT u.pid AS pid, u.period AS period, u.snapshot AS snapshot, "  # noqa: S608
+            "u.value * COALESCE(mp.value, 0.0) AS value "
+            f"FROM ({union}) u LEFT JOIN {price} mp "
+            "ON mp.bid = u.bid AND mp.snapshot = u.snapshot "
+            f"AND {_same_period_scenario(ctx, 'mp', 'u')}"
+        )
+    ]
 
 
 def revenue(ctx: Computation) -> pd.DataFrame:
@@ -203,14 +226,13 @@ def _priced_spine(ctx: Computation) -> str:
         "SELECT s.bus AS bus, s.bus_carrier AS bus_carrier, s.scenario AS scenario, "  # noqa: S608
         "s.period AS period, s.snapshot AS snapshot, s.bucket AS bucket, "
         "s.objective AS objective, COALESCE(mp.value, 0.0) AS price FROM ("
-        f"SELECT b.name AS bus, b.carrier AS bus_carrier, {scenario} AS scenario, "
-        "sw.period AS period, sw.snapshot AS snapshot, sw.objective AS objective, "
-        "sw.bucket AS bucket "
-        f"FROM (SELECT name, carrier FROM {ctx.buses}{where}) b CROSS JOIN "
+        "SELECT b.name AS bus, b.bid AS bid, b.carrier AS bus_carrier, "
+        f"{scenario} AS scenario, sw.period AS period, sw.snapshot AS snapshot, "
+        "sw.objective AS objective, sw.bucket AS bucket "
+        f"FROM (SELECT name, bid, carrier FROM {ctx.buses}{where}) b CROSS JOIN "
         f"({bucketed_weightings(ctx, query.step, query.window)}) sw {cross}) s "
-        f"LEFT JOIN {price} mp ON mp.name = s.bus AND mp.snapshot = s.snapshot "
-        "AND mp.period IS NOT DISTINCT FROM s.period "
-        "AND mp.scenario IS NOT DISTINCT FROM s.scenario"
+        f"LEFT JOIN {price} mp ON mp.bid = s.bid AND mp.snapshot = s.snapshot "
+        f"AND {_same_period_scenario(ctx, 'mp', 's')}"
     )
 
 
@@ -244,8 +266,7 @@ def _withdrawal_weights(ctx: Computation, spine: str) -> str:
         f"FROM ({spine}) s LEFT JOIN (SELECT scenario, period, bus, snapshot, "
         f"SUM(value) AS w FROM ({union}) GROUP BY ALL) wd "
         "ON wd.bus = s.bus AND wd.snapshot = s.snapshot "
-        "AND wd.period IS NOT DISTINCT FROM s.period "
-        "AND wd.scenario IS NOT DISTINCT FROM s.scenario"
+        f"AND {_same_period_scenario(ctx, 'wd', 's')}"
     )
 
 

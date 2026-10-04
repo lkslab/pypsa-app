@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from pypsa_app.backend.services.statistics.assets import lit
+from pypsa_app.backend.services.statistics.assets import lit, same_key
 from pypsa_app.backend.services.statistics.groupers import GROUPERS
 from pypsa_app.backend.services.statistics.query import StatisticsQueryError
 from pypsa_app.backend.services.statistics.time import Window, step_expr, to_naive_utc
@@ -129,10 +129,12 @@ def weight_time(
     mode: TimeMode,
     step: Literal["M", "W", "D", "snapshot"] | None = None,
     window: SnapshotWindow | None = None,
+    keys: tuple[str, ...] = PORT_COLUMNS,
 ) -> tuple[str, str | None]:
     """Reduce `values`' snapshot axis, and name the time column left over.
 
-    `values` carries `PORT_COLUMNS`, `snapshot` and `value`. Returns the
+    `values` carries the `keys` (`PORT_COLUMNS` unless the caller reduces over a
+    narrower key, see `weight_time_ports`), `snapshot` and `value`. Returns the
     relation, with the same columns bar `snapshot`, and the name of the time
     column it keeps: `snapshot` for `mode="none"`, `step` when bucketed, else
     `None`.
@@ -156,15 +158,51 @@ def weight_time(
         weighted = "SUM(v.value * ws.w)"
         value = weighted if mode == "sum" else f"{weighted} / max(ws.wsum)"
         reduce = " GROUP BY ALL"
-    port = ", ".join(f"v.{col}" for col in PORT_COLUMNS)
+    port = ", ".join(f"v.{col}" for col in keys)
     select = f"{port}, " + (f"{time_expr} AS {time_col}, " if time_col else "")
+    joined_period = same_key("ws.period", "v.period", varies=ctx.sql.meta.multi_period)
     relation = (
         f"SELECT {select}{value} AS value "  # noqa: S608
         f"FROM ({values}) v JOIN (SELECT *{wsum} FROM ({weights})) ws "
-        "ON ws.snapshot = v.snapshot AND ws.period IS NOT DISTINCT FROM v.period"
-        f"{reduce}"
+        f"ON ws.snapshot = v.snapshot AND {joined_period} {reduce}"
     )
     return relation, time_col
+
+
+def weight_time_ports(
+    ctx: Computation,
+    values: str,
+    *,
+    weighting: Weighting,
+    mode: TimeMode,
+    step: Literal["M", "W", "D", "snapshot"] | None = None,
+    window: SnapshotWindow | None = None,
+) -> tuple[str, str | None]:
+    """`weight_time` of `values` per port, as a relation of `PORT_COLUMNS`.
+
+    `values` carries `pid` (the port's number in `stat_ports`) and `period`
+    beside `snapshot` and `value`, and need not carry the port's strings. The
+    reduction runs over those two integers alone and the strings are joined
+    back once the rows have shrunk to one per port: carried through the joins
+    over the full snapshot axis, seven string columns cost several times the
+    arithmetic.
+    """
+    narrow, time_col = weight_time(
+        ctx,
+        f"SELECT pid, period, snapshot, value FROM ({values})",  # noqa: S608
+        weighting=weighting,
+        mode=mode,
+        step=step,
+        window=window,
+        keys=("pid", "period"),
+    )
+    time = "" if time_col is None else f", r.{time_col} AS {time_col}"
+    return (
+        "SELECT p.component AS component, p.scenario AS scenario, "  # noqa: S608
+        "r.period AS period, p.name AS name, p.bus AS bus, "
+        f"p.bus_carrier AS bus_carrier, p.carrier AS carrier{time}, r.value AS value "
+        f"FROM ({narrow}) r JOIN {ctx.ports} p ON p.pid = r.pid"
+    ), time_col
 
 
 def empty_values(ctx: Computation) -> str:
@@ -174,7 +212,8 @@ def empty_values(ctx: Computation) -> str:
         "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
         "NULL::BIGINT AS period, NULL::VARCHAR AS name, NULL::VARCHAR AS bus, "
         "NULL::VARCHAR AS bus_carrier, NULL::VARCHAR AS carrier, "
-        f"NULL::{snapshot} AS snapshot, NULL::DOUBLE AS value WHERE FALSE"
+        f"NULL::BIGINT AS pid, NULL::{snapshot} AS snapshot, "
+        "NULL::DOUBLE AS value WHERE FALSE"
     )
 
 
