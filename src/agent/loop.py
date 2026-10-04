@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 from opentelemetry.trace import StatusCode
 from pydantic_ai import AgentRun
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -204,5 +204,9 @@ async def turn_events(
                 logger.exception("Turn failed")
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR)
-                yield ("error", {"kind": "provider", "message": str(e)[:500]})
+                status = e.status_code if isinstance(e, ModelHTTPError) else None
+                yield (
+                    "error",
+                    {"kind": "provider", "message": str(e)[:500], "status": status},
+                )
             yield ("done", {})
