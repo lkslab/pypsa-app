@@ -275,7 +275,11 @@ function PartView({
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
     case "report-ref":
-      return <ReferenceChip kind="report" id={part.report_id} />
+      return (
+        <div>
+          <ReferenceChip kind="report" id={part.report_id} />
+        </div>
+      )
     case "plot":
     case "custom-figure":
       return <ChatChart part={part} />
