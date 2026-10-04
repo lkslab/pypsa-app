@@ -64,8 +64,8 @@ class Profile:
     extras: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-# Task 1 registers the capacity metrics, task 2 the cost metrics; later tasks
-# add theirs here.
+# Task 1 registers the capacity metrics, task 2 the cost metrics, task 3 the
+# energy and operation metrics; later tasks add theirs here.
 PROFILES: dict[str, Profile] = {
     "installed_capacity": Profile(extras={"storage": {"storage": True}}),
     "optimal_capacity": Profile(extras={"storage": {"storage": True}}),
@@ -92,6 +92,15 @@ PROFILES: dict[str, Profile] = {
         | {"cost_types-pair": {"cost_types": ["marginal_cost", "stand_by_cost"]}},
     ),
     "system_cost": Profile(time=True),
+    "energy_balance": Profile(
+        time=True,
+        extras={f"direction-{d}": {"direction": d} for d in ("supply", "withdrawal")},
+    ),
+    "supply": Profile(time=True),
+    "withdrawal": Profile(time=True),
+    "transmission": Profile(time=True),
+    "curtailment": Profile(time=True),
+    "capacity_factor": Profile(time=True),
 }
 
 

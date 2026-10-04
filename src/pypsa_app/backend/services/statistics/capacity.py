@@ -37,6 +37,7 @@ __all__ = [
     "NOMINAL_ATTRS",
     "capacity_components",
     "capacity_unit",
+    "capacity_values",
     "expanded_capacity",
     "installed_capacity",
     "optimal_capacity",
@@ -80,19 +81,19 @@ def capacity_unit(ctx: Computation) -> str:
 
 def installed_capacity(ctx: Computation) -> pd.DataFrame:
     """Nominal capacity times port efficiency, grouped."""
-    return group_ports(ctx, _values(ctx, optimal=False))
+    return group_ports(ctx, capacity_values(ctx, optimal=False))
 
 
 def optimal_capacity(ctx: Computation) -> pd.DataFrame:
     """Optimised nominal capacity times port efficiency, grouped."""
-    return group_ports(ctx, _values(ctx, optimal=True))
+    return group_ports(ctx, capacity_values(ctx, optimal=True))
 
 
 def expanded_capacity(ctx: Computation) -> pd.DataFrame:
     """`optimal - installed` per group where `|optimal| > |installed|`, else 0."""
     keys = dimension_columns(ctx)
-    optimal = group_sql(ctx, _values(ctx, optimal=True))
-    installed = group_sql(ctx, _values(ctx, optimal=False))
+    optimal = group_sql(ctx, capacity_values(ctx, optimal=True))
+    installed = group_sql(ctx, capacity_values(ctx, optimal=False))
     on = ", ".join(keys)
     return ctx.sql.query(
         f"SELECT {', '.join(f'o.{k}' for k in keys)}, "  # noqa: S608
@@ -128,7 +129,7 @@ def scenario_input(
     return f"COALESCE({alias}.value, {fallback})", join
 
 
-def _values(ctx: Computation, *, optimal: bool) -> str:
+def capacity_values(ctx: Computation, *, optimal: bool) -> str:
     """Per-port capacity values as a relation of `PORT_COLUMNS` and `value`."""
     sql = ctx.sql
     storage = ctx.query.storage

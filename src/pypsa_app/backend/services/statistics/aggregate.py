@@ -33,7 +33,13 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import SnapshotWindow
 
-__all__ = ["dimension_columns", "group_ports", "group_sql", "weight_time"]
+__all__ = [
+    "dimension_columns",
+    "empty_values",
+    "group_ports",
+    "group_sql",
+    "weight_time",
+]
 
 # Columns of a values relation that identify the asset-port, in this order.
 PORT_COLUMNS = (
@@ -156,6 +162,17 @@ def weight_time(
         f"{reduce}"
     )
     return relation, time_col
+
+
+def empty_values(ctx: Computation) -> str:
+    """An empty values relation, for a query with nothing to count."""
+    snapshot = "TIMESTAMP" if ctx.sql.snapshot_is_timestamp else "BIGINT"
+    return (
+        "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
+        "NULL::BIGINT AS period, NULL::VARCHAR AS name, NULL::VARCHAR AS bus, "
+        "NULL::VARCHAR AS bus_carrier, NULL::VARCHAR AS carrier, "
+        f"NULL::{snapshot} AS snapshot, NULL::DOUBLE AS value WHERE FALSE"
+    )
 
 
 def _bucket_sql(ctx: Computation, step: str | None) -> str:

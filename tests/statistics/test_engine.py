@@ -36,8 +36,8 @@ def run(
 
 def test_unregistered_metric_fails_naming_it(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("ac_dc_meshed")
-    query = StatisticsQuery(metric="supply", networks=f.networks)
-    with pytest.raises(NotImplementedError, match="supply"):
+    query = StatisticsQuery(metric="revenue", networks=f.networks)
+    with pytest.raises(NotImplementedError, match="revenue"):
         compute_statistics(query, f.records)
 
 

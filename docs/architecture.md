@@ -389,6 +389,7 @@ Record-backed statistics shared by the plot registry and the map lens.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
 - `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
 - `query.py`: The one query model every statistics consumer passes, and its validation.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `support.py`: The record shapes the statistics layer can serve, and the refusal for the rest.

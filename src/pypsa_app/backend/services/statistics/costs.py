@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pypsa_app.backend.services.statistics.aggregate import (
     dimension_columns,
+    empty_values,
     group_ports,
     group_sql,
     weight_time,
@@ -413,7 +414,7 @@ def _opex_values(ctx: Computation, mode: TimeMode) -> tuple[str, str | None]:
                 terms.extend(_terms(ctx, c, cost_type))
     reduced: list[str] = []
     time_col: str | None = None
-    for relation, weighting in terms or [(_empty_values(ctx), "objective")]:
+    for relation, weighting in terms or [(empty_values(ctx), "objective")]:
         weighted, time_col = weight_time(
             ctx,
             relation,
@@ -430,16 +431,6 @@ def _opex_values(ctx: Computation, mode: TimeMode) -> tuple[str, str | None]:
             f'JOIN "{ctx.sql.period_weightings}" pwt ON pwt.period = v.period'
         )
     return union, time_col
-
-
-def _empty_values(ctx: Computation) -> str:
-    snapshot = "TIMESTAMP" if ctx.sql.snapshot_is_timestamp else "BIGINT"
-    return (
-        "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
-        "NULL::BIGINT AS period, NULL::VARCHAR AS name, NULL::VARCHAR AS bus, "
-        "NULL::VARCHAR AS bus_carrier, NULL::VARCHAR AS carrier, "
-        f"NULL::{snapshot} AS snapshot, NULL::DOUBLE AS value WHERE FALSE"
-    )
 
 
 def _terms(

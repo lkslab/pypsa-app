@@ -184,6 +184,104 @@ def _nan_empty_port_efficiency(metric: str) -> Divergence:
     )
 
 
+def _bus_carrier_regex(metric: str, fixture: str, regex: str) -> Divergence:
+    query: dict[str, Any] = {"filters": {"bus_carrier": regex}}
+
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa with the bus carriers the regex matches, spelled out as a list
+        # (a list passes `bus_carrier_unit`).
+        import re
+
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        buses = fixture.members[0].network.c.buses.static.carrier
+        matched = sorted(c for c in buses.dropna().unique() if re.search(regex, c))
+        assert matched
+        options = StatisticsQuery(
+            metric=metric,
+            networks=fixture.networks,
+            filters={"bus_carrier": matched},
+        )
+        assert parity_failure(frame, pypsa_statistics(options, fixture)) is None
+
+    return Divergence(
+        slug=f"{metric}-{fixture}-bus-carrier-regex",
+        metric=metric,
+        fixture=fixture,
+        query=query,
+        reason=(
+            "The filter docs accept a regex for `bus_carrier`, but the energy "
+            "balance labels its unit with `bus_carrier_unit`, which looks the "
+            "string up among the network's bus carriers and raises ValueError "
+            "on a regex. The engine matches the regex like every other metric."
+        ),
+        documented=documented,
+    )
+
+
+def _neutralised(fixture: Fixture) -> dict[int, dict[str, Any]]:
+    """Make every asset without a `p_max_pu` series show zero curtailment in pypsa.
+
+    pypsa's headroom of such an asset is its static `p_max_pu * p_nom_opt - p`.
+    Setting its `p` to that product zeroes it. Returns what to put back.
+    """
+    saved: dict[int, dict[str, Any]] = {}
+    for i, member in enumerate(fixture.members):
+        n = member.network
+        saved[i] = {}
+        for c in n.components:
+            dynamic = c.dynamic
+            if "p_max_pu" not in dynamic or "p_nom_opt" not in c.static:
+                continue
+            if dynamic.p.empty:
+                continue
+            ceiling = n.get_switchable_as_dense(c.name, "p_max_pu") * c.static.p_nom_opt
+            with_series = set(dynamic.p_max_pu.columns)
+            columns = [x for x in dynamic.p.columns if x not in with_series]
+            saved[i][c.name] = (columns, dynamic.p[columns].copy())
+            dynamic.p[columns] = ceiling[columns]
+    return saved
+
+
+def _restored(fixture: Fixture, saved: dict[int, dict[str, Any]]) -> None:
+    for i, member in enumerate(fixture.members):
+        for name, (columns, values) in saved[i].items():
+            member.network.c[name].dynamic.p[columns] = values
+
+
+def _curtailment_series_only(
+    fixture: str, slug: str, query: dict[str, Any]
+) -> Divergence:
+    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
+        # pypsa with the static-headroom assets' curtailment taken to zero.
+        from tests.statistics.oracle import parity_failure, pypsa_statistics
+
+        options = StatisticsQuery(
+            metric="curtailment", networks=fixture.networks, **query
+        )
+        saved = _neutralised(fixture)
+        try:
+            expected = pypsa_statistics(options, fixture)
+        finally:
+            _restored(fixture, saved)
+        assert parity_failure(frame, expected) is None
+
+    return Divergence(
+        slug=f"curtailment-p-max-pu-series-{fixture}-{slug}",
+        metric="curtailment",
+        fixture=fixture,
+        query=query,
+        reason=(
+            'The docstring says curtailment "only considers assets with a '
+            "p_max_pu time series\", but pypsa's code takes "
+            "`get_switchable_as_dense`, which also fills a static `p_max_pu`, so "
+            "an asset without a series (a dispatchable generator at 1 p.u.) "
+            "counts its whole unused headroom. The engine follows the docstring."
+        ),
+        documented=documented,
+    )
+
+
 def _period_objective(fixture: Fixture) -> pd.Series:
     return fixture.members[0].network.investment_period_weightings["objective"]
 
@@ -278,6 +376,90 @@ def _multi_period_queries(metric: str) -> dict[str, dict[str, Any]]:
     }
 
 
+# The bus carriers of each small fixture, in the order the case builders see
+# them: enough to rebuild the case queries without solving a network.
+_BUS_CARRIERS = {
+    "ac_dc_meshed": ["AC", "DC"],
+    "comparison": ["AC", "DC"],
+    "storage_hvdc": ["AC"],
+    "model_energy": ["electricity-Carrier", "hydrogen-Carrier"],
+    "stochastic_network": ["AC"],
+    "scigrid_de": ["AC"],
+    "multi_period": ["AC", "gas", "H2"],
+}
+
+# Curtailment cases that agree with pypsa, per fixture: a carrier filter that
+# keeps only assets with a series or a static `p_max_pu` of one kind, and a
+# `country` grouper both sides refuse. Every other curtailment case on these
+# fixtures differs, since each holds an asset with a static `p_max_pu`.
+_SERIES_ONLY_AGREES: dict[str, frozenset[str]] = {
+    "ac_dc_meshed": frozenset({"carrier-exact", "carrier-regex"}),
+    "comparison": frozenset({"carrier-exact", "carrier-regex"}),
+    "model_energy": frozenset({"groupby-country"}),
+    "multi_period": frozenset({"groupby-country"}),
+    "scigrid_de": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
+    "storage_hvdc": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
+    "stochastic_network": frozenset(
+        {"carrier-exact", "carrier-regex", "groupby-country"}
+    ),
+    "eur_validator": frozenset(),
+    "carbon_management": frozenset(),
+    "empty_ports": frozenset(),
+    "dynamic_efficiency": frozenset(),
+    "stochastic_costs": frozenset(),
+    "stochastic_nominal": frozenset(),
+}
+
+# The most common generator carrier, which the carrier-filter cases pick.
+_GENERATOR_CARRIER = {"model_energy": "load shedding", "multi_period": "ccgt"}
+
+_ENERGY_METRICS = ("energy_balance", "supply", "withdrawal")
+
+
+def _stand_in(fixture: str) -> Any:
+    """What a case builder reads off a fixture: its bus and generator carriers."""
+    import pandas as pd
+
+    carriers = pd.Series(_BUS_CARRIERS.get(fixture, ["AC"]))
+    buses = SimpleNamespace(static=SimpleNamespace(carrier=carriers))
+    generators = SimpleNamespace(
+        static={"carrier": pd.Series([_GENERATOR_CARRIER.get(fixture, "wind")])}
+    )
+    network = SimpleNamespace(
+        c=SimpleNamespace(buses=buses), components={"generators": generators}
+    )
+    return SimpleNamespace(members=(SimpleNamespace(network=network),))
+
+
+def _curtailment_divergences() -> list[Divergence]:
+    found = []
+    for case in CASES:
+        agrees = _SERIES_ONLY_AGREES.get(case.fixture)
+        if case.metric != "curtailment" or agrees is None or case.slug in agrees:
+            continue
+        if (case.fixture, case.slug) == ("stochastic_network", "groupby-false"):
+            continue  # pypsa raises there, held by the stochastic entry
+        found.append(
+            _curtailment_series_only(
+                case.fixture, case.slug, case.query(_stand_in(case.fixture))
+            )
+        )
+    return found
+
+
+def _regex_divergences() -> list[Divergence]:
+    found = []
+    for case in CASES:
+        if case.metric in _ENERGY_METRICS and case.slug == "bus_carrier-regex":
+            query = case.query(_stand_in(case.fixture))
+            found.append(
+                _bus_carrier_regex(
+                    case.metric, case.fixture, query["filters"]["bus_carrier"]
+                )
+            )
+    return found
+
+
 DIVERGENCES: list[Divergence] = [
     *(
         _stochastic_groupby_false(m)
@@ -291,8 +473,15 @@ DIVERGENCES: list[Divergence] = [
             "fom",
             "opex",
             "system_cost",
+            "energy_balance",
+            "supply",
+            "withdrawal",
+            "capacity_factor",
+            "curtailment",
         )
     ),
+    *_curtailment_divergences(),
+    *_regex_divergences(),
     *(
         _period_weighting(m, slug, query)
         for m in ("fom", "overnight_cost")
@@ -302,7 +491,10 @@ DIVERGENCES: list[Divergence] = [
         _system_cost_fom(slug, q)
         for slug, q in _multi_period_queries("system_cost").items()
     ),
-    *(_nan_empty_port_efficiency(m) for m in ("optimal_capacity", "expanded_capacity")),
+    *(
+        _nan_empty_port_efficiency(m)
+        for m in ("optimal_capacity", "expanded_capacity", "capacity_factor")
+    ),
     *(_expanded_storage(f) for f in (*SMALL_FIXTURES, "stochastic_nominal")),
     *(
         _dynamic_efficiency(metric, slug, query)

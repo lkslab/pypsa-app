@@ -11,12 +11,12 @@ naming them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
 from pypsa_app.backend.services.record import record_sql
-from pypsa_app.backend.services.statistics import capacity, costs
+from pypsa_app.backend.services.statistics import capacity, costs, operation
 from pypsa_app.backend.services.statistics.assets import Computation, prepare
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -46,6 +46,11 @@ class MetricSpec:
     components: Callable[[StatisticsQuery], tuple[str, ...]] = lambda query: tuple(
         query.filters.components if query.filters.components is not None else COMPONENTS
     )
+    # What `at_port` means when the query leaves it out. `None` keeps the
+    # shared resolution (port 0, or every port once a bus carrier is set).
+    at_port: int | Literal["all"] | None = None
+    # The metric refuses an unknown grouper column itself, once it has rows.
+    defer_groupby_check: bool = False
 
 
 _CAPACITY = {
@@ -89,7 +94,55 @@ METRICS: dict[str, MetricSpec] = {
         unit=costs.cost_unit,
         components=costs.opex_components,
     ),
+    "energy_balance": MetricSpec(
+        default_groupby=("carrier", "bus_carrier"),
+        compute=operation.energy_balance,
+        unit=operation.energy_unit,
+        components=operation.balance_components,
+        at_port="all",
+    ),
+    "supply": MetricSpec(
+        default_groupby=("carrier",),
+        compute=operation.supply,
+        unit=lambda _ctx: None,
+        components=operation.balance_components,
+        at_port="all",
+    ),
+    "withdrawal": MetricSpec(
+        default_groupby=("carrier",),
+        compute=operation.withdrawal,
+        unit=lambda _ctx: None,
+        components=operation.balance_components,
+        at_port="all",
+    ),
+    "transmission": MetricSpec(
+        default_groupby=("carrier",),
+        compute=operation.transmission,
+        unit=lambda _ctx: None,
+        components=operation.transmission_components,
+        at_port=0,
+        defer_groupby_check=True,
+    ),
+    "curtailment": MetricSpec(
+        default_groupby=("carrier",),
+        compute=operation.curtailment,
+        unit=lambda _ctx: "MWh",
+    ),
+    "capacity_factor": MetricSpec(
+        default_groupby=("carrier",),
+        compute=operation.capacity_factor,
+        unit=lambda _ctx: "p.u.",
+        components=capacity.capacity_components,
+    ),
 }
+
+
+def _with_at_port(query: StatisticsQuery, spec: MetricSpec) -> StatisticsQuery:
+    """`query` with the metric's own `at_port` default filled in."""
+    if spec.at_port is None or query.filters.at_port is not None:
+        return query
+    filters = query.filters.model_copy(update={"at_port": spec.at_port})
+    return query.model_copy(update={"filters": filters})
 
 
 def compute_statistics(
@@ -108,7 +161,13 @@ def compute_statistics(
     units: set[str | None] = set()
     for network, path in zip(query.networks, records, strict=True):
         with record_sql(path) as sql:
-            ctx = prepare(sql, query, spec.components(query), spec.default_groupby)
+            ctx = prepare(
+                sql,
+                _with_at_port(query, spec),
+                spec.components(query),
+                spec.default_groupby,
+                check_groupby=not spec.defer_groupby_check,
+            )
             frame = spec.compute(ctx)
             units.add(spec.unit(ctx))
         frames.append(frame.assign(network=network))

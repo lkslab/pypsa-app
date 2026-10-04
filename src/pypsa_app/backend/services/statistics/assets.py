@@ -43,6 +43,7 @@ __all__ = [
     "BRANCH_COMPONENTS",
     "ONE_PORT_COMPONENTS",
     "Computation",
+    "check_bus_columns",
     "lit",
     "prepare",
     "scenario_scope",
@@ -118,15 +119,23 @@ def prepare(
     query: StatisticsQuery,
     components: Sequence[str],
     default_groupby: tuple[str, ...] | None,
+    *,
+    check_groupby: bool = True,
 ) -> Computation:
-    """Build `stat_ports` on `sql`'s connection and return the query's context."""
+    """Build `stat_ports` on `sql`'s connection and return the query's context.
+
+    A grouper over a Bus column the record lacks is refused here unless
+    `check_groupby` is off, for a metric that refuses it itself once it has
+    rows to group (pypsa never reaches the grouper of an empty answer).
+    """
     present = tuple(
         c
         for c in sorted(set(components))
         if c in sql.connections and c in sql.components
     )
     groupby = _resolve_groupby(query, default_groupby)
-    _check_bus_columns(sql, groupby)
+    if check_groupby:
+        check_bus_columns(sql, groupby)
     _create_buses(sql)
 
     filters = query.filters
@@ -197,7 +206,7 @@ def _resolve_groupby(
     return tuple(query.groupby)
 
 
-def _check_bus_columns(sql: RecordSQL, groupby: tuple[str, ...] | None) -> None:
+def check_bus_columns(sql: RecordSQL, groupby: tuple[str, ...] | None) -> None:
     columns = sql.static_columns("Bus")
     for name in groupby or ():
         needed = GROUPERS[name].bus_column
