@@ -112,6 +112,28 @@ MIRROR_KEEP: tuple[str, ...] = (
 )
 
 
+def _configfile_includes(configfile: str | None) -> list[str]:
+    """rsync rules that carry an app-owned configfile's directory to the mirror.
+
+    The push excludes `.pypsa-app/`, yet a study submission's config and the
+    scenarios file beside it live there. First match wins, so these go ahead
+    of the excludes: every ancestor directory, the configfile's own directory
+    with its contents, then everything else under the app dir, which keeps
+    the mirror's control files out of the push and out of `--delete`'s reach.
+    """
+    if configfile is None:
+        return []
+    parent = PurePosixPath(configfile).parent
+    if parent.parts[:1] != (control.APP_DIR,):
+        return []
+    ancestors = [PurePosixPath(*parent.parts[:n]) for n in range(1, len(parent.parts))]
+    return [
+        *[f"--include=/{ancestor}/" for ancestor in ancestors],
+        f"--include=/{parent}/***",
+        f"--exclude=/{control.APP_DIR}/**",
+    ]
+
+
 def _protect(pattern: str) -> str:
     """`pattern` as an rsync protect rule, a `dir/` covering its contents too."""
     return f"{pattern.rstrip('/')}/***" if pattern.endswith("/") else pattern
@@ -390,6 +412,7 @@ class SlurmSshComputeBackend:
             push_args = [
                 "-a",
                 "--delete",
+                *_configfile_includes(spec.configfile),
                 *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
                 # Protect, not exclude: hub files still push, but `--delete`
                 # keeps what the cluster made under paths that never pull back.

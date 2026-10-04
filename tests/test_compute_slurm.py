@@ -750,6 +750,35 @@ def test_push_keeps_the_trees_a_results_only_pull_leaves_on_the_mirror(
     assert not (mirror / "stale.txt").exists()
 
 
+def test_push_carries_an_app_owned_configfile_and_its_siblings(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    """A study submission's config lives under `.pypsa-app/`, which the push
+    otherwise excludes: its directory travels, nothing else under the app
+    dir does, and the mirror's own control files survive the `--delete`."""
+    run_dir = workdir / ".pypsa-app" / "sessions" / "s1" / "runs" / "1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "config.yaml").write_text("run: {}")
+    (run_dir / "scenarios.yaml").write_text("a: {}")
+    (workdir / ".pypsa-app" / "sessions" / "s1" / "figure.png").write_text("hub-only")
+    (workdir / ".pypsa-app" / "project.json").write_text("hub-only")
+    configfile = ".pypsa-app/sessions/s1/runs/1/config.yaml"
+    backend = make_backend(sleep=0.1)
+
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir), configfile=configfile))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = Path(backend.mirror(str(workdir)))
+    backend.create("job-2", JobCreate(workdir_path=str(workdir), configfile=configfile))
+    _wait_for_exit(backend, "job-2", str(workdir))
+
+    pushed = mirror / ".pypsa-app" / "sessions" / "s1"
+    assert (pushed / "runs" / "1" / "config.yaml").read_text() == "run: {}"
+    assert (pushed / "runs" / "1" / "scenarios.yaml").read_text() == "a: {}"
+    assert not (pushed / "figure.png").exists()
+    assert not (mirror / ".pypsa-app" / "project.json").exists()
+    assert (mirror / ".pypsa-app" / "runs" / JOB_ID / "run.sh").exists()
+
+
 def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
