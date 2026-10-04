@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 const TOOL_ICON: Record<string, LucideIcon> = {
   list_networks: Network,
   save_report: FileText,
+  edit_report: FileText,
   promote_network: FolderGit2,
   run_python: FileCode2,
   run_shell: Terminal,

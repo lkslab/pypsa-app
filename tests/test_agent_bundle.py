@@ -42,7 +42,6 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.referee.bundle import check_bundle
-from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
@@ -55,20 +54,14 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.model_profile import ProfileError
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.agent.session_report import ensure_session_report
 from pypsa_app.backend.services.projects.workdir import (
     bundle_run_dir,
     bundle_run_reldir,
     create_session_dir,
     project_dir,
-    read_report_file,
 )
-from pypsa_app.backend.services.report import save_report
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
-from tests.helpers.report import fill_todo as _fill_todo
-from tests.helpers.report import filled_bullets as _filled_bullets
-from tests.helpers.report import plot_directive as _plot_directive
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -173,48 +166,18 @@ def _bundle_text(**kwargs: object) -> str:
 # --- session artifact fixtures ------------------------------------------------
 
 
-def _passing_report() -> str:
-    """A report.md with zero fails at the pre-bundle stage."""
-    text = report_scaffold()
-    text = _fill_todo(text, "problem-statement", _filled_bullets(3, "problem"))
-    text = _fill_todo(text, "modelling-ansatz", _filled_bullets(4, "ansatz"))
-    text = _fill_todo(text, "policy-context", _filled_bullets(3, "policy"))
-    for slot_id, name in (
-        ("assumptions", "1-assumptions"),
-        ("fleet", "2-fleet"),
-        ("grid", "3-grid"),
-        ("demand", "4-demand"),
-    ):
-        text = _fill_todo(text, slot_id, _plot_directive(name))
-    return text
-
-
 def _write_passing_session(
     db: Session,
     project: Project,
     session: AgentSession,
     bundle_text: str | None = None,
 ) -> None:
-    """specs.yaml/bundle.yaml as session-dir files, report.md as the
-    session's own report row (lazily created, same as a real write_artifact
-    call would)."""
+    """specs.yaml/bundle.yaml as session-dir files. No report row: the gate
+    reads specs and bundle alone."""
     sdir = create_session_dir(project, session.id)
     (sdir / "specs.yaml").write_text(GOOD_SPECS)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
-    report = ensure_session_report(db, session, name="Battery sizing for GB 2035")
-    save_report(db, report, name=None, markdown=_passing_report())
-
-
-def _report_text(project: Project, session: AgentSession) -> str:
-    """The session's own report row's current markdown."""
-    return read_report_file(project, session.report_id)
-
-
-def _set_report_text(db: Session, session: AgentSession, text: str) -> None:
-    """Overwrite the session's own report row's markdown, same as a
-    write_artifact("report.md") call would."""
-    save_report(db, session.report, name=None, markdown=text)
 
 
 # --- workdir fixtures ---------------------------------------------------------
@@ -343,9 +306,26 @@ def test_gate_bundle_passes(app: FastAPI, db: Session, tmp_path: Path) -> None:
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    bundle = gate_bundle(db, session)
+    bundle = gate_bundle(session)
 
     assert bundle.problem == "test bundle"
+
+
+def test_gate_bundle_passes_for_a_session_with_no_report(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    _write_passing_session(db, project, session, _bundle_text())
+
+    gate_bundle(session)
+
+    db.refresh(session)
+    assert session.report_id is None
 
 
 def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
@@ -363,7 +343,7 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     _write_passing_session(db, project, session)
 
     with pytest.raises(ArtifactError):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_code_change_fails_kind_not_executable(
@@ -392,7 +372,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     )
 
     with pytest.raises(BundleError, match="kind-not-executable"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_extraction_while_exec_inactive_fails(
@@ -416,7 +396,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="extraction-disabled"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_missing_extraction_script_fails(
@@ -442,50 +422,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="script-missing"):
-        gate_bundle(db, session)
-
-
-def test_gate_bundle_failing_report_gate_fails(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    _write_passing_session(db, project, session, _bundle_text())
-    # Drop the fleet figure directive so the Validation section is incomplete.
-    lines = _report_text(project, session).split("\n")
-    lines = [ln for ln in lines if "2-fleet" not in ln]
-    _set_report_text(db, session, "\n".join(lines))
-
-    with pytest.raises(BundleError, match="figures-validation"):
-        gate_bundle(db, session)
-
-
-def test_gate_bundle_unresolvable_refs_fails(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    """The report gate must resolve refs against the knowledge root, not skip
-    the check for want of `knowledge_root`. A bundle citing a nonexistent
-    policy row is not ready for execution."""
-    user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    _write_passing_session(db, project, session, _bundle_text())
-    _set_report_text(
-        db,
-        session,
-        _report_text(project, session)
-        + "\n<!-- refs: targets.csv DE-does-not-exist -->\n",
-    )
-
-    with pytest.raises(BundleError, match="refs-unresolvable"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_failing_specs_gate_fails(
@@ -508,7 +445,7 @@ def test_gate_bundle_failing_specs_gate_fails(
     (sdir / "specs.yaml").write_text(specs_text)
 
     with pytest.raises(BundleError, match="key-missing"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def _specs_citing_bundle(card: str = "emissions_target") -> str:
@@ -533,7 +470,7 @@ def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
     _write_passing_session(db, project, session, _specs_citing_bundle("assumptions"))
 
     with pytest.raises(BundleError, match="specs-key-unsettled"):
-        gate_bundle(db, session)
+        gate_bundle(session)
 
 
 def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
@@ -554,7 +491,7 @@ def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
         )
     )
 
-    gate_bundle(db, session)
+    gate_bundle(session)
 
 
 def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
@@ -569,7 +506,7 @@ def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
@@ -599,7 +536,7 @@ def test_build_run_spec_config_change_wins_over_the_base_solver(
     }
     _write_passing_session(db, project, session, _bundle_text(extra_changes=[change]))
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["solving"]["solver"]["name"] == "cbc"
@@ -628,7 +565,7 @@ def test_build_run_spec_pypsa_earth_bundle_raises_profile_error(
     )
 
     with pytest.raises(ProfileError, match="pypsa-eur only"):
-        build_run_spec(db, session)
+        build_run_spec(session)
 
 
 def test_build_run_spec_renders_invocation_extra_targets(
@@ -644,7 +581,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
     invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
     _write_passing_session(db, project, session, _bundle_text(invocation=invocation))
 
-    spec = build_run_spec(db, session)
+    spec = build_run_spec(session)
 
     assert "results/extra_5.nc" in spec.targets
 

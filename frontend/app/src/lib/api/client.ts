@@ -102,6 +102,7 @@ export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
 export type TaskRefPart = Extract<MessagePart, { type: "task-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
+export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type PlotPart = Extract<MessagePart, { type: "plot" }>
 export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
 

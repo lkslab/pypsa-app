@@ -28,7 +28,7 @@ from httpx import ASGITransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent.artifact_tools import read_artifact_impl, write_artifact_impl
+from agent.artifact_tools import write_artifact_impl
 from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
@@ -54,9 +54,6 @@ from pypsa_app.backend.services.projects.workdir import create_session_dir
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
-from tests.helpers.report import fill_todo as _fill_todo
-from tests.helpers.report import filled_bullets as _filled_bullets
-from tests.helpers.report import plot_directive as _plot_directive
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -294,34 +291,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
         assert coal_row["source_url"]
 
-        # 2. report.md and specs.yaml, filled to pre-bundle content.
-        report_text = (await read_artifact_impl(deps, "report.md"))["content"]
-        report_text = _fill_todo(
-            report_text, "problem-statement", _filled_bullets(3, "problem")
-        )
-        report_text = _fill_todo(
-            report_text, "modelling-ansatz", _filled_bullets(4, "ansatz")
-        )
-        policy_block = (
-            f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
-            f"- Coal generation exits by 2038 under "
-            f"[{coal_row['source']}]({coal_row['source_url']})\n"
-            "- No subsidy programme is recorded for coal in this slice\n"
-            "- The exit date, not a carbon price, is the binding constraint"
-        )
-        report_text = _fill_todo(report_text, "policy-context", policy_block)
-        for slot_id, name in (
-            ("assumptions", "1-assumptions"),
-            ("fleet", "2-fleet"),
-            ("grid", "3-grid"),
-            ("demand", "4-demand"),
-        ):
-            report_text = _fill_todo(report_text, slot_id, _plot_directive(name))
-        write_result = await write_artifact_impl(deps, "report.md", report_text)
-        assert not any(
-            f["level"] == "fail" for f in write_result["verdict"]["findings"]
-        )
-
+        # 2. specs.yaml, filled to pre-bundle content.
         specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
         assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
@@ -358,44 +328,11 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         text = monitors_module.outcome_text(db, monitor)
         assert "Bundle verdict: pass" in text
 
-        # negative branch: Results has no content yet, so post-oracle fails
-        # on the missing result figure. The absent "runs" key is
-        # not required at any stage, so the specs check still passes.
-        pre_results = await check_artifacts_impl(deps, "post-oracle")
-        assert pre_results["passed"] is False
-        report_fails = [
-            f["code"] for f in pre_results["report"]["findings"] if f["level"] == "fail"
-        ]
-        assert "figures-results" in report_fails
-        specs_fails = [
-            f["code"] for f in pre_results["specs"]["findings"] if f["level"] == "fail"
-        ]
-        assert specs_fails == []
-
-        # 7. Results: lead bullets, the four results figures, and a closing
-        # policy-read paragraph.
-        report_text = report_text.replace(
-            "## Results\n",
-            "## Results\n"
-            "- The solved network still clears coal past the 2038 exit\n"
-            "- Capacity shifts toward cheaper firm alternatives once it exits\n",
-        )
-        for slot_id, name in (
-            ("result", "5-result"),
-            ("capacity-map", "6-capacity-map"),
-            ("energy-flows", "7-energy-flows"),
-            ("dispatch-weeks", "8-dispatch-weeks"),
-        ):
-            report_text = _fill_todo(report_text, slot_id, _plot_directive(name))
-        policy_read = (
-            f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
-            "- The run still clears coal capacity past the agreed 2038 exit\n"
-            "- Directional only, this bundle iteration is not a compliance check\n"
-            f"- Cost, not carbon price, drives this solve "
-            f"[{coal_row['source']}]({coal_row['source_url']})"
-        )
-        report_text = _fill_todo(report_text, "policy-read", policy_read)
-        await write_artifact_impl(deps, "report.md", report_text)
-
-        post_oracle = await check_artifacts_impl(deps, "post-oracle")
-        assert post_oracle["passed"] is True, post_oracle["fix"]
+        # the check carries the specs verdict alone: no report verdict, and a
+        # session with no report passes.
+        post_run = await check_artifacts_impl(deps, "post-oracle")
+        assert "report" not in post_run
+        assert post_run["passed"] is True, post_run["fix"]
+        assert [
+            f["code"] for f in post_run["specs"]["findings"] if f["level"] == "fail"
+        ] == []

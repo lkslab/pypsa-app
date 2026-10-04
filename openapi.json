@@ -92,14 +92,11 @@
     "type": "object"
    },
    "AgentArtifactCheckResponse": {
-    "description": "The report and specs checks' verdicts at one stage of the harness.",
+    "description": "The specs check's verdict at one stage of the harness.",
     "properties": {
      "passed": {
       "title": "Passed",
       "type": "boolean"
-     },
-     "report": {
-      "$ref": "#/components/schemas/Verdict"
      },
      "run_prefix": {
       "anyOf": [
@@ -128,7 +125,6 @@
     "required": [
      "stage",
      "run_prefix",
-     "report",
      "specs",
      "passed"
     ],
@@ -496,6 +492,7 @@
          "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
          "plot": "#/components/schemas/PlotPart",
+         "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
@@ -527,6 +524,9 @@
         },
         {
          "$ref": "#/components/schemas/CustomFigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/ReportRefPart"
         }
        ]
       },
@@ -955,69 +955,25 @@
     "title": "AgentPlotRenderResponse",
     "type": "object"
    },
-   "AgentReportCreate": {
-    "description": "``name`` omitted keeps the report's current name (or, on the first\nsave, names it after the session). ``updated_at`` is the concurrency\ntoken a later save must echo, required once the session already has a\nreport and ignored for the first save that creates one.",
+   "AgentReportEdit": {
+    "description": "Replace one unique snippet of the current text. An empty ``old_string``\nmatches only an empty document, so it writes the first text.",
     "properties": {
-     "markdown": {
+     "new_string": {
       "maxLength": 200000,
-      "title": "Markdown",
+      "title": "New String",
       "type": "string"
      },
-     "name": {
-      "anyOf": [
-       {
-        "maxLength": 255,
-        "minLength": 1,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "updated_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Updated At"
-     }
-    },
-    "required": [
-     "markdown"
-    ],
-    "title": "AgentReportCreate",
-    "type": "object"
-   },
-   "AgentReportCreatedResponse": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
+     "old_string": {
+      "maxLength": 200000,
+      "title": "Old String",
       "type": "string"
      }
     },
     "required": [
-     "report_id",
-     "name",
-     "ref"
+     "old_string",
+     "new_string"
     ],
-    "title": "AgentReportCreatedResponse",
+    "title": "AgentReportEdit",
     "type": "object"
    },
    "AgentReportResponse": {
@@ -1055,6 +1011,65 @@
      "ref"
     ],
     "title": "AgentReportResponse",
+    "type": "object"
+   },
+   "AgentReportSave": {
+    "description": "``updated_at`` is the concurrency token a save must echo, required once\nthe session already has a report and ignored for the first save that\ncreates one.",
+    "properties": {
+     "markdown": {
+      "maxLength": 200000,
+      "title": "Markdown",
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     }
+    },
+    "required": [
+     "markdown"
+    ],
+    "title": "AgentReportSave",
+    "type": "object"
+   },
+   "AgentReportSaved": {
+    "description": "A save's receipt: the report and the token for the next save.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "name",
+     "updated_at",
+     "ref"
+    ],
+    "title": "AgentReportSaved",
     "type": "object"
    },
    "AgentRunCancelResponse": {
@@ -5603,6 +5618,32 @@
     "title": "ReportOutputs",
     "type": "object"
    },
+   "ReportRefPart": {
+    "description": "A write to the session's report, rendered as a chip linking it.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "report-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "report_id",
+     "name"
+    ],
+    "title": "ReportRefPart",
+    "type": "object"
+   },
    "ReportResponse": {
     "properties": {
      "created_at": {
@@ -9402,7 +9443,7 @@
   },
   "/api/v1/agent/artifacts/check": {
    "get": {
-    "description": "Run the report and specs checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
+    "description": "Run the specs check at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
     "parameters": [
      {
@@ -10290,8 +10331,8 @@
     ]
    },
    "post": {
-    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.\n\nOnce the session has a report, ``updated_at`` must match its current\nvalue, the same optimistic-concurrency check the report PUT route uses.\nA missing or stale token 409s with the current report instead of\noverwriting it, so the assistant adopts an open editor's save through\nthe same path the editor itself would hit.",
-    "operationId": "create_agent_report_api_v1_agent_reports_post",
+    "description": "Save the whole document as the session's own report (\"Findings\").\n\nOne report per session, created by its first write and updated by every\nlater one. The markdown is stored verbatim. Once the session has a\nreport, ``updated_at`` must match its current value: a missing or stale\ntoken 409s with the current report instead of overwriting it.",
+    "operationId": "save_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
       "in": "header",
@@ -10307,7 +10348,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/AgentReportCreate"
+        "$ref": "#/components/schemas/AgentReportSave"
        }
       }
      },
@@ -10318,7 +10359,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentReportCreatedResponse"
+         "$ref": "#/components/schemas/AgentReportSaved"
         }
        }
       },
@@ -10335,7 +10376,60 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Create Agent Report",
+    "summary": "Save Agent Report",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/reports/edit": {
+   "post": {
+    "description": "Replace one unique snippet of the session's report, no token needed.",
+    "operationId": "edit_agent_report_api_v1_agent_reports_edit_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentReportEdit"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Edit Agent Report",
     "tags": [
      "agent"
     ]
@@ -10738,7 +10832,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the report and specs checks at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the specs check at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -10797,7 +10891,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh report.md/specs.yaml stay unwritten.",
+    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {

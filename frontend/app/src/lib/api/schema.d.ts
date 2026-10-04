@@ -464,7 +464,7 @@ export interface paths {
         };
         /**
          * Check Agent Artifacts
-         * @description Run the report and specs checks at stage. Read-only, scaffolds on first read.
+         * @description Run the specs check at stage. Read-only, scaffolds on first read.
          *
          *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
          *     an artifact name. ``run_prefix`` is only looked up for stage
@@ -786,21 +786,35 @@ export interface paths {
         get: operations["get_agent_report_api_v1_agent_reports_get"];
         put?: never;
         /**
-         * Create Agent Report
-         * @description Save agent markdown as the session's own report, filed where the session is.
+         * Save Agent Report
+         * @description Save the whole document as the session's own report ("Findings").
          *
-         *     One report per session, created lazily on the first call and updated by
-         *     every later one, so calling this twice in a session updates the same
-         *     report instead of creating a second one. The markdown is stored verbatim,
-         *     headings and directives untouched.
-         *
-         *     Once the session has a report, ``updated_at`` must match its current
-         *     value, the same optimistic-concurrency check the report PUT route uses.
-         *     A missing or stale token 409s with the current report instead of
-         *     overwriting it, so the assistant adopts an open editor's save through
-         *     the same path the editor itself would hit.
+         *     One report per session, created by its first write and updated by every
+         *     later one. The markdown is stored verbatim. Once the session has a
+         *     report, ``updated_at`` must match its current value: a missing or stale
+         *     token 409s with the current report instead of overwriting it.
          */
-        post: operations["create_agent_report_api_v1_agent_reports_post"];
+        post: operations["save_agent_report_api_v1_agent_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/reports/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Agent Report
+         * @description Replace one unique snippet of the session's report, no token needed.
+         */
+        post: operations["edit_agent_report_api_v1_agent_reports_edit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -941,7 +955,7 @@ export interface paths {
         };
         /**
          * Check Session Artifacts
-         * @description Run the report and specs checks at stage, owner only.
+         * @description Run the specs check at stage, owner only.
          *
          *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
          *     an artifact name.
@@ -967,7 +981,7 @@ export interface paths {
          * @description Peek a session artifact, owner only, never scaffolding it.
          *
          *     Unlike the model's own back-channel read, an observer leaves no trace.
-         *     A fresh report.md/specs.yaml stay unwritten.
+         *     A fresh specs.yaml stays unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -2570,12 +2584,11 @@ export interface components {
         };
         /**
          * AgentArtifactCheckResponse
-         * @description The report and specs checks' verdicts at one stage of the harness.
+         * @description The specs check's verdict at one stage of the harness.
          */
         AgentArtifactCheckResponse: {
             /** Passed */
             passed: boolean;
-            report: components["schemas"]["Verdict"];
             /** Run Prefix */
             run_prefix: string | null;
             specs: components["schemas"]["Verdict"];
@@ -2725,7 +2738,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["ReportRefPart"])[];
             /**
              * Version
              * @default 1
@@ -2889,31 +2902,15 @@ export interface components {
             };
         };
         /**
-         * AgentReportCreate
-         * @description ``name`` omitted keeps the report's current name (or, on the first
-         *     save, names it after the session). ``updated_at`` is the concurrency
-         *     token a later save must echo, required once the session already has a
-         *     report and ignored for the first save that creates one.
+         * AgentReportEdit
+         * @description Replace one unique snippet of the current text. An empty ``old_string``
+         *     matches only an empty document, so it writes the first text.
          */
-        AgentReportCreate: {
-            /** Markdown */
-            markdown: string;
-            /** Name */
-            name?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
-        };
-        /** AgentReportCreatedResponse */
-        AgentReportCreatedResponse: {
-            /** Name */
-            name: string;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
+        AgentReportEdit: {
+            /** New String */
+            new_string: string;
+            /** Old String */
+            old_string: string;
         };
         /**
          * AgentReportResponse
@@ -2924,6 +2921,38 @@ export interface components {
         AgentReportResponse: {
             /** Markdown */
             markdown: string;
+            /** Name */
+            name: string;
+            /** Ref */
+            readonly ref: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AgentReportSave
+         * @description ``updated_at`` is the concurrency token a save must echo, required once
+         *     the session already has a report and ignored for the first save that
+         *     creates one.
+         */
+        AgentReportSave: {
+            /** Markdown */
+            markdown: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * AgentReportSaved
+         * @description A save's receipt: the report and the token for the next save.
+         */
+        AgentReportSaved: {
             /** Name */
             name: string;
             /** Ref */
@@ -4692,6 +4721,24 @@ export interface components {
             /** Cells */
             cells: components["schemas"]["ReportCellEntry"][];
             run: components["schemas"]["ReportRun"] | null;
+        };
+        /**
+         * ReportRefPart
+         * @description A write to the session's report, rendered as a chip linking it.
+         */
+        ReportRefPart: {
+            /** Name */
+            name: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "report-ref";
         };
         /** ReportResponse */
         ReportResponse: {
@@ -6915,7 +6962,7 @@ export interface operations {
             };
         };
     };
-    create_agent_report_api_v1_agent_reports_post: {
+    save_agent_report_api_v1_agent_reports_post: {
         parameters: {
             query?: never;
             header: {
@@ -6926,7 +6973,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AgentReportCreate"];
+                "application/json": components["schemas"]["AgentReportSave"];
             };
         };
         responses: {
@@ -6936,7 +6983,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentReportCreatedResponse"];
+                    "application/json": components["schemas"]["AgentReportSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_agent_report_api_v1_agent_reports_edit_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReportEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportResponse"];
                 };
             };
             /** @description Validation Error */

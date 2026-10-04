@@ -110,8 +110,7 @@ class ReportGoneError(DomainError):
 
 
 # ── fence extraction ─────────────────────────────────────────────────────────
-# The opener accepts column 0 only -- no leading spaces -- unlike
-# `referee.report._blank_fences`'s 0-3-space-tolerant grammar. A run always
+# The opener accepts column 0 only. A run always
 # flushes the editor's own markdown serialization first, so both sides read
 # the same normalized bytes; the editor (`@tiptap/markdown`) only ever
 # serializes a `{python}` fence at column 0 when it's a top-level (direct

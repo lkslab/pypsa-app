@@ -699,32 +699,75 @@ async def test_usage_carries_cache_token_counts() -> None:
     assert usage["cache_write_tokens"] == 0
 
 
+RID = "8a3a2e6e-0000-0000-0000-000000000000"
+
+
+async def _report_turn(calls: list[tuple[str, dict]]) -> list:
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {
+                i: DeltaToolCall(name=n, json_args=json.dumps(a))
+                for i, (n, a) in enumerate(calls)
+            }
+        else:
+            yield "Done."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        return [e async for e in turn_events(_request())]
+
+
 @respx.mock
-async def test_save_report_emits_no_report_created() -> None:
+async def test_save_report_emits_report_ref() -> None:
     respx.post("http://app:8000/api/v1/agent/reports").mock(
         return_value=httpx.Response(
             201,
-            json={"report_id": "8a3a2e6e-0000-0000-0000-000000000000", "name": "R"},
+            json={"report_id": RID, "name": "Findings", "updated_at": "t", "ref": "x"},
         )
     )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"name": "R", "markdown": "## A\nx"})
-            yield {0: DeltaToolCall(name="save_report", json_args=args)}
-        else:
-            yield "Saved."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
-
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "report-created" not in names
+    events = await _report_turn([("save_report", {"markdown": "## A\nx"})])
+    refs = [d for n, d in events if n == "report-ref"]
+    assert len(refs) == 1
+    assert refs[0]["report_id"] == RID
 
 
 @respx.mock
-async def test_save_report_409_surfaces_current_and_emits_no_report_created() -> None:
+async def test_edit_report_emits_report_ref() -> None:
+    respx.post("http://app:8000/api/v1/agent/reports/edit").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "report_id": RID,
+                "name": "Findings",
+                "markdown": "y",
+                "updated_at": "t",
+                "ref": "x",
+            },
+        )
+    )
+    events = await _report_turn(
+        [("edit_report", {"old_string": "", "new_string": "y"})]
+    )
+    refs = [d for n, d in events if n == "report-ref"]
+    assert len(refs) == 1
+    assert refs[0]["report_id"] == RID
+    assert refs[0]["name"] == "Findings"
+
+
+@respx.mock
+async def test_edit_report_422_emits_no_report_ref() -> None:
+    respx.post("http://app:8000/api/v1/agent/reports/edit").mock(
+        return_value=httpx.Response(422, json={"detail": "Snippet not found."})
+    )
+    events = await _report_turn(
+        [("edit_report", {"old_string": "q", "new_string": "y"})]
+    )
+    assert not [d for n, d in events if n == "report-ref"]
+    result = next(d for n, d in events if n == "tool-result")
+    assert "not found" in result["summary"]
+
+
+@respx.mock
+async def test_save_report_409_surfaces_current_and_emits_no_report_ref() -> None:
     respx.post("http://app:8000/api/v1/agent/reports").mock(
         return_value=httpx.Response(
             409,
@@ -751,7 +794,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_created() ->
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_request())]
 
-    assert not [d for n, d in events if n == "report-created"]
+    assert not [d for n, d in events if n == "report-ref"]
     result = next(d for n, d in events if n == "tool-result")
     assert "current" in result["summary"]
     assert "server copy" in result["summary"]

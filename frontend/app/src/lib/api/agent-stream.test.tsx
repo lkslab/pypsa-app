@@ -224,6 +224,32 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds report-ref events into one chip per report_id and invalidates that report", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    act(() => {
+      source.emitOpen()
+      source.emit("report-ref", { report_id: "r1", name: "Findings", markdown: "one", updated_at: "t1" })
+      vi.advanceTimersByTime(200)
+    })
+    act(() => {
+      source.emit("report-ref", { report_id: "r1", name: "Findings 2", markdown: "two", updated_at: "t2" })
+      source.emit("report-ref", { report_id: "r2", name: "Other", markdown: "x", updated_at: "t3" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "report-ref", report_id: "r1", name: "Findings 2" },
+      { type: "report-ref", report_id: "r2", name: "Other" },
+    ])
+    const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
+    expect(calls).toContainEqual(keys.report("r1"))
+    invalidateSpy.mockRestore()
+  })
+
   it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
@@ -369,13 +395,27 @@ describe("useAgentTurn", () => {
       expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
     })
 
-    it("invalidates the bound report and the project's contents when save_report settles on a bound session", () => {
-      expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.projectContents("p1")])
+    it("invalidates the bound report, the reports list and the project's contents when save_report settles on a bound session", () => {
+      expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.reports(), keys.projectContents("p1")])
     })
 
-    it("invalidates the report root and the project's contents when write_artifact settles on an unbound session", () => {
-      expect(fireTool("write_artifact", { boundReportId: null })).toEqual([
+    it("invalidates the bound report, the reports list and the project's contents when edit_report settles", () => {
+      expect(fireTool("edit_report")).toEqual([
+        keys.report("r1"),
+        keys.reports(),
+        keys.projectContents("p1"),
+      ])
+    })
+
+    it("leaves report queries alone for write_artifact and edit_artifact", () => {
+      expect(fireTool("write_artifact")).toEqual([])
+      expect(fireTool("edit_artifact")).toEqual([])
+    })
+
+    it("invalidates the report root and the project's contents when save_report settles on an unbound session", () => {
+      expect(fireTool("save_report", { boundReportId: null })).toEqual([
         keys.reportRoot(),
+        keys.reports(),
         keys.projectContents("p1"),
       ])
     })

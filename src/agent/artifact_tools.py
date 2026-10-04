@@ -1,4 +1,4 @@
-"""Tools over the artifact back-channel: report.md, specs.yaml, bundle.yaml.
+"""Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 
 Thin wrappers over the three artifact routes (task 5). A write or edit call
 returns the referee's verdict for the file the model just changed, a list of
@@ -50,9 +50,9 @@ async def edit_artifact_impl(
 
 @artifact_toolset.tool
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> dict[str, Any]:
-    """Read a tracked artifact: report.md, specs.yaml or bundle.yaml.
+    """Read a tracked artifact: specs.yaml or bundle.yaml.
 
-    report.md and specs.yaml scaffold themselves on first read. bundle.yaml
+    specs.yaml scaffolds itself on first read. bundle.yaml
     does not exist until the first write_artifact call.
     """
     return await read_artifact_impl(ctx.deps, name)

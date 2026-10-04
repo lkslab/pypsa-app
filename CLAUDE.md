@@ -258,8 +258,8 @@ Import direction is a mechanical gate, not just a stated rule: `[tool.importlint
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
 pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
 eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
-imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
-loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
+imports `agent.knowledge` at module scope so citations resolve through the same loaders as
+retrieval; `services/agent/client.py`'s local-mode transport lazily
 imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
 shared figure-script runner with a `LocalExecutor`); `agent/subagents.py` holds the in-process
 subagent primitive (`define`, `register`, `delegate`, and the boot-time `verify_registry` check
@@ -326,7 +326,7 @@ holding `figure.json`, `generate.py` and `meta.json`). A session's own figures â
 tool call drops into chat, `.png`/`.svg` only â€” live under its own session dir instead, distinct
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
+(the session's Findings report, which is a report row rather than a session-dir file;
 specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`clone_workflow`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide

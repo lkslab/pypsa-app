@@ -36,7 +36,7 @@ def check_agent_artifacts(
     context: Annotated[TurnContext, Depends(get_turn_context)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and specs checks at stage. Read-only, scaffolds on first read.
+    """Run the specs check at stage. Read-only, scaffolds on first read.
 
     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
     an artifact name. ``run_prefix`` is only looked up for stage
@@ -47,26 +47,23 @@ def check_agent_artifacts(
     run_prefix = (
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
-    verdicts = check_artifacts(db, session, stage)
-    report = verdicts["report.md"]
+    verdicts = check_artifacts(session, stage)
     specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefix=run_prefix,
-        report=report,
         specs=specs,
-        passed=not report.failed and not specs.failed,
+        passed=not specs.failed,
     )
 
 
 @router.get("/artifacts/{name}")
 def get_agent_artifact(
     name: str,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactContent:
     """Read a session artifact, scaffolding specs.yaml on first read."""
-    content = read_artifact(db, context.turn.session, name)
+    content = read_artifact(context.turn.session, name)
     return ArtifactContent(name=name, content=content)
 
 
@@ -74,11 +71,10 @@ def get_agent_artifact(
 def put_agent_artifact(
     name: str,
     body: ArtifactWrite,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Write a session artifact and run its referee check. Persists regardless."""
-    verdict = write_artifact(db, context.turn.session, name, body.content)
+    verdict = write_artifact(context.turn.session, name, body.content)
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -86,12 +82,10 @@ def put_agent_artifact(
 def edit_agent_artifact(
     name: str,
     body: ArtifactEdit,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Replace the unique occurrence of old_string, then run the referee check."""
     verdict = edit_artifact(
-        db,
         context.turn.session,
         name,
         body.old_string,

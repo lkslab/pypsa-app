@@ -374,7 +374,6 @@ async def save_report(
     ctx: RunContext[TurnDeps],
     markdown: str,
     updated_at: str | None = None,
-    name: str | None = None,
 ) -> dict[str, Any]:
     """Save the session's whole report, replacing its markdown.
 
@@ -382,23 +381,49 @@ async def save_report(
     A stale or missing token, once the report already exists, returns
     {"error": ..., "current": {...}} instead of overwriting it -- merge your
     change into `current["markdown"]` and retry with `current["updated_at"]`.
-    `name` only renames, omit it to keep the report's current name.
 
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
-    reader running the report, so never paste output into the markdown.
+    reader running the report, so never paste output into the markdown. A cell
+    loads a network as `pypsa.Network(networks["<name>"])`, never by path.
     """
     try:
         return await back_channel(
             ctx.deps,
             "POST",
             "/reports",
-            json={"markdown": markdown, "updated_at": updated_at, "name": name},
+            json={"markdown": markdown, "updated_at": updated_at},
             refusals=True,
         )
     except BackChannelRefusal as e:
         if e.code == ErrorCode.REPORT_CONFLICT:
             return {"error": e.detail, "current": e.body["current"]}
+        return {"error": e.detail}
+
+
+@core_toolset.tool
+async def edit_report(
+    ctx: RunContext[TurnDeps], old_string: str, new_string: str
+) -> dict[str, Any]:
+    """Replace one snippet of the session's report with another.
+
+    Quote `old_string` exactly from `read_report`'s markdown. It needs no
+    `updated_at` token and applies to the report as it is now, so the user's
+    saved edits survive. The snippet must be unique: a missing or repeated one
+    returns {"error": ...}, so add surrounding context and retry. An empty
+    `old_string` starts an empty report (or a session's first one) with
+    `new_string`. A ```{python} cell loads a network as
+    `pypsa.Network(networks["<name>"])`, never by path.
+    """
+    try:
+        return await back_channel(
+            ctx.deps,
+            "POST",
+            "/reports/edit",
+            json={"old_string": old_string, "new_string": new_string},
+            refusals=True,
+        )
+    except BackChannelRefusal as e:
         return {"error": e.detail}
 
 

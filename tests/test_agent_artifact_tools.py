@@ -82,15 +82,15 @@ async def test_artifact_tools_hidden_without_study_skill(deps: TurnDeps) -> None
 
 @respx.mock
 async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(
-            200, json={"name": "report.md", "content": "# scaffold"}
+            200, json={"name": "specs.yaml", "content": "# scaffold"}
         )
     )
 
-    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"name": "report.md", "content": "# scaffold"}
+    assert result == {"name": "specs.yaml", "content": "# scaffold"}
 
 
 @respx.mock
@@ -107,26 +107,26 @@ async def test_read_artifact_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_read_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=refusal(500, "internal error")
     )
 
-    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"error": "GET /artifacts/report.md failed: internal error"}
+    assert result == {"error": "GET /artifacts/specs.yaml failed: internal error"}
 
 
 @respx.mock
 async def test_read_artifact_surfaces_transport_error(
     deps: TurnDeps,
 ) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
-    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"error": "GET /artifacts/report.md failed: boom"}
+    assert result == {"error": "GET /artifacts/specs.yaml failed: boom"}
 
 
 # --- write -------------------------------------------------------------------
@@ -174,22 +174,22 @@ async def test_write_artifact_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=refusal(500, "internal error")
     )
 
-    result = await artifact_tools.write_artifact_impl(deps, "report.md", "# x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
-    assert result == {"error": "PUT /artifacts/report.md failed: internal error"}
+    assert result == {"error": "PUT /artifacts/specs.yaml failed: internal error"}
 
 
 @respx.mock
 async def test_write_artifact_surfaces_transport_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         side_effect=httpx.ConnectError("boom")
     )
 
-    result = await artifact_tools.write_artifact_impl(deps, "report.md", "# x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
     assert "error" in result
 
@@ -199,22 +199,22 @@ async def test_write_artifact_surfaces_transport_error(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
-    route = respx.post(f"{ARTIFACTS_BACKCHANNEL}/report.md/edit").mock(
+    route = respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=httpx.Response(
             200,
             json={
-                "name": "report.md",
-                "verdict": {"checker": "report", "findings": []},
+                "name": "specs.yaml",
+                "verdict": {"checker": "specs", "findings": []},
             },
         )
     )
 
-    result = await artifact_tools.edit_artifact_impl(deps, "report.md", "a", "b")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"old_string": "a", "new_string": "b"}
-    assert result["verdict"]["checker"] == "report"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock
@@ -233,13 +233,13 @@ async def test_edit_artifact_422_raises_model_retry_with_detail(
 
 @respx.mock
 async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/report.md/edit").mock(
+    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=refusal(500, "internal error")
     )
 
-    result = await artifact_tools.edit_artifact_impl(deps, "report.md", "a", "b")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
-    assert result == {"error": "POST /artifacts/report.md/edit failed: internal error"}
+    assert result == {"error": "POST /artifacts/specs.yaml/edit failed: internal error"}
 
 
 # --- instructions ------------------------------------------------------------

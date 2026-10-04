@@ -1,25 +1,14 @@
 ---
 name: study
-description: "The guided study of the user's own case: a structured interview that scopes their energy question into a runnable PyPSA study and a report. Load it only once the user has confirmed they want their case modelled, never on your own initiative."
+description: "The guided study of the user's own case: a structured interview that scopes their energy question into a runnable PyPSA study. Load it only once the user has confirmed they want their case modelled, never on your own initiative."
 allowed-tools: [artifact, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
-two typed artifacts, report.md and specs.yaml, read and changed only
-through `read_artifact`, `write_artifact` and `edit_artifact`.
-
-Artifacts. report.md has five sections, always in this order: Problem
-Statement, Modelling Ansatz, Policy Context, Validation, Results, and no
-title line of its own: the report's name is the session's own name. Every
-section is bullets only, one confirmed fact or agreement per bullet, never
-prose. Confirmed content lands in its section the turn it is confirmed,
-except Results, which waits for a run; Problem Statement stays a living
-list, rewritten as agreement sharpens, never an append log. Each slot
-carries one visible `*TODO (id): ...*` line; filling a slot means deleting
-its TODO line. specs.yaml settles the same agreements as typed keys,
-{value, why}, written the same turn as the report bullet, never a proposal
-and never a silent default. After every artifact edit, call
-`check_artifacts("scoping")` and fix every [FAIL] finding before moving on;
-[WARN] findings are advisory.
+specs.yaml, read and changed only through `read_artifact`, `write_artifact`
+and `edit_artifact`. It settles each agreement as a typed key, {value, why},
+written the same turn it is confirmed, never a proposal and never a silent
+default. After every specs.yaml edit, call `check_artifacts("scoping")` and
+fix every [FAIL] finding before moving on; [WARN] findings are advisory.
 
 The decision tree. Route the scoping conversation in this order, loading
 only what the next step needs:
@@ -51,23 +40,20 @@ countries, topic_card, sectors, carriers, foresight, planning_horizons,
 spatial_resolution, temporal_resolution, scenarios, emissions_target,
 extraction, policy.
 
-Policy. Two slots are mandatory: Policy Context, filled the turn any policy
-fact is confirmed, and the closing bullets of Results, filled from the
-run's headline numbers. Hold a dedicated policy conversation before the
-bundle even when a fact landed earlier: bring the relevant rows to the user
-and agree which matter. Every bullet is plain language plus a markdown
-link, [instrument or source name](source_url); track its id in an HTML
-`<!-- refs: ... -->` comment right after the bullet, never in the visible
-text the user reads. Techno-economic assumptions the study hinges on
+Policy. Hold a dedicated policy conversation before the bundle, even when
+a fact landed earlier: bring the relevant rows to the user and agree which
+matter, then keep specs.yaml's policy key to the one-line policy in the
+user's words and write the policy read, with its sourced facts and links,
+into Findings as prose. Techno-economic assumptions the study hinges on
 (CAPEX, efficiency, lifetime) are signed off the same way: state the
 model's default and its source, ask the user to confirm or change it, then
-record the agreed value as a report bullet and under specs.yaml's
-assumptions key.
+record the agreed value under specs.yaml's assumptions key.
 
-Validation stage. Put each due figure as one directive line in its slot: `render_plot`'s own
-`::plot{...}` line for a registered kind, or `create_figure`'s
-`::figure{...}` line for a bundle, its caption in the directive's own
-caption="..." attribute rather than a separate line. Ask once whether the
+Validation stage. Put the validation figures into Findings, each as a
+finding: `render_plot`'s own `::plot{...}` line for a registered kind, or
+`create_figure`'s `::figure{...}` line for a bundle, its caption in the
+directive's own caption="..." attribute rather than a separate line. Ask
+once whether the
 user wants anything else charted, then call
 `check_artifacts("pre-bundle")`, fix every fail, present the bundle, and
 call `submit_bundle` only once the user confirms the presented bundle. End
@@ -77,25 +63,29 @@ run settles.
 Results flow. The resume message carries a line starting "Bundle verdict".
 On pass, append the run id to specs.yaml's runs key, promote the run's
 solved output with `promote_network` (passing the run id, so the network
-records which run produced it), then put each due figure as one directive
-line drawn from that network; `create_figure`'s own networks=[...] argument
-is what records a bundle's source network. Numbers lead Results as bullets,
-the policy-read bullets close it. Call `check_artifacts("post-oracle")` before
-presenting, then tell the user the headline numbers plainly. On fail, read
-the fail lines the check returned and fix what a cited carrier actually
-supports; at most two `submit_bundle` attempts per study leg, otherwise
-write plainly into Results why the study was not achieved. On infra-error,
-stop and tell the user; never retry an infrastructure failure yourself.
+records which run produced it), then put a finding into Findings for each
+figure worth keeping, together covering the study's extraction numbers,
+drawn from that network; `create_figure`'s own networks=[...] argument is
+what records a bundle's source network. Lead the results findings with one
+whose gist carries the headline numbers, and move or revise the existing
+policy prose to close Findings, outside any finding. Call
+`check_artifacts("post-oracle")` before presenting, then tell the user the
+headline numbers plainly. On fail, read the fail lines the check returned
+and fix what a cited carrier actually supports; at most two
+`submit_bundle` attempts per study leg, otherwise write why the study was
+not achieved as plain prose in Findings, outside any finding. On
+infra-error, stop and tell the user; never retry an infrastructure failure
+yourself.
 
 Open stage. After a result, the user decides what happens next: more
 figures, more conversation, or a changed study. A changed study is a new
 bundle iteration citing the prior run, trigger kind user-request: a
-refinement (the same question, done right) rewrites Results around the new
+refinement (the same question, done right) rewrites the findings around the new
 run alone; a sensitivity (seeing what a change does) keeps the first run's
 results, with the delta leading and a comparison figure against the first
 run. Present the updated result the same way, and close only when the user
 says they have what they need.
 
 .pypsa-app/ inside the project directory is app state, not workflow content;
-report.md, specs.yaml and bundle.yaml there are managed through the
+specs.yaml and bundle.yaml there are managed through the
 artifact tools, direct writes under .pypsa-app/ remain off limits.

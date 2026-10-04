@@ -6,14 +6,8 @@ and a rung. Resolving it loads the card via agent.knowledge and checks
 that rung against the carrier's boundary ladder for the bundle's model.
 Every failure and warning lands on the caller's Verdict, never raised
 past this module.
-
-`parse_refs`/`unresolved_refs` resolve report.md's other kind of citation, a
-`<!-- refs: ... -->` comment naming rows of the policy registry
-(agent.registry), checked against `record_ids` rather than the knowledge
-base's cards.
 """
 
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -28,7 +22,6 @@ from agent.knowledge import (
     NetworkAssert,
     VersionAnchor,
 )
-from agent.registry import TABLES, RegistryError, Table, record_ids
 from pypsa_app.backend.referee.bundle import Justification, ModelName
 from pypsa_app.backend.referee.specs import KEYS
 from pypsa_app.backend.referee.verdict import Verdict
@@ -36,31 +29,22 @@ from pypsa_app.backend.referee.verdict import Verdict
 __all__ = [
     "CARRIER_BOOKS",
     "METHODS_BOOK",
-    "REFS_RE",
     "SPECS_BOOK",
-    "TABLE_FILES",
     "CarrierSection",
     "Lever",
     "MethodSection",
     "NetworkAssert",
     "check_anchor",
     "knowledge_available",
-    "parse_refs",
     "resolve_carrier_section",
     "resolve_method_section",
     "resolve_specs_citation",
-    "unresolved_refs",
 ]
 
 METHODS_BOOK = "methods"
 # Book of a study-frame change, whose card is a specs key id, not a knowledge card.
 SPECS_BOOK = "specs"
 _SPECS_KEY_IDS = frozenset(spec.id for spec in KEYS)
-
-REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
-# The policy registry's tables, as report.md refs comments name them.
-TABLE_FILES: tuple[str, ...] = tuple(f"{table}.csv" for table in TABLES)
-_TABLES_BY_CSV: dict[str, Table] = dict(zip(TABLE_FILES, TABLES, strict=True))
 
 
 def knowledge_available(knowledge_root: Path | None) -> bool:
@@ -187,51 +171,3 @@ def resolve_method_section(
         addr, f"method '{jb.card}'", section.version_anchor, workflow_sha, verdict
     )
     return section
-
-
-def parse_refs(text: str) -> list[tuple[str, str]]:
-    """[(table, record_id)] from every `refs:` comment in text.
-
-    Each comment holds ';'-separated entries, each `<table>.csv
-    <record_id>` (e.g. "targets.csv abc; regulation.csv def"). An entry
-    missing its record id parses with an empty second element. The caller
-    decides what to do with a table or id that turns out not to resolve.
-    """
-    refs: list[tuple[str, str]] = []
-    for body in REFS_RE.findall(text):
-        for raw_entry in body.split(";"):
-            entry = raw_entry.strip()
-            if not entry:
-                continue
-            parts = entry.split(None, 1)
-            record_id = parts[1].strip() if len(parts) > 1 else ""
-            refs.append((parts[0], record_id))
-    return refs
-
-
-def unresolved_refs(
-    refs: list[tuple[str, str]], knowledge_root: Path | None
-) -> list[str] | None:
-    """The "<table>.csv <id>" entries absent from the policy registry.
-
-    None when the registry itself is unavailable, either no knowledge root
-    was given or a named table's csv could not be loaded. A ref naming a
-    table outside the registry is skipped here. The caller flags that case
-    on its own terms.
-    """
-    if knowledge_root is None:
-        return None
-    ids_by_csv: dict[str, frozenset[str]] = {}
-    unresolved: list[str] = []
-    for table_csv, record_id in refs:
-        table = _TABLES_BY_CSV.get(table_csv)
-        if table is None:
-            continue
-        if table_csv not in ids_by_csv:
-            try:
-                ids_by_csv[table_csv] = record_ids(knowledge_root, table)
-            except RegistryError:
-                return None
-        if record_id not in ids_by_csv[table_csv]:
-            unresolved.append(f"{table_csv} {record_id}")
-    return unresolved
