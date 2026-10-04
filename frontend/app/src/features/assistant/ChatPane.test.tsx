@@ -649,6 +649,29 @@ describe("ChatPane stream teardown", () => {
     expect(screen.queryByText(/something went wrong/i)).toBeNull()
   })
 
+  it("shows the stream's error when the handover refetch still reads the row as streaming", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The server emits the error event before it commits the row's terminal
+    // status, so the refetch the handover triggers can still answer "streaming".
+    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "streaming" })], 200)
+    act(() =>
+      ScriptedEventSource.instances[0].emit("error", {
+        kind: "provider",
+        message: "status_code: 400, refused",
+        status: 400,
+      }),
+    )
+    await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(screen.getByText("status_code: 400, refused")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+  })
+
   describe("a provider refusal of the model settings", () => {
     const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
 

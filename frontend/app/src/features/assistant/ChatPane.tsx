@@ -190,6 +190,7 @@ export function ChatPane({
   const getRetry = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
     const retryable =
       message.status === "error" ||
+      (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
       (message.status === "interrupted" && persisted[index - 1]?.role === "user")
     if (!retryable) return undefined
     // The provider refused the model settings, so a resend would fail again.

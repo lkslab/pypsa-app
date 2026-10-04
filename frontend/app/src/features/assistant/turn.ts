@@ -49,7 +49,8 @@ export interface TurnFailure {
 }
 
 /** A persisted message as a TurnView. `failure` overrides the generic status
- * text with the live stream's own wording. */
+ * text with the live stream's own wording, and a row the refetch still reads as
+ * "streaming" (the server emits the error before it commits the status) as failed. */
 export function toTurnView(message: AgentMessageResponse, sessionId: string, failure?: TurnFailure): TurnView {
   const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
   return {
@@ -57,7 +58,7 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, fai
     sessionId,
     role: message.role,
     parts: message.parts.parts ?? [],
-    status: message.status,
+    status: failure && message.status === "streaming" ? "error" : message.status,
     createdAt: message.created_at,
     error: failure?.error,
     configError: failure?.configError,
