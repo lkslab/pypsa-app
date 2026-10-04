@@ -1023,6 +1023,55 @@ async def test_provider_error_becomes_error_event() -> None:
     assert any(n == "error" for n, _ in events)
 
 
+async def test_provider_http_error_event_carries_its_status() -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=401, model_name="llama3", body={"error": "bad key"}
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "provider"
+    assert error["status"] == 401
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"message": "model not allowed"}, {"error": {"message": "model not allowed"}}],
+)
+async def test_provider_http_error_event_carries_the_providers_message(
+    body: dict,
+) -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(status_code=400, model_name="llama3", body=body)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["message"] == (
+        "The provider returned 400 for llama3: model not allowed"
+    )
+
+
+async def test_non_http_provider_failure_event_has_null_status() -> None:
+    async def stream_boom(messages, info: AgentInfo):
+        msg = "connection reset"
+        raise RuntimeError(msg)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_boom)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "provider"
+    assert error["status"] is None
+
+
 async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = TurnRequest(
         session_id="s1",

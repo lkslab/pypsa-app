@@ -486,6 +486,25 @@
     "title": "AgentBackendCreatedResponse",
     "type": "object"
    },
+   "AgentBootstrapRefusal": {
+    "properties": {
+     "checked_at": {
+      "format": "date-time",
+      "title": "Checked At",
+      "type": "string"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message",
+     "checked_at"
+    ],
+    "title": "AgentBootstrapRefusal",
+    "type": "object"
+   },
    "AgentBundlePreviewResponse": {
     "description": "What the next submit would dispatch, or why it would not.\n\n`passed` false carries the gate's findings and no submission fields;\ntrue carries the folded base config and scenarios file as text, the\ntargets, every scenario's verify paths, the sharing decision and the\nsnakemake arguments, exactly as submit would write them.",
     "properties": {
@@ -1479,6 +1498,44 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "probe_checked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probe Checked At"
+     },
+     "probe_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probe Message"
+     },
+     "probe_status": {
+      "anyOf": [
+       {
+        "enum": [
+         "ok",
+         "refused"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probe Status"
      }
     },
     "required": [
@@ -1486,7 +1543,10 @@
      "context_length",
      "enabled",
      "default",
-     "available"
+     "available",
+     "probe_status",
+     "probe_message",
+     "probe_checked_at"
     ],
     "title": "AgentModelEntry",
     "type": "object"
@@ -1528,6 +1588,16 @@
    },
    "AgentModelsResponse": {
     "properties": {
+     "bootstrap_refusal": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentBootstrapRefusal"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "error": {
       "anyOf": [
        {
@@ -1549,6 +1619,7 @@
     },
     "required": [
      "models",
+     "bootstrap_refusal",
      "error"
     ],
     "title": "AgentModelsResponse",

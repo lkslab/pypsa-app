@@ -2,20 +2,25 @@
  * The instance-wide assistant connection (base URL + API key) and the
  * curated model table it feeds, one place to point the assistant at an
  * OpenAI-compatible endpoint, refresh its catalogue, and decide which of its
- * models the assistant may pick from. A model the endpoint does not list can
- * be enabled by typing its id into the search, since a proxy's list is no
- * authority on what it serves; such a row is badged Unlisted. Mounted in Admin > Models and, in
+ * models the assistant may pick from. Each row carries the outcome of the
+ * last probe of that model (Verified or Refused, with when it was checked),
+ * a model the endpoint does not list is badged Unlisted, and a model the
+ * endpoint serves without listing is enabled through the Add model id field.
+ * While the first probe was refused and there is no default, a notice shows
+ * the provider's reason. Mounted in Admin > Models and, in
  * local mode only, in Settings; the connection form renders card-free and
  * only the model table carries its own `Card`, so either caller can drop
  * this straight into a plain section without doubling up on containers.
  */
 import { useMemo, useRef, useState } from "react"
 import { ChevronRight, Loader2, Plus, RefreshCw, Star } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { toast } from "sonner"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/password-input"
@@ -32,7 +37,7 @@ import {
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
 } from "@/lib/api/queries"
-import { compactTokens } from "@/lib/format"
+import { compactTokens, formatRelative } from "@/lib/format"
 import { splitModelId } from "@/lib/model-names"
 import { cn } from "@/lib/utils"
 
@@ -101,6 +106,46 @@ function comparePrefixes(a: string, b: string): number {
   return a.localeCompare(b)
 }
 
+/** Enables a model id the endpoint's list may not carry. */
+function AddModelField() {
+  const add = useUpdateAgentModel()
+  const [id, setId] = useState("")
+  const trimmed = id.trim()
+
+  const submit = () => {
+    if (trimmed === "") return
+    add.mutate({ id: trimmed, enabled: true }, { onSuccess: () => setId("") })
+  }
+
+  return (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <div className="flex max-w-sm flex-1 flex-col gap-1.5">
+        <Label htmlFor="agent-add-model">Add model id</Label>
+        <Input
+          id="agent-add-model"
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+          placeholder="gpt-4o-mini"
+          aria-describedby="agent-add-model-description"
+        />
+        <FieldDescription id="agent-add-model-description">
+          For a model the endpoint serves without listing it.
+        </FieldDescription>
+      </div>
+      <Button type="submit" variant="outline" disabled={trimmed === "" || add.isPending}>
+        {add.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+        Enable model
+      </Button>
+    </form>
+  )
+}
+
 function ModelRow({ model }: { model: AgentModelEntry }) {
   const update = useUpdateAgentModel()
   const { prefix, name } = splitModelId(model.id)
@@ -123,26 +168,59 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
             aria-label={model.default ? `${model.id} is the default model` : `Make ${model.id} the default`}
             aria-pressed={model.default}
             disabled={model.default}
-            onClick={() => update.mutate({ id: model.id, default: true })}
+            onClick={() =>
+              update.mutate(
+                { id: model.id, default: true },
+                {
+                  onSuccess: (view) => {
+                    // The star moves even for a refused model.
+                    const row = view.models.find((m) => m.id === model.id)
+                    if (row?.probe_status === "refused") {
+                      toast.warning(
+                        `${model.id} is now the default, but the provider refused it${row.probe_message ? `: ${row.probe_message}` : ""}`,
+                      )
+                    }
+                  },
+                },
+              )
+            }
             className="text-muted-foreground hover:text-foreground disabled:cursor-default"
           >
             <Star className="size-4" fill={model.default ? "currentColor" : "none"} />
           </button>
         )}
       </div>
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        {/* The name keeps its natural width so a short one never shrinks along
-            with the prefix; only the prefix (usually much longer) gives up
-            space when the row is tight. */}
-        <span className="shrink-0 truncate font-medium">{name}</span>
-        {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
-        {!model.available && (
-          <Tooltip>
-            <TooltipTrigger render={<span className="shrink-0" />}>
-              <Badge variant="secondary">Unlisted</Badge>
-            </TooltipTrigger>
-            <TooltipContent>Not in the endpoint's model list, offered to the assistant anyway</TooltipContent>
-          </Tooltip>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          {/* Only the prefix shrinks when the row is tight, never the name. */}
+          <span className="shrink-0 truncate font-medium">{name}</span>
+          {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
+          {model.probe_status === "ok" && (
+            <Badge variant="success" className="shrink-0 self-center">Verified</Badge>
+          )}
+          {model.probe_status === "refused" && (
+            <Badge variant="destructive" className="shrink-0 self-center">Refused</Badge>
+          )}
+          {!model.available && (
+            <Tooltip>
+              <TooltipTrigger render={<span className="shrink-0 self-center" />}>
+                <Badge variant="secondary">Unlisted</Badge>
+              </TooltipTrigger>
+              <TooltipContent>Not in the endpoint's model list, offered to the assistant anyway</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        {model.probe_status && (
+          <div className="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+            {model.probe_status === "refused" && model.probe_message && (
+              <span className="min-w-0 truncate text-destructive" title={model.probe_message}>
+                {model.probe_message}
+              </span>
+            )}
+            {model.probe_checked_at && (
+              <span className="shrink-0">checked {formatRelative(model.probe_checked_at)}</span>
+            )}
+          </div>
         )}
       </div>
       <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">
@@ -193,7 +271,6 @@ function GroupSection({
 export function AgentModelsPanel() {
   const { data, isPending } = useAgentModels()
   const refreshModels = useRefreshAgentModels()
-  const addModel = useUpdateAgentModel()
   const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState("")
   const [enabledOnly, setEnabledOnly] = useState(false)
@@ -201,10 +278,8 @@ export function AgentModelsPanel() {
 
   const models = useMemo(() => data?.models ?? [], [data])
   const searching = search.trim() !== ""
-  // A typed id matching no row can be enabled as it is, for a model the
-  // endpoint serves without listing it.
-  const typedId = search.trim()
-  const canAdd = typedId !== "" && !models.some((m) => m.id === typedId)
+  const refusal = data?.bootstrap_refusal
+  const noDefault = !isPending && !models.some((m) => m.default)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -289,6 +364,16 @@ export function AgentModelsPanel() {
           </Alert>
         )}
 
+        {noDefault && refusal && (
+          <Alert variant="destructive">
+            <AlertTitle>No default model yet</AlertTitle>
+            <AlertDescription>
+              The provider refused the first model it listed: {refusal.message} (checked{" "}
+              {formatRelative(refusal.checked_at)}). Enable a model id below, or enable one and star it.
+            </AlertDescription>
+          </Alert>
+        )}
+
         {!isPending && (
           <Card className="gap-0 py-0">
             {groups.map(([prefix, groupModels]) => (
@@ -303,20 +388,7 @@ export function AgentModelsPanel() {
           </Card>
         )}
 
-        {!isPending && canAdd && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={addModel.isPending}
-              onClick={() => addModel.mutate({ id: typedId, enabled: true }, { onSuccess: () => setSearch("") })}
-            >
-              <Plus className="size-3.5" />
-              Enable {typedId}
-            </Button>
-            <span className="text-xs text-muted-foreground">For a model the endpoint serves without listing it</span>
-          </div>
-        )}
+        <AddModelField />
       </div>
     </div>
   )

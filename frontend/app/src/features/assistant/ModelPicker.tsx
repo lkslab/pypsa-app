@@ -36,7 +36,7 @@ export function ModelPicker({
   onChange: (model: string) => void
   className?: string
 }) {
-  const { agentModels, canAdminister, deploymentMode } = useAuth()
+  const { agentModels, canConfigureModels, deploymentMode } = useAuth()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -53,7 +53,7 @@ export function ModelPicker({
     )
   }
 
-  const showFooter = canAdminister || deploymentMode === "local"
+  const showFooter = canConfigureModels
   const filtered = filterModels(agentModels, names, query)
 
   return (

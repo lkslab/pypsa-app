@@ -914,6 +914,10 @@ class AgentModel(Base):
     is_default: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    # The last probe of this id: "ok", "refused", or NULL when never probed.
+    probe_status: Mapped[str | None] = mapped_column(String(16))
+    probe_message: Mapped[str | None] = mapped_column(Text)
+    probe_checked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class FederatedIdentity(Base):

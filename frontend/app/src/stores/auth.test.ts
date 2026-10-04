@@ -6,35 +6,58 @@ describe("capabilities", () => {
     expect(
       capabilities("authenticated", {
         permissions: ["users:manage", "backends:manage", "system:manage", "projects:manage_all"],
-      }),
+      }, "server"),
     ).toEqual({
       isAdmin: true,
       canAdminister: true,
+      canConfigureModels: true,
     })
   })
 
   it("gives a plain member neither flag", () => {
-    expect(capabilities("authenticated", { permissions: [] })).toEqual({
+    expect(capabilities("authenticated", { permissions: [] }, "server")).toEqual({
       isAdmin: false,
       canAdminister: false,
+      canConfigureModels: false,
     })
   })
 
   it("withholds isAdmin when only users:manage is held", () => {
-    expect(capabilities("authenticated", { permissions: ["users:manage"] }).isAdmin).toBe(false)
+    expect(capabilities("authenticated", { permissions: ["users:manage"] }, "server").isAdmin).toBe(false)
   })
 
   it("withholds canAdminister when only projects:manage_all is held", () => {
-    expect(capabilities("authenticated", { permissions: ["projects:manage_all"] }).canAdminister).toBe(
+    expect(capabilities("authenticated", { permissions: ["projects:manage_all"] }, "server").canAdminister).toBe(
       false,
     )
   })
 
   it("treats single-user mode as owning everything, with no account to ask", () => {
-    expect(capabilities("single-user", null)).toEqual({ isAdmin: true, canAdminister: false })
+    expect(capabilities("single-user", null, "server")).toEqual({
+      isAdmin: true,
+      canAdminister: false,
+      canConfigureModels: false,
+    })
   })
 
   it("offers no admin surface to an anonymous visitor", () => {
-    expect(capabilities("anonymous", null)).toEqual({ isAdmin: false, canAdminister: false })
+    expect(capabilities("anonymous", null, "server")).toEqual({
+      isAdmin: false,
+      canAdminister: false,
+      canConfigureModels: false,
+    })
+  })
+
+  it("gates model configuration on system:manage, not users:manage", () => {
+    expect(capabilities("authenticated", { permissions: ["system:manage"] }, "server").canConfigureModels).toBe(
+      true,
+    )
+    expect(capabilities("authenticated", { permissions: ["users:manage"] }, "server").canConfigureModels).toBe(
+      false,
+    )
+  })
+
+  it("lets anyone configure models on a local install", () => {
+    expect(capabilities("single-user", null, "local").canConfigureModels).toBe(true)
   })
 })

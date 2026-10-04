@@ -6,6 +6,7 @@ import { createAgentSession, showApiError, useCreateProject, useReport } from "@
 import { useAuth } from "@/stores/auth"
 import { useFocusedReportId } from "@/stores/tabs"
 import { ModelPicker } from "./ModelPicker"
+import { ModelSettingsHint } from "./ModelSettingsHint"
 import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
 import { StudyTypeTiles } from "./StudyTypeTiles"
@@ -33,7 +34,8 @@ export function NewChatComposer({
   onStarted: (sessionId: string, firstMessage: string, projectId: string) => void
   onSendingChange?: (sending: boolean) => void
 }) {
-  const { agentModels } = useAuth()
+  const { agentModels, agent } = useAuth()
+  const noWorkingModel = agent === "unconfigured"
   const [input, setInput] = useState("")
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [studyType, setStudyType] = useState<string | null>(null)
@@ -104,8 +106,14 @@ export function NewChatComposer({
           onSubmit={submit}
           status="ready"
           onStop={() => {}}
-          disabled={sending}
-          placeholder={studyType === PLAYGROUND ? "Ask about a concept…" : "Ask about your networks…"}
+          disabled={sending || noWorkingModel}
+          placeholder={
+            noWorkingModel
+              ? "No working model yet"
+              : studyType === PLAYGROUND
+                ? "Ask about a concept…"
+                : "Ask about your networks…"
+          }
           autoFocus
           chipSlot={
             studyType ? <StudyTypeChip id={studyType} onClear={() => setStudyType(null)} /> : undefined
@@ -114,6 +122,11 @@ export function NewChatComposer({
             <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
           }
         />
+        {noWorkingModel && (
+          <p className="text-center text-xs text-muted-foreground">
+            <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
+          </p>
+        )}
         <StudyTypeTiles value={studyType} onChange={setStudyType} />
       </div>
     </div>

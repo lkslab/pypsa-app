@@ -3,7 +3,7 @@
 A small table a local user (or, for the password-login override, an admin)
 edits from the UI. Server mode keeps most of these env-only, aside from the
 password login override. `services/agent/llm.py` is the only other reader,
-for the two agent connection keys.
+for the agent connection keys and the bootstrap refusal.
 """
 
 from sqlalchemy.orm import Session
@@ -13,6 +13,8 @@ from pypsa_app.backend.settings import settings
 
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
+# JSON {"message", "checked_at"}: the bootstrap probe's refusal while no default exists.
+KEY_AGENT_BOOTSTRAP_REFUSAL = "agent_bootstrap_refusal"
 KEY_PASSWORD_LOGIN_OVERRIDE = "password_login_override"  # noqa: S105 a key name, not a credential
 
 

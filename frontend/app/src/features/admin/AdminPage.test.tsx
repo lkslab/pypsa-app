@@ -26,6 +26,7 @@ const AUTH: AuthState = {
   oidcProviderName: null,
   isAdmin: false,
   canAdminister: true,
+  canConfigureModels: true,
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
