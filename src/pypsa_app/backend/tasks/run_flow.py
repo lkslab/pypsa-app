@@ -43,7 +43,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.services.projects.workdir import (
-    bundle_run_key,
     exclude_app_dir,
     project_dir,
 )
@@ -159,8 +158,7 @@ class RunSpec:
     workflow_url: str
     configfile: str | None
     snakemake_args: list[str] | None
-    # Whether the run joins the between-workflow cache. A bundle submission
-    # runs in pypsa-eur's `run.scenarios` form, which refuses `--cache`.
+    # Whether the run joins the between-workflow cache.
     cache: bool
     # rsync filter patterns handed to `collect`, workdir-relative. Dispatch
     # fills in the results-and-logs default for a run that names none. Only
@@ -195,7 +193,7 @@ def _spec_from(run: Run) -> RunSpec:
         workflow_url=run.workflow,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
-        cache=bundle_run_key(run.configfile or "") is None,
+        cache=True,
         pull=run.pull,
     )
 

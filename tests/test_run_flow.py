@@ -1177,18 +1177,17 @@ def _running_run(
     [
         ("config/test/config.validator.yaml", True),
         (None, True),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", False),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", True),
     ],
     ids=["plain-config", "no-config", "bundle-submission"],
 )
-def test_spec_opts_bundle_submissions_out_of_the_cache(
+def test_spec_joins_every_run_to_the_cache(
     db: Session,
     configfile: str | None,
     cache: bool,  # noqa: FBT001 parametrized
 ) -> None:
-    """A bundle run is pypsa-eur's `run.scenarios` form, which refuses
-    `--cache`, so its spec (and the launcher request built from it) carries
-    `cache=False`; every other run keeps the between-workflow cache."""
+    """Every run joins the between-workflow cache, a bundle run in
+    pypsa-eur's `run.scenarios` form included."""
     project = _project(db)
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row, configfile=configfile)

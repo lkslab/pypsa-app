@@ -338,9 +338,7 @@ class BundleRunKey:
 
 def bundle_run_key(configfile: str) -> BundleRunKey | None:
     """The submission a bundle run's configfile encodes, `None` on any other
-    shape. A bundle run is a `run.scenarios` submission, which the run flow
-    launches without between-workflow caching (pypsa-eur refuses `--cache`
-    with scenarios enabled)."""
+    shape. A bundle run is a `run.scenarios` submission."""
     match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
     if match is None:
         return None
