@@ -401,6 +401,39 @@ def test_query_lists_the_weighting_and_meta_views(
         "period_weightings",
         "scenario_weightings",
         "network_meta",
+        "network_metadata",
     } <= set(body["views"])
     assert body["row_count"] == 1
     assert "solved" in body["columns"]
+
+
+def test_query_network_metadata_filtered_by_key(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = _add_user(db)
+    project = _add_project(db, user)
+    n = sited_network()
+    n.meta = {"run": {"clustering": {"n_clusters": 37}}, "version": "1.2"}
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    write_network_record(n, record_path)
+    network = Network(
+        project_id=project.id,
+        name="meta-net",
+        filename="meta-net.nc",
+        record_path=str(record_path),
+    )
+    db.add(network)
+    db.commit()
+    db.refresh(network)
+    token, _session = mint_turn(db, user, project)
+
+    sql = (
+        "SELECT CAST(json_extract(value, '$.clustering.n_clusters') AS INTEGER) "
+        "AS n FROM network_metadata WHERE key = 'run'"
+    )
+    r = _query(agent_client, token, network.id, sql)
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "network_metadata" in body["views"]
+    assert body["rows"] == [[37]]

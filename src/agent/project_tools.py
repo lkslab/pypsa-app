@@ -141,6 +141,9 @@ async def query_network(
     record the report page itself draws from. The record holds no objective,
     solver status or snapshot weightings: a total cost comes from
     plot_network (capex plus opex), never from a search of the schema.
+    network_metadata holds the network's n.meta, one row per top-level key
+    with the value as JSON; filter by key and drill in with json_extract
+    rather than selecting every row, since one value can run to tens of KB.
     network is the network's id from list_networks.
     """
     return await query_network_impl(ctx.deps, network, sql)
