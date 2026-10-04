@@ -12,13 +12,10 @@ model has no row. The live `GET {base_url}/models` fetch is cached per
 (base_url, api_key) for `_DISCOVERY_TTL_SECONDS`, including failures, so
 capability checks and turn starts do not hit the network per request.
 
-The fetched list is no authority on what the endpoint serves, so the curated
-table is the allowlist and an enabled id the fetch does not return stays
-allowed (shown unlisted). What the endpoint will actually answer is learned
-by a probe, one minimal chat completion, run only when a model becomes the
-default: at bootstrap, on starring, on enabling into an empty table, and on
-a refresh of the current default. A refused bootstrap probe has no row to
-carry it, so it is kept as a runtime setting until a default exists.
+The curated table is the allowlist, so an enabled id the fetch does not
+return stays allowed. A probe (one minimal chat completion) runs only when a
+model becomes the default or the default is refreshed. A refused bootstrap
+probe has no row, so it is kept as a runtime setting until a default exists.
 """
 
 import json
@@ -209,11 +206,7 @@ def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _Fetc
 
 
 def probe_model(connection: Connection, model_id: str) -> ProbeResult:
-    """One minimal chat completion against `model_id`, ok or refused.
-
-    A non-2xx answer is refused with the provider's body trimmed, a network
-    or other failure is refused with the exception type as its reason.
-    """
+    """One minimal chat completion against `model_id`, ok or refused."""
     url = connection.base_url.rstrip("/") + "/chat/completions"
     headers = (
         {"Authorization": f"Bearer {connection.api_key}"} if connection.api_key else {}
@@ -277,11 +270,10 @@ def _bootstrap(
 ) -> None:
     """Probe the first fetched id and seed it as the default when it works.
 
-    Runs only while the table is empty. A refused probe inserts nothing and
-    is stored as the bootstrap refusal, which then suppresses further probes
-    until `refresh` retries. Idempotent under concurrency, a race with
-    another bootstrap loses its insert to the partial unique index and is
-    silently ignored.
+    Runs only while the table is empty. A refused probe is stored as the
+    bootstrap refusal, which suppresses further probes until `refresh`.
+    Idempotent under concurrency, a racing insert loses to the partial
+    unique index and is ignored.
     """
     if not fetched:
         return
@@ -332,9 +324,8 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
     nothing to report on. Otherwise every fetched model appears in fetch
     order (enabled iff it has a row), then any enabled row the fetch did not
     return, marked unavailable: unlisted, yet still allowed (`allowed_models`).
-    Each row carries its last probe, and the stored bootstrap refusal is
-    reported while the table is empty. `refresh` re-probes the current
-    default, or retries the bootstrap probe when there is none.
+    The stored bootstrap refusal is reported while the table is empty.
+    `refresh` re-probes the current default, or retries the bootstrap probe.
     """
     connection = resolve_connection(db)
     if connection is None:
@@ -402,8 +393,7 @@ def update_model(
     """Apply one curation edit and return the resulting catalogue view.
 
     `default=True` implies enabling and probes the id, a refused probe still
-    saves with its status carried. Either flag may name an id the endpoint
-    does not list, which becomes an unlisted row (see `allowed_models`).
+    saves. Either flag may name an id the endpoint does not list.
     `enabled=True` into an empty table takes the star and probes likewise.
     `enabled=False` on the default row is refused with `ModelCurationError`,
     disabling any other row (listed or not) deletes it. A no-op edit (already
@@ -436,9 +426,7 @@ def update_model(
         db.commit()
     elif enabled is True:
         if row is None:
-            # The first row is the default, so an id enabled into an empty
-            # table (no connection, or a fetch that seeded nothing) takes the
-            # star rather than leaving the table without one.
+            # The first row must be the default, or the table has none.
             first = db.query(AgentModel).first() is None
             new_row = AgentModel(id=model_id, is_default=first)
             if first and connection is not None:
@@ -464,11 +452,8 @@ def allowed_models(db: Session) -> list[str]:
     """Every enabled model id, default first, rest by id.
 
     An enabled row is allowed whether or not the endpoint's `/models` lists
-    it: a proxy's list is no authority on what it serves, so the curated
-    table is the allowlist, and a model the provider refuses fails its turn
-    with the provider's own reason. No connection resolves to an empty list.
-    Otherwise bootstraps a fresh table before reading it (a refused
-    bootstrap probe seeds nothing).
+    it. No connection resolves to an empty list, otherwise a fresh table is
+    bootstrapped first.
     """
     connection = resolve_connection(db)
     if connection is None:

@@ -3,9 +3,8 @@ import { modelsPath } from "@/lib/model-names"
 import { useAuth } from "@/stores/auth"
 
 /**
- * A pointer to where the assistant's models are configured: a link for a user
- * who may change them, plain text telling them to ask an admin otherwise.
- * Mirrors the model picker footer's own admin check, keep the two in sync.
+ * Links to the model settings for a user who may change them, else tells them
+ * to ask an admin. Mirrors the model picker footer's admin check.
  */
 export function ModelSettingsHint({ link, ask, className }: { link: string; ask: string; className?: string }) {
   const { canAdminister, deploymentMode } = useAuth()

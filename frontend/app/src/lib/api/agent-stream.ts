@@ -56,8 +56,7 @@ export function useAgentTurn(
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
   const [usage, setUsage] = useState<AgentUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // The error is a provider refusal of the model settings: shown verbatim,
-  // not retryable.
+  // A provider refusal of the model settings, shown verbatim and not retryable.
   const [configError, setConfigError] = useState(false)
   // Events land faster than a render is worth, so they fold into a ref and the
   // flush timer publishes a fresh array.

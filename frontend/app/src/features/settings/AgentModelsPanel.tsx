@@ -168,7 +168,7 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
                 { id: model.id, default: true },
                 {
                   onSuccess: (view) => {
-                    // The star still moves for a refused model, the probe outcome is what tells the admin.
+                    // The star moves even for a refused model.
                     const row = view.models.find((m) => m.id === model.id)
                     if (row?.probe_status === "refused") {
                       toast.warning(
@@ -187,9 +187,7 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-baseline gap-2">
-          {/* The name keeps its natural width so a short one never shrinks along
-              with the prefix; only the prefix (usually much longer) gives up
-              space when the row is tight. */}
+          {/* Only the prefix shrinks when the row is tight, never the name. */}
           <span className="shrink-0 truncate font-medium">{name}</span>
           {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
           {model.probe_status === "ok" && (
