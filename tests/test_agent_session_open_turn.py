@@ -28,11 +28,17 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
 )
 from pypsa_app.backend.settings import settings
+from tests.helpers.agent_llm import stub_models_fetch
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    """No routers: these tests call `open_turn` directly, never over HTTP."""
+def app(app_factory, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    """No routers: these tests call `open_turn` directly, never over HTTP.
+
+    The endpoint is stubbed: the capability check bootstraps a default from
+    the fetched list and probes it, which must not reach a live provider.
+    """
+    stub_models_fetch(monkeypatch, {"data": [{"id": "stub-model"}]})
     return app_factory(
         mode="server",
         agent_service_url="http://agent:8000",

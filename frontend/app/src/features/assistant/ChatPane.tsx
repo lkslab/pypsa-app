@@ -4,8 +4,9 @@ import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
+import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
-import { liveStatus, partsText, useCachedTurnViews } from "./turn"
+import { liveStatus, partsText, useCachedTurnViews, type TurnFailure } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -47,7 +48,8 @@ export function ChatPane({
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
-  const { agentModels } = useAuth()
+  const { agentModels, agent } = useAuth()
+  const noWorkingModel = agent === "unconfigured"
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]
@@ -72,7 +74,7 @@ export function ChatPane({
   // The server stores that a turn failed but not why, so the handover to the
   // refetched message would drop back to the generic line. Keep the stream's own
   // wording by message id for as long as the page lives.
-  const liveErrorsRef = useRef<Map<string, string>>(new Map())
+  const liveErrorsRef = useRef<Map<string, TurnFailure>>(new Map())
   // True from the moment the turn-end handover below starts invalidating
   // through to its own clear of liveMessageId. A poll response carrying a
   // monitor drop can land in that window - its own invalidation would only
@@ -131,7 +133,7 @@ export function ChatPane({
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
     finishedRef.current.add(liveMessageId)
-    if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
+    if (turn.error) liveErrorsRef.current.set(liveMessageId, { error: turn.error, configError: turn.configError })
     handoverPendingRef.current = true
     qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
     // One call refreshes messages and sequences the clear - invalidateQueries
@@ -143,7 +145,7 @@ export function ChatPane({
         handoverPendingRef.current = false
         setLiveMessageId((cur) => (cur === liveMessageId ? null : cur))
       })
-  }, [turn.status, turn.error, liveMessageId, qc, sessionId])
+  }, [turn.status, turn.error, turn.configError, liveMessageId, qc, sessionId])
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
@@ -188,8 +190,11 @@ export function ChatPane({
   const getRetry = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
     const retryable =
       message.status === "error" ||
+      (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
       (message.status === "interrupted" && persisted[index - 1]?.role === "user")
     if (!retryable) return undefined
+    // The provider refused the model settings, so a resend would fail again.
+    if (liveErrorsRef.current.get(message.id)?.configError) return undefined
     const cached = retryCacheRef.current.get(message.id)
     if (cached) return cached
     const prior = persisted
@@ -225,8 +230,8 @@ export function ChatPane({
           },
         })
       }
-      disabled={send.isPending}
-      placeholder="Ask about your networks…"
+      disabled={send.isPending || noWorkingModel}
+      placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
       autoFocus={fill}
       modelSlot={
         <ModelPicker
@@ -264,6 +269,7 @@ export function ChatPane({
                     status: liveStatus(turn.status),
                     usage: turn.usage,
                     error: turn.error,
+                    configError: turn.configError,
                   }}
                   isLast
                 />
@@ -275,6 +281,11 @@ export function ChatPane({
       <div className="px-6 pb-4">
         <MonitorCard monitors={monitors} sessionId={sessionId} />
         {composer}
+        {noWorkingModel && (
+          <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
+            <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
+          </p>
+        )}
       </div>
     </div>
   )

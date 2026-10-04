@@ -11,11 +11,18 @@ a partial unique index enforcing at most one `is_default` row. A disabled
 model has no row. The live `GET {base_url}/models` fetch is cached per
 (base_url, api_key) for `_DISCOVERY_TTL_SECONDS`, including failures, so
 capability checks and turn starts do not hit the network per request.
+
+The curated table is the allowlist, so an enabled id the fetch does not
+return stays allowed. A probe (one minimal chat completion) runs only when a
+model becomes the default or the default is refreshed. A refused bootstrap
+probe has no row, so it is kept as a runtime setting until a default exists.
 """
 
+import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime
 
 import httpx
 from sqlalchemy import select
@@ -23,13 +30,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentModel
+from pypsa_app.backend.models import AgentModel, utcnow
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
 _DISCOVERY_TTL_SECONDS = 300.0
+_PROBE_MESSAGE_LIMIT = 300
 
 # One fetched model id with its optional context length, in the endpoint's
 # own order.
@@ -55,17 +63,33 @@ class ModelEntry:
     enabled: bool
     default: bool
     available: bool
+    probe_status: str | None = None
+    probe_message: str | None = None
+    probe_checked_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class BootstrapRefusal:
+    message: str
+    checked_at: datetime
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    ok: bool
+    message: str | None
+    checked_at: datetime
 
 
 @dataclass(frozen=True)
 class ModelsView:
     models: list[ModelEntry]
     error: str | None
+    bootstrap_refusal: BootstrapRefusal | None = None
 
 
 class ModelCurationError(DomainError):
-    """Raised when a curation edit would violate the one-default invariant or
-    enable a model the endpoint does not currently offer."""
+    """Raised when a curation edit would violate the one-default invariant."""
 
     status_code = 422
 
@@ -112,7 +136,8 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
 
     A None or blank value clears that override back to env. When the
     resolved base URL changes (ignoring a trailing slash), every curated
-    model is dropped, since an enabled set only ever describes one provider.
+    model and any stored bootstrap refusal is dropped, since both only ever
+    describe one provider.
     The setting writes and that wipe land in one commit, so a mid-way
     failure cannot save the new URL while leaving the old provider's rows
     (or vice versa).
@@ -129,6 +154,9 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     after = _resolved_base_url(db).rstrip("/")
     if before != after:
         db.query(AgentModel).delete()
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
+        )
     db.commit()
 
 
@@ -177,18 +205,112 @@ def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _Fetc
     return result
 
 
-def _bootstrap(db: Session, fetched: list[_FetchedModel] | None) -> None:
-    """Seed the first fetched id as the default when the table is empty.
+def _refusal_text(raw: str) -> str:
+    """The provider's own sentence from a JSON body, else the trimmed text."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw.strip()
+    if isinstance(data, dict):
+        err = data.get("error")
+        found = err.get("message") if isinstance(err, dict) else data.get("message")
+        if isinstance(found, str) and found.strip():
+            return found.strip()
+    return raw.strip()
 
-    Idempotent under concurrency, a race with another bootstrap loses its
-    insert to the partial unique index and is silently ignored.
+
+def probe_model(connection: Connection, model_id: str) -> ProbeResult:
+    """One minimal chat completion against `model_id`, ok or refused."""
+    url = connection.base_url.rstrip("/") + "/chat/completions"
+    headers = (
+        {"Authorization": f"Bearer {connection.api_key}"} if connection.api_key else {}
+    )
+    body = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": "Hi"}],
+        "max_tokens": 1,
+    }
+    ok = False
+    message: str | None
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(url, headers=headers, json=body)
+        ok = resp.is_success
+        message = None if ok else _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT]
+        if not ok and not message:
+            message = f"HTTP {resp.status_code}"
+    except Exception as exc:
+        logger.warning("Could not probe model %s at %s", model_id, url, exc_info=True)
+        message = f"Could not reach the endpoint: {type(exc).__name__}"
+    return ProbeResult(ok=ok, message=message, checked_at=utcnow())
+
+
+def _apply_probe(row: AgentModel, result: ProbeResult) -> None:
+    row.probe_status = "ok" if result.ok else "refused"
+    row.probe_message = result.message
+    row.probe_checked_at = result.checked_at
+
+
+def _stored_refusal(db: Session) -> BootstrapRefusal | None:
+    raw = runtime_settings.get_value(db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL)
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    return BootstrapRefusal(
+        message=data["message"],
+        checked_at=datetime.fromisoformat(data["checked_at"]),
+    )
+
+
+def _store_refusal(db: Session, refusal: BootstrapRefusal | None) -> None:
+    value = (
+        None
+        if refusal is None
+        else json.dumps(
+            {"message": refusal.message, "checked_at": refusal.checked_at.isoformat()}
+        )
+    )
+    runtime_settings.set_value(
+        db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, value, commit=False
+    )
+
+
+def _bootstrap(
+    db: Session,
+    connection: Connection,
+    fetched: list[_FetchedModel] | None,
+    *,
+    refresh: bool,
+) -> None:
+    """Probe the first fetched id and seed it as the default when it works.
+
+    Runs only while the table is empty. A refused probe is stored as the
+    bootstrap refusal, which suppresses further probes until `refresh`.
+    Idempotent under concurrency, a racing insert loses to the partial
+    unique index and is ignored.
     """
     if not fetched:
         return
     if db.query(AgentModel).first() is not None:
         return
-    db.add(AgentModel(id=fetched[0][0], is_default=True))
+    if not refresh and _stored_refusal(db) is not None:
+        return
+    candidate = fetched[0][0]
+    result = probe_model(connection, candidate)
     try:
+        if result.ok:
+            row = AgentModel(id=candidate, is_default=True)
+            _apply_probe(row, result)
+            db.add(row)
+            _store_refusal(db, None)
+        else:
+            if result.message is None:
+                msg = "A refused probe must carry a message"
+                raise RuntimeError(msg)
+            _store_refusal(
+                db,
+                BootstrapRefusal(message=result.message, checked_at=result.checked_at),
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -200,7 +322,12 @@ def _fetch_and_bootstrap(
     fetched, error = _fetch_models(
         connection.base_url, connection.api_key, refresh=refresh
     )
-    _bootstrap(db, fetched)
+    default_row = db.scalar(select(AgentModel).where(AgentModel.is_default.is_(True)))
+    if refresh and default_row is not None:
+        _apply_probe(default_row, probe_model(connection, default_row.id))
+        db.commit()
+    else:
+        _bootstrap(db, connection, fetched, refresh=refresh)
     return fetched, error
 
 
@@ -210,7 +337,9 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
     No connection resolves to an empty list with no error, since there is
     nothing to report on. Otherwise every fetched model appears in fetch
     order (enabled iff it has a row), then any enabled row the fetch did not
-    return, marked unavailable.
+    return, marked unavailable: unlisted, yet still allowed (`allowed_models`).
+    The stored bootstrap refusal is reported while the table is empty.
+    `refresh` re-probes the current default, or retries the bootstrap probe.
     """
     connection = resolve_connection(db)
     if connection is None:
@@ -232,6 +361,9 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
                     enabled=row is not None,
                     default=row is not None and row.is_default,
                     available=True,
+                    probe_status=row.probe_status if row else None,
+                    probe_message=row.probe_message if row else None,
+                    probe_checked_at=row.probe_checked_at if row else None,
                 )
             )
         for model_id, row in rows.items():
@@ -243,6 +375,9 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
                         enabled=True,
                         default=row.is_default,
                         available=False,
+                        probe_status=row.probe_status,
+                        probe_message=row.probe_message,
+                        probe_checked_at=row.probe_checked_at,
                     )
                 )
     else:
@@ -256,10 +391,14 @@ def list_models(db: Session, *, refresh: bool = False) -> ModelsView:
                     enabled=True,
                     default=row.is_default,
                     available=True,
+                    probe_status=row.probe_status,
+                    probe_message=row.probe_message,
+                    probe_checked_at=row.probe_checked_at,
                 )
             )
 
-    return ModelsView(models=entries, error=error)
+    refusal = None if rows else _stored_refusal(db)
+    return ModelsView(models=entries, error=error, bootstrap_refusal=refusal)
 
 
 def update_model(
@@ -267,26 +406,24 @@ def update_model(
 ) -> ModelsView:
     """Apply one curation edit and return the resulting catalogue view.
 
-    `default=True` implies enabling, refused with `ModelCurationError` for an
-    id the last successful fetch did not return (or when the fetch failed).
-    `enabled=False` on the default row is refused the same way, disabling
-    any other row (available or not) deletes it. A no-op edit (already
+    `default=True` implies enabling and probes the id, a refused probe still
+    saves. Either flag may name an id the endpoint does not list.
+    `enabled=True` into an empty table takes the star and probes likewise.
+    `enabled=False` on the default row is refused with `ModelCurationError`,
+    disabling any other row (listed or not) deletes it. A no-op edit (already
     enabled, missing row, or `default=False` alone) leaves the table as-is.
     """
-    not_offered_msg = "Model is not offered by the endpoint"
     still_default_msg = "Star another model before disabling the default"
 
     connection = resolve_connection(db)
-    fetched: list[_FetchedModel] | None = None
     if connection is not None:
-        fetched, _error = _fetch_and_bootstrap(db, connection, refresh=False)
-    offered = fetched is not None and any(model_id == fid for fid, _ in fetched)
+        _fetch_and_bootstrap(db, connection, refresh=False)
 
     row = db.get(AgentModel, model_id)
 
     if default is True:
-        if not offered:
-            raise ModelCurationError(not_offered_msg)
+        # Probe before any write so no transaction waits on the network.
+        result = probe_model(connection, model_id) if connection else None
         if row is None:
             row = AgentModel(id=model_id)
             db.add(row)
@@ -297,15 +434,20 @@ def update_model(
             current_default.is_default = False
             db.flush()
         row.is_default = True
+        if result is not None:
+            _apply_probe(row, result)
+        _store_refusal(db, None)
         db.commit()
     elif enabled is True:
         if row is None:
-            if not offered:
-                raise ModelCurationError(not_offered_msg)
-            # Reaching here means `offered` fetched successfully, so
-            # `_fetch_and_bootstrap` has already seeded the table if it was
-            # empty: this row is never the first.
-            db.add(AgentModel(id=model_id))
+            # The first row must be the default, or the table has none.
+            first = db.query(AgentModel).first() is None
+            new_row = AgentModel(id=model_id, is_default=first)
+            if first and connection is not None:
+                _apply_probe(new_row, probe_model(connection, model_id))
+            if first:
+                _store_refusal(db, None)
+            db.add(new_row)
             db.commit()
         # Already enabled, a no-op.
     elif enabled is False:
@@ -321,25 +463,18 @@ def update_model(
 
 
 def allowed_models(db: Session) -> list[str]:
-    """Enabled and available model ids, default first, rest by id.
+    """Every enabled model id, default first, rest by id.
 
-    No connection resolves to an empty list. Otherwise bootstraps a fresh
-    table from the first fetched id before reading it.
+    An enabled row is allowed whether or not the endpoint's `/models` lists
+    it. No connection resolves to an empty list, otherwise a fresh table is
+    bootstrapped first.
     """
     connection = resolve_connection(db)
     if connection is None:
         return []
 
-    fetched, _error = _fetch_and_bootstrap(db, connection, refresh=False)
+    _fetch_and_bootstrap(db, connection, refresh=False)
     rows = db.query(AgentModel).order_by(AgentModel.id).all()
-    if fetched is None:
-        available_ids = {row.id for row in rows}
-    else:
-        fetched_ids = {fid for fid, _ in fetched}
-        available_ids = {row.id for row in rows if row.id in fetched_ids}
-
     default_id = next((row.id for row in rows if row.is_default), None)
-    rest = sorted(i for i in available_ids if i != default_id)
-    if default_id is not None and default_id in available_ids:
-        return [default_id, *rest]
-    return rest
+    rest = [row.id for row in rows if row.id != default_id]
+    return [default_id, *rest] if default_id is not None else rest

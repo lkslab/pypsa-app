@@ -565,6 +565,57 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(true)
   })
 
+  it.each([400, 401, 403, 404, 422])(
+    "shows the trimmed provider message and flags a status-%i error as a model-settings problem",
+    (status) => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+      const source = MockEventSource.last()
+
+      act(() => {
+        source.emitOpen()
+        source.emit("error", {
+          kind: "provider",
+          message: `  status_code: ${status}, model_name: x, body: {'error': 'no such model'}  `,
+          status,
+        })
+        source.emit("done", {})
+      })
+
+      expect(result.current.status).toBe("error")
+      expect(result.current.error).toBe(`status_code: ${status}, model_name: x, body: {'error': 'no such model'}`)
+      expect(result.current.configError).toBe(true)
+    },
+  )
+
+  it.each([429, 500, 503, null])("keeps the generic text and Retry for status %s", (status) => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("error", { kind: "provider", message: "status_code: 500, body: {'x': 1}", status })
+      source.emit("done", {})
+    })
+
+    expect(result.current.configError).toBe(false)
+    expect(result.current.error).not.toContain("status_code")
+  })
+
+  it("does not flag a non-provider 4xx-status error", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("error", { kind: "internal", message: "bad", status: 400 })
+    })
+
+    expect(result.current.configError).toBe(false)
+  })
+
   it("tolerates a single payload-less transport error", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })

@@ -47,6 +47,8 @@ export interface AuthState {
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister: boolean
+  /** May change the assistant's models: a system admin on a server, anyone on a local install. */
+  canConfigureModels: boolean
   /** Which sharing settings are on, from `version.sharing`. Both false in local mode, where neither means anything. */
   sharing: { instanceVisible: boolean; memberLookup: boolean }
 }
@@ -67,6 +69,7 @@ export const AuthContext = createContext<AuthState>({
   oidcProviderName: null,
   isAdmin: false,
   canAdminister: false,
+  canConfigureModels: false,
   sharing: { instanceVisible: false, memberLookup: false },
 })
 
@@ -77,6 +80,7 @@ export const AuthContext = createContext<AuthState>({
  */
 const PERM = {
   usersManage: "users:manage",
+  systemManage: "system:manage",
   projectsManageAll: "projects:manage_all",
 } as const
 
@@ -88,11 +92,14 @@ const PERM = {
 export function capabilities(
   mode: AuthMode,
   user: Pick<UserResponse, "permissions"> | null,
-): Pick<AuthState, "isAdmin" | "canAdminister"> {
+  deploymentMode: DeploymentMode,
+): Pick<AuthState, "isAdmin" | "canAdminister" | "canConfigureModels"> {
   const perms = new Set(user?.permissions ?? [])
   return {
     isAdmin: mode === "single-user" || perms.has(PERM.projectsManageAll),
     canAdminister: mode === "authenticated" && perms.has(PERM.usersManage),
+    canConfigureModels:
+      deploymentMode === "local" || (mode === "authenticated" && perms.has(PERM.systemManage)),
   }
 }
 

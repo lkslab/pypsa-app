@@ -60,7 +60,7 @@ export default function ProjectAssistantPanel({
   projectId: string
   fill?: boolean
 }) {
-  const { agent, mode, deploymentMode, canAdminister } = useAuth()
+  const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
   const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -79,7 +79,7 @@ export default function ProjectAssistantPanel({
   const canStartSession = !project || canEdit(project.effective_role)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
-    agent === "ready" && mode !== "loading",
+    agent !== "unavailable" && mode !== "loading",
   )
 
   // Nothing remembered, or a remembered session that has since been deleted,
@@ -149,11 +149,10 @@ export default function ProjectAssistantPanel({
 
   if (mode === "loading") return null
 
-  // Mirrors the model picker footer's own admin check, keep the two in sync.
-  const canConfigureModels = canAdminister || deploymentMode === "local"
-
   // Say what is missing in the panel's slot, so the surface exists before any key does.
-  if (agent !== "ready") {
+  // An unconfigured instance with existing chats keeps them readable: ChatPane
+  // disables its composer and points at the model settings itself.
+  if (agent === "unavailable" || (agent === "unconfigured" && !sessions?.length)) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <Empty className="border-0">

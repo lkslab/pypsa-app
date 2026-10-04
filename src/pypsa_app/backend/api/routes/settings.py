@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db, require_permission
 from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.settings import (
+    AgentBootstrapRefusal,
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
     AgentModelEntry,
@@ -40,9 +41,20 @@ def _models_response(view: llm.ModelsView) -> AgentModelsResponse:
                 enabled=m.enabled,
                 default=m.default,
                 available=m.available,
+                probe_status=m.probe_status,
+                probe_message=m.probe_message,
+                probe_checked_at=m.probe_checked_at,
             )
             for m in view.models
         ],
+        bootstrap_refusal=(
+            AgentBootstrapRefusal(
+                message=view.bootstrap_refusal.message,
+                checked_at=view.bootstrap_refusal.checked_at,
+            )
+            if view.bootstrap_refusal is not None
+            else None
+        ),
         error=view.error,
     )
 

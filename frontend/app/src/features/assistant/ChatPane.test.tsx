@@ -92,6 +92,7 @@ interface SetupOptions {
   initialMessage?: string
   onInitialSent?: () => void
   permissions?: string[]
+  agent?: "ready" | "unconfigured"
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -118,8 +119,9 @@ const setup = ({
   initialMessage,
   onInitialSent,
   permissions,
+  agent = "ready",
 }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
+  http.route("/api/v1/version/", { ...VERSION, agent, agent_models: agentModels })
   http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
   // `sessions` historically held the whole list; every caller passes at most
   // one entry for "s1" (or none, meaning the default). The session-detail
@@ -647,6 +649,113 @@ describe("ChatPane stream teardown", () => {
     expect(screen.queryByText(/something went wrong/i)).toBeNull()
   })
 
+  it("shows the stream's error when the handover refetch still reads the row as streaming", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    // The server emits the error event before it commits the row's terminal
+    // status, so the refetch the handover triggers can still answer "streaming".
+    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "streaming" })], 200)
+    act(() =>
+      ScriptedEventSource.instances[0].emit("error", {
+        kind: "provider",
+        message: "status_code: 400, refused",
+        status: 400,
+      }),
+    )
+    await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(screen.getByText("status_code: 400, refused")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+  })
+
+  describe("a provider refusal of the model settings", () => {
+    const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
+
+    const failTurn = async (permissions?: string[]) => {
+      setup({ messages: [userMessage("hi"), streamingMessage], permissions })
+      await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+      http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
+      act(() =>
+        ScriptedEventSource.instances[0].emit("error", { kind: "provider", message: REFUSAL, status: 400 }),
+      )
+      await screen.findByText(REFUSAL)
+    }
+
+    it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
+      await failTurn(["system:manage"])
+
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      const link = await screen.findByRole("link", { name: "Check model settings" })
+      expect(link).toHaveAttribute("href", "/admin/models")
+      expect(link.className).toContain("border")
+      expect(link.className).not.toContain("underline")
+    })
+
+    it("does not link a user who holds only users:manage", async () => {
+      await failTurn(["users:manage"])
+
+      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
+    })
+
+    it("tells anyone else to ask an admin, with no link", async () => {
+      await failTurn()
+
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
+    })
+
+    it("keeps no Retry once the persisted message replaces the live one", async () => {
+      await failTurn()
+      await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+
+      expect(screen.getByText(REFUSAL)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+    })
+  })
+
+  it("keeps Retry and the generic text for a provider 5xx", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
+    act(() =>
+      ScriptedEventSource.instances[0].emit("error", {
+        kind: "provider",
+        message: "status_code: 503, body: {'x': 1}",
+        status: 503,
+      }),
+    )
+
+    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
+    expect(screen.getByText("The assistant ran into an error. Please try again.")).toBeTruthy()
+    expect(screen.queryByText(/model settings/i)).toBeNull()
+  })
+
+  describe("with no working model", () => {
+    it("disables the composer and says so, linking an admin to the model settings", async () => {
+      setup({ agent: "unconfigured", permissions: ["system:manage"] })
+
+      const box = await screen.findByPlaceholderText("No working model yet")
+      expect(box).toBeDisabled()
+      const link = await screen.findByRole("link", { name: "Manage models" })
+      expect(link).toHaveAttribute("href", "/admin/models")
+    })
+
+    it("tells a non-admin to ask an admin", async () => {
+      setup({ agent: "unconfigured" })
+
+      expect(await screen.findByPlaceholderText("No working model yet")).toBeDisabled()
+      expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
+    })
+  })
+
   it("hands a cancelled turn over to its persisted message", async () => {
     ScriptedEventSource.script = [["text-delta", { delta: "Partial" }]]
     setup({ messages: [streamingMessage] })
@@ -1098,7 +1207,7 @@ describe("ChatPane model selector", () => {
   })
 
   it("shows the Manage models… footer for an admin", async () => {
-    setup({ agentModels: ["model-a", "model-b"], permissions: ["users:manage"] })
+    setup({ agentModels: ["model-a", "model-b"], permissions: ["system:manage"] })
 
     await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
     expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(

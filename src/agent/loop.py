@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 from opentelemetry.trace import StatusCode
 from pydantic_ai import AgentRun
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -51,6 +51,16 @@ logger = logging.getLogger(__name__)
 
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _provider_message(e: Exception) -> str:
+    """The provider's own message for an HTTP refusal, else the exception text."""
+    if isinstance(e, ModelHTTPError) and isinstance(e.body, dict):
+        err = e.body.get("error")
+        found = err.get("message") if isinstance(err, dict) else e.body.get("message")
+        if isinstance(found, str) and found.strip():
+            return found.strip()
+    return str(e)
 
 
 async def turn_sse(
@@ -204,5 +214,10 @@ async def turn_events(
                 logger.exception("Turn failed")
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR)
-                yield ("error", {"kind": "provider", "message": str(e)[:500]})
+                status = e.status_code if isinstance(e, ModelHTTPError) else None
+                message = _provider_message(e)
+                yield (
+                    "error",
+                    {"kind": "provider", "message": message[:500], "status": status},
+                )
             yield ("done", {})

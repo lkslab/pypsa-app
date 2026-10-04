@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useFocusedReportId } from "@/stores/tabs"
 import { ModelPicker } from "./ModelPicker"
+import { ModelSettingsHint } from "./ModelSettingsHint"
 import { SUGGESTIONS } from "./suggestions"
 
 /**
@@ -31,7 +32,8 @@ export function NewChatComposer({
   onStarted: (sessionId: string, firstMessage: string, projectId: string) => void
   onSendingChange?: (sending: boolean) => void
 }) {
-  const { agentModels } = useAuth()
+  const { agentModels, agent } = useAuth()
+  const noWorkingModel = agent === "unconfigured"
   const [input, setInput] = useState("")
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -103,13 +105,18 @@ export function NewChatComposer({
           onSubmit={submit}
           status="ready"
           onStop={() => {}}
-          disabled={sending}
-          placeholder="Ask about your networks…"
+          disabled={sending || noWorkingModel}
+          placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
           autoFocus
           modelSlot={
             <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
           }
         />
+        {noWorkingModel && (
+          <p className="text-center text-xs text-muted-foreground">
+            <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
+          </p>
+        )}
         <OpenerChips onPick={setInput} className="justify-center" />
       </div>
     </div>

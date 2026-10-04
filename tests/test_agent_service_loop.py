@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
@@ -1329,6 +1330,53 @@ async def test_provider_error_becomes_error_event() -> None:
         events = [e async for e in turn_events(_request())]
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)
+
+
+async def test_provider_http_error_event_carries_its_status() -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=401, model_name="llama3", body={"error": "bad key"}
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "provider"
+    assert error["status"] == 401
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"message": "model not allowed"}, {"error": {"message": "model not allowed"}}],
+)
+async def test_provider_http_error_event_carries_the_providers_message(
+    body: dict,
+) -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(status_code=400, model_name="llama3", body=body)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["message"] == "model not allowed"
+
+
+async def test_non_http_provider_failure_event_has_null_status() -> None:
+    async def stream_boom(messages, info: AgentInfo):
+        msg = "connection reset"
+        raise RuntimeError(msg)
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_boom)):
+        events = [e async for e in turn_events(_request())]
+
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "provider"
+    assert error["status"] is None
 
 
 async def test_unreachable_endpoint_becomes_error_event() -> None:
