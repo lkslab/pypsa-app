@@ -354,10 +354,11 @@ def _edge_network() -> pypsa.Network:
 
 
 def _empty_ports() -> pypsa.Network:
-    """A two-port link beside a three-port one: the first has an empty `bus2`.
+    """Three links: `x` and `z` have two ports and an empty `bus2`, `y` has three.
 
     pypsa leaves NaN in `efficiency2` for a link added before the column
-    exists, which the record cannot carry, so it is set to the default here.
+    exists (`x`), while `z`, added after it, holds the default 1. The record
+    cannot carry the NaN, so it is set to the default here.
     """
     n = _edge_network()
     n.add("Link", "x", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.5, carrier="conv")
@@ -378,12 +379,17 @@ def _empty_ports() -> pypsa.Network:
 
 
 def _stochastic_nominal() -> pypsa.Network:
-    """Two scenarios in which `p_nom`, `s_nom`-like nominals and `max_hours` differ."""
+    """Two scenarios in which `p_nom`, `s_nom`, `e_nom` and `max_hours` differ."""
     n = _edge_network()
+    n.add("Bus", "b3", carrier="AC")
     n.add("Generator", "wind", bus="b0", carrier="gas", p_nom=5.0)
     n.add("StorageUnit", "su", bus="b0", carrier="store", p_nom=1.0, max_hours=6.0)
     n.add("Link", "x", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.5, carrier="conv")
+    n.add("Line", "ln", bus0="b0", bus1="b3", s_nom=20.0, x=0.1, carrier="AC")
+    n.add("Store", "st", bus="b0", carrier="store", e_nom=4.0)
     n.set_scenarios({"s1": 0.5, "s2": 0.5})
+    n.c.lines.static.loc[("s2", "ln"), "s_nom"] = 30.0
+    n.c.stores.static.loc[("s2", "st"), "e_nom"] = 9.0
     static = n.c.generators.static
     static.loc[("s2", "wind"), "p_nom"] = 8.0
     n.c.storage_units.static.loc[("s2", "su"), "max_hours"] = 2.0

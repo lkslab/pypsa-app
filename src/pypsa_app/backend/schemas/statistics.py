@@ -14,3 +14,9 @@ class StatisticsResponse(BaseModel):
     unit: str | None
     dimensions: list[str]
     columns: dict[str, list[str | float | int | None]]
+
+
+class AgentStatisticsResponse(StatisticsResponse):
+    """The statistics response for the agent: the first rows and the full count."""
+
+    total_rows: int

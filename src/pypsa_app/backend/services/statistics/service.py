@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 Cell = str | float | int | None
 
+# The rows a result may have before the caller is told to narrow the query.
+MAX_ROWS = 100_000
+
 
 class StatisticsResultTooLargeError(DomainError):
     """The statistic has more rows than the caller may be sent."""
@@ -49,26 +52,35 @@ class StatisticsTable:
     unit: str | None
     dimensions: list[str]
     columns: dict[str, list[Cell]]
+    total_rows: int
 
 
 def statistics_table(
-    query: StatisticsQuery, networks: Sequence[Network], *, max_rows: int
+    query: StatisticsQuery,
+    networks: Sequence[Network],
+    *,
+    head: int | None = None,
 ) -> StatisticsTable:
     """`query` over `networks`, aligned with `query.networks`, as a table.
 
     Raises `StatisticsResultTooLargeError` before any cell is converted when
-    the frame has more than `max_rows` rows.
+    the frame has more than `MAX_ROWS` rows. `head` keeps only the first rows
+    of the columns, `total_rows` still counting all of them.
     """
     records = [Path(network.record_path) for network in networks]
     result = compute_statistics(query, records)
     frame = result.frame
-    if len(frame) > max_rows:
-        raise StatisticsResultTooLargeError(len(frame), max_rows)
+    total = len(frame)
+    if total > MAX_ROWS:
+        raise StatisticsResultTooLargeError(total, MAX_ROWS)
+    if head is not None:
+        frame = frame.head(head)
     return StatisticsTable(
         metric=query.metric,
         unit=result.unit,
         dimensions=list(result.dimensions),
         columns={str(name): _cells(frame[name]) for name in frame.columns},
+        total_rows=total,
     )
 
 

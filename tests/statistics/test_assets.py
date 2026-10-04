@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pandas as pd
+import pypsa
 import pytest
 
 from pypsa_app.backend.services.record import record_sql, write_network_record
@@ -12,7 +13,10 @@ from pypsa_app.backend.services.statistics.assets import (
     prepare,
     transmission_branches,
 )
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from pypsa_app.backend.services.statistics.query import (
+    StatisticsQuery,
+    StatisticsQueryError,
+)
 from tests.helpers.networks import dispatch_network
 
 if TYPE_CHECKING:
@@ -139,3 +143,39 @@ def test_transmission_branches_use_exact_carriers(sql: RecordSQL) -> None:
         "tr1",
         "pipeline1",
     }
+
+
+@pytest.fixture(scope="module")
+def odd_names(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RecordSQL]:
+    """Carriers named like regexes that do not compile."""
+    n = pypsa.Network()
+    n.add("Carrier", ["a(", "*", "plain"])
+    n.add("Bus", "b0", carrier="a(")
+    n.add("Bus", "b1", carrier="plain")
+    n.add("Generator", "g0", bus="b0", carrier="*", p_nom=1.0)
+    n.add("Generator", "g1", bus="b1", carrier="plain", p_nom=1.0)
+    path: Path = tmp_path_factory.mktemp("odd") / "record"
+    write_network_record(n, path)
+    with record_sql(path) as handle:
+        yield handle
+
+
+def _generators(sql: RecordSQL, **filters: object) -> set[str]:
+    query = StatisticsQuery(metric="supply", networks=["n"], filters=filters)
+    ctx = prepare(sql, query, ["Generator"], ("carrier",))
+    return set(sql.query(f"SELECT name FROM {ctx.ports}")["name"])
+
+
+def test_a_carrier_named_like_a_bad_regex_matches_exactly(
+    odd_names: RecordSQL,
+) -> None:
+    assert _generators(odd_names, bus_carrier="a(") == {"g0"}
+    assert _generators(odd_names, carrier="*") == {"g0"}
+
+
+@pytest.mark.parametrize("field", ["carrier", "bus_carrier"])
+def test_a_bad_regex_that_names_no_carrier_is_refused(
+    odd_names: RecordSQL, field: str
+) -> None:
+    with pytest.raises(StatisticsQueryError, match=field):
+        _generators(odd_names, **{field: "b("})

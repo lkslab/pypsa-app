@@ -23,7 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 from pydantic_ai import Agent, RunContext
@@ -194,7 +194,8 @@ async def query_network(
     )
 
 
-# Rows of a statistics table the model sees, the rest stay on the server.
+# Rows of a statistics table the model sees; the back channel sends no more
+# (`AGENT_ROWS`), and `total_rows` counts the rest.
 STATISTICS_ROW_CAP = 200
 
 
@@ -224,14 +225,14 @@ def _statistics_body(
 def _statistics_view(table: dict[str, Any]) -> dict[str, Any]:
     """What the model sees of a statistics table: the first rows, in full."""
     columns: dict[str, list[Any]] = table["columns"]
-    total = len(columns.get("value", []))
+    total: int = table["total_rows"]
     return {
         "metric": table["metric"],
         "unit": table["unit"],
         "columns": list(columns),
         "rows": [
             [columns[name][i] for name in columns]
-            for i in range(min(total, STATISTICS_ROW_CAP))
+            for i in range(min(len(columns.get("value", [])), STATISTICS_ROW_CAP))
         ],
         "total_rows": total,
         "truncated": total > STATISTICS_ROW_CAP,
@@ -258,7 +259,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
     networks: list[str],
     metric: str,
     *,
-    groupby: list[str] | bool | None = None,
+    groupby: list[str] | Literal[False] | None = None,
     carrier: str | list[str] | None = None,
     bus_carrier: str | list[str] | None = None,
     at_port: int | list[int] | str | None = None,
@@ -289,12 +290,12 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
     (usually carrier) and pass false to keep every asset. carrier,
     bus_carrier, at_port (a port number or "all") and components filter the
     assets. groupby_time is "sum", "mean" or "none" (one row per snapshot)
-    and step is "M", "W", "D" or "snapshot"; neither applies to the capacity
-    and capex metrics. storage (capacity metrics), cost_types (opex,
+    and step is "M", "W", "D" or "snapshot"; neither applies to the capacity,
+    capex, fom and overnight cost metrics. storage (capacity metrics), cost_types (opex,
     system_cost), direction (energy_balance: supply, withdrawal or both;
     revenue: input, output or both) and weighting (prices: "load" or
-    "time") only apply to the metrics named. A refused option comes back as
-    an error naming it.
+    "time") only apply to the metrics named. A refused option surfaces as a
+    retry naming it.
     """
     return await statistics_impl(
         ctx.deps,

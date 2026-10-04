@@ -14,6 +14,7 @@ from pypsa_app.backend.services.statistics.query import (
     StatisticsQuery,
     StatisticsQueryError,
 )
+from tests.helpers.networks import solved
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,9 +87,13 @@ def test_expanded_capex_is_deterministic(stats_fixtures: FixtureStore) -> None:
     """Unexpanded assets cancel to exactly 0, not to run-to-run float noise."""
     fixture = stats_fixtures.get("carbon_management")
     query = StatisticsQuery(
-        metric="expanded_capex", networks=fixture.networks, groupby=["carrier"]
+        metric="expanded_capex",
+        networks=fixture.networks,
+        groupby=["carrier"],
+        drop_zero=False,
     )
     first = compute_statistics(query, fixture.records).frame
+    assert (first["value"] == 0).any()
     for _ in range(10):
         again = compute_statistics(query, fixture.records).frame
         # Grouped sums may differ in their last bits, but whether a group is
@@ -153,3 +158,30 @@ def test_unequal_periods_without_an_overnight_cost_are_fine(tmp_path: Path) -> N
     query = StatisticsQuery(metric="installed_capex", networks=["n"], groupby=False)
     result = compute_statistics(query, [record])
     assert result.frame["value"].tolist() == [50.0, 50.0]
+
+
+def test_zero_annuity_overnight_cost_is_infinite_and_survives_drop_zero(
+    tmp_path: Path,
+) -> None:
+    """With r=0 and an infinite lifetime the annuity is 0, so capital/0 is inf."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "wind"])
+    n.add("Bus", "b", carrier="AC")
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="wind",
+        p_nom_extendable=True,
+        capital_cost=10.0,
+        discount_rate=0.0,
+    )
+    n.add("Load", "load", bus="b", p_set=[1.0, 2.0])
+    record = tmp_path / "record"
+    write_network_record(solved(n), record)
+
+    query = StatisticsQuery(metric="overnight_cost", networks=["n"], groupby=False)
+    value = compute_statistics(query, [record]).frame["value"]
+
+    assert value.tolist() == [float("inf")]

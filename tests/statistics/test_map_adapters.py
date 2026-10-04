@@ -85,8 +85,6 @@ def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -
             assert actual.get(key, 0.0) == pytest.approx(
                 expected.get(key, 0.0), rel=1e-9, abs=1e-6
             ), (metric, key)
-        nonzero = {k for k, v in expected.items() if abs(v) > 1e-6}
-        assert nonzero <= set(actual), (metric, nonzero - set(actual))
 
 
 def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
@@ -172,12 +170,8 @@ def test_map_frames_equal_the_engine(
             )
 
     nonzero_energy = {k for k, v in summed.items() if abs(v) > 1e-6}
-    listed = {
-        (bus, carrier, engine_key) if by_step else (bus, carrier)
-        for bus, carrier in zip(buses["bus"], buses["carrier"], strict=True)
-        for engine_key in engine_steps
-    }
-    assert {k[:2] for k in nonzero_energy} <= {k[:2] for k in listed}
+    listed = set(zip(buses["bus"], buses["carrier"], strict=True))
+    assert {k[:2] for k in nonzero_energy} <= listed
 
     flow = _engine(
         record,

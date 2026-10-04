@@ -38,6 +38,7 @@ from pypsa_app.backend.services.statistics.aggregate import (
 from pypsa_app.backend.services.statistics.assets import (
     STAT_PORTS_ANY,
     Computation,
+    component_ports,
     lit,
     prepare,
     same_key,
@@ -114,7 +115,7 @@ def _revenue_pieces(ctx: Computation) -> list[str]:
     clip = _DIRECTION_CLIP[ctx.query.direction or "both"]
     pieces = []
     for c in ctx.components:
-        for port in operation.component_ports(ctx, c):
+        for port in component_ports(ctx, c):
             signed = clip.format(x="p.sign * o.value")
             pieces.append(
                 operation.dispatch(

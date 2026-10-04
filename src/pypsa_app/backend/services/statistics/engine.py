@@ -97,21 +97,18 @@ METRICS: dict[str, MetricSpec] = {
         default_groupby=("carrier", "bus_carrier"),
         compute=operation.energy_balance,
         unit=operation.energy_unit,
-        components=operation.balance_components,
         at_port="all",
     ),
     "supply": MetricSpec(
         default_groupby=("carrier",),
         compute=operation.supply,
         unit=lambda _ctx: None,
-        components=operation.balance_components,
         at_port="all",
     ),
     "withdrawal": MetricSpec(
         default_groupby=("carrier",),
         compute=operation.withdrawal,
         unit=lambda _ctx: None,
-        components=operation.balance_components,
         at_port="all",
     ),
     "transmission": MetricSpec(
@@ -137,14 +134,12 @@ METRICS: dict[str, MetricSpec] = {
         default_groupby=("carrier",),
         compute=market.revenue,
         unit=costs.cost_unit,
-        components=operation.balance_components,
         at_port="all",
     ),
     "market_value": MetricSpec(
         default_groupby=("carrier",),
         compute=market.market_value,
         unit=market.market_value_unit,
-        components=operation.balance_components,
         at_port="all",
     ),
     "prices": MetricSpec(

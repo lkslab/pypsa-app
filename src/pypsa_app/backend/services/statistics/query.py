@@ -193,8 +193,16 @@ def _check_options(query: StatisticsQuery) -> None:
         _check_prices(query)
     if query.step is not None and query.groupby_time == "none":
         _refuse("step", 'cannot be combined with groupby_time="none"')
+    _check_at_port(query.filters.at_port)
     _check_groupby(query.groupby)
     _check_components(query.filters.components)
+
+
+def _check_at_port(at_port: int | list[int] | Literal["all"] | None) -> None:
+    """Refuse a negative port: pypsa reads it as counting from the last port."""
+    ports = [at_port] if isinstance(at_port, int) else at_port
+    if isinstance(ports, list) and any(p < 0 for p in ports):
+        _refuse("filters.at_port", "must be a port index of 0 or more")
 
 
 # What pypsa's `prices` groups buses by: a Bus column (`bus_carrier` is its

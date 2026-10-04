@@ -20,7 +20,7 @@ variable for a Line or Transformer, `e` for a Store and `p` otherwise.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from pypsa_app.backend.services.statistics import capacity
 from pypsa_app.backend.services.statistics.aggregate import (
@@ -33,13 +33,14 @@ from pypsa_app.backend.services.statistics.assets import (
     BRANCH_COMPONENTS,
     ONE_PORT_COMPONENTS,
     check_bus_columns,
+    component_ports,
     in_scenario,
     lit,
     names_of,
     same_key,
     transmission_branches,
 )
-from pypsa_app.backend.services.statistics.query import COMPONENTS
+from pypsa_app.backend.services.statistics.query import StatisticsQueryError
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -50,10 +51,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
 __all__ = [
-    "balance_components",
     "balance_pieces",
     "capacity_factor",
-    "component_ports",
     "curtailment",
     "dispatch",
     "dispatch_variable",
@@ -69,7 +68,7 @@ __all__ = [
 
 # A group's capacity within this share of its summed magnitudes is zero, as a
 # branch's `+s` and `-s` over two ports sum to rounding noise in DuckDB.
-_NOISE = 1e-9
+_NOISE = 1e-12
 
 Direction = Literal["supply", "withdrawal", "both"]
 
@@ -79,12 +78,6 @@ _CLIP = {
     "withdrawal": "GREATEST(-({x}), 0.0)",
     "both": "{x}",
 }
-
-
-def balance_components(query: StatisticsQuery) -> tuple[str, ...]:
-    """The components an energy balance counts: every type with a dispatch."""
-    requested = query.filters.components
-    return tuple(requested if requested is not None else COMPONENTS)
 
 
 def transmission_components(query: StatisticsQuery) -> tuple[str, ...]:
@@ -135,14 +128,6 @@ def grouped(
     return ctx.sql.query(group_sql(ctx, relation, time_col))
 
 
-def component_ports(ctx: Computation, c: str) -> list[int]:
-    found = ctx.sql.query(
-        f"SELECT DISTINCT port_index FROM {ctx.ports} "  # noqa: S608
-        f"WHERE component = {lit(c)} ORDER BY port_index"
-    )
-    return [int(p) for p in found["port_index"]]
-
-
 def dispatch_variable(c: str, port: int) -> str:
     """The output attribute holding component `c`'s dispatch at `port`."""
     return "p" if c in ONE_PORT_COMPONENTS else f"p{port}"
@@ -160,8 +145,9 @@ def dispatch(
 
     `expression` may read the port's `sign` as `p.sign` and whatever the extra
     `joins` (after the output join, over `p` and `o`) bring in. A branch port's
-    row also matches on its bus, to tell it from a same-named asset of another
-    branch type in the shared `output_p<port>` view.
+    row also matches on its bus, which the `output_p<port>` view carries. Names
+    are unique across types in a record, so this repeats the join on name and
+    is kept only as a cheap guard.
     """
     out = ctx.sql.output(variable)
     stochastic = ctx.sql.meta.stochastic
@@ -181,7 +167,9 @@ def dispatch(
 
 def energy_balance(ctx: Computation) -> pd.DataFrame:
     """`sign * p<port>` per asset port, clipped by the query's direction."""
-    return _balance(ctx, ctx.query.direction or "both")
+    # The query refuses `input` and `output` for this metric.
+    direction = cast("Direction", ctx.query.direction or "both")
+    return _balance(ctx, direction)
 
 
 def supply(ctx: Computation) -> pd.DataFrame:
@@ -194,11 +182,11 @@ def withdrawal(ctx: Computation) -> pd.DataFrame:
     return _balance(ctx, "withdrawal")
 
 
-def _balance(ctx: Computation, direction: str) -> pd.DataFrame:
+def _balance(ctx: Computation, direction: Direction) -> pd.DataFrame:
     return grouped(ctx, balance_pieces(ctx, direction), "sum")
 
 
-def balance_pieces(ctx: Computation, direction: str) -> list[str]:
+def balance_pieces(ctx: Computation, direction: Direction) -> list[str]:
     """One select per component port: the `direction` clip of `sign * p<port>`."""
     clip = _CLIP[direction]
     pieces = []
@@ -222,8 +210,14 @@ def energy_unit(ctx: Computation) -> str | None:
             if bus_carrier in carriers
             else {c for c in carriers if re.search(bus_carrier, c)}
         )
+        absent = set() if wanted else {bus_carrier}
     else:
         wanted = set(bus_carrier)
+        absent = wanted - carriers
+    if absent:
+        # pypsa's `bus_carrier_unit` raises ValueError for these.
+        msg = f"filters.bus_carrier: {sorted(absent)} not among the bus carriers"
+        raise StatisticsQueryError(msg)
     units = set(buses[buses["carrier"].isin(wanted)]["unit"].dropna())
     return units.pop() if len(units) == 1 else None
 

@@ -330,6 +330,16 @@ def add_network(
     return network
 
 
+def add_recorded_network(
+    db: Session, project: Project, tmp_path: Path, network: pypsa.Network
+) -> Network:
+    """A network row in ``project`` with ``network`` recorded under ``tmp_path``."""
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    write_network_record(network, record_path)
+    return add_network(db, project, record_path=str(record_path))
+
+
 def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
     """Write ``network`` as a record under ``tmp_path`` and register it.
 

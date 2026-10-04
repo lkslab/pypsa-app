@@ -42,6 +42,7 @@ __all__ = [
     "group_sql",
     "weight_time",
     "weight_time_ports",
+    "window_is_set",
     "window_sql",
 ]
 
@@ -236,9 +237,14 @@ def bucketed_weightings(
     return f"SELECT *, {bucket} AS bucket FROM ({base})"  # noqa: S608
 
 
+def window_is_set(window: SnapshotWindow | None) -> bool:
+    """Whether `window` bounds the snapshots at all."""
+    return window is not None and (window.start is not None or window.end is not None)
+
+
 def window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
     """A `WHERE` clause over `snapshot`, start inclusive and end exclusive."""
-    if window is None or (window.start is None and window.end is None):
+    if window is None or not window_is_set(window):
         return ""
     if not ctx.sql.snapshot_is_timestamp:
         msg = "window: needs timestamp snapshots, this network's are positions"

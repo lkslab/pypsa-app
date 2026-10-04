@@ -9,13 +9,14 @@ own.
 
 Writing the record takes minutes, so `scale_record` builds it once into a cache
 directory keyed on the seed file's hash, `pypsa.__version__` and the datarecord
-version: a repeat run reuses it, and a new seed or version builds a fresh one.
+build: a repeat run reuses it, and a new seed or version builds a fresh one.
 """
 
 from __future__ import annotations
 
 import hashlib
-from importlib.metadata import version
+import json
+from importlib.metadata import distribution, version
 from pathlib import Path
 
 import numpy as np
@@ -44,11 +45,25 @@ _RECIPE = "tile-hourly-unit-weights-v1"
 _WEIGHTINGS = ("objective", "stores", "generators")
 
 
+def _datarecord_build() -> str:
+    """datarecord's installed git commit, or its version when it is not a git install.
+
+    A git dependency reports a placeholder version, so only the commit tells one
+    checkout from another.
+    """
+    direct_url = distribution("datarecord").read_text("direct_url.json")
+    if direct_url:
+        commit = json.loads(direct_url).get("vcs_info", {}).get("commit_id")
+        if commit:
+            return str(commit)[:12]
+    return version("datarecord")
+
+
 def scale_key() -> str:
-    """The cache key: the seed's hash, pypsa and datarecord versions, the recipe."""
+    """The cache key: the seed's hash, pypsa and datarecord builds, the recipe."""
     digest = hashlib.sha256(SCALE_SEED.read_bytes()).hexdigest()[:16]
     pypsa_version = pypsa.__version__.replace("+", "-")
-    return f"{digest}-{pypsa_version}-datarecord{version('datarecord')}-{_RECIPE}"
+    return f"{digest}-{pypsa_version}-datarecord{_datarecord_build()}-{_RECIPE}"
 
 
 def build_scale_network() -> pypsa.Network:

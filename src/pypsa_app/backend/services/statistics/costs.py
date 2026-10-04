@@ -34,10 +34,13 @@ from pypsa_app.backend.services.statistics.aggregate import (
     group_ports,
     group_sql,
     weight_time_ports,
+    window_is_set,
 )
 from pypsa_app.backend.services.statistics.assets import (
+    component_ports,
     in_scenario,
     lit,
+    period_expansion,
     same_key,
     scenario_scope,
 )
@@ -341,15 +344,8 @@ def _static_values(ctx: Computation, quantity: Quantity) -> str:
             "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS name, "
             "NULL::VARCHAR AS scenario, NULL::DOUBLE AS v WHERE FALSE"
         )
-    if sql.meta.multi_period:
-        period = "pw.period"
-        weight = " * pw.objective"
-        expand = (
-            f'JOIN "{sql.period_weightings}" pw '
-            "ON pw.period >= p.build_year AND pw.period < p.build_year + p.lifetime"
-        )
-    else:
-        period, weight, expand = "NULL::BIGINT", "", ""
+    period, expand = period_expansion(sql)
+    weight = " * pw.objective" if sql.meta.multi_period else ""
     return (
         "SELECT p.component, p.scenario, "  # noqa: S608
         f"{period} AS period, p.name, p.bus, p.bus_carrier, p.carrier, "
@@ -459,14 +455,7 @@ def _terms(
         if default is None
         else repr(float(default))
     )
-    ports = (
-        ctx.sql.query(
-            f"SELECT DISTINCT port_index FROM {ctx.ports} "  # noqa: S608
-            f"WHERE component = {lit(c)} ORDER BY port_index"
-        )["port_index"].tolist()
-        if "{port}" in variable
-        else [0]
-    )
+    ports = component_ports(ctx, c) if "{port}" in variable else [0]
     return [
         (
             _term(
@@ -543,10 +532,7 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
     values, time_col = _opex_values(ctx, mode)
     capex = group_sql(ctx, _static_values(ctx, "capex"))
     fom = group_sql(ctx, _static_values(ctx, "fom"))
-    window = ctx.query.window
-    if time_col is not None or (
-        window is not None and (window.start is not None or window.end is not None)
-    ):
+    if time_col is not None or window_is_set(ctx.query.window):
         capex, fom = (
             _in_windowed_periods(ctx, part, time_col) for part in (capex, fom)
         )

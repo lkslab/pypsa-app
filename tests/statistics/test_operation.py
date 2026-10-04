@@ -45,6 +45,34 @@ def test_supply_minus_withdrawal_is_the_balance(stats_fixtures: FixtureStore) ->
     assert len(both) > 5
 
 
+def test_supply_clips_each_asset_and_snapshot_not_the_group(
+    stats_fixtures: FixtureStore,
+) -> None:
+    """PHS charges and discharges: its supply is every snapshot's positive part.
+
+    Clipping the group's net over time would give `max(balance, 0)` instead.
+    """
+    options: dict[str, Any] = {
+        "groupby": ["carrier"],
+        "filters": {"components": ["StorageUnit"]},
+    }
+    supply = _frame(stats_fixtures, "eur_validator", "supply", **options)
+    withdrawal = _frame(stats_fixtures, "eur_validator", "withdrawal", **options)
+    balance = _frame(stats_fixtures, "eur_validator", "energy_balance", **options)
+    by_carrier = {
+        name: frame.set_index("carrier")["value"]
+        for name, frame in {
+            "supply": supply,
+            "withdrawal": withdrawal,
+            "balance": balance,
+        }.items()
+    }
+    net = by_carrier["balance"]["PHS"]
+    assert net < 0
+    assert by_carrier["supply"]["PHS"] > max(net, 0.0)
+    assert by_carrier["withdrawal"]["PHS"] > max(-net, 0.0)
+
+
 def test_withdrawal_is_a_positive_magnitude(stats_fixtures: FixtureStore) -> None:
     frame = _frame(stats_fixtures, "ac_dc_meshed", "withdrawal")
     assert (frame["value"] > 0).all()
@@ -123,3 +151,19 @@ def test_bus_carrier_regex_is_computed(stats_fixtures: FixtureStore) -> None:
         stats_fixtures, "ac_dc_meshed", "energy_balance", filters={"bus_carrier": "A."}
     )
     pd.testing.assert_frame_equal(plain, regex)
+
+
+@pytest.mark.parametrize(
+    "bus_carrier", ["nothing-here", ["AC", "nothing-here"], "^nothing"]
+)
+def test_energy_balance_refuses_an_absent_bus_carrier(
+    stats_fixtures: FixtureStore, bus_carrier: str | list[str]
+) -> None:
+    """pypsa's `bus_carrier_unit` raises for a carrier the network lacks."""
+    with pytest.raises(StatisticsQueryError, match=r"filters\.bus_carrier"):
+        _frame(
+            stats_fixtures,
+            "ac_dc_meshed",
+            "energy_balance",
+            filters={"bus_carrier": bus_carrier},
+        )

@@ -680,35 +680,11 @@ def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergen
 
 def _price_load_weighting(fixture: str) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        import pandas as pd
-
         from pypsa_app.backend.services.statistics.query import StatisticsFrame
         from tests.statistics.oracle import parity_failure
 
-        n = fixture.members[0].network
-        withdrawn = (
-            n.statistics.withdrawal(
-                groupby="bus",
-                nice_names=False,
-                groupby_time=False,
-                drop_zero=False,
-                round=0,
-            )
-            .groupby(["scenario", "bus"])
-            .sum()
-        )
-        prices = n.c.buses.dynamic.marginal_price
-        objective = n.snapshot_weightings.objective
-        rows = []
-        for scenario, bus in prices.columns:
-            if (scenario, bus) in withdrawn.index:
-                weight = withdrawn.loc[(scenario, bus)]
-            else:
-                weight = pd.Series(1.0, index=prices.index)
-            w = objective * weight
-            value = (w * prices[(scenario, bus)]).sum() / w.sum()
-            rows.append((scenario, bus, value))
-        expected = pd.DataFrame(rows, columns=["scenario", "name", "value"])
+        # Each scenario's buses weighed by their own withdrawal.
+        expected = _scenario_prices(fixture.members[0].network, {}, "load")
         engine = StatisticsFrame(expected, frame.unit, ("scenario", "name"))
         assert parity_failure(engine, frame.frame) is None
 

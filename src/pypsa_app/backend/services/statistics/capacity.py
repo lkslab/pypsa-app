@@ -21,6 +21,7 @@ from pypsa_app.backend.services.statistics.aggregate import (
 from pypsa_app.backend.services.statistics.assets import (
     in_scenario,
     lit,
+    period_expansion,
     scenario_scope,
 )
 
@@ -169,15 +170,7 @@ def capacity_values(ctx: Computation, *, optimal: bool) -> str:
             f"CASE WHEN p.component IN ({absolute}) THEN abs(p.efficiency) "
             "ELSE p.efficiency END"
         )
-    if sql.meta.multi_period:
-        period = "pw.period"
-        expand = (
-            f'JOIN "{sql.period_weightings}" pw '
-            "ON pw.period >= p.build_year AND pw.period < p.build_year + p.lifetime"
-        )
-    else:
-        period = "NULL::BIGINT"
-        expand = ""
+    period, expand = period_expansion(sql)
     return (
         "SELECT p.component, p.scenario, "  # noqa: S608
         f"{period} AS period, p.name, p.bus, p.bus_carrier, p.carrier, "

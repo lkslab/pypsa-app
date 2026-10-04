@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -206,6 +207,51 @@ def _static_part(
     return per_period("system_cost").sub(per_period("opex"), fill_value=0.0)
 
 
+def _hand_static_cost(n: Any) -> pd.Series:
+    """capex + fom per (component, carrier, period), from the network's own statics.
+
+    An asset costs `nom_opt * (annual + fom_cost)` in every investment period it
+    is built and not retired, times the period's objective weighting. `annual`
+    is `capital_cost`, or `overnight_cost` annuitised and scaled to the share of a
+    year that a period's snapshots cover.
+    """
+    objective = n.investment_period_weightings["objective"]
+    nyears = n.snapshot_weightings.objective.groupby(level="period").sum() / 8760
+    rows = []
+    nominals = {
+        "Generator": "p_nom",
+        "Link": "p_nom",
+        "Line": "s_nom",
+        "Store": "e_nom",
+        "StorageUnit": "p_nom",
+    }
+    for component, nominal in nominals.items():
+        static = n.c[component].static
+        rate, life = static["discount_rate"], static["lifetime"]
+        annuity = np.where(rate > 0, rate / (1 - (1 + rate) ** -life), 1 / life)
+        overnight = static["overnight_cost"]
+        opt = static[f"{nominal}_opt"]
+        for period in objective.index:
+            annual = static["capital_cost"].where(
+                overnight.isna(), overnight * annuity * nyears[period]
+            )
+            cost = opt * (annual + static["fom_cost"])
+            built = (static["build_year"] <= period) & (
+                period < static["build_year"] + life
+            )
+            rows.extend(
+                (
+                    component,
+                    static.loc[name, "carrier"],
+                    period,
+                    cost[name] * objective[period],
+                )
+                for name in static.index[built]
+            )
+    frame = pd.DataFrame(rows, columns=["component", "carrier", "period", "value"])
+    return frame.groupby(["component", "carrier", "period"])["value"].sum()
+
+
 def _period_window(
     year: int, *, hours: tuple[int, int] | None = None
 ) -> dict[str, datetime]:
@@ -243,6 +289,7 @@ def test_system_cost_window_matches_with_and_without_a_step(
     window = _period_window(2035, hours=(0, 2))
     plain = _static_part(stats_fixtures, window=window)
     stepped = _static_part(stats_fixtures, step="snapshot", window=window)
+    assert plain.abs().max() > 0
     pd.testing.assert_series_equal(plain, stepped, check_exact=False)
 
 
@@ -297,28 +344,52 @@ def test_multi_period_static_cost_lands_in_each_periods_first_bucket(
     )
     later = extra[extra["step"] != extra["period"].map(firsts)]
     assert (later["value"].abs() < 1e-6).all()
-    static = _static_part(stats_fixtures)
+    static = _hand_static_cost(n)
+    assert static.abs().max() > 0
     first_rows = extra[extra["step"] == extra["period"].map(firsts)]
     got = first_rows.groupby(["component", "carrier", "period"])["value"].sum()
-    assert got.reindex(static.index, fill_value=0.0).to_numpy() == pytest.approx(
-        static.to_numpy()
+    index = static.index.union(got.index)
+    assert got.reindex(index, fill_value=0.0).to_numpy() == pytest.approx(
+        static.reindex(index, fill_value=0.0).to_numpy()
     )
 
 
 def test_stochastic_buckets_are_per_scenario(stats_fixtures: FixtureStore) -> None:
+    n = stats_fixtures.get("stochastic_network").members[0].network
     options: dict[str, Any] = {
         "name": "stochastic_network",
         "groupby": ["carrier"],
         "filters": {"components": ["Generator"]},
     }
-    total = _run(stats_fixtures, "energy_balance", **options)
     daily = _run(stats_fixtures, "energy_balance", step="D", **options)
-    assert set(daily["scenario"]) == set(total["scenario"]) == {"high", "low", "med"}
+    assert set(daily["scenario"]) == {"high", "low", "med"}
     assert (daily.groupby("scenario")["step"].nunique() == 365).all()
-    keys = ["scenario", "carrier"]
-    summed = daily.groupby(keys)["value"].sum()
-    want = total.set_index(keys)["value"]
-    assert summed.reindex(want.index).to_numpy() == pytest.approx(want.to_numpy())
+    weights = n.snapshot_weightings.generators
+    p = n.c.generators.dynamic.p
+    want = []
+    for scenario in daily["scenario"].unique():
+        dispatch = p[scenario].mul(weights, axis=0)
+        carrier = n.c.generators.static.loc[scenario, "carrier"]
+        per_day = (
+            dispatch.groupby(dispatch.index.normalize())
+            .sum()
+            .T.groupby(carrier)
+            .sum()
+            .T.rename_axis("day")
+            .reset_index()
+            .melt(id_vars="day", var_name="carrier", value_name="value")
+            .assign(scenario=scenario)
+            .set_index(["scenario", "carrier", "day"])["value"]
+        )
+        want.append(per_day)
+    want_all = pd.concat(want)
+    got = daily.assign(day=daily["step"].dt.normalize()).set_index(
+        ["scenario", "carrier", "day"]
+    )["value"]
+    assert len(want_all) > 365
+    assert got.reindex(want_all.index, fill_value=0.0).to_numpy() == pytest.approx(
+        want_all.to_numpy()
+    )
 
 
 def test_window_cut_bucket_is_labelled_by_its_first_in_window_snapshot(

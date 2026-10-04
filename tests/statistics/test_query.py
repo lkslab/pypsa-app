@@ -185,3 +185,9 @@ def test_parse_query_turns_schema_errors_into_domain_errors() -> None:
     with pytest.raises(StatisticsQueryError, match="metric"):
         parse_query({"metric": "nonsense", "networks": [NET]})
     assert parse_query({"metric": "opex", "networks": [NET]}).metric == "opex"
+
+
+@pytest.mark.parametrize("at_port", [-1, [0, -1]])
+def test_negative_at_port_is_refused_naming_the_field(at_port: Any) -> None:
+    with pytest.raises(StatisticsQueryError, match=r"filters\.at_port"):
+        query("supply", filters={"at_port": at_port})

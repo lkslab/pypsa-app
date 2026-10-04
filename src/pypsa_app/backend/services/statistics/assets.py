@@ -43,8 +43,10 @@ __all__ = [
     "STAT_PORTS_ANY",
     "Computation",
     "check_bus_columns",
+    "component_ports",
     "lit",
     "names_of",
+    "period_expansion",
     "prepare",
     "same_key",
     "scenario_scope",
@@ -104,6 +106,32 @@ def names_of(ctx: Computation, c: str) -> str:
     join, so this restricts the scan itself.
     """
     return f"(SELECT name FROM {ctx.ports} WHERE component = {lit(c)})"  # noqa: S608
+
+
+def component_ports(ctx: Computation, c: str) -> list[int]:
+    """The port indices of `c` that `stat_ports` holds rows for."""
+    found = ctx.sql.query(
+        f"SELECT DISTINCT port_index FROM {ctx.ports} "  # noqa: S608
+        f"WHERE component = {lit(c)} ORDER BY port_index"
+    )
+    return [int(p) for p in found["port_index"]]
+
+
+def period_expansion(sql: RecordSQL, ports: str = "p") -> tuple[str, str]:
+    """(period expression, join) fanning a port's rows out over its active periods.
+
+    A deterministic single-period record keeps one row with a NULL period. In a
+    multi-period one the join adds `pw`, the period weightings, so a metric can
+    weigh by `pw.objective` or `pw.years`.
+    """
+    if not sql.meta.multi_period:
+        return "NULL::BIGINT", ""
+    join = (
+        f'JOIN "{sql.period_weightings}" pw '
+        f"ON pw.period >= {ports}.build_year "
+        f"AND pw.period < {ports}.build_year + {ports}.lifetime"
+    )
+    return "pw.period", join
 
 
 def same_key(left: str, right: str, *, varies: bool) -> str:
@@ -395,9 +423,18 @@ def _create_buses(sql: RecordSQL) -> None:
     )
 
 
-def _match(column: str, value: str | list[str], present: str) -> str:
-    """pypsa's carrier match: exact when `value` is a present carrier, else a regex."""
+def _match(
+    column: str, value: str | list[str], present: str, *, exact_only: bool = False
+) -> str:
+    """pypsa's carrier match: exact when `value` is a present carrier, else a regex.
+
+    `exact_only` emits plain equality with no regex in it, for a carrier named
+    like an uncompilable pattern: DuckDB compiles a constant pattern even in a
+    branch that never runs.
+    """
     if isinstance(value, str):
+        if exact_only:
+            return f"{column} = {lit(value)}"
         return (
             f"CASE WHEN {present} THEN {column} = {lit(value)} "
             f"ELSE regexp_matches({column}, {lit(value)}) END"
@@ -418,6 +455,8 @@ def _bus_carrier_filter(sql: RecordSQL, bus_carrier: str | list[str] | None) -> 
         present = "TRUE" if int(found["n"].iloc[0]) else "FALSE"
         if present == "FALSE":
             _check_regex(sql, "filters.bus_carrier", bus_carrier)
+        elif not _compiles(sql, bus_carrier):
+            return _match("bus_carrier", bus_carrier, present, exact_only=True)
     return _match("bus_carrier", bus_carrier, present)
 
 
@@ -439,13 +478,17 @@ def _carrier_filter(
     else:
         bypass = ""
     if isinstance(carrier, str):
+        exact_only = False
         if not _is_a_carrier(sql, carrier, components):
             _check_regex(sql, "filters.carrier", carrier)
+        elif not _compiles(sql, carrier):
+            exact_only = True
         present = (
             "bool_or(carrier = "
             f"{lit(carrier)}) OVER (PARTITION BY component, port_index)"
         )
-        return present, f"{bypass}({_match('carrier', carrier, '_hit')})"
+        match = _match("carrier", carrier, "_hit", exact_only=exact_only)
+        return present, f"{bypass}({match})"
     return "NULL", f"{bypass}({_match('carrier', carrier, 'FALSE')})"
 
 
@@ -463,10 +506,17 @@ def _is_a_carrier(sql: RecordSQL, name: str, components: tuple[str, ...]) -> boo
     return False
 
 
-def _check_regex(sql: RecordSQL, field: str, pattern: str) -> None:
-    """Refuse a `pattern` the record's regex engine (RE2) cannot compile."""
+def _compiles(sql: RecordSQL, pattern: str) -> bool:
+    """Whether the record's regex engine (RE2) compiles `pattern`."""
     try:
         sql.query("SELECT regexp_matches('', $p)", {"p": pattern})
-    except RecordError as exc:
+    except RecordError:
+        return False
+    return True
+
+
+def _check_regex(sql: RecordSQL, field: str, pattern: str) -> None:
+    """Refuse a `pattern` the record's regex engine (RE2) cannot compile."""
+    if not _compiles(sql, pattern):
         msg = f"{field}: {pattern!r} is not a valid regular expression"
-        raise StatisticsQueryError(msg) from exc
+        raise StatisticsQueryError(msg)

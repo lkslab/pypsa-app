@@ -10,13 +10,17 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes import statistics as statistics_route
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.models import Network, ProjectRole
-from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.statistics import service as statistics_service
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
-from tests.helpers.networks import add_network, dispatch_network, solved
+from tests.helpers.networks import (
+    add_network,
+    add_recorded_network,
+    dispatch_network,
+    solved,
+)
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 
 if TYPE_CHECKING:
@@ -35,10 +39,7 @@ def solved_network() -> object:
 
 
 def _row(db: Session, project, tmp_path: Path, network) -> Network:
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-    return add_network(db, project, record_path=str(record_path))
+    return add_recorded_network(db, project, tmp_path, network)
 
 
 def _viewer(app: FastAPI, db: Session):
@@ -116,6 +117,32 @@ def test_another_users_network_is_404(
     assert res.status_code == 404, res.text
 
 
+def test_a_list_with_another_users_network_is_404(
+    app: FastAPI, db: Session, tmp_path: Path, solved_network
+) -> None:
+    project = _viewer(app, db)
+    own = _row(db, project, tmp_path, solved_network)
+    other = _row(db, add_project(db, add_user(db)), tmp_path, solved_network)
+
+    res = TestClient(app).post(
+        "/statistics",
+        json={"metric": "supply", "networks": [str(own.id), str(other.id)]},
+    )
+
+    assert res.status_code == 404, res.text
+
+
+def test_an_unknown_network_is_404(app: FastAPI, db: Session) -> None:
+    _viewer(app, db)
+
+    res = TestClient(app).post(
+        "/statistics",
+        json={"metric": "supply", "networks": [str(uuid.uuid4())]},
+    )
+
+    assert res.status_code == 404, res.text
+
+
 def test_viewer_may_read(
     app: FastAPI, db: Session, tmp_path: Path, solved_network
 ) -> None:
@@ -154,7 +181,7 @@ def test_oversized_result_is_422_with_the_row_count(
 ) -> None:
     project = _viewer(app, db)
     network = _row(db, project, tmp_path, solved_network)
-    monkeypatch.setattr(statistics_route, "MAX_ROWS", 2)
+    monkeypatch.setattr(statistics_service, "MAX_ROWS", 2)
     query = {
         "metric": "supply",
         "networks": [str(network.id)],
@@ -171,6 +198,10 @@ def test_oversized_result_is_422_with_the_row_count(
     assert res.json()["detail"] == (
         f"the result has {rows} rows, above the 2 limit; group or filter it further"
     )
+
+
+def test_the_row_limit_is_a_hundred_thousand() -> None:
+    assert statistics_service.MAX_ROWS == 100_000
 
 
 def test_non_finite_values_are_null() -> None:

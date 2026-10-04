@@ -14,8 +14,6 @@ from pypsa_app.backend.services.statistics.service import statistics_table
 
 router = APIRouter()
 
-MAX_ROWS = 100_000
-
 
 @router.post("", dependencies=[Depends(rate_limit_expensive)])
 def post_statistics(
@@ -31,5 +29,5 @@ def post_statistics(
     networks = load_networks(db, query.networks, user)
     if any(network.record_missing for network in networks):
         raise HTTPException(404, "Network record not found")
-    table = statistics_table(query, networks, max_rows=MAX_ROWS)
+    table = statistics_table(query, networks)
     return StatisticsResponse.model_validate(table, from_attributes=True)

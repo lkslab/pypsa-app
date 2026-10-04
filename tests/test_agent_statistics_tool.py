@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,27 +15,24 @@ from pydantic_ai import ModelRetry
 from agent.schemas import ProjectDirInfo
 from agent.tools import STATISTICS_ROW_CAP, TurnDeps, statistics_impl
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.models import (
-    Network,
-    Project,
-    ProjectMember,
-    ProjectRole,
-    User,
-    UserRole,
-    UserStatus,
+from pypsa_app.backend.api.routes.agent.backchannel import (
+    statistics as backchannel_statistics,
 )
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
-from tests.helpers.networks import dispatch_network, solved
+from tests.helpers.networks import (
+    add_network,
+    add_recorded_network,
+    dispatch_network,
+    solved,
+)
+from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 STATISTICS_BACKCHANNEL = "http://app:8000/api/v1/agent/statistics"
@@ -57,8 +53,9 @@ async def deps(tmp_path: Path):
         )
 
 
-def _table(rows: int) -> dict:
+def _table(rows: int, total: int | None = None) -> dict:
     return {
+        "total_rows": rows if total is None else total,
         "metric": "supply",
         "unit": "MWh",
         "dimensions": ["carrier"],
@@ -123,6 +120,19 @@ async def test_tool_truncates_at_200_rows(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_tool_reports_the_back_channels_full_row_count(deps: TurnDeps) -> None:
+    respx.post(STATISTICS_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json=_table(STATISTICS_ROW_CAP, 5000))
+    )
+
+    result = await statistics_impl(deps, [NETWORK_ID], "supply")
+
+    assert len(result["rows"]) == STATISTICS_ROW_CAP
+    assert result["total_rows"] == 5000
+    assert result["truncated"] is True
+
+
+@respx.mock
 async def test_tool_refusal_is_retried_with_the_detail(deps: TurnDeps) -> None:
     respx.post(STATISTICS_BACKCHANNEL).mock(
         return_value=httpx.Response(422, json={"detail": "groupby: unknown grouper"})
@@ -148,39 +158,9 @@ def agent_client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def _add_user(db: Session) -> User:
-    user = User(
-        username=f"u-{uuid.uuid4().hex[:8]}",
-        role=UserRole.MEMBER,
-        status=UserStatus.ACTIVE,
-    )
-    db.add(user)
-    db.commit()
-    return user
-
-
-def _add_project(db: Session, owner: User) -> Project:
-    project = Project(name="p")
-    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
-    db.add(project)
-    db.commit()
-    db.refresh(project)
-    return project
-
-
-def _add_network(db: Session, project: Project, tmp_path: Path) -> Network:
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    write_network_record(solved(dispatch_network()), record_path)
-    network = Network(
-        project_id=project.id,
-        name="net",
-        filename="net.nc",
-        record_path=str(record_path),
-    )
-    db.add(network)
-    db.commit()
-    db.refresh(network)
-    return network
+@pytest.fixture(scope="module")
+def solved_network() -> object:
+    return solved(dispatch_network())
 
 
 def _post(agent_client: TestClient, token: str, body: dict):
@@ -192,11 +172,11 @@ def _post(agent_client: TestClient, token: str, body: dict):
 
 
 def test_back_channel_returns_the_engine_table(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    agent_client: TestClient, db: Session, tmp_path: Path, solved_network
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network(db, project, tmp_path)
+    user = add_user(db)
+    project = add_project(db, user)
+    network = add_recorded_network(db, project, tmp_path, solved_network)
     token, _session = mint_turn(db, user, project)
     body = {"metric": "supply", "networks": [str(network.id)], "groupby_time": "none"}
 
@@ -210,14 +190,78 @@ def test_back_channel_returns_the_engine_table(
     assert got["dimensions"] == list(expected.dimensions)
     assert got["columns"]["value"] == pytest.approx(expected.frame["value"].tolist())
     assert len(got["columns"]["value"]) > 0
+    assert got["total_rows"] == len(expected.frame)
+
+
+def test_back_channel_sends_only_the_first_rows_and_the_full_count(
+    agent_client: TestClient,
+    db: Session,
+    tmp_path: Path,
+    solved_network,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert backchannel_statistics.AGENT_ROWS == STATISTICS_ROW_CAP == 200
+    user = add_user(db)
+    project = add_project(db, user)
+    network = add_recorded_network(db, project, tmp_path, solved_network)
+    token, _session = mint_turn(db, user, project)
+    body = {"metric": "supply", "networks": [str(network.id)], "groupby_time": "none"}
+    expected = compute_statistics(StatisticsQuery(**body), [Path(network.record_path)])
+    monkeypatch.setattr(backchannel_statistics, "AGENT_ROWS", 2)
+    assert len(expected.frame) > 2
+
+    got = _post(agent_client, token, body).json()
+
+    assert got["total_rows"] == len(expected.frame)
+    assert all(len(column) == 2 for column in got["columns"].values())
+    assert got["columns"]["value"] == pytest.approx(
+        expected.frame["value"].tolist()[:2]
+    )
+
+
+def test_back_channel_refuses_a_list_with_another_projects_network(
+    agent_client: TestClient, db: Session, tmp_path: Path, solved_network
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    own = add_recorded_network(db, project, tmp_path, solved_network)
+    other = add_recorded_network(
+        db, add_project(db, add_user(db)), tmp_path, solved_network
+    )
+    token, _session = mint_turn(db, user, project)
+
+    r = _post(
+        agent_client,
+        token,
+        {"metric": "supply", "networks": [str(own.id), str(other.id)]},
+    )
+
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == "Network not found"
+
+
+def test_back_channel_hides_a_network_whose_record_is_gone(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    gone = add_network(db, project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _post(agent_client, token, {"metric": "supply", "networks": [str(gone.id)]})
+
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == "Network not found"
 
 
 def test_back_channel_hides_another_projects_network(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    agent_client: TestClient, db: Session, tmp_path: Path, solved_network
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    other = _add_network(db, _add_project(db, _add_user(db)), tmp_path)
+    user = add_user(db)
+    project = add_project(db, user)
+    other = add_recorded_network(
+        db, add_project(db, add_user(db)), tmp_path, solved_network
+    )
     token, _session = mint_turn(db, user, project)
 
     r = _post(

@@ -12,13 +12,15 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
 )
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.schemas.statistics import StatisticsResponse
+from pypsa_app.backend.schemas.statistics import AgentStatisticsResponse
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import statistics_table
 
 router = APIRouter()
 
-MAX_ROWS = 100_000
+# The rows the agent's tool shows the model; it keeps no more than this, so the
+# rest are not serialized.
+AGENT_ROWS = 200
 
 
 @router.post("/statistics")
@@ -26,8 +28,8 @@ def agent_statistics(
     query: StatisticsQuery,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> StatisticsResponse:
-    """A statistic over networks of the turn's project.
+) -> AgentStatisticsResponse:
+    """The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
 
     404, same message either way, when a network is not in the session's
     project or its record has gone from disk, as in `query_agent_network`.
@@ -45,5 +47,5 @@ def agent_statistics(
         ):
             raise HTTPException(404, "Network not found")
         networks.append(network)
-    table = statistics_table(query, networks, max_rows=MAX_ROWS)
-    return StatisticsResponse.model_validate(table, from_attributes=True)
+    table = statistics_table(query, networks, head=AGENT_ROWS)
+    return AgentStatisticsResponse.model_validate(table, from_attributes=True)
