@@ -1,6 +1,8 @@
 import { format } from "date-fns"
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleStop,
   Copy,
   Download,
@@ -48,15 +50,22 @@ function tokenTooltip(usage: AgentUsage): string {
 
 /** Memoized so a stream flush that only changes the live turn's props leaves
  * every other message's subtree untouched - the caller (ChatPane)
- * is responsible for handing it the same `view`/`onRetry` identity across
+ * is responsible for handing it the same `view`/`onRegenerate` identity across
  * renders where nothing about that message changed. */
 export const ChatMessage = memo(function ChatMessage({
   view,
-  onRetry,
+  onRegenerate,
+  onSetVersion,
+  versionPending,
   isLast,
 }: {
   view: TurnView
-  onRetry?: () => void
+  /** Another reply to the same prompt: the Retry button on a failed or stopped
+   * reply, the Regenerate action on a completed one. Last reply only. */
+  onRegenerate?: () => void
+  /** Switches the last reply to the version at this 1-based index. */
+  onSetVersion?: (index: number) => void
+  versionPending?: boolean
   isLast?: boolean
 }) {
   if (view.role === "event") return <EventMessage view={view} />
@@ -104,6 +113,12 @@ export const ChatMessage = memo(function ChatMessage({
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />
             Stopped
+            {onRegenerate && (
+              <Button variant="outline" size="xs" onClick={onRegenerate}>
+                <RotateCw />
+                Retry
+              </Button>
+            )}
           </div>
         )}
         {view.status === "error" && (
@@ -118,8 +133,8 @@ export const ChatMessage = memo(function ChatMessage({
                 className="shrink-0"
               />
             )}
-            {onRetry && (
-              <Button variant="outline" size="xs" onClick={onRetry}>
+            {onRegenerate && (
+              <Button variant="outline" size="xs" onClick={onRegenerate}>
                 <RotateCw />
                 Retry
               </Button>
@@ -130,8 +145,8 @@ export const ChatMessage = memo(function ChatMessage({
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Unplug className="size-3.5 shrink-0" />
             Interrupted by a server restart
-            {onRetry && (
-              <Button variant="outline" size="xs" onClick={onRetry}>
+            {onRegenerate && (
+              <Button variant="outline" size="xs" onClick={onRegenerate}>
                 <RotateCw />
                 Retry
               </Button>
@@ -140,7 +155,13 @@ export const ChatMessage = memo(function ChatMessage({
         )}
         <ToolsUsed calls={tools} streaming={view.status === "streaming"} />
         {(view.status === "complete" || view.status === "cancelled") && (
-          <TurnActions view={view} isLast={isLast} />
+          <TurnActions
+            view={view}
+            isLast={isLast}
+            onRegenerate={onRegenerate}
+            onSetVersion={onSetVersion}
+            versionPending={versionPending}
+          />
         )}
       </MessageContent>
     </Message>
@@ -200,7 +221,19 @@ function toolCalls(view: TurnView): ToolCallView[] {
 
 /** Per-turn footer with copy, token counts and time. Always shown on the last
  * turn, revealed on hover or focus for older ones. */
-function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
+function TurnActions({
+  view,
+  isLast,
+  onRegenerate,
+  onSetVersion,
+  versionPending,
+}: {
+  view: TurnView
+  isLast?: boolean
+  onRegenerate?: () => void
+  onSetVersion?: (index: number) => void
+  versionPending?: boolean
+}) {
   const text = partsText(view.parts)
   const { usage } = view
   const [copied, setCopied] = useState(false)
@@ -239,6 +272,38 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>
+      )}
+      {view.status === "complete" && onRegenerate && (
+        <IconButton label="Regenerate" type="button" variant="muted" size="icon-xs" onClick={onRegenerate}>
+          <RotateCw className="size-3.5" />
+        </IconButton>
+      )}
+      {onSetVersion && view.versionIndex != null && view.versionCount != null && (
+        <div className="flex items-center gap-0.5">
+          <IconButton
+            label="Previous version"
+            type="button"
+            variant="muted"
+            size="icon-xs"
+            disabled={versionPending || view.versionIndex <= 1}
+            onClick={() => onSetVersion((view.versionIndex ?? 1) - 1)}
+          >
+            <ChevronLeft className="size-3.5" />
+          </IconButton>
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            {view.versionIndex}/{view.versionCount}
+          </span>
+          <IconButton
+            label="Next version"
+            type="button"
+            variant="muted"
+            size="icon-xs"
+            disabled={versionPending || view.versionIndex >= view.versionCount}
+            onClick={() => onSetVersion((view.versionIndex ?? 0) + 1)}
+          >
+            <ChevronRight className="size-3.5" />
+          </IconButton>
+        </div>
       )}
       {showFeedback && <TurnFeedback sessionId={view.sessionId} messageId={view.id} rating={view.rating} />}
       {usage && isLast && (
