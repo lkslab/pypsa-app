@@ -1093,6 +1093,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/messages/{message_id}/active-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Active Version
+         * @description Switch the last reply to its ``body.index``-th completed version.
+         */
+        put: operations["put_active_version_api_v1_agent_sessions__session_id__messages__message_id__active_version_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/messages/{message_id}/feedback": {
         parameters: {
             query?: never;
@@ -1106,6 +1126,27 @@ export interface paths {
         post?: never;
         /** Clear */
         delete: operations["clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Message
+         * @description Answer the session's last prompt again as a new version of its last
+         *     reply. Async for the same reason as `post_message`.
+         */
+        post: operations["regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2533,6 +2574,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveVersionRequest */
+        ActiveVersionRequest: {
+            /** Index */
+            index: number;
+        };
         /** AdminProjectListResponse */
         AdminProjectListResponse: {
             /** Data */
@@ -2787,6 +2833,10 @@ export interface components {
              */
             role: "user" | "assistant" | "event";
             status: components["schemas"]["MessageStatus"];
+            /** Version Count */
+            version_count?: number | null;
+            /** Version Index */
+            version_index?: number | null;
         };
         /** AgentModelEntry */
         AgentModelEntry: {
@@ -7541,6 +7591,40 @@ export interface operations {
             };
         };
     };
+    put_active_version_api_v1_agent_sessions__session_id__messages__message_id__active_version_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rate_api_v1_agent_sessions__session_id__messages__message_id__feedback_put: {
         parameters: {
             query?: never;
@@ -7595,6 +7679,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnStartedResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

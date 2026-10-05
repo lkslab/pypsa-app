@@ -29,7 +29,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from sqlalchemy.sql import false, func, text
+from sqlalchemy.sql import false, func, text, true
 
 from pypsa_app.backend.database import Base
 
@@ -465,6 +465,16 @@ class AgentMessage(Base):
             sqlite_where=text("status = 'streaming'"),
             postgresql_where=text("status = 'streaming'"),
         ),
+        # At most one active reply per prompt, so a regenerate that flips the
+        # old row off and the new one on can never leave two. Same dialect
+        # split as `uq_agent_models_default`.
+        Index(
+            "uq_agent_messages_active_reply",
+            "prompt_id",
+            unique=True,
+            sqlite_where=text("active = 1 AND prompt_id IS NOT NULL"),
+            postgresql_where=text("active AND prompt_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -475,6 +485,17 @@ class AgentMessage(Base):
     session: Mapped["AgentSession"] = relationship(back_populates="messages")
 
     role: Mapped[str] = mapped_column(String(16))
+    # On an assistant row, the user or event row it answers. Regenerated
+    # replies share one prompt_id. Prompt rows are only deleted with their
+    # whole session.
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_messages.id", ondelete="CASCADE"), index=True
+    )
+    # False on a superseded version of a regenerated reply; the thread, the
+    # model's history and snapshots only see active rows.
+    active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
     # Validated as AgentMessageParts at the API boundary, stored opaque.
     parts: Mapped[Any] = mapped_column(JSON, default=dict)
     status: Mapped[MessageStatus] = mapped_column(

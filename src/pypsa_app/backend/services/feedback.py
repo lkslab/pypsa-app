@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.feedback import (
     FeedbackResponse,
     RatingRequest,
 )
+from pypsa_app.backend.services.agent.versions import active_messages
 
 SNAPSHOT_MAX_BYTES = 256_000
 PART_STRING_MAX = 2_000
@@ -86,14 +87,15 @@ def build_snapshot(session: AgentSession, upto: AgentMessage) -> dict[str, Any]:
     """Build a rating's conversation snapshot, trimmed to `SNAPSHOT_MAX_BYTES`
     from the oldest message but never dropping the rated message itself.
 
-    `session.messages` is already ordered by `created_at` (the relationship's
-    own `order_by`). Each message is JSON-encoded once; the running total is
-    then adjusted by the popped message's own byte length instead of
-    re-encoding the whole payload per drop, so trimming a long conversation
-    is linear instead of quadratic.
+    Superseded versions are left out; `session.messages` is already ordered by
+    `created_at` (the relationship's own `order_by`). Each message is
+    JSON-encoded once; the running total is then adjusted by the popped
+    message's own byte length instead of re-encoding the whole payload per
+    drop, so trimming a long conversation is linear instead of quadratic.
     """
-    cutoff = next(i for i, m in enumerate(session.messages) if m.id == upto.id)
-    kept = session.messages[: cutoff + 1]
+    thread = active_messages(session)
+    cutoff = next(i for i, m in enumerate(thread) if m.id == upto.id)
+    kept = thread[: cutoff + 1]
 
     messages = [
         {"role": m.role, "status": m.status, "parts": _truncate_parts(m.parts)}
@@ -141,6 +143,8 @@ def rate_message(
         raise FeedbackError(404, "Message not found")
     if message.role != "assistant" or message.status != MessageStatus.COMPLETE:
         raise FeedbackError(422, "Only a complete assistant message can be rated")
+    if not message.active:
+        raise FeedbackError(422, "A replaced version can no longer be rated")
 
     snapshot = build_snapshot(session, message)
 

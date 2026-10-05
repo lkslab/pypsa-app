@@ -6,7 +6,7 @@ import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
-import { liveStatus, partsText, useCachedTurnViews, type TurnFailure } from "./turn"
+import { liveStatus, useCachedTurnViews, type TurnFailure } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -14,7 +14,9 @@ import {
   useAgentMessages,
   useAgentSession,
   useCancelAgentSession,
+  useRegenerateMessage,
   useSendAgentMessage,
+  useSetActiveVersion,
   useUpdateAgentSession,
 } from "@/lib/api/queries"
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
@@ -46,6 +48,8 @@ export function ChatPane({
   const { data: messages, refetch } = useAgentMessages(sessionId)
   const { data: agentSession } = useAgentSession(sessionId)
   const send = useSendAgentMessage(sessionId)
+  const regenerate = useRegenerateMessage(sessionId)
+  const setVersion = useSetActiveVersion(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
   const { agentModels, agent } = useAuth()
@@ -179,35 +183,57 @@ export function ChatPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
 
-  // Retry re-sends the message that produced the failed turn: an errored turn,
-  // or an interrupted one only when a user message sits directly before it. A
-  // resume turn is preceded by an event, not a user turn, and the resume
-  // machinery re-drives it once the row leaves "streaming", so a manual retry
-  // there would double up. Once a message becomes retryable its callback is
-  // cached forever by id, so ChatMessage - memoized on prop identity - never
-  // sees a fresh `onRetry` for a message that already had one.
-  const retryCacheRef = useRef<Map<string, () => void>>(new Map())
-  const getRetry = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
-    const retryable =
-      message.status === "error" ||
-      (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
-      (message.status === "interrupted" && persisted[index - 1]?.role === "user")
-    if (!retryable) return undefined
-    // The provider refused the model settings, so a resend would fail again.
+  // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
+  // keeps its identity, which is also why the in-flight guard reads a ref.
+  const busy = send.isPending || regenerate.isPending || setVersion.isPending
+  const regenerateRef = useRef(regenerate)
+  regenerateRef.current = regenerate
+  const regenerateCacheRef = useRef<Map<string, () => void>>(new Map())
+  const getRegenerate = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
+    if (busy) return undefined
+    const eligible =
+      !liveMessageId &&
+      index === persisted.length - 1 &&
+      message.role === "assistant" &&
+      (message.status === "complete" ||
+        message.status === "error" ||
+        (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
+        message.status === "interrupted" ||
+        message.status === "cancelled")
+    if (!eligible) return undefined
     if (liveErrorsRef.current.get(message.id)?.configError) return undefined
-    const cached = retryCacheRef.current.get(message.id)
+    const cached = regenerateCacheRef.current.get(message.id)
     if (cached) return cached
-    const prior = persisted
-      .slice(0, index)
-      .reverse()
-      .find((m) => m.role === "user")
-    const content = partsText(prior?.parts.parts ?? []).trim()
-    // A failed turn with no user message before it cannot be re-sent. The error
-    // line still shows, only the Retry button drops out.
-    if (!content) return undefined
-    const retry = () => startTurn(content)
-    retryCacheRef.current.set(message.id, retry)
-    return retry
+    const callback = () => {
+      const { isPending, mutate } = regenerateRef.current
+      if (isPending) return
+      mutate(message.id, {
+        onSuccess: (result) => {
+          // Drop the replaced reply now, so it does not render beside the new
+          // stream until the invalidation's refetch lands.
+          qc.setQueryData<AgentMessageResponse[]>(keys.agentMessages(sessionId), (old) =>
+            old?.filter((m) => m.id !== message.id),
+          )
+          setLiveMessageId(result.message_id)
+        },
+      })
+    }
+    regenerateCacheRef.current.set(message.id, callback)
+    return callback
+  }
+
+  // Version arrows sit on the same last reply and stay mounted, disabled through
+  // `versionPending`, while a request is in flight. `index` is the 1-based target.
+  const setVersionRef = useRef(setVersion)
+  setVersionRef.current = setVersion
+  const setVersionCacheRef = useRef<Map<string, (index: number) => void>>(new Map())
+  const getSetVersion = (message: AgentMessageResponse, index: number): ((index: number) => void) | undefined => {
+    if (liveMessageId || index !== persisted.length - 1 || message.version_count == null) return undefined
+    const cached = setVersionCacheRef.current.get(message.id)
+    if (cached) return cached
+    const callback = (target: number) => setVersionRef.current.mutate({ messageId: message.id, index: target })
+    setVersionCacheRef.current.set(message.id, callback)
+    return callback
   }
 
   const composer = (
@@ -230,7 +256,7 @@ export function ChatPane({
           },
         })
       }
-      disabled={send.isPending || noWorkingModel}
+      disabled={send.isPending || regenerate.isPending || noWorkingModel}
       placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
       autoFocus={fill}
       modelSlot={
@@ -254,7 +280,9 @@ export function ChatPane({
                 <ChatMessage
                   key={m.id}
                   view={views[i]}
-                  onRetry={getRetry(m, i)}
+                  onRegenerate={getRegenerate(m, i)}
+                  onSetVersion={getSetVersion(m, i)}
+                  versionPending={i === persisted.length - 1 && busy}
                   isLast={!liveMessageId && i === persisted.length - 1}
                 />
               )),

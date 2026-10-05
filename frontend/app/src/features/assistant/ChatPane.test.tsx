@@ -535,7 +535,12 @@ describe("ChatPane persisted turn states", () => {
     expect(screen.getByText("Stopped")).toBeTruthy()
   })
 
-  it("retries a failed turn by re-sending the message that caused it", async () => {
+  const REGENERATE_PATH = (id: string) => `${MESSAGES_PATH}/${id}/regenerate`
+  const isRegenerate = (id: string) => (r: RecordedRequest) =>
+    r.method === "POST" && r.path === REGENERATE_PATH(id)
+
+  it("retries a failed last reply through regenerate, never re-posting the user text", async () => {
+    http.route(REGENERATE_PATH("m2"), { message_id: "m3" }, 200)
     setup({
       messages: [
         userMessage("Compare my networks"),
@@ -549,39 +554,31 @@ describe("ChatPane persisted turn states", () => {
     expect(await screen.findByText(/something went wrong/i)).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: /retry/i }))
 
-    await waitFor(() =>
-      expect(http.requests.find(isSend)?.body).toEqual({ content: "Compare my networks" }),
-    )
+    await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))
+    expect(http.requests.some(isSend)).toBe(false)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
   })
 
-  it("retries with the nearest user message before the failed turn", async () => {
+  it("gives no Retry to a failed reply that is not the last", async () => {
     setup({
       messages: [
         userMessage("First question", { id: "u1" }),
-        assistantMessage({
-          id: "a1",
-          parts: { version: 1, parts: [{ type: "text", text: "First answer" }] },
-        }),
+        assistantMessage({ id: "a1", status: "error" }),
         userMessage("Second question", { id: "u2" }),
-        assistantMessage({ id: "a2", status: "error" }),
+        assistantMessage({
+          id: "a2",
+          parts: { version: 1, parts: [{ type: "text", text: "Second answer" }] },
+        }),
       ],
     })
 
-    await userEvent.click(await screen.findByRole("button", { name: /retry/i }))
-
-    await waitFor(() =>
-      expect(http.requests.find(isSend)?.body).toEqual({ content: "Second question" }),
-    )
-  })
-
-  it("still explains a failed turn that has nothing to re-send", async () => {
-    setup({ messages: [assistantMessage({ status: "error" })] })
-
-    expect(await screen.findByText(/something went wrong/i)).toBeTruthy()
+    expect(await screen.findByText("Second answer")).toBeTruthy()
+    expect(screen.getByText(/something went wrong/i)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
   })
 
-  it("retries an interrupted turn preceded by a user message", async () => {
+  it("retries an interrupted last reply through regenerate", async () => {
+    http.route(REGENERATE_PATH("m2"), { message_id: "m3" }, 200)
     setup({
       messages: [
         userMessage("Optimise the grid"),
@@ -595,18 +592,170 @@ describe("ChatPane persisted turn states", () => {
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: /retry/i }))
 
-    await waitFor(() =>
-      expect(http.requests.find(isSend)?.body).toEqual({ content: "Optimise the grid" }),
-    )
+    await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))
+    expect(http.requests.some(isSend)).toBe(false)
   })
 
-  it("explains but does not retry an interrupted resume turn", async () => {
+  it("retries an interrupted resume turn too", async () => {
+    http.route(REGENERATE_PATH("a2"), { message_id: "a3" }, 200)
     setup({
       messages: [eventMessage(), assistantMessage({ id: "a2", status: "interrupted" })],
     })
 
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+    await userEvent.click(await screen.findByRole("button", { name: /retry/i }))
+    await waitFor(() => expect(http.requests.some(isRegenerate("a2"))).toBe(true))
+  })
+
+  it("shows Retry on a cancelled last reply, wired to regenerate", async () => {
+    http.route(REGENERATE_PATH("m2"), { message_id: "m3" }, 200)
+    setup({
+      messages: [
+        userMessage("Go"),
+        assistantMessage({
+          status: "cancelled",
+          parts: { version: 1, parts: [{ type: "text", text: "Half an answer" }] },
+        }),
+      ],
+    })
+
+    expect(await screen.findByText("Stopped")).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+    await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))
+  })
+})
+
+describe("ChatPane regenerate and versions", () => {
+  const REGENERATE = `${MESSAGES_PATH}/a2/regenerate`
+  const ACTIVE = `${MESSAGES_PATH}/a2/active-version`
+  const reply = (id: string, text: string, over: Partial<TestMessage> = {}) =>
+    assistantMessage({
+      id,
+      parts: { version: 1, parts: [{ type: "text", text }] },
+      ...over,
+    })
+  /** Leaves matching requests unanswered, so their mutation stays pending. */
+  const hangRequests = (match: (r: Request) => boolean) => {
+    const real = globalThis.fetch
+    vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+      const request = typeof input === "string" ? new Request(input, init) : input
+      return match(request) ? new Promise<Response>(() => {}) : real(input, init)
+    })
+  }
+  const thread = (last: Partial<TestMessage> = {}) => [
+    userMessage("First question", { id: "u1" }),
+    reply("a1", "First answer"),
+    userMessage("Second question", { id: "u2" }),
+    reply("a2", "Second answer", last),
+  ]
+
+  it("offers Regenerate only on the last completed reply", async () => {
+    setup({ messages: thread() })
+
+    expect(await screen.findByText("Second answer")).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Regenerate" })).toHaveLength(1)
+  })
+
+  it("regenerates the last reply and arms its stream", async () => {
+    http.route(REGENERATE, { message_id: "a3" })
+    setup({ messages: thread() })
+
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === REGENERATE)).toBe(true))
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(ScriptedEventSource.instances[0].url).toContain("message=a3")
+    expect(http.requests.some(isSend)).toBe(false)
+  })
+
+  it("hides Regenerate and arrows once its own stream is armed on the last persisted reply", async () => {
+    http.route(REGENERATE, { message_id: "a3" })
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+
+    const button = await screen.findByRole("button", { name: "Regenerate" })
+    // The refetch after the POST sees the server's view: a2 is inactive now.
+    http.route(MESSAGES_PATH, thread().slice(0, 3), 200)
+    await userEvent.click(button)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.queryByText("Second answer")).toBeNull()
+  })
+
+  it("hides Regenerate, disables the arrows and locks the composer while a regenerate is in flight", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await screen.findByRole("button", { name: "Regenerate" })
+    hangRequests((r) => r.method === "POST" && r.url.endsWith("/regenerate"))
+
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
+    expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
+    expect(screen.getByPlaceholderText("Ask about your networks…")).toBeDisabled()
+  })
+
+  it("hides Regenerate and disables the arrows while a send is in flight", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await screen.findByRole("button", { name: "Regenerate" })
+    hangRequests((r) => r.method === "POST" && new URL(r.url).pathname === MESSAGES_PATH)
+    await userEvent.type(screen.getByPlaceholderText("Ask about your networks…"), "Hi{Enter}")
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
+    expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
+  })
+
+  it("keeps the arrows mounted but disabled while a version switch is pending", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    hangRequests((r) => r.method === "PUT" && r.url.endsWith("/active-version"))
+    await userEvent.click(await screen.findByRole("button", { name: "Previous version" }))
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled())
+    expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
+  })
+
+  it("steps to the previous version with a PUT and shows the refreshed reply", async () => {
+    http.route(ACTIVE, null, 204)
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+
+    expect(await screen.findByText("2/2")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled()
+    http.route(MESSAGES_PATH, [
+      ...thread().slice(0, 3),
+      reply("a2b", "Older answer", { version_index: 1, version_count: 2 }),
+    ], 200)
+    await userEvent.click(screen.getByRole("button", { name: "Previous version" }))
+
+    await waitFor(() =>
+      expect(http.requests.find((r) => r.method === "PUT" && r.path === ACTIVE)?.body).toEqual({ index: 1 }),
+    )
+    expect(await screen.findByText("Older answer")).toBeTruthy()
+    expect(screen.getByText("1/2")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
+  })
+
+  it("shows no arrows on a frozen reply", async () => {
+    setup({
+      messages: [...thread(), userMessage("Third question", { id: "u3" })],
+    })
+
+    expect(await screen.findByText("Third question")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
+  })
+
+  it("hides Regenerate and arrows while a turn streams", async () => {
+    setup({
+      messages: [
+        ...thread({ version_index: 2, version_count: 2 }),
+        userMessage("Third", { id: "u3" }),
+        streamingMessage,
+      ],
+    })
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
   })
 })
 
@@ -1065,13 +1214,16 @@ describe("ChatPane composer", () => {
   })
 
   it("leaves a draft alone when a failed turn is retried", async () => {
+    http.route(`${MESSAGES_PATH}/m2/regenerate`, { message_id: "m3" })
     setup({ messages: failed })
     const box = await screen.findByPlaceholderText(/ask/i)
 
     await userEvent.type(box, "A different thought")
     await userEvent.click(screen.getByRole("button", { name: /retry/i }))
 
-    await waitFor(() => expect(http.requests.filter(isSend).length).toBe(1))
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.path === `${MESSAGES_PATH}/m2/regenerate`)).toBe(true),
+    )
     expect(box).toHaveValue("A different thought")
   })
 })

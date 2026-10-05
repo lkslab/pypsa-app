@@ -20,6 +20,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
+from pypsa_app.backend.services.agent.versions import active_messages
 
 if TYPE_CHECKING:
     import uuid
@@ -68,7 +69,7 @@ def _titling_guard_text(session: AgentSession) -> str | None:
     """The session's first user text, if the current name still matches the
     app-set default or the truncated title derived from it, else ``None``.
     """
-    first_user = next((m for m in session.messages if m.role == "user"), None)
+    first_user = next((m for m in active_messages(session) if m.role == "user"), None)
     if first_user is None:
         return None
     user_text = _parts_text(first_user.parts)
@@ -89,7 +90,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     session = db.get(AgentSession, session_id)
     if session is None:
         return None
-    messages = session.messages
+    messages = active_messages(session)
     if (
         len(messages) != _FIRST_EXCHANGE_MESSAGE_COUNT
         or messages[0].role != "user"
