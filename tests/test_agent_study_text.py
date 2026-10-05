@@ -162,7 +162,7 @@ def test_the_consultant_carries_no_coverage_verdict() -> None:
     assert "limitations" in CONSULTANT
 
 
-async def test_the_chat_block_names_no_tool_and_no_findings() -> None:
+async def test_the_chat_block_names_no_tool_and_runs_nothing() -> None:
     """A session without a project runs nothing and names no tool in its block."""
     mentioned = _backticked_tool_mentions(CHAT)
     assert mentioned == set()

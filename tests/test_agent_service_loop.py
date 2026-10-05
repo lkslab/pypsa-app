@@ -411,8 +411,8 @@ async def test_bobs_instructions_and_the_skill_catalog_reach_every_request() -> 
         assert "You are Bob" in messages[-1].instructions
         assert "playground" in messages[-1].instructions
     # The chat block reaches only the session without a project.
-    assert "no Findings" in received[0][-1].instructions
-    assert "no Findings" not in received[1][-1].instructions
+    assert "nothing runs" in received[0][-1].instructions
+    assert "nothing runs" not in received[1][-1].instructions
 
 
 @respx.mock
