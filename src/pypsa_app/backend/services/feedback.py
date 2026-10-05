@@ -143,6 +143,8 @@ def rate_message(
         raise FeedbackError(404, "Message not found")
     if message.role != "assistant" or message.status != MessageStatus.COMPLETE:
         raise FeedbackError(422, "Only a complete assistant message can be rated")
+    if not message.active:
+        raise FeedbackError(422, "A replaced version can no longer be rated")
 
     snapshot = build_snapshot(session, message)
 

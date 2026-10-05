@@ -1,10 +1,31 @@
 """The active thread of a session and the versions of its last reply."""
 
-import uuid
+from __future__ import annotations
 
-from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus, utcnow
+from pypsa_app.backend.services.agent.errors import (
+    NotLastReplyError,
+    TurnInProgressError,
+    UnknownVersionError,
+)
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.orm import Session
 
 _PROMPT_ROLES = {"user", "event"}
+
+
+def text_of(message: AgentMessage) -> str:
+    """The message's text parts, joined."""
+    return "".join(
+        p.get("text", "")
+        for p in (message.parts or {}).get("parts", [])
+        if p.get("type") == "text"
+    )
 
 
 def active_messages(session: AgentSession) -> list[AgentMessage]:
@@ -64,3 +85,26 @@ def version_fields(session: AgentSession) -> dict[uuid.UUID, tuple[int, int]]:
         return {}
     index = next(i for i, m in enumerate(versions, 1) if m.id == reply.id)
     return {reply.id: (index, len(versions))}
+
+
+def set_active_version(
+    db: Session, session: AgentSession, message_id: uuid.UUID, index: int
+) -> None:
+    """Make the last reply's ``index``-th completed version the active one."""
+    if any(m.status == MessageStatus.STREAMING for m in session.messages):
+        msg = "A turn is already running in this session"
+        raise TurnInProgressError(msg)
+    current = last_reply(session)
+    if current is None or current.id != message_id or current.prompt_id is None:
+        raise NotLastReplyError
+    versions = completed_versions(session, current.prompt_id)
+    if not 1 <= index <= len(versions):
+        raise UnknownVersionError
+    target = versions[index - 1]
+    if target.id != current.id:
+        # Separate flushes: the one-active-reply index sees each statement.
+        current.active = False
+        db.flush()
+        target.active = True
+        session.updated_at = utcnow()
+    db.commit()

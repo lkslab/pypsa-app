@@ -269,6 +269,11 @@ class TurnStartedResponse(BaseModel):
     message_id: UUID
 
 
+class ActiveVersionRequest(BaseModel):
+    # 1-based position among the last reply's completed versions, oldest first.
+    index: int = Field(ge=1)
+
+
 class AgentReportResponse(BaseModel):
     """The session's bound report as the back channel hands it to the model,
     ``updated_at`` doubling as the optimistic-concurrency token a later
