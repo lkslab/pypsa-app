@@ -23,4 +23,3 @@ const CENTROID_ORIGIN = (() => {
 })()
 
 export { BARS, CENTROID_ORIGIN, DOTS, DOT_R }
-export type { Dot }

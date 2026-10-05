@@ -16,7 +16,8 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
   const reducedMotion = useReducedMotion()
   const [phase, setPhase] = useState<Phase>(thinking ? "pulse" : "rest")
   if (thinking && phase !== "pulse") setPhase("pulse")
-  if (!thinking && phase === "pulse") setPhase("spin")
+  // Under reduced motion there is no span to end the spin's animation, so rest directly.
+  if (!thinking && phase === "pulse") setPhase(reducedMotion ? "rest" : "spin")
 
   if (reducedMotion) return <StillLogo thinking={thinking} />
 

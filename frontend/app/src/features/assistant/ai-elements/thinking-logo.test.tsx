@@ -1,11 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ThinkingLogo } from "./thinking-logo"
 
 const pulse = () => document.querySelector('[data-slot="thinking-pulse"]')
 const spinner = () => document.querySelector('[data-slot="thinking-logo"]')!
 
 describe("ThinkingLogo", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it("pulses all three dots while thinking", () => {
     render(<ThinkingLogo thinking />)
 
@@ -36,6 +38,24 @@ describe("ThinkingLogo", () => {
     fireEvent.animationEnd(spinner())
     expect(spinner()).not.toHaveClass("animate-logo-spin")
     expect(pulse()).toBeNull()
+  })
+
+  it("rests instead of spinning when the turn ends under reduced motion", () => {
+    const listeners: (() => void)[] = []
+    let reduce = true
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: (_: string, cb: () => void) => listeners.push(cb),
+      removeEventListener: () => {},
+    }))
+    const { rerender } = render(<ThinkingLogo thinking />)
+    rerender(<ThinkingLogo thinking={false} />)
+
+    // Motion coming back later must not replay the long-finished spin.
+    reduce = false
+    act(() => listeners.forEach((notify) => notify()))
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
   })
 
   it("pulses again when thinking resumes mid-turn", () => {
