@@ -117,3 +117,19 @@ def test_messages_list_stops_at_the_rated_message() -> None:
     snapshot = build_snapshot(session, rated)
 
     assert [m["parts"]["text"] for m in snapshot["messages"]] == ["q1", "a1"]
+
+
+def test_snapshot_omits_superseded_messages() -> None:
+    prompt = _message("user", {"text": "q"}, created_at=BASE_TIME)
+    old = _message(
+        "assistant", {"text": "old"}, created_at=BASE_TIME + timedelta(seconds=1)
+    )
+    old.active = False
+    rated = _message(
+        "assistant", {"text": "new"}, created_at=BASE_TIME + timedelta(seconds=2)
+    )
+    session = _session([prompt, old, rated])
+
+    snapshot = build_snapshot(session, rated)
+
+    assert [m["parts"]["text"] for m in snapshot["messages"]] == ["q", "new"]

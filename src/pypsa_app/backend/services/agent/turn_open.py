@@ -30,11 +30,16 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.errors import (
+    NotLastReplyError,
+    TurnInProgressError,
+)
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
 from pypsa_app.backend.services.projects.workdir import project_dir
 
 if TYPE_CHECKING:
@@ -47,16 +52,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class TurnInProgressError(DomainError):
-    """Refused: another message in this session is still streaming."""
-
-    status_code = 409
-
-
 class AssistantUnavailableError(DomainError):
     """Refused: no LLM provider is configured for the caller."""
 
     status_code = 409
+
+
+def _require_ready(db: Session) -> None:
+    if agent_capability(db).state != "ready":
+        msg = (
+            "The assistant is not configured. Ask an admin to enable one in "
+            "Admin > Models."
+        )
+        raise AssistantUnavailableError(msg)
 
 
 def open_spec(
@@ -76,32 +84,48 @@ def open_spec(
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
 
-    The flush assigns ``prompt_row.id`` before ``monitor_context`` runs, so
+    ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
     any settled monitor it claims inline is stamped with that id as its
     ``delivered_message_id`` -- this turn's own prompt is what carries the
     outcome, there is no separate resume turn coming for it.
     """
+    if prompt_row.id is None:
+        prompt_row.id = uuid.uuid4()
     assistant_row = AgentMessage(
         id=message_id,
         session_id=session.id,
+        prompt_id=prompt_row.id,
         role="assistant",
         parts={},
         status=MessageStatus.STREAMING,
     )
     db.add_all([prompt_row, assistant_row])
+    return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
+
+
+def _flush_and_assemble(
+    db: Session,
+    session: AgentSession,
+    prompt_id: uuid.UUID,
+    prompt: str,
+    message_id: uuid.UUID,
+) -> TurnSpec:
+    """Flush the pending rows and build the spec for the turn they open.
+
+    The streaming index trips here when a concurrent turn won the race.
+    """
     session.updated_at = utcnow()
     try:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg) from exc
+        raise TurnInProgressError from exc
     db.refresh(session)
 
     project = session.project
     return TurnSpec(
         session_id=session.id,
-        message_id=assistant_row.id,
+        message_id=message_id,
         user_id=session.user_id,
         prompt=prompt,
         history=build_history(session),
@@ -112,7 +136,7 @@ def open_spec(
         instructions=session.instructions,
         skills=tuple(session.skills),
         study_type=session.study_type,
-        monitors=monitor_context(db, session, delivered_message_id=prompt_row.id),
+        monitors=monitor_context(db, session, delivered_message_id=prompt_id),
     )
 
 
@@ -126,12 +150,7 @@ def open_interactive_turn(
     still-default-named session from its first message, then defers to
     ``open_spec`` for the shared insert-and-assemble core, and commits.
     """
-    if agent_capability(db).state != "ready":
-        msg = (
-            "The assistant is not configured. Ask an admin to enable one in "
-            "Admin > Models."
-        )
-        raise AssistantUnavailableError(msg)
+    _require_ready(db)
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
@@ -142,6 +161,40 @@ def open_interactive_turn(
         parts={"version": 1, "parts": [{"type": "text", "text": content}]},
     )
     spec = open_spec(db, session, prompt_row, prompt=content, message_id=message_id)
+    db.commit()
+    return spec
+
+
+def open_regenerate_turn(
+    db: Session, session: AgentSession, target_id: uuid.UUID, message_id: uuid.UUID
+) -> TurnSpec:
+    """Deactivate the last reply and open a new streaming reply to its prompt."""
+    _require_ready(db)
+    if any(m.status == MessageStatus.STREAMING for m in session.messages):
+        raise TurnInProgressError
+    target = last_reply(session)
+    if target is None or target.id != target_id or target.prompt_id is None:
+        raise NotLastReplyError
+    prompt_row = last_prompt(session)
+    if prompt_row is None:
+        raise NotLastReplyError
+
+    # Flushed alone so the old row is inactive before the new one inserts.
+    target.active = False
+    db.flush()
+    db.add(
+        AgentMessage(
+            id=message_id,
+            session_id=session.id,
+            prompt_id=prompt_row.id,
+            role="assistant",
+            parts={},
+            status=MessageStatus.STREAMING,
+        )
+    )
+    spec = _flush_and_assemble(
+        db, session, prompt_row.id, text_of(prompt_row), message_id
+    )
     db.commit()
     return spec
 
@@ -210,6 +263,7 @@ __all__ = [
     "AssistantUnavailableError",
     "TurnInProgressError",
     "open_interactive_turn",
+    "open_regenerate_turn",
     "open_spec",
     "start_turn",
 ]

@@ -217,6 +217,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
+- `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
 ### src/pypsa_app/backend/services/map

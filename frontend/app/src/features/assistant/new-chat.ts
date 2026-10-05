@@ -5,7 +5,7 @@
  * would be lost.
  */
 import { create } from "zustand"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { showChat } from "@/stores/mobile-view"
 
 interface NewChatIntentStore {
   projectId: string | null
@@ -22,5 +22,5 @@ export const useNewChatIntent = create<NewChatIntentStore>((set) => ({
 /** Ask the project's chat panel to open its empty new-chat composer. */
 export function requestNewChat(projectId: string): void {
   useNewChatIntent.getState().request(projectId)
-  useWorkspaceLayout.getState().show("chat")
+  showChat()
 }

@@ -163,3 +163,25 @@ def test_complete_assistant_without_model_messages_becomes_text(
         {"kind": "text", "role": "user", "content": "hi"},
         {"kind": "text", "role": "assistant", "content": "hello there"},
     ]
+
+
+def test_superseded_assistant_row_never_reaches_the_model(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    session = add_session(db, user)
+    prompt = add_text_message(db, session, "user", "hi")
+    old = add_recorded_message(db, session, [{"kind": "request", "parts": ["old"]}])
+    old.prompt_id = prompt.id
+    old.active = False
+    new = add_recorded_message(db, session, [{"kind": "request", "parts": ["new"]}])
+    new.prompt_id = prompt.id
+    db.commit()
+    add_text_message(db, session, "user", "the new prompt")
+
+    db.refresh(session)
+    history = build_history(session)
+
+    assert history == [
+        {"kind": "recorded", "messages": [{"kind": "request", "parts": ["new"]}]}
+    ]

@@ -16,6 +16,7 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
 import { encodeUrlPath } from "@/lib/url-path"
+import { useMobileView } from "./mobile-view"
 
 /**
  * The artifacts the workspace can hold as tabs. A file tab is a read-only view
@@ -609,7 +610,10 @@ export const useTabStore = create<TabStore>()(
           return { projects, activeProjectId: projectId }
         }),
 
-      open: (desc, opts) =>
+      open: (desc, opts) => {
+        // Here rather than in the callers, so none of them can leave a freshly
+        // opened tab hidden behind the mobile full-frame chat.
+        useMobileView.getState().showEditor()
         set(
           onActive((s) => {
             const key = tabKey(desc)
@@ -625,7 +629,8 @@ export const useTabStore = create<TabStore>()(
               focusedGroupId: group.id,
             }
           }),
-        ),
+        )
+      },
 
       close: (groupId, key) =>
         set(
