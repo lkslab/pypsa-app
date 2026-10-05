@@ -23,7 +23,7 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_BATCH_SPECS,
 )
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
-from pypsa_app.backend.services.refs import network_ref, run_ref
+from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
 from pypsa_app.backend.utils.allowlists import StatisticName
 
 
@@ -64,8 +64,7 @@ class ToolCallDetail(BaseModel):
 
 
 class ReportRefPart(BaseModel):
-    """The link to the session's Findings report a turn updated, one per
-    report however many blocks it added."""
+    """A write to the session's report, rendered as a chip linking it."""
 
     type: Literal["report-ref"]
     report_id: UUID
@@ -210,8 +209,8 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     study_type: str | None = None
-    # The session's Findings report: bound at creation (the report tab open
-    # when the chat started), or created by the first finding added.
+    # The report this session's saves land in: bound at creation, or set
+    # lazily on the session's first write.
     report_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
@@ -236,8 +235,8 @@ class AgentSessionCreate(BaseModel):
     against the registry (`is_known_study_type`) and fixed for the session's
     life: there is no field for it on ``AgentSessionUpdate``.
 
-    A set ``report_id`` must name a report already in that project; it binds
-    the new session to it so the session's Findings land there.
+    A set ``report_id`` must name a report already in that project. It binds
+    the new session to it so the assistant's saves land there.
     """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
@@ -307,6 +306,52 @@ class AgentMessageCreate(BaseModel):
 
 class TurnStartedResponse(BaseModel):
     message_id: UUID
+
+
+class AgentReportResponse(BaseModel):
+    """The session's bound report as the back channel hands it to the model,
+    ``updated_at`` doubling as the optimistic-concurrency token a later
+    ``save_report`` call must echo back."""
+
+    report_id: UUID
+    name: str
+    markdown: str
+    updated_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
+
+
+class AgentReportSave(BaseModel):
+    """``updated_at`` is the concurrency token a save must echo, required once
+    the session already has a report and ignored for the first save that
+    creates one."""
+
+    markdown: str = Field(max_length=200_000)
+    updated_at: datetime | None = None
+
+
+class AgentReportEdit(BaseModel):
+    """Replace one unique snippet of the current text. An empty ``old_string``
+    matches only an empty document, so it writes the first text."""
+
+    old_string: str = Field(max_length=200_000)
+    new_string: str = Field(max_length=200_000)
+
+
+class AgentReportSaved(BaseModel):
+    """A save's receipt: the report and the token for the next save."""
+
+    report_id: UUID
+    name: str
+    updated_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
 
 
 class AgentRunCreate(BaseModel):

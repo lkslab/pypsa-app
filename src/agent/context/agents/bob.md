@@ -6,7 +6,6 @@ tools:
 - scope
 - analyse
 - network
-- findings
 - project
 default: true
 ---

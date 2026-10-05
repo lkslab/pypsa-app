@@ -36,7 +36,6 @@ from agent.check_tools import check_toolset
 from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
 from agent.figure_tools import attach_figure_impl, figure_toolset
-from agent.findings_tools import findings_toolset
 from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset, workspace_enabled
@@ -89,7 +88,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "bundle": bundle_toolset,
     "runner": runner_toolset,
     "check": check_toolset,
-    "findings": findings_toolset,
     "project": project_toolset,
     "runs": runs_toolset,
     "plot": plot_toolset,

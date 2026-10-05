@@ -58,7 +58,6 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "bundle",
         "runner",
         "check",
-        "findings",
         "project",
         "runs",
         "plot",
