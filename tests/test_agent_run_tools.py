@@ -1,4 +1,7 @@
-"""The consultant's post-oracle dispatches: visibility and what they hand back."""
+"""The post-oracle results analysis: visibility and what it hands back.
+
+The failed-run diagnosis is `tests/test_agent_diagnostician.py`.
+"""
 
 import httpx
 import pytest
@@ -7,14 +10,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
-from agent.diagnostician import diagnostician_agent
 from agent.results_analyst import results_agent
-from agent.run_tools import analyse_results, diagnose_run
+from agent.run_tools import analyse_results
 from agent.schemas import ExecConfig, ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-DISPATCHES = {"diagnose_run", "analyse_results"}
+DISPATCHES = {"analyse_results"}
 
 
 @pytest.fixture
@@ -69,13 +71,10 @@ async def test_dispatches_hidden_before_post_oracle(deps: TurnDeps, stage: str) 
     assert (await tool_names(deps)).isdisjoint(DISPATCHES)
 
 
-async def test_only_the_diagnosis_needs_an_exec_config(deps: TurnDeps) -> None:
+async def test_the_analysis_needs_no_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
 
-    names = await tool_names(deps)
-
-    assert "analyse_results" in names
-    assert "diagnose_run" not in names
+    assert "analyse_results" in await tool_names(deps)
 
 
 async def test_dispatches_hidden_without_a_project(deps: TurnDeps) -> None:
@@ -85,29 +84,6 @@ async def test_dispatches_hidden_without_a_project(deps: TurnDeps) -> None:
 
 
 # --- what the consultant gets back ----------------------------------------------
-
-
-async def test_diagnose_run_returns_the_diagnosis_as_a_dict(deps: TurnDeps) -> None:
-    deps.model = object()  # type: ignore[assignment]
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        return _final(
-            info,
-            "Diagnosis",
-            {
-                "run_id": "r1",
-                "cause": "solver crashed",
-                "fix": None,
-                "plain_summary": "The solver ran out of memory.",
-            },
-        )
-
-    with diagnostician_agent.override(model=FunctionModel(model_fn)):
-        result = await diagnose_run(_Ctx(deps), "r1")
-
-    assert result["cause"] == "solver crashed"
-    assert result["fix"] is None
-    assert result["dry_run_ok"] is False
 
 
 async def test_analyse_results_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
@@ -133,11 +109,9 @@ async def test_analyse_results_returns_the_brief_as_a_dict(deps: TurnDeps) -> No
     assert result["gaps"] == ["all"]
 
 
-async def test_dispatches_refuse_without_a_model(deps: TurnDeps) -> None:
+async def test_the_analysis_refuses_without_a_model(deps: TurnDeps) -> None:
     assert deps.model is None
 
-    diagnosed = await diagnose_run(_Ctx(deps), "r1")
     analysed = await analyse_results(_Ctx(deps), "r1")
 
-    assert "No model" in diagnosed["error"]
     assert "No model" in analysed["error"]

@@ -10,7 +10,7 @@ import pytest
 import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
@@ -71,8 +71,12 @@ COSTS = Path(__file__).parent / "fixtures" / "costs"
 
 
 def materialize_with_costs(project: Project) -> None:
-    """A checkout with the cost config, versions.csv and a retrieved costs CSV."""
+    """A cloned checkout with the cost config, versions.csv and a costs CSV."""
     materialize(project)
+    project.workflow_sha = "a" * 40
+    db = object_session(project)
+    assert db is not None
+    db.commit()
     root = project_dir(project)
     (root / "config").mkdir(exist_ok=True)
     (root / "config" / "config.default.yaml").write_text(

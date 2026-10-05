@@ -21,7 +21,6 @@ from pypsa_app.backend.models import (
     User,
     UserStatus,
 )
-from pypsa_app.backend.services.agent.errors import SubagentSessionError
 from pypsa_app.backend.services.agent.findings import (
     FindingNotFoundError,
     FindingsBlock,
@@ -327,19 +326,6 @@ def test_every_mutation_moves_the_reports_updated_at(db: Session) -> None:
 
     assert second.id == first.id
     assert second.updated_at > stamp
-
-
-def test_a_subagents_child_session_never_gets_findings(db: Session) -> None:
-    user = _user(db)
-    project = _project(db, user)
-    _token, session = mint_turn(db, user, project)
-    session.subagent_name = "fixture"
-    db.commit()
-    fid = _bundle(project, session)
-
-    with pytest.raises(SubagentSessionError):
-        add_block(db, session, figure_id=fid, headline="A", gist="")
-    assert session_report(db, session) is None
 
 
 # ---------------------------------------------------------------------------
