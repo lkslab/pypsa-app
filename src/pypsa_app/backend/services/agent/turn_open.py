@@ -39,7 +39,7 @@ from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-from pypsa_app.backend.services.agent.versions import last_reply, text_of
+from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
 from pypsa_app.backend.services.projects.workdir import project_dir
 
 if TYPE_CHECKING:
@@ -84,7 +84,7 @@ def open_spec(
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
 
-    The flush assigns ``prompt_row.id`` before ``monitor_context`` runs, so
+    ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
     any settled monitor it claims inline is stamped with that id as its
     ``delivered_message_id`` -- this turn's own prompt is what carries the
     outcome, there is no separate resume turn coming for it.
@@ -119,8 +119,7 @@ def _flush_and_assemble(
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg) from exc
+        raise TurnInProgressError from exc
     db.refresh(session)
 
     project = session.project
@@ -171,12 +170,11 @@ def open_regenerate_turn(
     """Deactivate the last reply and open a new streaming reply to its prompt."""
     _require_ready(db)
     if any(m.status == MessageStatus.STREAMING for m in session.messages):
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg)
+        raise TurnInProgressError
     target = last_reply(session)
     if target is None or target.id != target_id or target.prompt_id is None:
         raise NotLastReplyError
-    prompt_row = db.get(AgentMessage, target.prompt_id)
+    prompt_row = last_prompt(session)
     if prompt_row is None:
         raise NotLastReplyError
 

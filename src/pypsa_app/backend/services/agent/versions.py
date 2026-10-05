@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import IntegrityError
+
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus, utcnow
 from pypsa_app.backend.services.agent.errors import (
     NotLastReplyError,
@@ -16,7 +18,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-_PROMPT_ROLES = {"user", "event"}
+PROMPT_ROLES = {"user", "event"}
 
 
 def text_of(message: AgentMessage) -> str:
@@ -36,9 +38,7 @@ def active_messages(session: AgentSession) -> list[AgentMessage]:
 
 def last_prompt(session: AgentSession) -> AgentMessage | None:
     """The newest user or event row."""
-    return next(
-        (m for m in reversed(session.messages) if m.role in _PROMPT_ROLES), None
-    )
+    return next((m for m in reversed(session.messages) if m.role in PROMPT_ROLES), None)
 
 
 def last_reply(session: AgentSession) -> AgentMessage | None:
@@ -60,16 +60,14 @@ def completed_versions(
     session: AgentSession, prompt_id: uuid.UUID
 ) -> list[AgentMessage]:
     """Every completed reply to ``prompt_id``, active or not, oldest first."""
-    return sorted(
-        (
-            m
-            for m in session.messages
-            if m.role == "assistant"
-            and m.prompt_id == prompt_id
-            and m.status == MessageStatus.COMPLETE
-        ),
-        key=lambda m: m.created_at,
-    )
+    # `session.messages` is already ordered by `created_at`.
+    return [
+        m
+        for m in session.messages
+        if m.role == "assistant"
+        and m.prompt_id == prompt_id
+        and m.status == MessageStatus.COMPLETE
+    ]
 
 
 def version_fields(session: AgentSession) -> dict[uuid.UUID, tuple[int, int]]:
@@ -92,8 +90,7 @@ def set_active_version(
 ) -> None:
     """Make the last reply's ``index``-th completed version the active one."""
     if any(m.status == MessageStatus.STREAMING for m in session.messages):
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg)
+        raise TurnInProgressError
     current = last_reply(session)
     if current is None or current.id != message_id or current.prompt_id is None:
         raise NotLastReplyError
@@ -104,7 +101,14 @@ def set_active_version(
     if target.id != current.id:
         # Separate flushes: the one-active-reply index sees each statement.
         current.active = False
-        db.flush()
-        target.active = True
-        session.updated_at = utcnow()
-    db.commit()
+        try:
+            db.flush()
+            target.active = True
+            session.updated_at = utcnow()
+            db.commit()
+        except IntegrityError as exc:
+            # A concurrent regenerate or switch committed first.
+            db.rollback()
+            raise TurnInProgressError from exc
+    else:
+        db.commit()

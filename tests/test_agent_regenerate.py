@@ -2,18 +2,22 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.feedback import router as feedback_router
-from pypsa_app.backend.models import AgentMessage, Feedback
+from pypsa_app.backend.models import AgentMessage, AgentSession, Feedback
 from pypsa_app.backend.services.agent import llm
+from pypsa_app.backend.services.agent.errors import TurnInProgressError
 from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.agent.turn_open import open_regenerate_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import stub_models_fetch
 from tests.test_agent_routes import _add_project, _caller, _create_session
@@ -287,3 +291,50 @@ def test_regenerating_in_an_unknown_session_is_not_found(
     r = _regenerate(client, str(uuid.uuid4()), uuid.uuid4())
 
     assert r.status_code == 404
+
+
+def test_the_active_reply_index_rejects_a_second_active_reply_to_one_prompt(
+    client: TestClient, db: Session
+) -> None:
+    session_id = _chat(client, db)
+    prompt, _ = _pair(db, session_id)
+    db.add(
+        AgentMessage(
+            session_id=uuid.UUID(session_id),
+            role="assistant",
+            parts={},
+            status="complete",
+            prompt_id=prompt.id,
+            active=True,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db.flush()
+    db.rollback()
+
+
+def test_a_regenerate_losing_the_active_reply_race_is_refused_and_keeps_the_reply(
+    client: TestClient, db: Session
+) -> None:
+    session_id = _chat(client, db)
+    _, reply = _pair(db, session_id)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    real_flush = db.flush
+
+    def flush(*args: object, **kwargs: object) -> None:
+        # The second flush inserts the new reply: a concurrent regenerate won.
+        if any(isinstance(o, AgentMessage) for o in db.new):
+            raise IntegrityError(
+                "INSERT", {}, Exception("uq_agent_messages_active_reply")
+            )
+        real_flush(*args, **kwargs)
+
+    with (
+        patch.object(db, "flush", flush),
+        pytest.raises(TurnInProgressError),
+    ):
+        open_regenerate_turn(db, session, reply.id, uuid.uuid4())
+
+    db.expire_all()
+    # The rollback also undoes the old reply's deactivation.
+    assert db.get(AgentMessage, reply.id).active is True

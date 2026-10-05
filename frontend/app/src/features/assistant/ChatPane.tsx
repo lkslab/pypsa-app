@@ -222,12 +222,13 @@ export function ChatPane({
     return callback
   }
 
-  // Version arrows sit on the same last reply. `index` is the 1-based target.
+  // Version arrows sit on the same last reply and stay mounted, disabled through
+  // `versionPending`, while a request is in flight. `index` is the 1-based target.
   const setVersionRef = useRef(setVersion)
   setVersionRef.current = setVersion
   const setVersionCacheRef = useRef<Map<string, (index: number) => void>>(new Map())
   const getSetVersion = (message: AgentMessageResponse, index: number): ((index: number) => void) | undefined => {
-    if (busy || liveMessageId || index !== persisted.length - 1 || message.version_count == null) return undefined
+    if (liveMessageId || index !== persisted.length - 1 || message.version_count == null) return undefined
     const cached = setVersionCacheRef.current.get(message.id)
     if (cached) return cached
     const callback = (target: number) => setVersionRef.current.mutate({ messageId: message.id, index: target })

@@ -8,9 +8,11 @@ duplicated into history here.
 from typing import Any
 
 from pypsa_app.backend.models import AgentSession, MessageStatus
-from pypsa_app.backend.services.agent.versions import active_messages, text_of
-
-_PROMPT_ROLES = {"user", "event"}
+from pypsa_app.backend.services.agent.versions import (
+    PROMPT_ROLES,
+    active_messages,
+    text_of,
+)
 
 
 def build_history(session: AgentSession) -> list[dict[str, Any]]:
@@ -23,7 +25,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
     """
     messages = active_messages(session)
     final_prompt_index = max(
-        (i for i, m in enumerate(messages) if m.role in _PROMPT_ROLES),
+        (i for i, m in enumerate(messages) if m.role in PROMPT_ROLES),
         default=None,
     )
 
@@ -31,7 +33,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
     for i, message in enumerate(messages):
         if i == final_prompt_index:
             continue
-        if message.role in _PROMPT_ROLES:
+        if message.role in PROMPT_ROLES:
             next_message = messages[i + 1] if i + 1 < len(messages) else None
             if (
                 next_message is not None

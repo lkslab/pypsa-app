@@ -64,3 +64,6 @@ class TurnInProgressError(DomainError):
     """Refused: another message in this session is still streaming."""
 
     status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("A turn is already running in this session")

@@ -682,7 +682,7 @@ describe("ChatPane regenerate and versions", () => {
     expect(screen.queryByText("Second answer")).toBeNull()
   })
 
-  it("hides Regenerate and arrows and locks the composer while a regenerate is in flight", async () => {
+  it("hides Regenerate, disables the arrows and locks the composer while a regenerate is in flight", async () => {
     setup({ messages: thread({ version_index: 2, version_count: 2 }) })
     await screen.findByRole("button", { name: "Regenerate" })
     hangRequests((r) => r.method === "POST" && r.url.endsWith("/regenerate"))
@@ -690,18 +690,28 @@ describe("ChatPane regenerate and versions", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
-    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
     expect(screen.getByPlaceholderText("Ask about your networks…")).toBeDisabled()
   })
 
-  it("hides Regenerate and arrows while a send is in flight", async () => {
+  it("hides Regenerate and disables the arrows while a send is in flight", async () => {
     setup({ messages: thread({ version_index: 2, version_count: 2 }) })
     await screen.findByRole("button", { name: "Regenerate" })
     hangRequests((r) => r.method === "POST" && new URL(r.url).pathname === MESSAGES_PATH)
     await userEvent.type(screen.getByPlaceholderText("Ask about your networks…"), "Hi{Enter}")
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
-    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
+  })
+
+  it("keeps the arrows mounted but disabled while a version switch is pending", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    hangRequests((r) => r.method === "PUT" && r.url.endsWith("/active-version"))
+    await userEvent.click(await screen.findByRole("button", { name: "Previous version" }))
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled())
+    expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
   })
 
   it("steps to the previous version with a PUT and shows the refreshed reply", async () => {
