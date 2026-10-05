@@ -1,8 +1,10 @@
 /**
- * The workspace frame's three states, the chat filling the frame while the
- * editor has no open tab, the editor and the chat split once a tab is open,
- * and the editor alone when the chat is closed, off-screen, or the agent is
- * disabled.
+ * The workspace frame's states, the chat filling the frame while the editor
+ * has no open tab, the editor and the chat split once a tab is open, and the
+ * editor alone when the chat is closed or the agent is disabled. On mobile
+ * there is never a split. The header toggle swaps the whole frame between the
+ * editor and the full-frame chat, opening a tab brings the editor forward, and
+ * the persisted desktop chat preference is never read or written.
  */
 import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -22,6 +24,7 @@ import {
   testQueryClient,
   type FetchStub,
 } from "@/test/query-harness"
+import { useMobileView } from "@/stores/mobile-view"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
@@ -84,6 +87,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useTabStore.getState().setActiveProject("A")
   useWorkspaceLayout.setState({ sidebar: true, chat: true, sizes: {} })
+  useMobileView.setState({ view: "editor" })
 })
 
 /** Visible once auth has resolved with the agent ready, so absence checks can wait. */
@@ -140,6 +144,7 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 
 const chat = () => screen.queryByTestId("chat-pane")
 const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
+const openSecondTab = () => useTabStore.getState().open({ kind: "network", networkId: "n2" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
@@ -246,18 +251,6 @@ describe("WorkspaceFrame", () => {
     expect(useWorkspaceLayout.getState().chat).toBe(false)
   })
 
-  it("shows the chat on mobile with no tab open and drops it once a tab opens", async () => {
-    isMobile = true
-    renderFrame()
-
-    expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
-
-    act(() => openTab())
-    await within(editorTabStrip()).findByRole("tab")
-
-    expect(chat()).not.toBeInTheDocument()
-  })
-
   it("gives the chat panel half the frame with no ceiling, and the editor a floor", async () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
@@ -331,24 +324,6 @@ describe("WorkspaceFrame", () => {
 })
 
 describe("ChatToggle", () => {
-  it("chat toggle is not rendered below md", async () => {
-    isMobile = true
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={testQueryClient()}>
-          <AuthProvider>
-            <AgentProbe />
-            <ChatToggle />
-          </AuthProvider>
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
-    await screen.findByTestId("agent-on")
-
-    expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
-  })
-
   it("renders even when the assistant is not configured yet", async () => {
     renderFrameWithToggle({ agent: "unconfigured" })
     await screen.findByTestId("chat-pane")
@@ -401,5 +376,116 @@ describe("ChatToggle", () => {
     await userEvent.hover(toggle)
 
     expect(await screen.findByText(/cannot be hidden while nothing else is open/i)).toBeInTheDocument()
+  })
+})
+
+describe("on mobile", () => {
+  beforeEach(() => {
+    isMobile = true
+  })
+
+  /** The selected tab's index in the strip, the identity the swap must preserve. */
+  const selectedTabIndex = () =>
+    within(editorTabStrip())
+      .getAllByRole("tab")
+      .findIndex((t) => t.getAttribute("aria-selected") === "true")
+
+  it("fills the frame with the chat while no tab is open, with the toggle disabled", async () => {
+    renderFrameWithToggle()
+
+    expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    await userEvent.hover(toggle)
+    expect(await screen.findByText(/cannot be hidden while nothing else is open/i)).toBeInTheDocument()
+  })
+
+  it("swaps the frame to the full-frame chat and back, keeping the active tab", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    act(() => openSecondTab())
+    expect(await within(editorTabStrip()).findAllByRole("tab")).toHaveLength(2)
+    expect(chat()).not.toBeInTheDocument()
+    const selectedBefore = selectedTabIndex()
+
+    const toggle = screen.getByRole("button", { name: /show chat/i })
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    await userEvent.click(toggle)
+
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
+
+    const pressed = screen.getByRole("button", { name: /hide chat/i })
+    expect(pressed).toHaveAttribute("aria-pressed", "true")
+    expect(pressed).not.toHaveAttribute("aria-disabled")
+    await userEvent.click(pressed)
+
+    expect(chat()).not.toBeInTheDocument()
+    expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
+    expect(selectedTabIndex()).toBe(selectedBefore)
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("brings the editor forward when a tab opens while the chat is showing", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+    await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+
+    act(() => openSecondTab())
+
+    expect(chat()).not.toBeInTheDocument()
+    expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("lands on the filling chat once the last tab closes", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+
+    act(() => closeTab())
+
+    expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(screen.getByRole("button", { name: /hide chat/i })).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("never reads or writes the persisted desktop chat preference", async () => {
+    useWorkspaceLayout.setState({ chat: false })
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+
+    expect(chat()).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+    expect(useWorkspaceLayout.getState().chat).toBe(false)
+
+    await userEvent.click(screen.getByRole("button", { name: /hide chat/i }))
+    expect(chat()).not.toBeInTheDocument()
+    expect(useWorkspaceLayout.getState().chat).toBe(false)
+  })
+
+  it("mod+alt+B swaps the frame and leaves the persisted preference alone", async () => {
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+
+    press(true)
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
+
+    press(true)
+    expect(chat()).not.toBeInTheDocument()
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
   })
 })
