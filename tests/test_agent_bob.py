@@ -261,4 +261,6 @@ async def test_every_bob_tool_mention_is_one_bob_can_call(
 
     visible = await tool_names(deps, skills=())
 
-    assert backticked_tool_mentions(INSTRUCTIONS) <= visible
+    # The root names skill tools too, checked in test_agent_composition.py.
+    own = backticked_tool_mentions(INSTRUCTIONS) - backticked_tool_mentions(TREE.system)
+    assert own <= visible, own - visible
