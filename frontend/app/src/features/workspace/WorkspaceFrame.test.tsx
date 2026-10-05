@@ -24,6 +24,7 @@ import {
   testQueryClient,
   type FetchStub,
 } from "@/test/query-harness"
+import { useMobileView } from "@/stores/mobile-view"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
@@ -86,6 +87,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useTabStore.getState().setActiveProject("A")
   useWorkspaceLayout.setState({ sidebar: true, chat: true, sizes: {} })
+  useMobileView.setState({ view: "editor" })
 })
 
 /** Visible once auth has resolved with the agent ready, so absence checks can wait. */
