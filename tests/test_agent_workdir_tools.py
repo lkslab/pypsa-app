@@ -1470,8 +1470,8 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     # with a project even when exec is off.
     assert "clone_workflow" in names
     assert "list_networks" in names
-    # Findings needs only a project, never the exec config.
-    assert "add_finding" in names
+    # The report tools need neither a project nor the exec config.
+    assert "edit_report" in names
 
 
 async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
@@ -1482,7 +1482,7 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
     assert names & EXEC_TOOLS == set()
     assert "clone_workflow" not in names
     assert {"list_networks", "load_skill"} <= names
-    assert "add_finding" not in names
+    assert "edit_report" in names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:

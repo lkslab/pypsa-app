@@ -2,7 +2,9 @@
 skills and its instructions.
 
 `TOOLSETS` maps every `TOOLSET_NAMES` entry (the names `agents/bob.md`'s
-`tools:` and a skill's `allowed-tools` list) to its toolset. Two are
+`tools:` and a skill's `allowed-tools` list) to its toolset. `core` holds the
+session report tools (`read_report`, `save_report`, `edit_report`), which need
+no project or exec gate. Two are
 filtered views of a shared toolset: `analyse` is the run tools' results
 analyst alone, `figure` the scripted chart-of-your-own tools (the playground's,
 no static images); a view yields to its full toolset once both are in
@@ -23,6 +25,7 @@ mid-turn widens that same turn.
 
 import logging
 from collections.abc import Awaitable, Callable
+from http import HTTPStatus
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
@@ -31,10 +34,12 @@ from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolse
 
 from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
+from agent.back_channel import BackChannelRefusal, back_channel
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
+from agent.errors import ErrorCode
 from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
@@ -63,6 +68,7 @@ __all__ = ["TOOLSETS", "TOOL_CALL_BUDGET", "agent", "monitor_notice"]
 TOOL_CALL_BUDGET = 25
 
 study_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+core_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 _OWN_FIGURES = frozenset({"create_figure", "regenerate_figure"})
 
@@ -80,6 +86,7 @@ async def _own_figures(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> b
 # Toolset name (agents/*.md's own `tools:` list) -> the toolset object.
 # Keyed by `TOOLSET_NAMES`, checked below at import time.
 TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
+    "core": core_toolset,
     "scope": scope_toolset,
     "run": run_toolset,
     "analyse": run_toolset.filtered(_analyse_only),
@@ -102,6 +109,78 @@ if TOOLSETS.keys() != TOOLSET_NAMES:
         f"TOOLSET_NAMES {sorted(TOOLSET_NAMES)}"
     )
     raise RuntimeError(msg)
+
+
+@core_toolset.tool
+async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """Read the session's bound report, its markdown and the `updated_at`
+    token save_report needs to save over it, or {"error": "No report yet"}
+    before the session's first save.
+    """
+    try:
+        return await back_channel(ctx.deps, "GET", "/reports", refusals=True)
+    except BackChannelRefusal as e:
+        if e.status == HTTPStatus.NOT_FOUND:
+            return {"error": "No report yet"}
+        return {"error": e.detail}
+
+
+@core_toolset.tool
+async def save_report(
+    ctx: RunContext[TurnDeps],
+    markdown: str,
+    updated_at: str | None = None,
+) -> dict[str, Any]:
+    """Save the session's whole report, replacing its markdown.
+
+    Pass the `updated_at` token `read_report` or the previous save returned.
+    A stale or missing token, once the report already exists, returns
+    {"error": ..., "current": {...}} instead of overwriting it -- merge your
+    change into `current["markdown"]` and retry with `current["updated_at"]`.
+
+    Code the reader should be able to rerun goes in a ```{python} cell, since
+    a plain ```python fence only displays code. A cell's output comes from the
+    reader running the report, so never paste output into the markdown. A cell
+    loads a network as `pypsa.Network(networks["<name>"])`, never by path.
+    """
+    try:
+        return await back_channel(
+            ctx.deps,
+            "POST",
+            "/reports",
+            json={"markdown": markdown, "updated_at": updated_at},
+            refusals=True,
+        )
+    except BackChannelRefusal as e:
+        if e.code == ErrorCode.REPORT_CONFLICT:
+            return {"error": e.detail, "current": e.body["current"]}
+        return {"error": e.detail}
+
+
+@core_toolset.tool
+async def edit_report(
+    ctx: RunContext[TurnDeps], old_string: str, new_string: str
+) -> dict[str, Any]:
+    """Replace one snippet of the session's report with another.
+
+    Quote `old_string` exactly from `read_report`'s markdown. It needs no
+    `updated_at` token and applies to the report as it is now, so the user's
+    saved edits survive. The snippet must be unique: a missing or repeated one
+    returns {"error": ...}, so add surrounding context and retry. An empty
+    `old_string` starts an empty report (or a session's first one) with
+    `new_string`. A ```{python} cell loads a network as
+    `pypsa.Network(networks["<name>"])`, never by path.
+    """
+    try:
+        return await back_channel(
+            ctx.deps,
+            "POST",
+            "/reports/edit",
+            json={"old_string": old_string, "new_string": new_string},
+            refusals=True,
+        )
+    except BackChannelRefusal as e:
+        return {"error": e.detail}
 
 
 def _underlying(toolset: AbstractToolset[TurnDeps]) -> AbstractToolset[TurnDeps]:

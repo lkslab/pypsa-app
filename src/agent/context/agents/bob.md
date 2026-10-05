@@ -3,6 +3,7 @@ name: bob
 description: 'the assistant: reads, charts and questions the project''s networks, and loads the study or the playground skill when the conversation calls for it.'
 mode: primary
 tools:
+- core
 - scope
 - analyse
 - network

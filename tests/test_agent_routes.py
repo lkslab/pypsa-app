@@ -3820,10 +3820,9 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
         "clone_workflow",
         "workflow_status",
         "plot_network",
-        "add_finding",
-        "replace_finding",
-        "remove_finding",
-        "list_findings",
+        "read_report",
+        "save_report",
+        "edit_report",
     } <= names
     assert names.isdisjoint(
         {"read_artifact", "check_specs", "submit_bundle", "diagnose_run"}
@@ -3876,7 +3875,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "research_policy",
         "read_artifact",
         "check_specs",
-        "add_finding",
+        "edit_report",
     } <= names
     assert {
         "analyse_results",

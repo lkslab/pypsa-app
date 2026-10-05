@@ -10,7 +10,7 @@ committed chart as a scriptless project figure bundle (the same back channel
 an analyst's hand-written chart takes), `run_toy_script` runs a script that
 re-solves a toy with changed knobs through the figure-script runner (a
 regenerable bundle). A chart that carries a point is filed in Findings
-through the shared Findings tools (`agent.findings_tools`).
+through the report tools (the `core` toolset in `agent.tools`).
 
 The index is also rendered as instruction text (`toy_index_text`) so the
 agent picks a model without a tool call.

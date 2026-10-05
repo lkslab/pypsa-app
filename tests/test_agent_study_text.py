@@ -166,8 +166,8 @@ async def test_the_chat_block_names_no_tool_and_no_findings() -> None:
     mentioned = _backticked_tool_mentions(CHAT)
     assert mentioned == set()
     assert "Findings" in CHAT
-    assert "add_finding" not in await _tool_names_of(_chat_request())
-    assert "add_finding" in await _registered_tool_names("scoping")
+    assert "edit_report" in await _tool_names_of(_chat_request())
+    assert "edit_report" in await _registered_tool_names("scoping")
 
 
 async def test_every_tool_mention_is_a_registered_tool_name() -> None:

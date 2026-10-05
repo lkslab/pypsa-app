@@ -184,7 +184,7 @@ def test_packaged_tree_bob_is_the_one_primary() -> None:
     bob = TREE.agents["bob"]
     assert bob is TREE.default
     assert [s for s in TREE.agents.values() if s.mode == "primary"] == [bob]
-    assert bob.tools == ("scope", "analyse", "network", "project")
+    assert bob.tools == ("core", "scope", "analyse", "network", "project")
 
 
 def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
