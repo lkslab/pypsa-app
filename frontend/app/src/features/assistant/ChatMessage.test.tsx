@@ -326,23 +326,23 @@ describe("reasoning part", () => {
 describe("reply logo", () => {
   const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
 
-  it("mounts a completed turn at rest with no stairs", () => {
+  it("mounts a completed turn at rest with no pulse", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: "Done." }]))
 
     expect(screen.queryByRole("status")).toBeNull()
-    expect(document.querySelector('[data-slot="thinking-stairs"]')).toBeNull()
+    expect(document.querySelector('[data-slot="thinking-pulse"]')).toBeNull()
   })
 
-  it("rolls on stairs while thinking", () => {
+  it("pulses the dots while thinking", () => {
     stubFetch()
     renderTurn(streamingTurn)
 
     expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
-    expect(document.querySelector('[data-slot="thinking-stairs"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="thinking-pulse"]')).not.toBeNull()
   })
 
-  it("shows a static Thinking label instead of the roll under reduced motion", () => {
+  it("shows a static Thinking label instead of the pulse under reduced motion", () => {
     stubFetch()
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(prefers-reduced-motion: reduce)",
@@ -353,7 +353,7 @@ describe("reply logo", () => {
     renderTurn(streamingTurn)
 
     expect(screen.getByRole("status", { name: "Thinking" })).toHaveTextContent("Thinking…")
-    expect(document.querySelector('[data-slot="thinking-stairs"]')).toBeNull()
+    expect(document.querySelector('[data-slot="thinking-pulse"]')).toBeNull()
   })
 })
 
