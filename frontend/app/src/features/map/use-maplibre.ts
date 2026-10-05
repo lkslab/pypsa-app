@@ -102,7 +102,7 @@ export function useMaplibre(args: {
   // Zoom is published quantized to 0.1 and at most once per animation frame,
   // since maplibre fires "move" per gesture frame and a raw zoom would
   // rebuild the glyph polygons on each one. React itself skips the re-render
-  // when the rounded value is unchanged.
+  // when the quantized value is unchanged.
   useEffect(() => {
     if (!mapReady || !mapRef.current) return
     const map = mapRef.current
