@@ -1,6 +1,6 @@
 /**
  * The width of an element in px, tracked through a ResizeObserver and
- * rounded down to `step` so a chart is re-bound only when its column
+ * floored to `step` so a chart is re-bound only when its column
  * actually changes size, not on every pixel of a drag. `undefined` until
  * the element has been measured once.
  */

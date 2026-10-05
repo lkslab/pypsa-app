@@ -8,7 +8,7 @@
  * the caller grows the chart slot by it, keeping the plot area the size the
  * template asked for. Plain module, no DOM, so the headless gallery renderer
  * uses it too; text is measured by a per-character estimate on purpose,
- * rounded up, since an overestimate costs a little blank space and an
+ * erring high, since an overestimate costs a little blank space and an
  * underestimate draws the legend over the axis.
  */
 
@@ -23,7 +23,7 @@ const ITEM_GAP = 10
 const PADDING = 5
 /** ECharts' fixed gap between a swatch and its label. */
 const ICON_TEXT_GAP = 5
-/** Width of one character in em, a sans face's mixed-case average rounded up. */
+/** Width of one character in em, a sans face's mixed-case average, erring high. */
 const CHAR_EM = 0.62
 
 export interface LegendBox {

@@ -494,3 +494,21 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         path = getattr(item, "path", None)
         if path is not None and Path(path).is_relative_to(here):
             item.add_marker(pytest.mark.integration)
+            if _drives_a_direct_exec_tool(item):
+                item.add_marker(pytest.mark.skip(reason=NO_DIRECT_EXEC_TOOLS))
+
+
+# The assistant on dev exposes no `run_shell`, `run_python`, `snakemake` or
+# `run_config` to its top-level agent: only its nested agents run commands, and a
+# run starts from `submit_bundle`. The scripted fake model cannot reach those
+# through a single directive, so main's tests that drive them are skipped here.
+NO_DIRECT_EXEC_TOOLS = (
+    "dev's assistant has no direct exec or run tool for the fake model to call"
+)
+_DIRECT_EXEC_TESTS = {"test_a_chat_dispatched_run_naming_slurm_completes_on_it"}
+
+
+def _drives_a_direct_exec_tool(item: pytest.Item) -> bool:
+    return (
+        Path(item.path).name == "test_agent_tools.py" or item.name in _DIRECT_EXEC_TESTS
+    )

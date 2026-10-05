@@ -2720,7 +2720,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "scenarios": [],
         "verdict": None,
         "failed_scenarios": [],
-        "configfile": None,
+        "configfile": "config/a.yaml",
         "scenarios_file": None,
         "shared_resources": None,
         "status_reason": None,

@@ -150,52 +150,76 @@ def test_registering_an_xlsx_file_works_the_same(
 # --- naming ------------------------------------------------------------------
 
 
-def test_register_uses_the_given_name(app: FastAPI, source_nc: Path) -> None:
+def test_register_uses_the_given_name(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    project = _project(db)
     res = TestClient(app).post(
-        "/networks/register", json={"path": str(source_nc), "name": "Base case"}
+        "/networks/register",
+        json={
+            "path": str(source_nc),
+            "project_id": str(project.id),
+            "name": "Base case",
+        },
     )
 
     assert res.status_code == 201, res.text
     assert res.json()["name"] == "Base case"
 
 
-def test_an_unnamed_file_registers_under_its_stem(app: FastAPI, tmp_path: Path) -> None:
+def test_an_unnamed_file_registers_under_its_stem(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    project = _project(db)
     source = write_nc(tmp_path / "nets" / "base_s_50_2030.nc", name="")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register", json={"path": str(source), "project_id": str(project.id)}
+    )
 
     assert res.status_code == 201, res.text
     assert res.json()["name"] == "base_s_50_2030"
 
 
-def test_the_files_own_name_beats_the_stem(app: FastAPI, tmp_path: Path) -> None:
+def test_the_files_own_name_beats_the_stem(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    project = _project(db)
     source = write_nc(tmp_path / "nets" / "other.nc", name="pypsa-eur base")
 
-    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+    res = TestClient(app).post(
+        "/networks/register", json={"path": str(source), "project_id": str(project.id)}
+    )
 
     assert res.status_code == 201, res.text
     assert res.json()["name"] == "pypsa-eur base"
 
 
 def test_reregistering_keeps_a_name_the_user_set_unless_given_a_new_one(
-    app: FastAPI, source_nc: Path
+    app: FastAPI, source_nc: Path, db: Session
 ) -> None:
+    project = _project(db)
     client = TestClient(app)
     network_id = client.post(
-        "/networks/register", json={"path": str(source_nc)}
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
     ).json()["id"]
     assert (
         client.patch(f"/networks/{network_id}", json={"name": "renamed"}).status_code
         == 200
     )
 
-    again = client.post("/networks/register", json={"path": str(source_nc)})
+    again = client.post(
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id)},
+    )
     assert again.status_code == 201, again.text
     assert again.json()["id"] == network_id
     assert again.json()["name"] == "renamed"
 
     renamed = client.post(
-        "/networks/register", json={"path": str(source_nc), "name": "v2"}
+        "/networks/register",
+        json={"path": str(source_nc), "project_id": str(project.id), "name": "v2"},
     )
     assert renamed.json()["id"] == network_id
     assert renamed.json()["name"] == "v2"
