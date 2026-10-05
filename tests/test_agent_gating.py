@@ -81,8 +81,7 @@ NEVER_BOBS = STUDY_TOOLS | {
 
 
 async def tool_names(deps: TurnDeps, *, skills: Any = None) -> set[str]:
-    """The visible tools; no turn the suite builds ever offers a findings
-    block tool (the report tools are the `core` toolset)."""
+    """The visible tools, asserting no findings block tool is ever offered."""
     names = await _tool_names(deps, skills=skills)
     assert not {n for n in names if n.endswith(("_finding", "_findings"))}
     return names
@@ -112,8 +111,8 @@ async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) 
 async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    """A project, no exec, any stage: the network analyst and the clone
-    tools; nothing that reads the checkout or a run."""
+    """A project, no exec, any stage gets the network analyst and the clone
+    tools, nothing that reads the checkout or a run."""
     deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
