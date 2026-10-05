@@ -227,17 +227,15 @@ describe("sessionContext with subagents", () => {
     expect(dispatchedAgent("compile_bundle")).toBe("runner")
     expect(dispatchedAgent("show_assumptions")).toBe("assumptions_planner")
     expect(dispatchedAgent("read_file")).toBeUndefined()
-    expect(dispatchedAgent("add_finding")).toBeUndefined()
+    expect(dispatchedAgent("edit_report")).toBeUndefined()
   })
 
-  it("files the Findings tools with the document writes and summarises a finding by its headline", () => {
-    expect(toolTone("add_finding")).toBe("chart-2")
-    expect(toolTone("replace_finding")).toBe("chart-2")
-    expect(isFindingCall("add_finding")).toBe(true)
-    expect(isFindingCall("list_findings")).toBe(false)
-    expect(callSummary("add_finding", { figure_id: "a".repeat(32), headline: "Wind dominates" })).toBe(
-      "Wind dominates",
-    )
+  it("files the report tools with the document writes and counts only the writes as findings", () => {
+    for (const name of ["read_report", "edit_report", "save_report"]) expect(toolTone(name)).toBe("chart-2")
+    expect(isFindingCall("edit_report")).toBe(true)
+    expect(isFindingCall("save_report")).toBe(true)
+    expect(isFindingCall("read_report")).toBe(false)
+    expect(isFindingCall("add_block")).toBe(false)
   })
 
   it("leaves a nested call unparented when its parent is not in the session", () => {

@@ -86,7 +86,7 @@ describe("useAgentTurn", () => {
       source.emit("text-delta", { delta: "lo" })
       source.emit("tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } })
       source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      source.emit("findings-updated", { report_id: "r1", project_id: "p1", name: "Findings" })
+      source.emit("report-ref", { report_id: "r1", name: "Findings" })
       source.emit("text-delta", { delta: "Done." })
       vi.advanceTimersByTime(200)
     })
@@ -100,7 +100,7 @@ describe("useAgentTurn", () => {
     expect(result.current.status).toBe("streaming")
   })
 
-  it("folds every findings update of a turn into one report link and refreshes the report", () => {
+  it("folds every report write of a turn into one report link and refreshes the report", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
@@ -108,9 +108,9 @@ describe("useAgentTurn", () => {
 
     act(() => {
       source.emitOpen()
-      source.emit("findings-updated", { report_id: "r1", project_id: "p1" })
+      source.emit("report-ref", { report_id: "r1", name: "Findings" })
       source.emit("text-delta", { delta: "Filed." })
-      source.emit("findings-updated", { report_id: "r1", project_id: "p1", name: "Findings" })
+      source.emit("report-ref", { report_id: "r1", name: "Findings" })
       vi.advanceTimersByTime(200)
     })
 
@@ -120,7 +120,6 @@ describe("useAgentTurn", () => {
     ])
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.report("r1") })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.reports() })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectContents("p1") })
     invalidateSpy.mockRestore()
   })
 
@@ -403,8 +402,8 @@ describe("useAgentTurn", () => {
       ])
     })
 
-    it("invalidates the bound report and the project's contents for each Findings tool", () => {
-      for (const name of ["add_finding", "replace_finding", "remove_finding"]) {
+    it("invalidates the bound report and the project's contents for edit_report", () => {
+      for (const name of ["edit_report"]) {
         expect(fireTool(name)).toEqual([
           keys.report("r1"),
           keys.reports(),
