@@ -168,10 +168,7 @@ def open_interactive_turn(
 def open_regenerate_turn(
     db: Session, session: AgentSession, target_id: uuid.UUID, message_id: uuid.UUID
 ) -> TurnSpec:
-    """Answer the last prompt again: deactivate ``target_id`` (the active last
-    reply) and open a fresh streaming reply to the same prompt row, which is
-    not duplicated. Commits; ``start_turn``'s open step.
-    """
+    """Deactivate the last reply and open a new streaming reply to its prompt."""
     _require_ready(db)
     if any(m.status == MessageStatus.STREAMING for m in session.messages):
         msg = "A turn is already running in this session"

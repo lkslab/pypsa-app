@@ -183,14 +183,8 @@ export function ChatPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
 
-  // Retry and Regenerate are one action: a fresh reply to the prompt the last
-  // reply answered, served by the regenerate endpoint (no second user message).
-  // Only the thread's last assistant reply carries it, never while a turn is
-  // live, and not after the provider refused the model settings, where another
-  // attempt would fail again. Once a message qualifies its callback is cached
-  // forever by id, so ChatMessage - memoized on prop identity - never sees a
-  // fresh `onRegenerate` for a message that already had one. The in-flight
-  // guard reads a ref for the same reason.
+  // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
+  // keeps its identity, which is also why the in-flight guard reads a ref.
   const busy = send.isPending || regenerate.isPending || setVersion.isPending
   const regenerateRef = useRef(regenerate)
   regenerateRef.current = regenerate

@@ -48,10 +48,7 @@ function tokenTooltip(usage: AgentUsage): string {
   )
 }
 
-/** Memoized so a stream flush that only changes the live turn's props leaves
- * every other message's subtree untouched - the caller (ChatPane)
- * is responsible for handing it the same `view`/`onRegenerate` identity across
- * renders where nothing about that message changed. */
+/** Memoized, so ChatPane must keep `view`/`onRegenerate` identities stable for unchanged messages. */
 export const ChatMessage = memo(function ChatMessage({
   view,
   onRegenerate,
