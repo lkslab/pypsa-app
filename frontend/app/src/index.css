@@ -221,7 +221,7 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
   --animate-text-shimmer: text-shimmer 1.8s linear infinite;
-  /* The reply logo: its dots pulse in turn while thinking, and it spins once as the answer starts. */
+  /* The reply logo's dots pulse in turn while thinking, and it spins once as the answer starts. */
   --animate-logo-spin: logo-spin 700ms cubic-bezier(0.65, 0, 0.35, 1) both;
   --animate-thinking-pulse: thinking-pulse 1.2s ease-in-out infinite both;
   /* Recurring grid templates kept on the scale so they read as tokens, not
