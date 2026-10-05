@@ -191,16 +191,19 @@ export function ChatPane({
   // forever by id, so ChatMessage - memoized on prop identity - never sees a
   // fresh `onRegenerate` for a message that already had one. The in-flight
   // guard reads a ref for the same reason.
+  const busy = send.isPending || regenerate.isPending || setVersion.isPending
   const regenerateRef = useRef(regenerate)
   regenerateRef.current = regenerate
   const regenerateCacheRef = useRef<Map<string, () => void>>(new Map())
   const getRegenerate = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
+    if (busy) return undefined
     const eligible =
       !liveMessageId &&
       index === persisted.length - 1 &&
       message.role === "assistant" &&
       (message.status === "complete" ||
         message.status === "error" ||
+        (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
         message.status === "interrupted" ||
         message.status === "cancelled")
     if (!eligible) return undefined
@@ -210,7 +213,16 @@ export function ChatPane({
     const callback = () => {
       const { isPending, mutate } = regenerateRef.current
       if (isPending) return
-      mutate(message.id, { onSuccess: (result) => setLiveMessageId(result.message_id) })
+      mutate(message.id, {
+        onSuccess: (result) => {
+          // Drop the replaced reply now, so it does not render beside the new
+          // stream until the invalidation's refetch lands.
+          qc.setQueryData<AgentMessageResponse[]>(keys.agentMessages(sessionId), (old) =>
+            old?.filter((m) => m.id !== message.id),
+          )
+          setLiveMessageId(result.message_id)
+        },
+      })
     }
     regenerateCacheRef.current.set(message.id, callback)
     return callback
@@ -221,7 +233,7 @@ export function ChatPane({
   setVersionRef.current = setVersion
   const setVersionCacheRef = useRef<Map<string, (index: number) => void>>(new Map())
   const getSetVersion = (message: AgentMessageResponse, index: number): ((index: number) => void) | undefined => {
-    if (liveMessageId || index !== persisted.length - 1 || message.version_count == null) return undefined
+    if (busy || liveMessageId || index !== persisted.length - 1 || message.version_count == null) return undefined
     const cached = setVersionCacheRef.current.get(message.id)
     if (cached) return cached
     const callback = (target: number) => setVersionRef.current.mutate({ messageId: message.id, index: target })
@@ -249,7 +261,7 @@ export function ChatPane({
           },
         })
       }
-      disabled={send.isPending || noWorkingModel}
+      disabled={send.isPending || regenerate.isPending || noWorkingModel}
       placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
       autoFocus={fill}
       modelSlot={
@@ -275,7 +287,7 @@ export function ChatPane({
                   view={views[i]}
                   onRegenerate={getRegenerate(m, i)}
                   onSetVersion={getSetVersion(m, i)}
-                  versionPending={setVersion.isPending}
+                  versionPending={i === persisted.length - 1 && busy}
                   isLast={!liveMessageId && i === persisted.length - 1}
                 />
               )),

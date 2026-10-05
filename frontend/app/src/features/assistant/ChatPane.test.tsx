@@ -633,6 +633,14 @@ describe("ChatPane regenerate and versions", () => {
       parts: { version: 1, parts: [{ type: "text", text }] },
       ...over,
     })
+  /** Leaves matching requests unanswered, so their mutation stays pending. */
+  const hangRequests = (match: (r: Request) => boolean) => {
+    const real = globalThis.fetch
+    vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+      const request = typeof input === "string" ? new Request(input, init) : input
+      return match(request) ? new Promise<Response>(() => {}) : real(input, init)
+    })
+  }
   const thread = (last: Partial<TestMessage> = {}) => [
     userMessage("First question", { id: "u1" }),
     reply("a1", "First answer"),
@@ -655,6 +663,45 @@ describe("ChatPane regenerate and versions", () => {
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === REGENERATE)).toBe(true))
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(ScriptedEventSource.instances[0].url).toContain("message=a3")
+    expect(http.requests.some(isSend)).toBe(false)
+  })
+
+  it("hides Regenerate and arrows once its own stream is armed on the last persisted reply", async () => {
+    http.route(REGENERATE, { message_id: "a3" })
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+
+    const button = await screen.findByRole("button", { name: "Regenerate" })
+    // The refetch after the POST sees the server's view: a2 is inactive now.
+    http.route(MESSAGES_PATH, thread().slice(0, 3), 200)
+    await userEvent.click(button)
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.queryByText("Second answer")).toBeNull()
+  })
+
+  it("hides Regenerate and arrows and locks the composer while a regenerate is in flight", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await screen.findByRole("button", { name: "Regenerate" })
+    hangRequests((r) => r.method === "POST" && r.url.endsWith("/regenerate"))
+
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
+    expect(screen.getByPlaceholderText("Ask about your networks…")).toBeDisabled()
+  })
+
+  it("hides Regenerate and arrows while a send is in flight", async () => {
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await screen.findByRole("button", { name: "Regenerate" })
+    hangRequests((r) => r.method === "POST" && new URL(r.url).pathname === MESSAGES_PATH)
+    await userEvent.type(screen.getByPlaceholderText("Ask about your networks…"), "Hi{Enter}")
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull())
+    expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
   })
 
   it("steps to the previous version with a PUT and shows the refreshed reply", async () => {
