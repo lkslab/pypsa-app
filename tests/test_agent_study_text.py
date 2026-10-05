@@ -113,9 +113,10 @@ def test_the_full_method_is_the_core_and_every_stage_block() -> None:
 def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None:
     # Bob's prompt plus the study's blocks: one agent, so a study turn carries
     # both (it read 139 lines as its own agent before the study became a
-    # skill; 200 at scoping since).
+    # skill; 200 at scoping since; the Findings and charts paragraph in
+    # SYSTEM.md added 34 lines to every turn).
     per_turn = agent_text().count("\n") + study_text(stage).count("\n")
-    assert per_turn < 210
+    assert per_turn < 250
 
 
 def test_scoping_dispatches_once_and_narrows_a_follow_up() -> None:
@@ -150,13 +151,13 @@ def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
         assert phrase not in text, (stage, phrase)
     assert "report.md" not in STUDY_STAGES[stage]
     assert "compile_report" not in STUDY_CORE
-    assert "`add_finding`" in STUDY_CORE
+    assert "`edit_report`" in STUDY_CORE
 
 
 def test_the_consultant_carries_no_coverage_verdict() -> None:
     """Every topic can be modelled; the text speaks of limitations, not verdicts."""
     text = CONSULTANT + STUDY
-    for phrase in ("coverage", "can_scope", "coverage verdict", "save_report"):
+    for phrase in ("coverage", "can_scope", "coverage verdict"):
         assert phrase not in text, phrase
     assert "limitations" in CONSULTANT
 
@@ -177,6 +178,10 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     registered: set[str] = set()
     for stage in STAGES:
         registered |= await _registered_tool_names(stage)
+    # SYSTEM.md also names the playground's figure tools.
+    registered |= await _tool_names_of(
+        _full_request("scoping").model_copy(update={"skills": ["playground"]})
+    )
     assert mentioned <= registered, mentioned - registered
 
 

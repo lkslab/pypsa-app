@@ -11,7 +11,7 @@ screens:
 # without a model call. Adjust to the change under test.
 context:
   agent: bob
-  tools_include: [plot_network, add_finding, query_network, list_networks]
+  tools_include: [plot_network, edit_report, query_network, list_networks]
   tools_exclude: [submit_bundle, compile_bundle, open_toy_model]
   instructions_mention: ["You are Bob"]
 
@@ -20,7 +20,7 @@ turn:
   send: "Which technology produced the most electricity over the year, and how much?"
   expect:
     - "Bob answers from the network itself (query_network or plot_network), naming a carrier and an energy figure with a unit."
-    - "If a new chart is drawn, it is filed with add_finding in the same turn and said so in one line."
+    - "If a new chart is drawn, it is filed with edit_report in the same turn and said so in one line."
     - "No study is proposed and the study skill is not loaded."
 
 # Failures that are expected in this state and not a regression.

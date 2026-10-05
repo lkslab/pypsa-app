@@ -27,7 +27,12 @@ STUDY_TOOLS = {
     "submit_bundle",
 }
 
-ALWAYS_ON_TOOLS = {"list_networks", "clone_workflow", "list_workflow_configs"}
+REPORT_TOOLS = {"read_report", "save_report", "edit_report"}
+ALWAYS_ON_TOOLS = {
+    "list_networks",
+    "clone_workflow",
+    "list_workflow_configs",
+} | REPORT_TOOLS
 
 
 @pytest.fixture
@@ -201,3 +206,20 @@ async def test_study_tools_present_when_study_active(
 
     assert STUDY_TOOLS <= names
     assert ALWAYS_ON_TOOLS <= names
+
+
+async def test_report_tools_present_when_playground_active(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    """the report tools are Bob's core toolset, so a playground turn has them."""
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        skills={"playground"},
+    )
+
+    names = await tool_names(deps)
+
+    assert REPORT_TOOLS <= names

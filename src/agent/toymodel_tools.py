@@ -277,7 +277,7 @@ async def show_toy_figure(
     `figure_id` is one of the ids the card lists. The chart appears in the
     reply where this call falls, after the text you wrote before it: say
     what to look at first. Returns the figure's id; file it in Findings with
-    `add_finding` when it carries the point.
+    `edit_report` when it carries the point.
     """
     return await show_toy_figure_impl(ctx.deps, slug, figure_id, title, caption)
 
@@ -297,6 +297,6 @@ async def run_toy_script(
     The chart is stored with its script, so the user can regenerate it and
     you can `regenerate_figure` it. A failing script or a rejected chart
     gets one retry round with the findings. Returns the figure's id; file
-    it in Findings with `add_finding` when it carries the point.
+    it in Findings with `edit_report` when it carries the point.
     """
     return await run_toy_script_impl(ctx.deps, script, title, subtitle, caption)

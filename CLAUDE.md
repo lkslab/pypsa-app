@@ -364,8 +364,8 @@ after a handover already lists the promoted networks; the same summary backs the
 `GET /agent/networks`, `solved` read per call off the record's output frames since pypsa's
 `objective` never survives the record round trip), and `prompt.landing_text` renders it with a
 State line (a study's results / the user's own network / no network yet). His own toolsets are the
-scoper's dispatches, `analyse`, the network analyst's `plot_network`, the Findings tools
-(`src/agent/findings_tools.py`, see the Findings paragraph below) and `src/agent/project_tools.py`'s
+scoper's dispatches, `analyse`, the network analyst's `plot_network`, the report tools
+(the `core` toolset in `src/agent/tools.py`, see the Findings paragraph below) and `src/agent/project_tools.py`'s
 floor (`list_networks`, the clone tools, `read_file`). On the handover resume he dispatches
 `analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
 in a session the user brought a network to he offers the basic network plots unless the first
@@ -391,7 +391,7 @@ the cards): `list_toy_models`, `open_toy_model` (card plus `results.yaml` values
 live `custom-figure` chip), `run_toy_script` (a rerun with changed knobs through
 `create_figure_impl`, regenerable; `figure_run.run_figure_script` takes the knowledge root as an
 extra read-only path for the microVM, the host runtime reads it as-is), plus
-`create_figure`/`regenerate_figure`; a toy chart that carries a point is filed with `add_finding`.
+`create_figure`/`regenerate_figure`; a toy chart that carries a point is filed with `edit_report`.
 The Context tab serves `toymodels`, `toymodels/<slug>` and `toymodels/<slug>/model.py`.
 
 Neither agent reads a card, queries a table, debugs a run or draws a figure itself:
@@ -439,22 +439,21 @@ consultant reads). The consultant's own artifact writes are `specs.yaml` only (i
 is `check_specs`, and `submit_bundle` gates on the specs and bundle checks, never on Findings.
 
 Findings is the session's report (`AgentSession.report_id`, a `Report` row named "Findings",
-created by the first block added, `services/agent/session_report.py`): a plots-only best-of of
-the charts the chat produced, curated by whichever agent is active through the shared
-`findings_toolset` (`add_finding`, `replace_finding`, `remove_finding`, `list_findings`) over the
-findings back channel (`routes/agent/backchannel/findings.py`, `services/agent/findings.py`).
-The backend owns the markdown: one block per chart, `### <headline>`, a gist line, then
-`::figure{id="..." title="" subtitle="" caption="<note>"}` (the empty attributes keep the report
-editor's chart frame from repeating the bundle's own title under the headline); blocks are found
-by their figure id, a block's span reaches up to the heading directly above it, and everything
-outside a span is preserved verbatim, so the user writes around the blocks freely. The rule the
-tool docstrings and each agent's text carry: a significant new figure (an analyst's charts, a
-`plot_network` chart, a toy chart that carries a point) goes in the same turn unasked, said in one
-line; a nicer version of a chart already in Findings is offered as a swap and replaces the block
-on yes, never beside the old one (a redraw that kept its figure id already shows the new chart,
-so only the words change). Every mutation fires a `findings-updated` event that the turn stores
-as one `report-ref` part per report (`turns._take_ref_part` dedupes by report id) and the
-frontend uses to refresh an open report tab. There is no referee for Findings and no report
+created by the first write, `services/agent/session_report.py`): a plots-only best-of of the
+charts the chat produced, kept by whichever agent is active through the `core` toolset
+(`read_report`, `edit_report`, `save_report`, always visible, listed in `bob.md`'s `tools:`) over
+the reports back channel (`routes/agent/backchannel/reports.py`). The model owns the markdown: the
+document's shape (`### <headline>`, a gist, one chart directive) is taught in `SYSTEM.md` and
+nowhere else, `edit_report` replaces one quoted snippet without an `updated_at` token, and
+`save_report` rewrites the whole document against the latest token (a stale one returns a 409
+with the current copy). The first write locks the session row so two concurrent first writes
+create one report. The rule `bob.md` and the tool docstrings carry: a significant new figure
+(an analyst's charts, a `plot_network` chart, a toy chart that carries a point) goes in the same
+turn unasked, said in one line; a nicer version of a chart already in Findings is offered as a
+swap and replaces that finding on yes, never beside the old one. `agent/events.py` turns an
+`edit_report` or `save_report` tool event directly into a `report-ref` event, which the turn
+stores as one part per report (`turns._take_ref_part` dedupes by report id) and the frontend
+uses to refresh an open report tab. There is no referee for Findings and no report
 artifact: `ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`.
 A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial

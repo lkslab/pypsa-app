@@ -187,6 +187,10 @@ def test_packaged_tree_bob_is_the_one_primary() -> None:
     assert bob.tools == ("core", "scope", "analyse", "network", "project")
 
 
+def test_packaged_tree_system_teaches_the_report_write() -> None:
+    assert "edit_report" in TREE.system
+
+
 def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
     assert [skill.name for skill in TREE.skills] == ["playground", "study"]
     assert TREE.skill("playground").allowed_tools == ("toy", "figure")

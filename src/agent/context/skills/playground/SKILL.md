@@ -56,10 +56,10 @@ pedagogical, unhurried, intuitive, and taking turns with the user.
   library's chart builders, or write the figure.json in the script
   yourself.
 - Findings. The toy chart that makes a concept's point goes into Findings
-  with `add_finding` as you show it (headline the concept in plain words,
+  with `edit_report` as you show it (headline the concept in plain words,
   gist the number that makes the point), mentioned in passing, never as
-  the last word; a rerun the user asked for replaces the block
-  (`replace_finding`) once they confirm the swap.
+  the last word; a rerun the user asked for replaces that
+  finding (an `edit_report`) once they confirm the swap.
 
 When the questions turn into the user's own case (their region, their data,
 their plant, a study they want run), offer the study in one sentence and

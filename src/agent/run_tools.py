@@ -44,7 +44,7 @@ async def analyse_results(
     across the set when there is more than one scenario, the optimised
     fleet, the energy flows, the dispatch), each under its anchor name.
     Returns the figures, each with its id, caption, headline and gist ready
-    for `add_finding`, headline_numbers, gaps, and a plain_summary. The
+    for `edit_report`, headline_numbers, gaps, and a plain_summary. The
     charts show in the chat as they attach; tell the user the headline
     numbers plainly, scenario against scenario, and file each figure in
     Findings in the same turn.
