@@ -2,7 +2,7 @@
  * The workspace frame's states, the chat filling the frame while the editor
  * has no open tab, the editor and the chat split once a tab is open, and the
  * editor alone when the chat is closed or the agent is disabled. On mobile
- * there is never a split: the header toggle swaps the whole frame between the
+ * there is never a split. The header toggle swaps the whole frame between the
  * editor and the full-frame chat, opening a tab brings the editor forward, and
  * the persisted desktop chat preference is never read or written.
  */

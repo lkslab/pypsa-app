@@ -5,7 +5,7 @@
  * to look at yet. Once a tab is open, or the project has any content, the frame
  * splits the editor and the chat side by side (draggable, remembered per
  * session), or shows the editor alone when the chat is closed. On mobile there
- * is never a split: the header toggle swaps the whole frame between the editor
+ * is never a split. The header toggle swaps the whole frame between the editor
  * and the full-frame chat, driven by the non-persisted mobile view rather than
  * the desktop preference, and opening a tab brings the editor forward. The
  * project tree lives in the app sidebar, not here.
@@ -33,7 +33,7 @@ const SURFACE = "workspace-split"
  * The one chat toggle, at home in the shell header. Disabled (but still
  * hoverable, for the tooltip) in the chat-fill state, since the chat already
  * fills the frame there and cannot be hidden. On desktop it toggles the
- * persisted chat preference; below `md` it swaps the frame between the editor
+ * persisted chat preference. Below `md` it swaps the frame between the editor
  * and the full-frame chat via the non-persisted mobile view instead.
  */
 export function ChatToggle() {
@@ -143,8 +143,8 @@ export function WorkspaceFrame({
     )
   }
 
-  // Mobile with a tab open and the chat toggled on: the chat takes the whole
-  // frame, the tabs stay in the store for the swap back.
+  // The toggled-on mobile chat takes the whole frame, the tabs staying in the
+  // store for the swap back.
   if (chat && isMobile && mobileChat) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
