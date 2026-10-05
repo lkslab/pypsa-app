@@ -498,14 +498,24 @@ def snapshot_turn(
         if message is not None:
             message.tree_sha = to_tree
 
-        # Base is the latest earlier snapshotted turn, else the pin's tree.
+        # Base is the latest snapshot from before this turn's prompt (superseded
+        # attempts included: their edits are real disk state), so a regenerated
+        # reply diffs from the base the replaced one used. Else the pin's tree.
+        base_filter = [
+            AgentMessage.session_id == session_id,
+            AgentMessage.id != message_id,
+            AgentMessage.tree_sha.isnot(None),
+        ]
+        prompt = (
+            db.get(AgentMessage, message.prompt_id)
+            if message is not None and message.prompt_id is not None
+            else None
+        )
+        if prompt is not None:
+            base_filter.append(AgentMessage.created_at < prompt.created_at)
         base = (
             db.query(AgentMessage)
-            .filter(
-                AgentMessage.session_id == session_id,
-                AgentMessage.id != message_id,
-                AgentMessage.tree_sha.isnot(None),
-            )
+            .filter(*base_filter)
             .order_by(AgentMessage.created_at.desc())
             .first()
         )

@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,6 +32,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
+    ActiveVersionRequest,
     AgentArtifactCheckResponse,
     AgentMessageCreate,
     AgentMessageResponse,
@@ -76,9 +77,15 @@ from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
+    open_regenerate_turn,
     start_turn,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.versions import (
+    active_messages,
+    set_active_version,
+    version_fields,
+)
 from pypsa_app.backend.services.feedback import ratings_for_session
 from pypsa_app.backend.services.projects.workdir import create_session_dir
 
@@ -247,9 +254,12 @@ def list_messages(
     session = _own_session(db, user, session_id)
     ratings = ratings_for_session(db, user, session_id)
     responses = []
-    for message in session.messages:
+    versions = version_fields(session)
+    for message in active_messages(session):
         response = AgentMessageResponse.model_validate(message)
         response.rating = ratings.get(message.id)
+        if message.id in versions:
+            response.version_index, response.version_count = versions[message.id]
         responses.append(response)
     return responses
 
@@ -431,6 +441,55 @@ async def post_message(
         turns, partial(open_interactive_turn, db, session, body.content)
     )
     return TurnStartedResponse(message_id=message_id)
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
+async def regenerate_message(
+    session_id: uuid.UUID,
+    message_id: uuid.UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
+) -> TurnStartedResponse:
+    """Answer the session's last prompt again as a new version of its last
+    reply. Async for the same reason as `post_message`."""
+    session = _own_session(db, user, session_id)
+    resolve_access(
+        user,
+        session.project,
+        ProjectRole.EDITOR,
+        not_found="Session not found",
+        request=request,
+    )
+    new_id = await start_turn(
+        turns, partial(open_regenerate_turn, db, session, message_id)
+    )
+    return TurnStartedResponse(message_id=new_id)
+
+
+@router.put(
+    "/sessions/{session_id}/messages/{message_id}/active-version", status_code=204
+)
+def put_active_version(
+    session_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: ActiveVersionRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> Response:
+    """Switch the last reply to its ``body.index``-th completed version."""
+    session = _own_session(db, user, session_id)
+    resolve_access(
+        user,
+        session.project,
+        ProjectRole.EDITOR,
+        not_found="Session not found",
+        request=request,
+    )
+    set_active_version(db, session, message_id, body.index)
+    return Response(status_code=204)
 
 
 @router.get("/sessions/{session_id}/events")

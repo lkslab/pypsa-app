@@ -38,6 +38,7 @@ import {
   useTabStore,
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
+import { showChat, toggleChat } from "@/stores/mobile-view"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
@@ -269,7 +270,7 @@ export const commands: Command[] = [
     icon: PanelRight,
     shortcut: KEYS.chat,
     enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
-    run: () => useWorkspaceLayout.getState().toggle("chat"),
+    run: () => toggleChat(),
   },
   {
     id: "theme.toggle",
@@ -355,7 +356,7 @@ export function sessionCommands(sessions: { id: string; name: string }[], projec
     icon: MessageSquare,
     run: (c) => {
       useWorkspaceLayout.getState().setActiveSession(projectId, s.id)
-      useWorkspaceLayout.getState().show("chat")
+      showChat()
       if (!c.pathname?.startsWith(`/projects/${projectId}`)) c.navigate(`/projects/${projectId}`)
     },
   }))

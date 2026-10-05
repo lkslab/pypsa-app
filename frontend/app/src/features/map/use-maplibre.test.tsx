@@ -1,0 +1,164 @@
+/**
+ * The zoom the map hook publishes: quantized to 0.1 steps, coalesced to at
+ * most one update per animation frame, and both maplibre listeners plus any
+ * pending frame gone after unmount. Runs against a fake maplibre whose
+ * handler registry the tests inspect directly, with requestAnimationFrame
+ * stubbed so frames flush by hand.
+ */
+import type { ReactElement } from "react"
+import { act, render } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { VERSION } from "@/test/query-harness"
+import { useMaplibre } from "./use-maplibre"
+
+const fake = vi.hoisted(() => {
+  const handlers = new Map<string, Set<() => void>>()
+  return {
+    handlers,
+    zoom: 4,
+    on(event: string, fn: () => void) {
+      const set = handlers.get(event) ?? new Set<() => void>()
+      set.add(fn)
+      handlers.set(event, set)
+    },
+    off(event: string, fn: () => void) {
+      handlers.get(event)?.delete(fn)
+    },
+    emit(event: string) {
+      for (const fn of [...(handlers.get(event) ?? [])]) fn()
+    },
+  }
+})
+
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    dragPan = { enable: () => {}, disable: () => {} }
+    on(event: string, fn: () => void) {
+      fake.on(event, fn)
+      return this
+    }
+    off(event: string, fn: () => void) {
+      fake.off(event, fn)
+      return this
+    }
+    addControl() {
+      return this
+    }
+    setStyle() {
+      return this
+    }
+    resize() {
+      return this
+    }
+    remove() {}
+    fitBounds() {
+      return this
+    }
+    getZoom() {
+      return fake.zoom
+    }
+    getBounds() {
+      return { toArray: () => [[-180, -90], [180, 90]] }
+    }
+  }
+  return { Map: FakeMap, setWorkerUrl: () => {} }
+})
+
+let frames: Map<number, FrameRequestCallback>
+let nextFrame: number
+
+function flushFrames(): void {
+  const pending = [...frames.values()]
+  frames.clear()
+  for (const cb of pending) cb(0)
+}
+
+const zoomLog: number[] = []
+
+function Probe(): ReactElement {
+  const map = useMaplibre({ version: VERSION, style: "https://tiles.test/style.json", mode: "pan", geo: undefined })
+  zoomLog.push(map.zoom)
+  return <div ref={map.containerRef} />
+}
+
+/** The sequence of distinct zoom values renders saw, collapsing re-renders that kept the value. */
+const published = (): number[] => zoomLog.filter((z, i) => i === 0 || z !== zoomLog[i - 1])
+
+beforeEach(() => {
+  fake.handlers.clear()
+  fake.zoom = 4
+  zoomLog.length = 0
+  frames = new Map()
+  nextFrame = 1
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback): number => {
+    const id = nextFrame++
+    frames.set(id, cb)
+    return id
+  })
+  vi.stubGlobal("cancelAnimationFrame", (id: number): void => {
+    frames.delete(id)
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe("useMaplibre zoom publishing", () => {
+  it("coalesces a burst of move events into one quantized update, landing on the frame", () => {
+    render(<Probe />)
+    act(() => flushFrames())
+    const before = published()
+    act(() => {
+      fake.zoom = 4.13
+      fake.emit("move")
+      fake.zoom = 4.27
+      fake.emit("move")
+      fake.zoom = 4.31
+      fake.emit("move")
+    })
+    // nothing lands before the frame fires
+    expect(published()).toEqual(before)
+    act(() => flushFrames())
+    const after = published()
+    expect(after).toHaveLength(before.length + 1)
+    expect(after.at(-1)).toBeCloseTo(4.3, 10)
+  })
+
+  it("publishes only multiples of 0.1", () => {
+    render(<Probe />)
+    act(() => {
+      fake.zoom = 4.1337
+      fake.emit("move")
+    })
+    act(() => flushFrames())
+    for (const z of published()) {
+      expect(Math.round(z * 10) / 10).toBeCloseTo(z, 10)
+    }
+    expect(published().at(-1)).toBeCloseTo(4.1, 10)
+  })
+
+  it("publishes nothing for a sub-step zoom change", () => {
+    render(<Probe />)
+    act(() => flushFrames())
+    const before = published()
+    act(() => {
+      fake.zoom = 4.04 // rounds back to the current 4.0
+      fake.emit("move")
+    })
+    act(() => flushFrames())
+    expect(published()).toEqual(before)
+  })
+
+  it("removes both listeners and cancels a pending frame on unmount", () => {
+    const { unmount } = render(<Probe />)
+    act(() => {
+      fake.zoom = 5
+      fake.emit("move") // leaves a frame pending
+    })
+    unmount()
+    expect(fake.handlers.get("move")?.size ?? 0).toBe(0)
+    expect(fake.handlers.get("moveend")?.size ?? 0).toBe(0)
+    expect(frames.size).toBe(0)
+  })
+})

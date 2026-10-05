@@ -1,6 +1,20 @@
 {
  "components": {
   "schemas": {
+   "ActiveVersionRequest": {
+    "properties": {
+     "index": {
+      "minimum": 1.0,
+      "title": "Index",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "index"
+    ],
+    "title": "ActiveVersionRequest",
+    "type": "object"
+   },
    "AdminProjectListResponse": {
     "properties": {
      "data": {
@@ -1476,6 +1490,28 @@
       ],
       "title": "Status",
       "type": "string"
+     },
+     "version_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version Count"
+     },
+     "version_index": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version Index"
      }
     },
     "required": [
@@ -14072,6 +14108,63 @@
     ]
    }
   },
+  "/api/v1/agent/sessions/{session_id}/messages/{message_id}/active-version": {
+   "put": {
+    "description": "Switch the last reply to its ``body.index``-th completed version.",
+    "operationId": "put_active_version_api_v1_agent_sessions__session_id__messages__message_id__active_version_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ActiveVersionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Active Version",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/sessions/{session_id}/messages/{message_id}/feedback": {
    "delete": {
     "operationId": "clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete",
@@ -14176,6 +14269,60 @@
     "summary": "Rate",
     "tags": [
      "feedback"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate": {
+   "post": {
+    "description": "Answer the session's last prompt again as a new version of its last\nreply. Async for the same reason as `post_message`.",
+    "operationId": "regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TurnStartedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Regenerate Message",
+    "tags": [
+     "agent"
     ]
    }
   },
