@@ -163,10 +163,10 @@ def test_the_consultant_carries_no_coverage_verdict() -> None:
 
 
 async def test_the_chat_block_names_no_tool_and_no_findings() -> None:
-    """A session without a project has no Findings and nothing to file."""
+    """A session without a project runs nothing and names no tool in its block."""
     mentioned = _backticked_tool_mentions(CHAT)
     assert mentioned == set()
-    assert "Findings" in CHAT
+    assert "nothing runs" in CHAT
     assert "edit_report" in await _tool_names_of(_chat_request())
     assert "edit_report" in await _registered_tool_names("scoping")
 

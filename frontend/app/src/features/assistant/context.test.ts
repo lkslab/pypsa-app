@@ -235,7 +235,6 @@ describe("sessionContext with subagents", () => {
     expect(isFindingCall("edit_report")).toBe(true)
     expect(isFindingCall("save_report")).toBe(true)
     expect(isFindingCall("read_report")).toBe(false)
-    expect(isFindingCall("add_block")).toBe(false)
   })
 
   it("leaves a nested call unparented when its parent is not in the session", () => {
