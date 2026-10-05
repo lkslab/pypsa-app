@@ -10,7 +10,7 @@ import type { MapGeoResponse } from "@/lib/api/client"
 import { colorScale } from "./color-scale"
 import { channelLabel, channelUnit } from "./encoding"
 import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
-import { buildLayers, maxAbs } from "./layers"
+import { buildBaseLayers, buildGlyphLayers, composeLayers, maxAbs } from "./layers"
 import type { LegendColorbar } from "./legend"
 import { branchValues, busColorValues, busGlyphs, glyphCarriers, glyphSize, type BusGlyph } from "./model"
 import type { MapMode } from "./selection"
@@ -117,13 +117,52 @@ export function useMapLayers(args: {
   // drift apart.
   const maxBranchValue = useMemo(() => maxAbs(branchVals), [branchVals])
 
-  const layers = useMemo(
+  // The base memo deliberately omits zoom from its deps, so edges, dots and
+  // the selection ring keep their data identity through a zoom gesture and
+  // only the glyph memo rebuilds per 0.1 step.
+  const baseLayers = useMemo(
     () =>
       geo
-        ? buildLayers({
+        ? buildBaseLayers({
             geo,
             glyphs,
             branchValues: branchVals,
+            maxTotal,
+            scale,
+            selection: sel,
+            selectedBranch,
+            hidden,
+            dim: mode === "lasso",
+            colorFor,
+            isDark,
+            busColorRgb,
+            edgeColorRgb,
+            pathGeometry,
+          })
+        : null,
+    [
+      geo,
+      glyphs,
+      branchVals,
+      maxTotal,
+      scale,
+      sel,
+      selectedBranch,
+      hidden,
+      mode,
+      colorFor,
+      isDark,
+      busColorRgb,
+      edgeColorRgb,
+      pathGeometry,
+    ],
+  )
+  const glyphLayers = useMemo(
+    () =>
+      geo
+        ? buildGlyphLayers({
+            geo,
+            glyphs,
             maxTotal,
             scale,
             zoom,
@@ -138,13 +177,11 @@ export function useMapLayers(args: {
             mono,
             busColorRgb,
             edgeColorRgb,
-            pathGeometry,
           })
-        : [],
+        : null,
     [
       geo,
       glyphs,
-      branchVals,
       maxTotal,
       scale,
       zoom,
@@ -159,8 +196,11 @@ export function useMapLayers(args: {
       mono,
       busColorRgb,
       edgeColorRgb,
-      pathGeometry,
     ],
+  )
+  const layers = useMemo(
+    () => (baseLayers && glyphLayers ? composeLayers(baseLayers, glyphLayers) : []),
+    [baseLayers, glyphLayers],
   )
 
   // The catalog is the unit source - an off channel has no unit.
