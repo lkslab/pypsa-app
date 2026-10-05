@@ -156,10 +156,10 @@ function cssColor(input: string): [number, number, number] {
   return [128, 128, 128]
 }
 
-/** The zoom-independent half of `LayerInputs`: everything the edge, dot and selection layers draw from. */
+/** The zoom-independent half of `LayerInputs`, everything the edge, dot and selection layers draw from. */
 export type BaseLayerInputs = Omit<LayerInputs, "zoom" | "flowValues" | "split" | "mono">
 
-/** The zoom-dependent half of `LayerInputs`: everything the pie-wedge and flow-arrow layers draw from. */
+/** The zoom-dependent half of `LayerInputs`, everything the pie-wedge and flow-arrow layers draw from. */
 export type GlyphLayerInputs = Omit<LayerInputs, "pathGeometry" | "branchValues">
 
 export interface BaseLayers {
@@ -215,9 +215,7 @@ function layerContext(
  * The zoom-independent layers: branch edges, a neutral dot for a bus whose
  * total is 0, and a ring around the selected buses. Row objects carry the
  * payload index `i`, so a pick result can look the rest of the record up in
- * `geo`/`glyphs` without deck.gl having copied it. Split from
- * `buildGlyphLayers` so a zoom change never hands deck.gl fresh data for
- * layers whose geometry does not depend on it.
+ * `geo`/`glyphs` without deck.gl having copied it.
  */
 export function buildBaseLayers(inputs: BaseLayerInputs): BaseLayers {
   const { geo, glyphs, branchValues, maxTotal, scale, selection, busColorRgb, pathGeometry } = inputs

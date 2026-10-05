@@ -117,10 +117,9 @@ export function useMapLayers(args: {
   // drift apart.
   const maxBranchValue = useMemo(() => maxAbs(branchVals), [branchVals])
 
-  // The layer build is split on zoom: the base half (edges, dots, selection
-  // ring) deliberately omits it from its deps, so deck.gl keeps those layers'
-  // data identity through a zoom gesture and only the glyph half (pies, flow
-  // arrows) rebuilds per 0.1 step.
+  // The base memo deliberately omits zoom from its deps, so edges, dots and
+  // the selection ring keep their data identity through a zoom gesture and
+  // only the glyph memo rebuilds per 0.1 step.
   const baseLayers = useMemo(
     () =>
       geo
