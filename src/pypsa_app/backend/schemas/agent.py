@@ -253,6 +253,10 @@ class AgentMessageResponse(BaseModel):
     # The caller's own rating on this message, hydrated by the route from
     # `Feedback`, never the ORM message row itself. None means unrated.
     rating: Literal[1, -1] | None = None
+    # Set only on the session's last reply when its prompt has two or more
+    # completed versions: this row's 1-based place among them, and their count.
+    version_index: int | None = None
+    version_count: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

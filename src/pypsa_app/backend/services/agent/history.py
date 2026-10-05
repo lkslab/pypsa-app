@@ -8,6 +8,7 @@ duplicated into history here.
 from typing import Any
 
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
+from pypsa_app.backend.services.agent.versions import active_messages
 
 _PROMPT_ROLES = {"user", "event"}
 
@@ -28,7 +29,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
     with its own copy of the prompt. The final user or event row is the new
     prompt, not history, and is dropped regardless of what follows it.
     """
-    messages = list(session.messages)
+    messages = active_messages(session)
     final_prompt_index = max(
         (i for i, m in enumerate(messages) if m.role in _PROMPT_ROLES),
         default=None,

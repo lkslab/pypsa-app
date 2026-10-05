@@ -1225,6 +1225,81 @@ def test_event_role_message_serializes(agent_client, db: Session) -> None:
     assert [p["type"] for p in msg["parts"]["parts"]] == ["text", "run-ref"]
 
 
+def _seed_reply(
+    db: Session,
+    session_id: str,
+    role: str,
+    text: str,
+    *,
+    prompt_id: uuid.UUID | None = None,
+    active: bool = True,
+    status: str = "complete",
+    seconds: int = 0,
+) -> AgentMessage:
+    message = AgentMessage(
+        session_id=uuid.UUID(session_id),
+        role=role,
+        parts={"version": 1, "parts": [{"type": "text", "text": text}]},
+        status=status,
+        prompt_id=prompt_id,
+        active=active,
+        created_at=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds),
+    )
+    db.add(message)
+    db.commit()
+    return message
+
+
+def _listed(agent_client, session_id: str) -> dict[str, dict]:
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 200
+    return {m["parts"]["parts"][0]["text"]: m for m in r.json()}
+
+
+def test_list_hides_superseded_rows_and_versions_the_last_reply(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    prompt = _seed_reply(db, session_id, "user", "q", seconds=0)
+    _seed_reply(
+        db, session_id, "assistant", "v1", prompt_id=prompt.id, active=False, seconds=1
+    )
+    _seed_reply(db, session_id, "assistant", "v2", prompt_id=prompt.id, seconds=2)
+
+    listed = _listed(agent_client, session_id)
+
+    assert set(listed) == {"q", "v2"}
+    assert (listed["v2"]["version_index"], listed["v2"]["version_count"]) == (2, 2)
+    assert listed["q"]["version_index"] is None
+
+
+def test_list_versions_are_null_on_frozen_and_single_version_replies(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, session_id, "user", "q1", seconds=0)
+    _seed_reply(
+        db,
+        session_id,
+        "assistant",
+        "a1-old",
+        prompt_id=first.id,
+        active=False,
+        seconds=1,
+    )
+    _seed_reply(db, session_id, "assistant", "a1", prompt_id=first.id, seconds=2)
+    second = _seed_reply(db, session_id, "user", "q2", seconds=3)
+    _seed_reply(db, session_id, "assistant", "a2", prompt_id=second.id, seconds=4)
+
+    listed = _listed(agent_client, session_id)
+
+    for text in ("a1", "a2"):
+        assert listed[text]["version_index"] is None
+        assert listed[text]["version_count"] is None
+
+
 def test_other_users_session_is_404(
     agent_client, other_user_client, db: Session
 ) -> None:

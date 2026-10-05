@@ -659,6 +659,28 @@
      },
      "status": {
       "$ref": "#/components/schemas/MessageStatus"
+     },
+     "version_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version Count"
+     },
+     "version_index": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version Index"
      }
     },
     "required": [

@@ -59,6 +59,7 @@ from pypsa_app.backend.services.agent.turn_open import (
     start_turn,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.versions import active_messages, version_fields
 from pypsa_app.backend.services.feedback import ratings_for_session
 from pypsa_app.backend.services.projects.workdir import create_session_dir
 
@@ -223,9 +224,12 @@ def list_messages(
     session = _own_session(db, user, session_id)
     ratings = ratings_for_session(db, user, session_id)
     responses = []
-    for message in session.messages:
+    versions = version_fields(session)
+    for message in active_messages(session):
         response = AgentMessageResponse.model_validate(message)
         response.rating = ratings.get(message.id)
+        if message.id in versions:
+            response.version_index, response.version_count = versions[message.id]
         responses.append(response)
     return responses
 

@@ -81,9 +81,12 @@ def open_spec(
     ``delivered_message_id`` -- this turn's own prompt is what carries the
     outcome, there is no separate resume turn coming for it.
     """
+    if prompt_row.id is None:
+        prompt_row.id = uuid.uuid4()
     assistant_row = AgentMessage(
         id=message_id,
         session_id=session.id,
+        prompt_id=prompt_row.id,
         role="assistant",
         parts={},
         status=MessageStatus.STREAMING,
