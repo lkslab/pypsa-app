@@ -5,8 +5,10 @@ import contextlib
 import json
 import subprocess
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -1939,6 +1941,66 @@ async def test_consecutive_edits_chain_from_previous_tree(
     assert len(cards) == 1
     assert cards[0]["from_tree"] == tree1
     assert cards[0]["to_tree"] == saved2.tree_sha
+
+
+async def test_regenerated_attempt_diffs_from_the_prompt_base(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A regenerated reply's card diffs from the tree before its prompt, not
+    from the superseded attempt's resulting tree."""
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.commit()
+    snakefile = project_dir(project) / "Snakefile"
+    t = datetime(2026, 1, 1)  # noqa: DTZ001
+
+    def _seed(
+        role: str, minute: int, prompt: AgentMessage | None = None, **kw: Any
+    ) -> AgentMessage:
+        m = AgentMessage(
+            session_id=session.id,
+            role=role,
+            parts={},
+            status="streaming" if role == "assistant" else "complete",
+            prompt_id=prompt.id if prompt is not None else None,
+            created_at=t + timedelta(minutes=minute),
+            **kw,
+        )
+        db.add(m)
+        db.commit()
+        return m
+
+    async def edit(content: str, msg: AgentMessage) -> str:
+        async def stream(payload):
+            snakefile.write_text(content)
+            yield TurnEvent("done", {})
+
+        await _run_stream(db, monkeypatch, registry, session, msg, user, stream)
+        db.expire_all()
+        return db.get(AgentMessage, msg.id).tree_sha
+
+    p1 = _seed("user", 0)
+    tree0 = await edit("rule all:\n    input: [0]\n", _seed("assistant", 1, p1))
+    p2 = _seed("user", 2)
+    attempt = _seed("assistant", 3, p2)
+    tree1 = await edit("rule all:\n    input: [1]\n", attempt)
+    assert tree1 != tree0
+
+    attempt.active = False
+    db.commit()
+    retry = _seed("assistant", 4, p2)
+    tree2 = await edit("rule all:\n    input: [2]\n", retry)
+
+    cards = [
+        p
+        for p in db.get(AgentMessage, retry.id).parts["parts"]
+        if p["type"] == "change-card"
+    ]
+    assert len(cards) == 1
+    assert cards[0]["from_tree"] == tree0
+    assert cards[0]["to_tree"] == tree2
 
 
 async def test_session_without_a_clone_skips_snapshot(
