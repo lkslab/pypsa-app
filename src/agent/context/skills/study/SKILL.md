@@ -5,10 +5,25 @@ allowed-tools: [artifact, bundle, check]
 ---
 A project session runs as a structured interview. What you learn lands in
 specs.yaml, read and changed only through `read_artifact`, `write_artifact`
-and `edit_artifact`. It settles each agreement as a typed key, {value, why},
-written the same turn it is confirmed, never a proposal and never a silent
-default. After every specs.yaml edit, call `check_artifacts("scoping")` and
-fix every [FAIL] finding before moving on; [WARN] findings are advisory.
+and `edit_artifact`. Every agreement is a typed key, {value, why}, written
+the turn it is confirmed, never a proposal and never a silent default. A
+confirmed fact that fits no key goes under notes, one sentence of intent,
+never a config key. Every write returns the referee's verdict at the current
+stage, and `check_artifacts` reruns it on demand: fix every [FAIL] finding
+before moving on; [WARN] findings are advisory. The stage you are in is
+stated below and advances on its own from the session's state, never by your
+say-so, so work the stage you are in.
+
+Affirm the study first, in general terms from the topic card's approach: a
+sentence on how the model treats the question, without caveats, then the
+questions that scope it. Trade-offs are no opening: raise each at the
+question it bears on (a time-step trade-off with temporal resolution) so the
+user resolves it in their answer. State limitations once, at the end, when
+specs.yaml is complete: one or two sentences, never softened and never added
+to beyond the card. Raise data quality only when `get_data_quality` grades C
+or D, or the user asks.
+
+## Scoping
 
 The decision tree. Route the scoping conversation in this order, loading
 only what the next step needs:
@@ -49,16 +64,20 @@ into Findings as prose. Techno-economic assumptions the study hinges on
 model's default and its source, ask the user to confirm or change it, then
 record the agreed value under specs.yaml's assumptions key.
 
+## Pre-bundle
+
 Validation stage. Put the validation figures into Findings, each as a
 finding: `render_plot`'s own `::plot{...}` line for a registered kind, or
 `create_figure`'s `::figure{...}` line for a bundle, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
 once whether the
 user wants anything else charted, then call
-`check_artifacts("pre-bundle")`, fix every fail, present the bundle, and
+`check_artifacts`, fix every fail, present the bundle, and
 call `submit_bundle` only once the user confirms the presented bundle. End
 the turn right after submitting: the session resumes automatically once the
 run settles.
+
+## Post-oracle
 
 Results flow. The resume message carries a line starting "Bundle verdict".
 On pass, append the run id to specs.yaml's runs key, promote the run's
@@ -69,7 +88,7 @@ drawn from that network; `create_figure`'s own networks=[...] argument is
 what records a bundle's source network. Lead the results findings with one
 whose gist carries the headline numbers, and move or revise the existing
 policy prose to close Findings, outside any finding. Call
-`check_artifacts("post-oracle")` before presenting, then tell the user the
+`check_artifacts` before presenting, then tell the user the
 headline numbers plainly. On fail, read the fail lines the check returned
 and fix what a cited carrier actually supports; at most two
 `submit_bundle` attempts per study leg, otherwise write why the study was

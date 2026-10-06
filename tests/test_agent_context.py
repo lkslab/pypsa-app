@@ -244,3 +244,42 @@ def test_contract_exports_the_skill_surface() -> None:
 def test_packaged_prompt_text_names_no_dead_knowledge_terms(dead: str) -> None:
     text = f"{TREE.system}\n{TREE.skill('study').body}"
     assert dead not in text
+
+
+STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")
+
+
+def study_sections(body: str) -> dict[str, str]:
+    """Split the study body on its `## ` headings; "" holds the preamble."""
+    sections: dict[str, list[str]] = {"": []}
+    current = ""
+    for line in body.split("\n"):
+        if line.startswith("## "):
+            current = line
+            sections[current] = []
+        else:
+            sections[current].append(line)
+    return {k: "\n".join(v) for k, v in sections.items()}
+
+
+def test_study_skill_has_the_three_stage_headings_in_order() -> None:
+    sections = study_sections(TREE.skill("study").body)
+
+    assert tuple(k for k in sections if k) == STUDY_HEADINGS
+
+
+def test_study_skill_sections_stay_within_their_budgets() -> None:
+    sections = study_sections(TREE.skill("study").body)
+    budgets = {
+        "": 25,
+        "## Scoping": 50,
+        "## Pre-bundle": 15,
+        "## Post-oracle": 40 + 3,  # the trailing .pypsa-app/ clause rides here
+    }
+
+    for heading, budget in budgets.items():
+        assert sections[heading].count("\n") <= budget, heading
+
+
+def test_study_skill_never_passes_a_stage_to_check_artifacts() -> None:
+    assert 'check_artifacts("' not in TREE.skill("study").body

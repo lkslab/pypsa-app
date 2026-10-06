@@ -33,6 +33,7 @@ from agent.tools import (
     skill_instructions,
 )
 from tests.helpers.agent import run_context, tool_names
+from tests.test_agent_context import study_sections
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -592,3 +593,30 @@ def test_stage_line_absent_without_study_or_stage(
 
     for deps in (no_study, no_stage):
         assert "This study is at the" not in project_instructions(run_context(deps))
+
+
+@pytest.mark.parametrize(
+    ("heading", "stage"),
+    [
+        ("## Scoping", "scoping"),
+        ("## Pre-bundle", "pre-bundle"),
+        ("## Post-oracle", "post-oracle"),
+    ],
+)
+async def test_each_study_section_names_only_tools_callable_at_its_stage(
+    heading: str,
+    stage: str,
+    project: ProjectDirInfo,
+    exec_config: ExecConfig,
+    http: httpx.AsyncClient,
+) -> None:
+    """The callable set is whatever the gates show at that stage, never a list."""
+    section = study_sections(TREE.skill("study").body)[heading]
+    deps = _stage_deps(http, project, exec_config, stage=stage)
+    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT))
+    skill_names = {skill.name for skill in TREE.skills}
+
+    mentioned = _backticked_tool_mentions(section) - skill_names
+
+    assert mentioned
+    assert mentioned <= await tool_names(deps), mentioned - await tool_names(deps)
