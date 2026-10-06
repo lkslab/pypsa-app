@@ -177,9 +177,7 @@ def _list_endpoint_models(
 ) -> tuple[list[_FetchedModel] | None, str | None, int | None]:
     """One uncached `GET {base_url}/models`.
 
-    Returns (models, error label, HTTP status). On an HTTP error the label is
-    the provider's own sentence (or `HTTP <code>`) and the status is set. On
-    a transport error the label is the exception class and the status None.
+    Returns (models, error label, HTTP status), the status None on a transport error.
     """
     url = base_url.rstrip("/") + "/models"
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -283,9 +281,7 @@ def test_connection(
 ) -> ConnectionTest:
     """Check a connection without writing anything or touching the cache.
 
-    Lists `/models` and then probes one model with a chat completion, since a
-    provider may list models publicly while rejecting the key. A blank
-    `base_url` or `api_key` falls back to the saved (or env) value.
+    Probes one model after listing, as a provider may list publicly yet reject the key.
     """
     url = base_url.strip() if base_url and base_url.strip() else None
     key = api_key.strip() if api_key and api_key.strip() else None

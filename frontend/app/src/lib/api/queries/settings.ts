@@ -45,11 +45,7 @@ export function useUpdateAgentLLMSettings() {
   })
 }
 
-/**
- * Probe a connection without saving it. A blank field falls back to the saved
- * value server-side. Invalidates nothing and raises no success toast; the
- * caller renders the result.
- */
+/** Probe a connection without saving it, so nothing is invalidated and no toast is raised. */
 export function useTestAgentConnection() {
   return useMutation({
     mutationFn: async (body: AgentConnectionTestRequest) =>

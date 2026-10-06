@@ -619,8 +619,7 @@ def test_base_url_change_clears_models_then_rebootstraps(
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["enabled"] is True
     assert models["gpt-x"]["probe_status"] == "ok"
-    # The save's own connection test probes the first id once, the
-    # re-bootstrap once more.
+    # The save's own connection test probes once, the re-bootstrap once more.
     assert calls["probes"] == ["gpt-x", "gpt-x"]
     assert models["gpt-y"]["enabled"] is False
 

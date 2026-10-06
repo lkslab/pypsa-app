@@ -15492,7 +15492,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. The saved connection is then tested and the\nresult attached, a failing test never refuses the save.",
+    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {

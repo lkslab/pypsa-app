@@ -2424,8 +2424,7 @@ export interface paths {
          * @description Set or clear each override. A null field clears it back to env.
          *
          *     A base URL change drops every curated model, since the enabled set only
-         *     ever describes one provider. The saved connection is then tested and the
-         *     result attached, a failing test never refuses the save.
+         *     ever describes one provider. A failing connection test never refuses the save.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
