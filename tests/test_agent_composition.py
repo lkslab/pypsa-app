@@ -54,7 +54,6 @@ ALWAYS_ON_TOOLS = {
     "list_topics",
     "get_policy_coverage",
     "list_plots",
-    "attach_figure",
 }
 
 # A bare identifier, or a call on one, is a plausible tool mention. Anything
@@ -73,6 +72,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
+        stage="post-oracle",
     )
 
 
@@ -120,6 +120,7 @@ def _full_request(skills: list[str] | None = None) -> TurnRequest:
             project_id=PROJECT_ID,
             workflow_url="http://repo",
             workdir=f"/nonexistent/projects/{PROJECT_ID}",
+            stage="post-oracle",
         ),
         knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)),
     )
@@ -498,3 +499,96 @@ async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
         named = _backticked_tool_mentions(config.body) & (primary | held)
         assert named & held, config.name
         assert named <= held, (config.name, named - held)
+
+
+# --- stage-gated tools and the stage line ---------------------------------------
+
+STAGES = ("scoping", "pre-bundle", "post-oracle")
+
+
+def _stage_deps(
+    http: httpx.AsyncClient,
+    project: ProjectDirInfo,
+    exec_config: ExecConfig | None,
+    *,
+    stage: str | None,
+    study: bool = True,
+) -> TurnDeps:
+    return TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project.model_copy(update={"stage": stage}),
+        exec_config=exec_config,
+        skills={"study"} if study else set(),
+    )
+
+
+@pytest.mark.parametrize("stage", STAGES)
+async def test_submit_bundle_shows_from_pre_bundle_on(
+    stage: str,
+    project: ProjectDirInfo,
+    exec_config: ExecConfig,
+    http: httpx.AsyncClient,
+) -> None:
+    names = await tool_names(_stage_deps(http, project, exec_config, stage=stage))
+
+    assert ("submit_bundle" in names) is (stage != "scoping")
+
+
+@pytest.mark.parametrize("stage", STAGES)
+async def test_results_tools_wait_for_post_oracle_under_the_study(
+    stage: str,
+    project: ProjectDirInfo,
+    exec_config: ExecConfig,
+    http: httpx.AsyncClient,
+) -> None:
+    names = await tool_names(_stage_deps(http, project, exec_config, stage=stage))
+
+    shown = stage == "post-oracle"
+    assert ("promote_network" in names) is shown
+    assert ("attach_figure" in names) is shown
+    assert {"create_figure", "regenerate_figure"} <= names
+
+
+@pytest.mark.parametrize("stage", STAGES)
+async def test_results_tools_show_without_the_study_at_any_stage(
+    stage: str,
+    project: ProjectDirInfo,
+    exec_config: ExecConfig,
+    http: httpx.AsyncClient,
+) -> None:
+    deps = _stage_deps(http, project, exec_config, stage=stage, study=False)
+
+    names = await tool_names(deps)
+
+    assert {"promote_network", "attach_figure"} <= names
+
+
+async def test_results_tools_stay_hidden_with_exec_off(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    for study in (True, False):
+        deps = _stage_deps(http, project, None, stage="post-oracle", study=study)
+        names = await tool_names(deps)
+        assert {"promote_network", "attach_figure"} & names == set()
+
+
+def test_stage_line_shows_with_study_and_stage(
+    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+) -> None:
+    deps = _stage_deps(http, project, exec_config, stage="pre-bundle")
+
+    text = project_instructions(run_context(deps))
+
+    assert TREE.render("study-stage", stage="pre-bundle") in text
+
+
+def test_stage_line_absent_without_study_or_stage(
+    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+) -> None:
+    no_study = _stage_deps(http, project, exec_config, stage="scoping", study=False)
+    no_stage = _stage_deps(http, project, exec_config, stage=None)
+
+    for deps in (no_study, no_stage):
+        assert "This study is at the" not in project_instructions(run_context(deps))

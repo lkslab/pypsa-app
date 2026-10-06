@@ -63,6 +63,8 @@ from agent.policy_tools import policy_toolset
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
+from agent.project_dir import results_ready as _results_ready
+from agent.project_dir import study_loaded as _study_loaded
 from agent.runs_tools import runs_toolset
 from agent.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent.skill_tools import skill_toolset, toolsets_in_effect
@@ -229,6 +231,8 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     project_context = TREE.render("project", root=str(root), checkout=checkout)
     empty_clause = TREE.render("empty-directory")
     text = f"{project_context} {empty_clause}"
+    if _study_loaded(deps) and deps.project.stage is not None:
+        text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
     if len(deps.backends) > 1:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
     if deps.exec_config is None:
@@ -486,7 +490,7 @@ async def monitor(
     return await monitor_impl(ctx.deps, subject_id, timeout)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_results_ready)
 async def promote_network(
     ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
 ) -> dict[str, Any]:

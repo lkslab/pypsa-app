@@ -90,15 +90,15 @@ async def test_check_artifacts_hidden_without_study_skill(deps: TurnDeps) -> Non
 
 
 @respx.mock
-async def test_check_artifacts_passes_stage_as_a_query_param(deps: TurnDeps) -> None:
+async def test_check_artifacts_sends_no_stage_param(deps: TurnDeps) -> None:
     route = respx.get(CHECK_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json=PASSING_BODY)
     )
 
-    result = await check_tools.check_artifacts_impl(deps, "scoping")
+    result = await check_tools.check_artifacts_impl(deps)
 
     assert route.called
-    assert route.calls[0].request.url.params["stage"] == "scoping"
+    assert "stage" not in route.calls[0].request.url.params
     assert result["stage"] == "scoping"
     assert result["passed"] is True
 
@@ -111,7 +111,7 @@ async def test_check_artifacts_result_carries_fix_lines_from_the_specs_verdict(
         return_value=httpx.Response(200, json=FAILING_BODY)
     )
 
-    result = await check_tools.check_artifacts_impl(deps, "pre-bundle")
+    result = await check_tools.check_artifacts_impl(deps)
 
     assert result["fix"] == [
         "[FAIL] key-missing: 'question' is not settled",
@@ -124,7 +124,7 @@ async def test_check_artifacts_fix_is_empty_when_nothing_fails(deps: TurnDeps) -
         return_value=httpx.Response(200, json=PASSING_BODY)
     )
 
-    result = await check_tools.check_artifacts_impl(deps, "scoping")
+    result = await check_tools.check_artifacts_impl(deps)
 
     assert result["fix"] == []
 
@@ -133,6 +133,6 @@ async def test_check_artifacts_fix_is_empty_when_nothing_fails(deps: TurnDeps) -
 async def test_check_artifacts_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.get(CHECK_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
-    result = await check_tools.check_artifacts_impl(deps, "scoping")
+    result = await check_tools.check_artifacts_impl(deps)
 
     assert "error" in result

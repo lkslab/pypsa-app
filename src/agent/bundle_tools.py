@@ -16,6 +16,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
+from agent.project_dir import bundle_ready
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -34,7 +35,7 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     return body
 
 
-@bundle_toolset.tool
+@bundle_toolset.tool(prepare=bundle_ready)
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution as a run.
 

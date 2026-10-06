@@ -7,7 +7,7 @@ as the artifact and bundle tools. Returns a flat fix list built from the
 specs verdict's FAIL findings.
 """
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
@@ -16,8 +16,6 @@ from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, json_dict
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 
 def _fail_lines(verdict: dict[str, Any]) -> list[str]:
@@ -29,10 +27,10 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
     ]
 
 
-async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
-    """Run the specs check at stage through the back-channel."""
+async def check_artifacts_impl(deps: TurnDeps) -> dict[str, Any]:
+    """Run the specs check at the session's current stage through the back-channel."""
     try:
-        response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
+        response = await send(deps, "GET", "/artifacts/check")
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)
@@ -41,14 +39,11 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
 
 
 @check_toolset.tool
-async def check_artifacts(
-    ctx: RunContext[TurnDeps], stage: Stage = "scoping"
-) -> dict[str, Any]:
+async def check_artifacts(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Check specs.yaml against the referee's contract. Read-only.
 
-    Run at scoping after editing specs.yaml, at pre-bundle before
-    submit_bundle, and at post-oracle before presenting results to the user.
+    The check runs at the session's current stage, which the result names.
     Returns the specs verdict plus a fix list of every '[FAIL] code: msg'
     line in it. Work down that list before moving on.
     """
-    return await check_artifacts_impl(ctx.deps, stage)
+    return await check_artifacts_impl(ctx.deps)

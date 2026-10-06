@@ -37,6 +37,7 @@ CONTEXT_ROOT = Path(__file__).parent / "context"
 
 # The model-facing skill loader's tool name. A skill cannot be named this.
 LOAD_TOOL_NAME = "load_skill"
+STUDY_SKILL: str = "study"
 
 TOOLSET_NAMES: frozenset[str] = frozenset(
     {
@@ -65,6 +66,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "armed-monitors": frozenset(),
     "since-last-turn": frozenset(),
     "halt": frozenset({"reason"}),
+    "study-stage": frozenset({"stage"}),
     "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),
