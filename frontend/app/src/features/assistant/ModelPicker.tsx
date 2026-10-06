@@ -17,10 +17,10 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { openSettings } from "@/stores/dialogs"
 
-/** cmdk-style ranking over the full id plus its short name, matching the palette's own filter. */
 const footerClass =
   "block w-full border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
 
+/** cmdk-style ranking over the full id plus its short name, matching the palette's own filter. */
 function filterModels(ids: readonly string[], names: Record<string, string>, query: string): string[] {
   const q = query.trim()
   if (!q) return [...ids]
