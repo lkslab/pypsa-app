@@ -22,7 +22,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turns
 from pypsa_app.backend.services.agent.stage import (
-    latest_settled_bundle_run_id,
+    SETTLED,
+    latest_bundle_run_id,
     session_stage,
 )
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
@@ -32,6 +33,7 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS
 from tests.test_referee_specs import GOOD_SPECS
 
 _T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -95,6 +97,12 @@ def test_failing_specs_is_scoping(db: Session) -> None:
     assert session_stage(db, session) == "scoping"
 
 
+def test_valid_specs_missing_a_pre_bundle_key_is_scoping(db: Session) -> None:
+    _, project, session = _session(db)
+    _write_specs(project, session, _SPECS_WITHOUT_EMISSIONS)
+    assert session_stage(db, session) == "scoping"
+
+
 def test_passing_specs_is_pre_bundle(db: Session) -> None:
     _, project, session = _session(db)
     _write_specs(project, session, GOOD_SPECS)
@@ -122,7 +130,7 @@ def test_a_newer_running_run_keeps_the_earlier_settled_one(db: Session) -> None:
     done = _run(db, project, session, RunStatus.COMPLETED, age=0)
     _run(db, project, session, RunStatus.RUNNING, age=1)
     assert session_stage(db, session) == "post-oracle"
-    assert latest_settled_bundle_run_id(db, session.id) == str(done.id)
+    assert latest_bundle_run_id(db, session.id, SETTLED) == str(done.id)
 
 
 def test_latest_settled_skips_cancelled_and_other_kinds(db: Session) -> None:
@@ -130,12 +138,12 @@ def test_latest_settled_skips_cancelled_and_other_kinds(db: Session) -> None:
     failed = _run(db, project, session, RunStatus.FAILED, age=0)
     _run(db, project, session, RunStatus.CANCELLED, age=1)
     _run(db, project, session, RunStatus.COMPLETED, kind="workflow", age=2)
-    assert latest_settled_bundle_run_id(db, session.id) == str(failed.id)
+    assert latest_bundle_run_id(db, session.id, SETTLED) == str(failed.id)
 
 
 def test_no_settled_run_is_none(db: Session) -> None:
     _, _, session = _session(db)
-    assert latest_settled_bundle_run_id(db, session.id) is None
+    assert latest_bundle_run_id(db, session.id, SETTLED) is None
 
 
 def test_build_turn_request_carries_the_stage(

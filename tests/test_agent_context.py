@@ -13,6 +13,7 @@ from agent.context import (
     ContextError,
     load_tree,
 )
+from tests.helpers.agent import STUDY_HEADINGS, study_sections
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -244,22 +245,6 @@ def test_contract_exports_the_skill_surface() -> None:
 def test_packaged_prompt_text_names_no_dead_knowledge_terms(dead: str) -> None:
     text = f"{TREE.system}\n{TREE.skill('study').body}"
     assert dead not in text
-
-
-STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")
-
-
-def study_sections(body: str) -> dict[str, str]:
-    """Split the study body on its `## ` headings; "" holds the preamble."""
-    sections: dict[str, list[str]] = {"": []}
-    current = ""
-    for line in body.split("\n"):
-        if line.startswith("## "):
-            current = line
-            sections[current] = []
-        else:
-            sections[current].append(line)
-    return {k: "\n".join(v) for k, v in sections.items()}
 
 
 def test_study_skill_has_the_three_stage_headings_in_order() -> None:

@@ -11,10 +11,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.specs import (
@@ -24,7 +22,10 @@ from pypsa_app.backend.referee.specs import (
     specs_scaffold,
 )
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
-from pypsa_app.backend.services.agent.stage import session_stage
+from pypsa_app.backend.services.agent.stage import (
+    latest_bundle_run_id,
+    session_stage,
+)
 from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     session_dir,
@@ -32,12 +33,10 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.referee.verdict import Stage, Verdict
+    from pypsa_app.backend.referee.verdict import Verdict
 
 ARTIFACT_NAMES: frozenset[str] = frozenset({"specs.yaml", "bundle.yaml"})
 
@@ -96,10 +95,7 @@ def peek_artifact(session: AgentSession, name: str) -> str:
     return path.read_text()
 
 
-def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict:
-    sdir = session_dir(session.project, session.id)
-    if name == "specs.yaml":
-        return check_specs(sdir, stage)
+def _check_bundle(session: AgentSession, text: str) -> Verdict:
     bundle, verdict = check_bundle(text)
     if bundle is not None:
         verdict.merge(
@@ -125,13 +121,16 @@ def write_artifact(
     anything persists, since a persisted rewrite would erase the history.
     """
     _require_known(name)
-    stage = session_stage(db, session)
+    sdir = session_dir(session.project, session.id)
     if name == "specs.yaml":
+        stage = session_stage(db, session)
         refusal = runs_rewrite(read_artifact(session, name), content)
         if refusal is not None:
             raise ArtifactError(refusal)
-    (session_dir(session.project, session.id) / name).write_text(content)
-    return _check(session, name, content, stage)
+        (sdir / name).write_text(content)
+        return check_specs(sdir, stage)
+    (sdir / name).write_text(content)
+    return _check_bundle(session, content)
 
 
 def edit_artifact(
@@ -159,25 +158,6 @@ def edit_artifact(
     return write_artifact(db, session, name, new_content)
 
 
-def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
-    """The session's newest completed bundle run id, or None without one.
-
-    Surfaced as ``run_prefix`` in the artifact-check response so the client
-    knows which run backs a post-oracle check.
-    """
-    run = db.scalars(
-        select(Run)
-        .where(
-            Run.agent_session_id == session_id,
-            Run.kind == "bundle",
-            Run.status == RunStatus.COMPLETED,
-        )
-        .order_by(Run.created_at.desc())
-        .limit(1)
-    ).first()
-    return str(run.id) if run is not None else None
-
-
 def check_artifacts(db: Session, session: AgentSession) -> AgentArtifactCheckResponse:
     """Run the specs check at the session's derived stage.
 
@@ -188,7 +168,9 @@ def check_artifacts(db: Session, session: AgentSession) -> AgentArtifactCheckRes
     stage = session_stage(db, session)
     specs = check_specs(session_dir(session.project, session.id), stage)
     run_prefix = (
-        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
+        latest_bundle_run_id(db, session.id, (RunStatus.COMPLETED,))
+        if stage == "post-oracle"
+        else None
     )
     return AgentArtifactCheckResponse(
         stage=stage,

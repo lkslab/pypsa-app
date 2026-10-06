@@ -11,7 +11,7 @@ confirmed fact that fits no key goes under notes, one sentence of intent,
 never a config key. Every write returns the referee's verdict at the current
 stage, and `check_artifacts` reruns it on demand: fix every [FAIL] finding
 before moving on; [WARN] findings are advisory. The stage you are in is
-stated below and advances on its own from the session's state, never by your
+stated in the project context and advances on its own from the session's state, never by your
 say-so, so work the stage you are in.
 
 Affirm the study first, in general terms from the topic card's approach: a
@@ -36,8 +36,7 @@ only what the next step needs:
    query a table with `query_policy`, one table per call, only once its
    verdict is partial or complete.
 3. `list_topics`, then open exactly one `get_topic_card`. Relay its
-   approach, trade-offs and limitations for the model to the user before
-   going further.
+   approach to the user before going further.
 4. `list_carriers`, then open with `get_carrier` only those touching the
    study's sectors. Fetch a method with `get_method` once the conversation
    reaches what it does.

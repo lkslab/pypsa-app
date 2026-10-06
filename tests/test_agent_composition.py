@@ -32,8 +32,7 @@ from agent.tools import (
     project_instructions,
     skill_instructions,
 )
-from tests.helpers.agent import run_context, tool_names
-from tests.test_agent_context import study_sections
+from tests.helpers.agent import run_context, study_sections, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -55,6 +54,7 @@ ALWAYS_ON_TOOLS = {
     "list_topics",
     "get_policy_coverage",
     "list_plots",
+    "create_figure",
 }
 
 # A bare identifier, or a call on one, is a plausible tool mention. Anything

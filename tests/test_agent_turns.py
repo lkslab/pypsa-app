@@ -18,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
+from agent.contract import TurnRequest
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -84,7 +85,7 @@ def _isolate_discovery():
     llm._discovery_cache.clear()
 
 
-def build_turn_request(db: Session, spec: TurnSpec) -> Any:
+def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
     """`build_turn_request` over a spec whose session and project rows exist.
 
     `make_turn_spec` mints random ids, but the builder reads the session's
