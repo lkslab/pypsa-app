@@ -10,7 +10,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { AgentModelsResponse } from "@/lib/api/client"
+import type { AgentConnectionTestResult, AgentModelsResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { AgentModelsPanel } from "./AgentModelsPanel"
 
@@ -108,6 +108,95 @@ describe("AgentModelsPanel connection form", () => {
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
     const put = http.requests.find((r) => r.method === "PUT")
     expect(put?.body).toEqual({ api_key: "sk-new" })
+  })
+})
+
+const TEST_PATH = "/api/v1/settings/agent-llm/test"
+
+const TEST_OK: AgentConnectionTestResult = {
+  outcome: "ok",
+  model_count: 12,
+  probed_model: "openai/gpt-4o",
+  status_code: 200,
+  message: null,
+}
+
+describe("AgentModelsPanel test connection", () => {
+  const testButton = () => screen.getByRole("button", { name: "Test connection" })
+
+  it("sends the typed URL and key, trimmed, and renders the ok line", async () => {
+    setup()
+    http.route(TEST_PATH, TEST_OK)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.type(screen.getByLabelText("API key"), " sk-typed ")
+    await userEvent.click(testButton())
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Reachable · key accepted · 12 models")
+    expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
+    const post = http.requests.find((r) => r.path === TEST_PATH)
+    expect(post?.method).toBe("POST")
+    expect(post?.body).toEqual({ base_url: "https://api.openai.com/v1", api_key: "sk-typed" })
+  })
+
+  it("omits a blank key", async () => {
+    setup()
+    http.route(TEST_PATH, TEST_OK)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(testButton())
+    await screen.findByRole("status")
+    expect(http.requests.find((r) => r.path === TEST_PATH)?.body).toEqual({
+      base_url: "https://api.openai.com/v1",
+    })
+  })
+
+  it("disables the button while the base URL is blank", async () => {
+    setup()
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.clear(screen.getByLabelText("Base URL"))
+    expect(testButton()).toBeDisabled()
+  })
+
+  it.each([
+    [{ ...TEST_OK, outcome: "unreachable", model_count: null, status_code: null, message: "timed out" }, "Unreachable: timed out"],
+    [{ ...TEST_OK, outcome: "key_rejected", status_code: 401, message: "bad key" }, "Key rejected (401): bad key"],
+    [{ ...TEST_OK, outcome: "no_model" }, "Reachable, but no model to test. Add a model id."],
+  ] as const)("renders the %# failure line in warning colour", async (result, line) => {
+    setup()
+    http.route(TEST_PATH, result)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(testButton())
+    const status = await screen.findByRole("status")
+    expect(status).toHaveTextContent(line)
+    expect(status).toHaveClass("text-warning")
+  })
+
+  it("clears the line when the URL or the key is edited", async () => {
+    setup()
+    http.route(TEST_PATH, TEST_OK)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(testButton())
+    await screen.findByRole("status")
+    await userEvent.type(screen.getByLabelText("Base URL"), "x")
+    expect(screen.queryByRole("status")).toBeNull()
+
+    await userEvent.click(testButton())
+    await screen.findByRole("status")
+    await userEvent.type(screen.getByLabelText("API key"), "k")
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it("shows the test result from Save and still toasts saved", async () => {
+    setup()
+    const failing = { ...TEST_OK, outcome: "key_rejected", status_code: 403, message: "nope" }
+    http.route(LLM_PATH, (r) => (r.method === "PUT" ? { ...settings, test: failing } : settings))
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.type(screen.getByLabelText("API key"), "sk-new")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Key rejected (403): nope")
+    expect(screen.getByRole("status")).toHaveClass("text-warning")
+    expect(toast.success).toHaveBeenCalledWith("Assistant settings saved")
+    expect(screen.getByLabelText("API key")).toHaveValue("")
   })
 })
 

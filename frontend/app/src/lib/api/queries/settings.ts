@@ -4,7 +4,13 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, unwrap, type AgentLLMSettingsUpdate, type AgentModelUpdate } from "../client"
+import {
+  api,
+  unwrap,
+  type AgentConnectionTestRequest,
+  type AgentLLMSettingsUpdate,
+  type AgentModelUpdate,
+} from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -35,6 +41,19 @@ export function useUpdateAgentLLMSettings() {
       qc.invalidateQueries({ queryKey: keys.agentModels() })
       qc.invalidateQueries({ queryKey: keys.version() })
     },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Probe a connection without saving it. A blank field falls back to the saved
+ * value server-side. Invalidates nothing and raises no success toast; the
+ * caller renders the result.
+ */
+export function useTestAgentConnection() {
+  return useMutation({
+    mutationFn: async (body: AgentConnectionTestRequest) =>
+      unwrap(await api.POST("/api/v1/settings/agent-llm/test", { body })),
     onError: showApiError,
   })
 }
