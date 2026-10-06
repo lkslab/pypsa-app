@@ -179,7 +179,6 @@ describe("AppRoutes", () => {
   })
 })
 
-/** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
 describe("AppRoutes settings deep link", () => {
   const settingsDialog = () =>
     screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
@@ -196,6 +195,7 @@ describe("AppRoutes settings deep link", () => {
   })
 })
 
+/** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
 describe("AppRoutes zero-projects landing", () => {
   afterEach(() => {
     useFirstChatHandoff.setState({ handoff: null })

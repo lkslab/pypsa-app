@@ -60,9 +60,9 @@ export function SettingsDialog({
           </nav>
           <section aria-labelledby="settings-section-title" className="min-h-0 flex-1 overflow-y-auto">
             <div className="mb-4 flex flex-col gap-1">
-              <h2 id="settings-section-title" className="text-sm font-medium">
+              <h3 id="settings-section-title" className="text-sm font-medium">
                 {current.label}
-              </h2>
+              </h3>
               <p className="text-xs text-muted-foreground">{current.description}</p>
             </div>
             <current.Component />
