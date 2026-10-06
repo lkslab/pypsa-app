@@ -58,6 +58,9 @@ class ProjectNetworkInfo(BaseModel):
     record_path: str
 
 
+Stage = Literal["scoping", "pre-bundle", "post-oracle"]
+
+
 class ProjectDirInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,6 +71,9 @@ class ProjectDirInfo(BaseModel):
     # The run live on the project when this was built (turn start, figure or
     # report job); its presence makes the workdir mount read-only.
     live_run_id: str | None = None
+    # The study stage at turn open (a snapshot); None where no session backs
+    # the payload (figure and report jobs).
+    stage: Stage | None = None
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's
