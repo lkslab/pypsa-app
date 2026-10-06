@@ -119,7 +119,7 @@ export function AccountSection() {
 export function AboutSection() {
   const { version, mode, user } = useAuth()
   return (
-    <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
+    <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm wrap-anywhere">
       <dt className="text-muted-foreground">App version</dt>
       <dd>{version?.version ?? "–"}</dd>
       <dt className="text-muted-foreground">PyPSA version</dt>

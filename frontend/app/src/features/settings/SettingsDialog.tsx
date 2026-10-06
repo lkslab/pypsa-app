@@ -1,5 +1,5 @@
 /** Settings over the open page, its section list beside a pane that scrolls as a whole. */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { SettingsSectionId } from "@/lib/settings-sections"
@@ -28,10 +28,12 @@ export function SettingsDialog({
   useEffect(() => setLast(selected), [selected, setLast])
 
   const current = sections.find((s) => s.id === selected) ?? sections[0]
+  // Focus starts on the open section, not the first one, so only one item reads as current.
+  const currentButton = useRef<HTMLButtonElement>(null)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
+      <DialogContent size="xl" initialFocus={currentButton}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
@@ -43,10 +45,11 @@ export function SettingsDialog({
             {sections.map((s) => (
               <Button
                 key={s.id}
+                ref={s.id === current.id ? currentButton : undefined}
                 variant={s.id === current.id ? "secondary" : "ghost"}
                 size="sm"
                 aria-current={s.id === current.id ? "page" : undefined}
-                className="shrink-0 justify-start"
+                className="min-h-11 shrink-0 justify-start md:min-h-0"
                 onClick={() => setSelected(s.id)}
               >
                 {s.label}
