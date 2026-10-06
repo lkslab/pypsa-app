@@ -1,10 +1,4 @@
-/**
- * The Settings dialog as AppDialogs mounts it: which sections each deployment
- * and auth mode lists, that picking one swaps the pane, which one it opens at
- * (last used this session, an explicit request, General as the fallback), and
- * that Esc dismisses it. AgentModelsPanel's own behaviour is exercised in its
- * own test file.
- */
+/** The Settings dialog as AppDialogs mounts it, its sections per mode, the section it opens at, and dismissal. */
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"

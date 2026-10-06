@@ -106,10 +106,7 @@ function IndexRoute() {
   return <Navigate to="/projects" replace />
 }
 
-/**
- * Settings is a dialog, not a page, so its old addresses land on home with it
- * open, at the named section when there is one (an unknown one opens General).
- */
+/** Lands /settings and /settings/:section on home with the Settings dialog open. */
 function SettingsRedirect() {
   const { section } = useParams()
   useEffect(() => {

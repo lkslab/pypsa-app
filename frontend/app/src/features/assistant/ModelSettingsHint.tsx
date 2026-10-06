@@ -6,8 +6,7 @@ import { useAuth } from "@/stores/auth"
 import { openSettings } from "@/stores/dialogs"
 
 /**
- * Points a user who may change the model settings at them (the Settings dialog
- * in local mode, the admin models page otherwise), else tells them
+ * Points a user who may change the model settings at them, else tells them
  * to ask an admin. `className` is layout only: the link carries its own underline,
  * or, as `variant="button"`, the small outline button look of a sibling action.
  */

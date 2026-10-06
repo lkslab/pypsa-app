@@ -528,8 +528,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
     max-width: 40rem;
   }
 }
-/* xl is a fixed-size frame, so switching what it holds never resizes it:
-   full-screen on phones, a centered 56rem card from md up. */
+/* xl has a fixed height so switching its content never resizes it, full-screen below md. */
 [data-slot="dialog-content"][data-size="xl"] {
   top: 0;
   left: 0;

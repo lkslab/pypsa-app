@@ -1,8 +1,4 @@
-/**
- * The Settings dialog's section ids, kept out of the feature so the dialog
- * store and the `/settings/:section` deep link can name a section without a
- * deep import into features/settings.
- */
+/** The Settings dialog's section ids, outside the feature so the dialog store can import them. */
 export const SETTINGS_SECTION_IDS = ["general", "assistant-model", "account", "about"] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number]

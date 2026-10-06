@@ -1,9 +1,4 @@
-/**
- * Settings, over whatever page is open: the sections that apply to this
- * deployment on the left (a strip above the pane on phones), the selected
- * one's content on the right, scrolling as a whole. Dismissing drops any
- * unsaved input with the unmount.
- */
+/** Settings over the open page, its section list beside a pane that scrolls as a whole. */
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"

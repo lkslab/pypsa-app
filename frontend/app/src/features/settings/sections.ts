@@ -1,8 +1,4 @@
-/**
- * The Settings dialog's sections, in display order, each gated on the
- * deployment and auth mode it applies to, plus the session-only memory of
- * which one was open last.
- */
+/** The Settings dialog's sections in display order, each gated on the modes it applies to. */
 import type { ComponentType } from "react"
 import { create } from "zustand"
 import type { SettingsSectionId } from "@/lib/settings-sections"
@@ -49,10 +45,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   },
 ]
 
-/**
- * The section to open: an explicit request when it applies here, General when
- * it doesn't, otherwise the last one used when it still applies, else General.
- */
+/** An explicit request wins, or General when this mode lacks it, then the last section used, then General. */
 export function resolveSection(
   requested: SettingsSectionId | undefined,
   last: SettingsSectionId | null,
