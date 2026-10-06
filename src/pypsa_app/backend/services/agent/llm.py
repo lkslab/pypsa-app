@@ -23,6 +23,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 import httpx
 from sqlalchemy import select
@@ -79,6 +80,17 @@ class ProbeResult:
     ok: bool
     message: str | None
     checked_at: datetime
+    # The HTTP status of the answer, None on a transport error.
+    status_code: int | None = None
+
+
+@dataclass(frozen=True)
+class ConnectionTest:
+    outcome: Literal["unreachable", "key_rejected", "no_model", "ok"]
+    model_count: int | None
+    probed_model: str | None
+    status_code: int | None
+    message: str | None
 
 
 @dataclass(frozen=True)
@@ -160,22 +172,17 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     db.commit()
 
 
-def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _FetchResult:
-    """The endpoint's model ids and context lengths, cached with failures.
+def _list_endpoint_models(
+    base_url: str, api_key: str | None
+) -> tuple[list[_FetchedModel] | None, str | None, int | None]:
+    """One uncached `GET {base_url}/models`.
 
-    A refresh bypasses and overwrites the cache. Otherwise a cache hit inside
-    the TTL, success or failure, is returned with no network call.
+    Returns (models, error label, HTTP status). On an HTTP error the label is
+    the provider's own sentence (or `HTTP <code>`) and the status is set. On
+    a transport error the label is the exception class and the status None.
     """
-    cache_key = (base_url, api_key)
-    now = time.monotonic()
-    if not refresh:
-        cached = _discovery_cache.get(cache_key)
-        if cached is not None and now - cached[0] < _DISCOVERY_TTL_SECONDS:
-            return cached[1]
-
     url = base_url.rstrip("/") + "/models"
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    result: _FetchResult
     try:
         with httpx.Client(timeout=10.0) as client:
             resp = client.get(url, headers=headers)
@@ -192,14 +199,36 @@ def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _Fetc
                     context_length if isinstance(context_length, int) else None,
                 )
             )
-        result = (models, None)
     except Exception as exc:
         logger.warning("Could not list models from %s", url, exc_info=True)
         if isinstance(exc, httpx.HTTPStatusError):
-            label = str(exc.response.status_code)
-        else:
-            label = type(exc).__name__
-        result = (None, f"Could not list models from the endpoint: {label}")
+            code = exc.response.status_code
+            text = _refusal_text(exc.response.text)[:_PROBE_MESSAGE_LIMIT]
+            return None, text or f"HTTP {code}", code
+        return None, type(exc).__name__, None
+    return models, None, None
+
+
+def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _FetchResult:
+    """The endpoint's model ids and context lengths, cached with failures.
+
+    A refresh bypasses and overwrites the cache. Otherwise a cache hit inside
+    the TTL, success or failure, is returned with no network call.
+    """
+    cache_key = (base_url, api_key)
+    now = time.monotonic()
+    if not refresh:
+        cached = _discovery_cache.get(cache_key)
+        if cached is not None and now - cached[0] < _DISCOVERY_TTL_SECONDS:
+            return cached[1]
+
+    models, label, status = _list_endpoint_models(base_url, api_key)
+    result: _FetchResult
+    if models is not None:
+        result = (models, None)
+    else:
+        shown = str(status) if status is not None else label
+        result = (None, f"Could not list models from the endpoint: {shown}")
 
     _discovery_cache[cache_key] = (now, result)
     return result
@@ -231,18 +260,63 @@ def probe_model(connection: Connection, model_id: str) -> ProbeResult:
         "max_tokens": 1,
     }
     ok = False
+    status_code: int | None = None
     message: str | None
     try:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(url, headers=headers, json=body)
         ok = resp.is_success
+        status_code = resp.status_code
         message = None if ok else _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT]
         if not ok and not message:
             message = f"HTTP {resp.status_code}"
     except Exception as exc:
         logger.warning("Could not probe model %s at %s", model_id, url, exc_info=True)
         message = f"Could not reach the endpoint: {type(exc).__name__}"
-    return ProbeResult(ok=ok, message=message, checked_at=utcnow())
+    return ProbeResult(
+        ok=ok, message=message, checked_at=utcnow(), status_code=status_code
+    )
+
+
+def test_connection(
+    db: Session, base_url: str | None, api_key: str | None
+) -> ConnectionTest:
+    """Check a connection without writing anything or touching the cache.
+
+    Lists `/models` and then probes one model with a chat completion, since a
+    provider may list models publicly while rejecting the key. A blank
+    `base_url` or `api_key` falls back to the saved (or env) value.
+    """
+    url = base_url.strip() if base_url and base_url.strip() else None
+    key = api_key.strip() if api_key and api_key.strip() else None
+    connection = Connection(
+        base_url=url if url is not None else _resolved_base_url(db),
+        api_key=key if key is not None else _resolved_api_key(db),
+    )
+
+    fetched, label, status = _list_endpoint_models(
+        connection.base_url, connection.api_key
+    )
+    if fetched is None:
+        if status in (401, 403):
+            return ConnectionTest("key_rejected", None, None, status, label)
+        message = f"HTTP {status}" if status is not None else label
+        return ConnectionTest("unreachable", None, None, status, message)
+    if not fetched:
+        return ConnectionTest("no_model", 0, None, None, None)
+
+    listed = [model_id for model_id, _ in fetched]
+    default_id = db.scalar(select(AgentModel.id).where(AgentModel.is_default.is_(True)))
+    probed = default_id if default_id in listed else listed[0]
+    result = probe_model(connection, probed)
+    if result.ok:
+        return ConnectionTest("ok", len(listed), probed, result.status_code, None)
+    outcome: Literal["key_rejected", "unreachable"] = (
+        "key_rejected" if result.status_code is not None else "unreachable"
+    )
+    return ConnectionTest(
+        outcome, len(listed), probed, result.status_code, result.message
+    )
 
 
 def _apply_probe(row: AgentModel, result: ProbeResult) -> None:

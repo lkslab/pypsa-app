@@ -11,6 +11,7 @@ table) before reading the rows, so a seeded test also calls
 enabled row is allowed either way.
 """
 
+import json as jsonlib
 from typing import Self
 
 import httpx
@@ -33,6 +34,9 @@ def stub_models_fetch(
     monkeypatch: pytest.MonkeyPatch,
     payload: dict | None = None,
     probes: dict[str, str | None] | None = None,
+    *,
+    models_status: int = 200,
+    probe_status: int = 400,
 ) -> dict:
     """Patch `httpx.Client` into one endpoint fake: `GET .../models` serves
     `payload`, `POST .../chat/completions` answers the probe.
@@ -43,12 +47,14 @@ def stub_models_fetch(
 
     `probes` maps a model id to its probe outcome: `None` or an absent id
     succeeds, a string refuses with that string as the provider's response
-    body (HTTP 400). `calls["n"]` counts fetches, `calls["probes"]` lists the
-    probed model ids in order, failed attempts against an unreachable
-    endpoint included.
+    body (HTTP `probe_status`, 400 by default). `models_status` is the status
+    `GET .../models` answers with, the payload serialised as the body.
+    `calls["n"]` counts fetches, `calls["probes"]` lists the probed model ids
+    in order, failed attempts against an unreachable endpoint included, and
+    `calls["auth"]` records every request's Authorization header.
     """
     outcomes = probes or {}
-    calls: dict = {"n": 0, "probes": []}
+    calls: dict = {"n": 0, "probes": [], "auth": []}
 
     class _Resp:
         def __init__(self, status_code: int = 200, text: str = "") -> None:
@@ -83,9 +89,10 @@ def stub_models_fetch(
 
         def get(self, url: str, headers: dict | None = None) -> _Resp:
             calls["n"] += 1
+            calls["auth"].append((headers or {}).get("Authorization"))
             if payload is None:
                 raise httpx.ConnectError("stubbed: no endpoint in tests")
-            return _Resp()
+            return _Resp(models_status, jsonlib.dumps(payload))
 
         def post(
             self,
@@ -96,12 +103,13 @@ def stub_models_fetch(
         ) -> _Resp:
             model_id = (json or {}).get("model", "")
             calls["probes"].append(model_id)
+            calls["auth"].append((headers or {}).get("Authorization"))
             if payload is None:
                 raise httpx.ConnectError("stubbed: no endpoint in tests")
             refusal = outcomes.get(model_id)
             if refusal is None:
                 return _Resp(200, "{}")
-            return _Resp(400, refusal)
+            return _Resp(probe_status, refusal)
 
     monkeypatch.setattr("httpx.Client", _Client)
     return calls
