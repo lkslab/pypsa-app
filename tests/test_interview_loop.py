@@ -295,8 +295,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
         assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
-        # 3. pre-bundle passes.
-        pre_bundle = await check_artifacts_impl(deps, "pre-bundle")
+        # 3. the filled specs move the session to pre-bundle, and its check passes.
+        pre_bundle = await check_artifacts_impl(deps)
+        assert pre_bundle["stage"] == "pre-bundle"
         assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
         # 4. a config-only bundle citing the fixture wind card at L1.
@@ -330,7 +331,8 @@ async def test_interview_loop_walks_policy_to_post_oracle(
 
         # the check carries the specs verdict alone: no report verdict, and a
         # session with no report passes.
-        post_run = await check_artifacts_impl(deps, "post-oracle")
+        post_run = await check_artifacts_impl(deps)
+        assert post_run["stage"] == "post-oracle"
         assert "report" not in post_run
         assert post_run["passed"] is True, post_run["fix"]
         assert [
