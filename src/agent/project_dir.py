@@ -21,6 +21,7 @@ from agent.back_channel import (
     send,
     workflow_not_ready,
 )
+from agent.context import STUDY_SKILL
 from agent.deps import TurnDeps, json_dict
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -32,6 +33,34 @@ async def exec_enabled(
     deps = ctx.deps
     active = deps.exec_config is not None and deps.project is not None
     return tool_def if active else None
+
+
+def study_loaded(deps: TurnDeps) -> bool:
+    """Whether the study skill is loaded on this turn."""
+    return STUDY_SKILL in deps.skills
+
+
+async def bundle_ready(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Show submit_bundle only once the study has reached pre-bundle."""
+    project = ctx.deps.project
+    ready = project is not None and project.stage in ("pre-bundle", "post-oracle")
+    return tool_def if ready else None
+
+
+async def results_ready(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """`exec_enabled`, and under the study only once it is post-oracle."""
+    if await exec_enabled(ctx, tool_def) is None:
+        return None
+    project = ctx.deps.project
+    if not study_loaded(ctx.deps) or (
+        project is not None and project.stage == "post-oracle"
+    ):
+        return tool_def
+    return None
 
 
 async def project_present(

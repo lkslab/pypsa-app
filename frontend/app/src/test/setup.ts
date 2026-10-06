@@ -50,6 +50,9 @@ vi.mock("maplibre-gl", () => {
     on() {
       return this
     }
+    off() {
+      return this
+    }
     addControl() {
       return this
     }

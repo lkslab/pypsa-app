@@ -464,12 +464,11 @@ export interface paths {
         };
         /**
          * Check Agent Artifacts
-         * @description Run the specs check at stage. Read-only, scaffolds on first read.
+         * @description Run the specs check at the session's derived stage. Read-only, scaffolds
+         *     on first read.
          *
          *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
-         *     an artifact name. ``run_prefix`` is only looked up for stage
-         *     ``post-oracle``, the newest completed bundle run of the session if one
-         *     exists, else None.
+         *     an artifact name.
          */
         get: operations["check_agent_artifacts_api_v1_agent_artifacts_check_get"];
         put?: never;
@@ -955,7 +954,7 @@ export interface paths {
         };
         /**
          * Check Session Artifacts
-         * @description Run the specs check at stage, owner only.
+         * @description Run the specs check at the session's derived stage, owner only.
          *
          *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
          *     an artifact name.
@@ -6457,9 +6456,7 @@ export interface operations {
     };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
-            query?: {
-                stage?: "scoping" | "pre-bundle" | "post-oracle";
-            };
+            query?: never;
             header: {
                 authorization: string;
             };
@@ -7364,9 +7361,7 @@ export interface operations {
     };
     check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
         parameters: {
-            query?: {
-                stage?: "scoping" | "pre-bundle" | "post-oracle";
-            };
+            query?: never;
             header?: never;
             path: {
                 session_id: string;

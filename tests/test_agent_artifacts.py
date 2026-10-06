@@ -27,6 +27,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
 from tests.helpers.git import mark_checkout
+from tests.test_referee_specs import GOOD_SPECS
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -52,6 +53,12 @@ iterations:
           card: some-card
           rung: L2
 """
+
+
+_EMISSIONS_KEY = (
+    '  emissions_target:\n    value: null\n    why: "the user wants an uncapped run"\n'
+)
+_SPECS_WITHOUT_EMISSIONS = GOOD_SPECS.replace(_EMISSIONS_KEY, "")
 
 
 def materialize(project: Project) -> None:
@@ -299,7 +306,22 @@ def _check(agent_client: TestClient, token: str, stage: str | None = None):
     )
 
 
-def test_check_at_scoping_scaffolds_specs_and_passes_without_a_report_row(
+def _bundle_run(db: Session, project: Project, session, status: RunStatus) -> Run:
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="https://example.invalid/wf",
+        configfile="config.yaml",
+        kind="bundle",
+        status=status,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def test_check_in_a_fresh_session_is_scoping_and_scaffolds_specs(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -307,7 +329,7 @@ def test_check_at_scoping_scaffolds_specs_and_passes_without_a_report_row(
     materialize(project)
     token, session = mint_turn(db, user, project)
 
-    r = _check(agent_client, token, "scoping")
+    r = _check(agent_client, token)
 
     assert r.status_code == 200, r.text
     body = r.json()
@@ -321,33 +343,53 @@ def test_check_at_scoping_scaffolds_specs_and_passes_without_a_report_row(
     assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
-def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
+def test_check_with_passing_specs_is_pre_bundle(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    assert _put(agent_client, token, "specs.yaml", GOOD_SPECS).status_code == 200
+
+    body = _check(agent_client, token).json()
+
+    assert body["stage"] == "pre-bundle"
+    assert body["run_prefix"] is None
+    assert body["passed"] is True
+
+
+def test_check_with_a_completed_bundle_run_is_post_oracle_with_its_run_prefix(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
     token, session = mint_turn(db, user, project)
-    run = Run(
-        id=uuid.uuid4(),
-        project_id=project.id,
-        agent_session_id=session.id,
-        workflow="https://example.invalid/wf",
-        configfile="config.yaml",
-        kind="bundle",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
+    run = _bundle_run(db, project, session, RunStatus.COMPLETED)
 
-    r = _check(agent_client, token, "post-oracle")
+    body = _check(agent_client, token).json()
 
-    assert r.status_code == 200, r.text
-    body = r.json()
+    assert body["stage"] == "post-oracle"
     assert body["run_prefix"] == str(run.id)
 
 
-def test_check_post_oracle_without_bundle_run_has_null_run_prefix(
+def test_check_with_a_failed_bundle_run_is_post_oracle_without_run_prefix(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    _bundle_run(db, project, session, RunStatus.FAILED)
+
+    body = _check(agent_client, token).json()
+
+    assert body["stage"] == "post-oracle"
+    assert body["run_prefix"] is None
+
+
+def test_a_stale_stage_query_param_is_ignored(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -358,18 +400,37 @@ def test_check_post_oracle_without_bundle_run_has_null_run_prefix(
     r = _check(agent_client, token, "post-oracle")
 
     assert r.status_code == 200, r.text
-    assert r.json()["run_prefix"] is None
+    assert r.json()["stage"] == "scoping"
 
 
-def test_check_invalid_stage_is_422(agent_client: TestClient, db: Session) -> None:
+def test_a_specs_write_dropping_a_pre_bundle_key_fails_in_a_pre_bundle_session(
+    agent_client: TestClient, db: Session
+) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
     token, _session = mint_turn(db, user, project)
+    _put(agent_client, token, "specs.yaml", GOOD_SPECS)
+    assert _SPECS_WITHOUT_EMISSIONS != GOOD_SPECS
 
-    r = _check(agent_client, token, "not-a-stage")
+    r = _put(agent_client, token, "specs.yaml", _SPECS_WITHOUT_EMISSIONS)
 
-    assert r.status_code == 422
+    assert r.status_code == 200, r.text
+    fails = [f for f in r.json()["verdict"]["findings"] if f["level"] == "fail"]
+    assert any("emissions_target" in str(f) for f in fails)
+
+
+def test_the_same_specs_write_in_a_scoping_session_does_not_fail(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    r = _put(agent_client, token, "specs.yaml", _SPECS_WITHOUT_EMISSIONS)
+
+    assert r.status_code == 200, r.text
+    assert not any(f["level"] == "fail" for f in r.json()["verdict"]["findings"])
 
 
 def test_report_md_is_an_unknown_artifact_name(
@@ -395,13 +456,12 @@ def test_check_returns_only_the_specs_verdict(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _check(agent_client, token, "pre-bundle")
+    r = _check(agent_client, token)
 
     assert r.status_code == 200, r.text
     body = r.json()
     assert "report" not in body
     assert body["specs"]["checker"] == "specs"
-    assert body["passed"] is False  # the specs scaffold's keys are unsettled
 
 
 def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -> None:

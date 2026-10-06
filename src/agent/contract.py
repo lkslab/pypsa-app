@@ -11,7 +11,7 @@ pyproject.toml enforces this, and this module is what makes it true.
 
 from __future__ import annotations
 
-from agent.context import LOAD_TOOL_NAME, TREE
+from agent.context import LOAD_TOOL_NAME, STUDY_SKILL, TREE
 from agent.errors import ErrorCode
 from agent.schemas import TurnRequest
 
@@ -22,8 +22,6 @@ __all__ = [
     "TurnRequest",
     "skill_names",
 ]
-
-STUDY_SKILL: str = "study"
 
 if STUDY_SKILL not in TREE.skill_names:
     _msg = f"the context tree has no skill named {STUDY_SKILL!r}"
