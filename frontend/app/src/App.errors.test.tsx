@@ -1,7 +1,7 @@
 /**
  * A render throw in a routed page, or a lazy route chunk that fails to load
  * after a deploy, must land on the error surface instead of unmounting the
- * whole tree to a blank document. The settings page stands in for the first,
+ * whole tree to a blank document. The project workspace stands in for the first,
  * the admin page's rejected dynamic import for the second.
  */
 import { render, screen, waitFor } from "@testing-library/react"
@@ -23,9 +23,9 @@ import { AppRoutes } from "./App"
 import "@/test/jsdom-shims"
 
 // A page that breaks while rendering.
-vi.mock("@/features/settings/SettingsPage", () => ({
-  default: function BrokenSettingsPage(): never {
-    throw new Error("settings render boom")
+vi.mock("@/features/workspace/WorkspaceShell", () => ({
+  default: function BrokenWorkspaceShell(): never {
+    throw new Error("workspace render boom")
   },
 }))
 
@@ -75,7 +75,7 @@ const setup = (entries: string[]) => {
 
 describe("AppRoutes error containment", () => {
   it("shows the error surface instead of a blank page when a routed page throws during render", async () => {
-    const { container } = setup(["/settings"])
+    const { container } = setup(["/projects/p1"])
 
     expect(
       await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 }),
@@ -93,7 +93,7 @@ describe("AppRoutes error containment", () => {
   })
 
   it("clears the error surface when navigating back to a healthy route", async () => {
-    setup(["/projects", "/settings"])
+    setup(["/projects", "/projects/p1"])
     await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 })
 
     await userEvent.click(screen.getByRole("button", { name: "go back" }))

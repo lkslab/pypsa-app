@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router"
 import { CloudOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
@@ -10,8 +10,10 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { AppShell } from "@/components/shell/AppShell"
 import { NotFound } from "@/components/shell/NotFound"
 import { CommandPalette } from "@/components/palette/CommandPalette"
+import { isSettingsSectionId } from "@/lib/settings-sections"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
+import { openSettings } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { useProjects } from "@/lib/api/queries"
@@ -19,7 +21,6 @@ import { queryClient } from "@/lib/api/query-client"
 
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
-const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
 // Reaches past the assistant barrel directly so this import still gets its own
 // code-split chunk, like the pages above.
@@ -106,6 +107,18 @@ function IndexRoute() {
 }
 
 /**
+ * Settings is a dialog, not a page, so its old addresses land on home with it
+ * open, at the named section when there is one (an unknown one opens General).
+ */
+function SettingsRedirect() {
+  const { section } = useParams()
+  useEffect(() => {
+    openSettings(isSettingsSectionId(section) ? section : section ? "general" : undefined)
+  }, [section])
+  return <Navigate to="/" replace />
+}
+
+/**
  * The route table, exported for tests — BrowserRouter is the app's own concern.
  * The boundary sits below App()'s Suspense, where a rejected lazy chunk import
  * surfaces, so a stale chunk after a deploy is caught too; keyed by pathname so
@@ -123,7 +136,8 @@ export function AppRoutes() {
           <Route index element={<IndexRoute />} />
           <Route path="projects" element={<ProjectsListPage />} />
           <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
-          <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings" element={<SettingsRedirect />} />
+          <Route path="settings/:section" element={<SettingsRedirect />} />
           <Route path="admin" element={<Navigate to="/admin/users" replace />} />
           <Route path="admin/:resource" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />

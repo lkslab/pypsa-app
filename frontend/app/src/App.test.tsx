@@ -7,6 +7,7 @@ import { useLocation, useNavigationType } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
@@ -31,6 +32,7 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
+import "@/features/settings/SettingsDialog"
 import "@/test/jsdom-shims"
 
 // `toast` is callable itself (a bare "Not implemented" notice) as well as
@@ -45,6 +47,9 @@ let http: FetchStub
 beforeEach(() => {
   http = stubFetch()
   document.title = "PyPSA App"
+  // An open dialog leaves the page behind it inert, so none carries over.
+  useDialogStore.setState({ open: null })
+  useLastSettingsSection.setState({ last: null })
 })
 
 function LocationProbe() {
@@ -175,6 +180,22 @@ describe("AppRoutes", () => {
 })
 
 /** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
+describe("AppRoutes settings deep link", () => {
+  const settingsDialog = () =>
+    screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
+
+  it.each([
+    ["/settings", "General"],
+    ["/settings/about", "About"],
+    ["/settings/bogus", "General"],
+  ])("lands %s on home with the Settings dialog at %s", async (path, section) => {
+    setup(path)
+    const dialog = await settingsDialog()
+    expect(within(dialog).getByRole("button", { current: "page" })).toHaveTextContent(section)
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+  })
+})
+
 describe("AppRoutes zero-projects landing", () => {
   afterEach(() => {
     useFirstChatHandoff.setState({ handoff: null })
@@ -483,7 +504,7 @@ describe("AppRoutes sidebar", () => {
   })
 
   it("reads Open a project off a project route, with no category heading", async () => {
-    setup("/settings", (h) => {
+    setup("/projects", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
