@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
@@ -62,6 +63,7 @@ function focusReportTab(reportId: string) {
 const createProjectMutateAsync = vi.fn()
 
 beforeEach(() => {
+  useDialogStore.setState({ open: null })
   agentModels = ["model-a", "model-b"]
   canConfigureModels = false
   deploymentMode = "server"
@@ -101,12 +103,14 @@ describe("NewChatComposer", () => {
     expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
   })
 
-  it("points a local-mode user to Settings, and anyone else to an admin", () => {
+  it("points a local-mode user to Settings, and anyone else to an admin", async () => {
     agent = "unconfigured"
     deploymentMode = "local"
     canConfigureModels = true
     const { unmount } = renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/settings")
+    expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
     unmount()
 
     deploymentMode = "server"

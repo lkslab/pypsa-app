@@ -584,6 +584,27 @@ describe("AppRoutes bare project route", () => {
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
+  it("keeps a half-typed message in the workspace composer across opening and closing Settings", async () => {
+    setup("/projects/p1", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      h.route("/api/v1/projects/p1", POPULATED_PROJECT)
+      h.route("/api/v1/agent/sessions/", [])
+    })
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const composer = await screen.findByRole("textbox", undefined, { timeout: 5000 })
+    await userEvent.type(composer, "Half a thought")
+
+    const sidebar = await sidebarInner()
+    await userEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
+    await screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    expect(screen.getByRole("textbox")).toBe(composer)
+    expect(composer).toHaveValue("Half a thought")
+    expect(location()).toBe("/projects/p1")
+  })
+
   it("lands New project on the bare project route, chat filling, no dialog", async () => {
     const NEW_ID = "44444444-4444-4444-4444-444444444444"
     setup("/projects", (h) => {

@@ -25,7 +25,7 @@ import {
 import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
 import { requestCloseTab } from "@/stores/close-guard"
-import { showDialog } from "@/stores/dialogs"
+import { openSettings, showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
   focusedGroup,
@@ -142,7 +142,7 @@ export const commands: Command[] = [
     icon: Folder,
     run: (c) => c.navigate("/projects"),
   },
-  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: (c) => c.navigate("/settings") },
+  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: () => openSettings() },
   {
     id: "nav.admin",
     label: "Administration",

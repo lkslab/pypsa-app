@@ -12,11 +12,15 @@ import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { commandScore } from "@/lib/command-score"
-import { modelsPath, shortNames, splitModelId } from "@/lib/model-names"
+import { modelsTarget, shortNames, splitModelId } from "@/lib/model-names"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
+import { openSettings } from "@/stores/dialogs"
 
 /** cmdk-style ranking over the full id plus its short name, matching the palette's own filter. */
+const footerClass =
+  "block w-full border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
+
 function filterModels(ids: readonly string[], names: Record<string, string>, query: string): string[] {
   const q = query.trim()
   if (!q) return [...ids]
@@ -54,6 +58,7 @@ export function ModelPicker({
   }
 
   const showFooter = canConfigureModels
+  const target = modelsTarget(deploymentMode)
   const filtered = filterModels(agentModels, names, query)
 
   return (
@@ -103,15 +108,23 @@ export function ModelPicker({
             })}
           </CommandList>
         </Command>
-        {showFooter && (
-          <Link
-            to={modelsPath(deploymentMode)}
-            onClick={() => setOpen(false)}
-            className="block border-t px-3 py-2 text-xs text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
-          >
-            Manage models…
-          </Link>
-        )}
+        {showFooter &&
+          (target.kind === "dialog" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                openSettings(target.section)
+              }}
+              className={footerClass}
+            >
+              Manage models…
+            </button>
+          ) : (
+            <Link to={target.to} onClick={() => setOpen(false)} className={footerClass}>
+              Manage models…
+            </Link>
+          ))}
       </PopoverContent>
     </Popover>
   )
