@@ -185,6 +185,19 @@ describe("AgentModelsPanel test connection", () => {
     expect(screen.queryByRole("status")).toBeNull()
   })
 
+  it("clears the previous line when a re-test fails at the HTTP layer", async () => {
+    setup()
+    http.route(TEST_PATH, TEST_OK)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(testButton())
+    await screen.findByRole("status")
+
+    http.route(TEST_PATH, { detail: "boom" }, 500)
+    await userEvent.click(testButton())
+    await waitFor(() => expect(http.requests.filter((r) => r.path === TEST_PATH)).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+  })
+
   it("shows the test result from Save and still toasts saved", async () => {
     setup()
     const failing = { ...TEST_OK, outcome: "key_rejected", status_code: 403, message: "nope" }

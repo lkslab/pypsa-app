@@ -92,12 +92,7 @@ def update_agent_llm_settings(
     A base URL change drops every curated model, since the enabled set only
     ever describes one provider. A failing connection test never refuses the save.
     """
-    llm.save_connection(db, body.model_dump(exclude_unset=True))
-    tested = (
-        llm.test_connection(db, None, None)
-        if llm.resolve_connection(db) is not None
-        else None
-    )
+    tested = llm.save_and_test(db, body.model_dump(exclude_unset=True))
     return AgentLLMSaveResponse(
         **_llm_response(db).model_dump(),
         test=_test_result(tested) if tested is not None else None,

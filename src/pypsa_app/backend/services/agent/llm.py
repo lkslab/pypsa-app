@@ -276,6 +276,20 @@ def probe_model(connection: Connection, model_id: str) -> ProbeResult:
     )
 
 
+def _redact(message: str | None, api_key: str | None) -> str | None:
+    """Hide the key a provider may echo back in its refusal body."""
+    if message is None or not api_key:
+        return message
+    return message.replace(api_key, "***")
+
+
+def _transport_name(result: ProbeResult) -> str | None:
+    """The bare exception class name of a probe that never got a response."""
+    prefix = "Could not reach the endpoint: "
+    message = result.message
+    return message.removeprefix(prefix) if message else message
+
+
 def test_connection(
     db: Session, base_url: str | None, api_key: str | None
 ) -> ConnectionTest:
@@ -295,9 +309,13 @@ def test_connection(
     )
     if fetched is None:
         if status in (401, 403):
-            return ConnectionTest("key_rejected", None, None, status, label)
+            return ConnectionTest(
+                "key_rejected", None, None, status, _redact(label, connection.api_key)
+            )
         message = f"HTTP {status}" if status is not None else label
-        return ConnectionTest("unreachable", None, None, status, message)
+        return ConnectionTest(
+            "unreachable", None, None, status, _redact(message, connection.api_key)
+        )
     if not fetched:
         return ConnectionTest("no_model", 0, None, None, None)
 
@@ -310,8 +328,23 @@ def test_connection(
     outcome: Literal["key_rejected", "unreachable"] = (
         "key_rejected" if result.status_code is not None else "unreachable"
     )
+    message = (
+        result.message if result.status_code is not None else _transport_name(result)
+    )
     return ConnectionTest(
-        outcome, len(listed), probed, result.status_code, result.message
+        outcome,
+        len(listed),
+        probed,
+        result.status_code,
+        _redact(message, connection.api_key),
+    )
+
+
+def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:
+    """Save the overrides, then test the resolved connection, if there is one."""
+    save_connection(db, updates)
+    return (
+        test_connection(db, None, None) if resolve_connection(db) is not None else None
     )
 
 

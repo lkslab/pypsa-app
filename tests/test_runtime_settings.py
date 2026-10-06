@@ -17,7 +17,7 @@ from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentModel
+from pypsa_app.backend.models import AgentModel, utcnow
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import Settings
@@ -757,6 +757,44 @@ def test_connection_test_key_rejected_on_the_probe(
     assert body["status_code"] == 401
     assert body["message"] == "No auth credentials"
     assert body["model_count"] == 2
+
+
+def test_connection_test_redacts_a_key_echoed_by_the_provider(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_models_fetch(
+        monkeypatch,
+        TWO_MODELS,
+        probes={"alpha": "Invalid token sk-secret-123"},
+        probe_status=401,
+    )
+
+    body = _test(local_app, base_url="http://x/v1", api_key="sk-secret-123")
+
+    assert body["outcome"] == "key_rejected"
+    assert "sk-secret-123" not in str(body)
+    assert body["message"] == "Invalid token ***"
+
+
+def test_connection_test_probe_transport_error_is_the_bare_class_name(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_models_fetch(monkeypatch, TWO_MODELS)
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.agent.llm.probe_model",
+        lambda connection, model_id: llm.ProbeResult(
+            ok=False,
+            message="Could not reach the endpoint: ConnectError",
+            checked_at=utcnow(),
+            status_code=None,
+        ),
+    )
+
+    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
+
+    assert body["outcome"] == "unreachable"
+    assert body["message"] == "ConnectError"
 
 
 def test_connection_test_no_model(

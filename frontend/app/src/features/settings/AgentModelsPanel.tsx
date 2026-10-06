@@ -33,8 +33,8 @@ import {
   showApiError,
   useAgentLLMSettings,
   useAgentModels,
-  useTestAgentConnection,
   useRefreshAgentModels,
+  useTestAgentConnection,
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
 } from "@/lib/api/queries"
@@ -87,6 +87,7 @@ function ConnectionForm() {
   }
 
   const runTest = () => {
+    setResult(null)
     const body: AgentConnectionTestRequest = { base_url: shownBaseUrl.trim() }
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
     test.mutate(body, { onSuccess: setResult })
@@ -102,6 +103,7 @@ function ConnectionForm() {
           onChange={(e) => {
             setBaseUrl(e.target.value)
             setResult(null)
+            test.reset()
           }}
           placeholder="https://openrouter.ai/api/v1"
         />
@@ -114,6 +116,7 @@ function ConnectionForm() {
           onChange={(value) => {
             setApiKey(value)
             setResult(null)
+            test.reset()
           }}
           placeholder={data?.has_api_key ? "Saved" : "sk-…"}
         />
