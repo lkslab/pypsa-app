@@ -43,6 +43,7 @@ from agent.errors import ErrorCode
 from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
+from agent.project_dir import results_ready as _results_ready
 from agent.project_tools import project_toolset, workspace_enabled
 from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
@@ -264,25 +265,7 @@ def instructions(ctx: RunContext[TurnDeps]) -> str:
     return compose(ctx.deps)
 
 
-async def _exec_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the run-output tools until post-oracle, on top of the workspace gate.
-
-    A network to promote and figures to attach exist only once a run has
-    settled.
-    """
-    deps = ctx.deps
-    active = (
-        deps.halt is None
-        and deps.exec_config is not None
-        and deps.project is not None
-        and deps.project.stage == "post-oracle"
-    )
-    return tool_def if active else None
-
-
-@study_toolset.tool(prepare=_exec_enabled)
+@study_toolset.tool(prepare=_results_ready)
 async def promote_network(
     ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
 ) -> dict[str, Any]:
@@ -322,7 +305,7 @@ async def show_assumptions(
     )
 
 
-@study_toolset.tool(prepare=_exec_enabled)
+@study_toolset.tool(prepare=_results_ready)
 async def attach_figure(
     ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
 ) -> dict[str, Any]:

@@ -1,31 +1,21 @@
 """The submit_bundle tool, the turn's only way to run a verified bundle.
 
-The tool takes no parameters. The model, the study frame and every scenario
-the runs need come from the session's own `bundle.yaml` and `specs.yaml`.
-Visible to an agent whose context-tree config names the `bundle` toolset
-(the study skill), once the study is past scoping.
+The model, the study frame and every scenario the runs need come from the
+session's own `bundle.yaml` and `specs.yaml`; the only parameter is the
+compute backend. Visible to an agent whose context-tree config names the
+`bundle` toolset (the study skill), once the study has reached pre-bundle.
 """
 
 from typing import Any
 
 from pydantic_ai import RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
+from agent.project_dir import bundle_ready
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _bundle_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the bundle tool until the study is past scoping."""
-    project = ctx.deps.project
-    if project is None or project.stage == "scoping":
-        return None
-    return tool_def
 
 
 async def submit_bundle_impl(
@@ -43,7 +33,7 @@ async def submit_bundle_impl(
     return body
 
 
-@bundle_toolset.tool(prepare=_bundle_enabled)
+@bundle_toolset.tool(prepare=bundle_ready)
 async def submit_bundle(
     ctx: RunContext[TurnDeps], backend: str | None = None
 ) -> dict[str, Any]:
