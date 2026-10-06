@@ -28,12 +28,13 @@ import { SearchInput } from "@/components/list-controls"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import type { AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/client"
+import type { AgentConnectionTestRequest, AgentConnectionTestResult, AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/client"
 import {
   showApiError,
   useAgentLLMSettings,
   useAgentModels,
   useRefreshAgentModels,
+  useTestAgentConnection,
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
 } from "@/lib/api/queries"
@@ -44,11 +45,27 @@ import { cn } from "@/lib/utils"
 /** A blank input clears the base URL override, so it goes to the server as null. */
 const orNull = (value: string) => (value.trim() === "" ? null : value.trim())
 
+/** The one-line outcome of a connection test, plain text. */
+function testLine(r: AgentConnectionTestResult): string {
+  switch (r.outcome) {
+    case "ok":
+      return `Reachable · key accepted · ${r.model_count ?? 0} models`
+    case "unreachable":
+      return `Unreachable: ${r.message ?? "no response"}`
+    case "key_rejected":
+      return `Key rejected (${r.status_code ?? "?"}): ${r.message ?? "no detail"}`
+    case "no_model":
+      return "Reachable, but no model to test. Add a model id."
+  }
+}
+
 function ConnectionForm() {
   const { data } = useAgentLLMSettings()
   const update = useUpdateAgentLLMSettings()
   const [baseUrl, setBaseUrl] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState("")
+  const test = useTestAgentConnection()
+  const [result, setResult] = useState<AgentConnectionTestResult | null>(null)
 
   const resolvedBaseUrl = data?.base_url ?? ""
   const shownBaseUrl = baseUrl ?? resolvedBaseUrl
@@ -61,11 +78,19 @@ function ConnectionForm() {
     // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
     update.mutate(body, {
-      onSuccess: () => {
+      onSuccess: (saved) => {
         setApiKey("")
         setBaseUrl(null)
+        setResult(saved.test)
       },
     })
+  }
+
+  const runTest = () => {
+    setResult(null)
+    const body: AgentConnectionTestRequest = { base_url: shownBaseUrl.trim() }
+    if (apiKey.trim() !== "") body.api_key = apiKey.trim()
+    test.mutate(body, { onSuccess: setResult })
   }
 
   return (
@@ -75,7 +100,11 @@ function ConnectionForm() {
         <Input
           id="agent-base-url"
           value={shownBaseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
+          onChange={(e) => {
+            setBaseUrl(e.target.value)
+            setResult(null)
+            test.reset()
+          }}
           placeholder="https://openrouter.ai/api/v1"
         />
       </div>
@@ -84,16 +113,36 @@ function ConnectionForm() {
         <PasswordInput
           id="agent-api-key"
           value={apiKey}
-          onChange={setApiKey}
+          onChange={(value) => {
+            setApiKey(value)
+            setResult(null)
+            test.reset()
+          }}
           placeholder={data?.has_api_key ? "Saved" : "sk-…"}
         />
       </div>
-      <div>
+      <div className="flex gap-2">
         <Button onClick={save} disabled={!changed || update.isPending}>
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>
+        <Button
+          variant="outline"
+          onClick={runTest}
+          disabled={shownBaseUrl.trim() === "" || test.isPending}
+        >
+          {test.isPending && <Loader2 className="size-4 animate-spin" />}
+          Test connection
+        </Button>
       </div>
+      {result && (
+        <p
+          role="status"
+          className={cn("text-sm", result.outcome === "ok" ? "text-muted-foreground" : "text-warning")}
+        >
+          {testLine(result)}
+        </p>
+      )}
     </div>
   )
 }
