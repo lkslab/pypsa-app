@@ -1,11 +1,8 @@
 """Where a session's study stands, read off its specs and bundle runs.
 
-The referee's three stages (scoping, pre-bundle, post-oracle) are inputs to
-its checks; this module is the one place that derives which of them a
-session is in, so the turn payload and the artifact routes agree. Nothing
-here is a judgment the model makes: a study is post-oracle once a bundle run
-has settled, pre-bundle once every key the pre-bundle specs check requires
-is settled, and scoping until then.
+The one place that derives which referee stage a session is in, so the turn
+payload and the artifact routes agree. Post-oracle once a bundle run has
+settled, pre-bundle once the pre-bundle specs check passes, else scoping.
 """
 
 from __future__ import annotations
@@ -32,9 +29,8 @@ _SETTLED = (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED)
 def latest_settled_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
     """The session's newest settled bundle run id, or None without one.
 
-    Settled means completed, failed or crashed: a failed scenario is
-    diagnosed post-oracle. Cancelled and still-running runs are skipped, so
-    neither hides an earlier settled one.
+    Settled means completed, failed or crashed. Cancelled and running runs are
+    skipped.
     """
     run = db.scalars(
         select(Run)
@@ -52,9 +48,7 @@ def latest_settled_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | No
 def session_stage(db: Session, session: AgentSession) -> Stage:
     """The stage the session's study is in.
 
-    The specs check is the referee's own, so a missing or unparsable specs
-    reads as scoping and an explicit null emissions target counts as
-    settled, as in the checks. `session_dir` is pure path math and nothing is
+    A missing or unparsable specs.yaml reads as scoping, and nothing is
     scaffolded.
     """
     if latest_settled_bundle_run_id(db, session.id) is not None:

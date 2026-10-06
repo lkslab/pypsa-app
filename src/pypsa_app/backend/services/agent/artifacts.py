@@ -119,9 +119,7 @@ def write_artifact(
 ) -> Verdict:
     """Write an artifact and return its verdict. Persists even on a failing verdict.
 
-    A specs.yaml write is checked at the stage derived before it persists, so
-    a write that drops a key the session already settled is flagged rather than
-    silently demoted to scoping.
+    A specs.yaml write is checked at the stage derived before it persists.
 
     A specs.yaml write that rewrites `runs` raises ArtifactError before
     anything persists, since a persisted rewrite would erase the history.
