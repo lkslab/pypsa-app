@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.models import AgentSession, Network, Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.projects.workdir import live_run
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
@@ -173,6 +174,10 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
     knowledge root -- every field a ``TurnSpec`` itself has no business
     carrying.
     """
+    session = db.get(AgentSession, spec.session_id)
+    if session is None:
+        msg = "Session not found"
+        raise AgentServiceError(404, msg)
     return TurnRequest(
         session_id=str(spec.session_id),
         message_id=str(spec.message_id),
@@ -194,6 +199,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
             "workdir": str(spec.workdir),
             "networks": project_networks_payload(db, spec.project_id),
             "live_run_id": live_run_id(db, spec.project_id),
+            "stage": session_stage(db, session),
         },
         knowledge={"root": str(settings.knowledge_path)},
         backends=backends_payload(db, spec.user_id),

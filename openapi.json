@@ -318,6 +318,101 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentConnectionTestRequest": {
+    "properties": {
+     "api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Key"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     }
+    },
+    "title": "AgentConnectionTestRequest",
+    "type": "object"
+   },
+   "AgentConnectionTestResult": {
+    "properties": {
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "model_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Count"
+     },
+     "outcome": {
+      "enum": [
+       "unreachable",
+       "key_rejected",
+       "no_model",
+       "ok"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "probed_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probed Model"
+     },
+     "status_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Code"
+     }
+    },
+    "required": [
+     "outcome",
+     "model_count",
+     "probed_model",
+     "status_code",
+     "message"
+    ],
+    "title": "AgentConnectionTestResult",
+    "type": "object"
+   },
    "AgentFigureBundleDetail": {
     "properties": {
      "figure_id": {
@@ -395,6 +490,40 @@
      "media_type"
     ],
     "title": "AgentFigureCreatedResponse",
+    "type": "object"
+   },
+   "AgentLLMSaveResponse": {
+    "properties": {
+     "base_url": {
+      "title": "Base Url",
+      "type": "string"
+     },
+     "configured": {
+      "title": "Configured",
+      "type": "boolean"
+     },
+     "has_api_key": {
+      "title": "Has Api Key",
+      "type": "boolean"
+     },
+     "test": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentConnectionTestResult"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "base_url",
+     "has_api_key",
+     "configured",
+     "test"
+    ],
+    "title": "AgentLLMSaveResponse",
     "type": "object"
    },
    "AgentLLMSettingsResponse": {
@@ -9550,24 +9679,9 @@
   },
   "/api/v1/agent/artifacts/check": {
    "get": {
-    "description": "Run the specs check at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
+    "description": "Run the specs check at the session's derived stage. Read-only, scaffolds\non first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
     "parameters": [
-     {
-      "in": "query",
-      "name": "stage",
-      "required": false,
-      "schema": {
-       "default": "scoping",
-       "enum": [
-        "scoping",
-        "pre-bundle",
-        "post-oracle"
-       ],
-       "title": "Stage",
-       "type": "string"
-      }
-     },
      {
       "in": "header",
       "name": "authorization",
@@ -10939,7 +11053,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the specs check at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the specs check at the session's derived stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -10949,21 +11063,6 @@
       "schema": {
        "format": "uuid",
        "title": "Session Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "stage",
-      "required": false,
-      "schema": {
-       "default": "scoping",
-       "enum": [
-        "scoping",
-        "pre-bundle",
-        "post-oracle"
-       ],
-       "title": "Stage",
        "type": "string"
       }
      }
@@ -15363,7 +15462,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider.",
+    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {
@@ -15380,7 +15479,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentLLMSettingsResponse"
+         "$ref": "#/components/schemas/AgentLLMSaveResponse"
         }
        }
       },
@@ -15398,6 +15497,48 @@
      }
     },
     "summary": "Update Agent Llm Settings",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/agent-llm/test": {
+   "post": {
+    "description": "Test a connection without saving it. Blank fields use the saved values.",
+    "operationId": "test_agent_llm_connection_api_v1_settings_agent_llm_test_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentConnectionTestRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentConnectionTestResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Test Agent Llm Connection",
     "tags": [
      "settings"
     ]

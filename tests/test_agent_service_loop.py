@@ -110,6 +110,7 @@ def _exec_request(
             project_id="dead0000-0000-0000-0000-000000000000",
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+            stage="pre-bundle",
         ),
     )
 

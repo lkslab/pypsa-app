@@ -45,6 +45,7 @@ def project() -> ProjectDirInfo:
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
+        stage="post-oracle",
     )
 
 

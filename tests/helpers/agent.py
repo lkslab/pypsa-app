@@ -70,3 +70,19 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
     }
     defaults.update(overrides)
     return TurnSpec(**defaults)
+
+
+STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")
+
+
+def study_sections(body: str) -> dict[str, str]:
+    """Split the study body on its `## ` headings; "" holds the preamble."""
+    sections: dict[str, list[str]] = {"": []}
+    current = ""
+    for line in body.split("\n"):
+        if line.startswith("## "):
+            current = line
+            sections[current] = []
+        else:
+            sections[current].append(line)
+    return {k: "\n".join(v) for k, v in sections.items()}

@@ -11,7 +11,6 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.schemas.artifacts import (
     ArtifactContent,
@@ -22,7 +21,6 @@ from pypsa_app.backend.schemas.artifacts import (
 from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     edit_artifact,
-    latest_bundle_run_id,
     read_artifact,
     write_artifact,
 )
@@ -34,27 +32,14 @@ router = APIRouter()
 def check_agent_artifacts(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-    stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the specs check at stage. Read-only, scaffolds on first read.
+    """Run the specs check at the session's derived stage. Read-only, scaffolds
+    on first read.
 
     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
-    an artifact name. ``run_prefix`` is only looked up for stage
-    ``post-oracle``, the newest completed bundle run of the session if one
-    exists, else None.
+    an artifact name.
     """
-    session = context.turn.session
-    run_prefix = (
-        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
-    )
-    verdicts = check_artifacts(session, stage)
-    specs = verdicts["specs.yaml"]
-    return AgentArtifactCheckResponse(
-        stage=stage,
-        run_prefix=run_prefix,
-        specs=specs,
-        passed=not specs.failed,
-    )
+    return check_artifacts(db, context.turn.session)
 
 
 @router.get("/artifacts/{name}")
@@ -71,10 +56,11 @@ def get_agent_artifact(
 def put_agent_artifact(
     name: str,
     body: ArtifactWrite,
+    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Write a session artifact and run its referee check. Persists regardless."""
-    verdict = write_artifact(context.turn.session, name, body.content)
+    verdict = write_artifact(db, context.turn.session, name, body.content)
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -82,10 +68,12 @@ def put_agent_artifact(
 def edit_agent_artifact(
     name: str,
     body: ArtifactEdit,
+    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> ArtifactVerdict:
     """Replace the unique occurrence of old_string, then run the referee check."""
     verdict = edit_artifact(
+        db,
         context.turn.session,
         name,
         body.old_string,

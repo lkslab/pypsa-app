@@ -21,6 +21,25 @@ class AgentLLMSettingsUpdate(BaseModel):
     api_key: str | None = None
 
 
+class AgentConnectionTestRequest(BaseModel):
+    # A blank or missing field falls back to the saved (or env) value.
+    base_url: str | None = None
+    api_key: str | None = None
+
+
+class AgentConnectionTestResult(BaseModel):
+    outcome: Literal["unreachable", "key_rejected", "no_model", "ok"]
+    model_count: int | None
+    probed_model: str | None
+    status_code: int | None
+    message: str | None
+
+
+class AgentLLMSaveResponse(AgentLLMSettingsResponse):
+    # The post-save connection test, None while no connection resolves.
+    test: AgentConnectionTestResult | None
+
+
 class AgentModelEntry(BaseModel):
     id: str
     context_length: int | None

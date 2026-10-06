@@ -14,6 +14,9 @@ from pypsa_app.backend.api.deps import get_db, require_permission
 from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.settings import (
     AgentBootstrapRefusal,
+    AgentConnectionTestRequest,
+    AgentConnectionTestResult,
+    AgentLLMSaveResponse,
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
     AgentModelEntry,
@@ -29,6 +32,16 @@ def _llm_response(db: Session) -> AgentLLMSettingsResponse:
     base_url, has_api_key, configured = llm.connection_settings(db)
     return AgentLLMSettingsResponse(
         base_url=base_url, has_api_key=has_api_key, configured=configured
+    )
+
+
+def _test_result(result: llm.ConnectionTest) -> AgentConnectionTestResult:
+    return AgentConnectionTestResult(
+        outcome=result.outcome,
+        model_count=result.model_count,
+        probed_model=result.probed_model,
+        status_code=result.status_code,
+        message=result.message,
     )
 
 
@@ -73,14 +86,27 @@ def update_agent_llm_settings(
     body: AgentLLMSettingsUpdate,
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
-) -> AgentLLMSettingsResponse:
+) -> AgentLLMSaveResponse:
     """Set or clear each override. A null field clears it back to env.
 
     A base URL change drops every curated model, since the enabled set only
-    ever describes one provider.
+    ever describes one provider. A failing connection test never refuses the save.
     """
-    llm.save_connection(db, body.model_dump(exclude_unset=True))
-    return _llm_response(db)
+    tested = llm.save_and_test(db, body.model_dump(exclude_unset=True))
+    return AgentLLMSaveResponse(
+        **_llm_response(db).model_dump(),
+        test=_test_result(tested) if tested is not None else None,
+    )
+
+
+@router.post("/agent-llm/test")
+def test_agent_llm_connection(
+    body: AgentConnectionTestRequest,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+) -> AgentConnectionTestResult:
+    """Test a connection without saving it. Blank fields use the saved values."""
+    return _test_result(llm.test_connection(db, body.base_url, body.api_key))
 
 
 @router.get("/agent-models")

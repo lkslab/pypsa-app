@@ -18,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
+from agent.contract import TurnRequest
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -45,7 +46,12 @@ from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.agent.turn_spec import build_turn_request
+from pypsa_app.backend.services.agent.turn_spec import (
+    TurnSpec,
+)
+from pypsa_app.backend.services.agent.turn_spec import (
+    build_turn_request as _build_turn_request,
+)
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -77,6 +83,25 @@ def _isolate_discovery():
     llm._discovery_cache.clear()
     yield
     llm._discovery_cache.clear()
+
+
+def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
+    """`build_turn_request` over a spec whose session and project rows exist.
+
+    `make_turn_spec` mints random ids, but the builder reads the session's
+    stage, so seed the project and session the spec names unless the test did.
+    """
+    if db.get(Project, spec.project_id) is None:
+        db.add(Project(id=spec.project_id, name="p"))
+        db.flush()
+    if db.get(AgentSession, spec.session_id) is None:
+        db.add(
+            AgentSession(
+                id=spec.session_id, user_id=spec.user_id, project_id=spec.project_id
+            )
+        )
+        db.flush()
+    return _build_turn_request(db, spec)
 
 
 def _ready_model(db: Session, monkeypatch: pytest.MonkeyPatch, *ids: str) -> None:
@@ -409,6 +434,7 @@ def test_build_turn_request_project_maps_fields(
         "workdir": "/data/projects/x",
         "networks": [],
         "live_run_id": None,
+        "stage": "scoping",
     }
 
 
@@ -837,6 +863,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "workdir": str(project_dir(project)),
         "networks": [],
         "live_run_id": None,
+        "stage": "scoping",
     }
 
 
