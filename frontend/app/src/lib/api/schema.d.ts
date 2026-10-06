@@ -2761,10 +2761,30 @@ export interface paths {
          * @description Set or clear each override. A null field clears it back to env.
          *
          *     A base URL change drops every curated model, since the enabled set only
-         *     ever describes one provider.
+         *     ever describes one provider. A failing connection test never refuses the save.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/agent-llm/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Agent Llm Connection
+         * @description Test a connection without saving it. Blank fields use the saved values.
+         */
+        post: operations["test_agent_llm_connection_api_v1_settings_agent_llm_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3229,6 +3249,29 @@ export interface components {
             /** Solved */
             solved: boolean;
         };
+        /** AgentConnectionTestRequest */
+        AgentConnectionTestRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+        };
+        /** AgentConnectionTestResult */
+        AgentConnectionTestResult: {
+            /** Message */
+            message: string | null;
+            /** Model Count */
+            model_count: number | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "unreachable" | "key_rejected" | "no_model" | "ok";
+            /** Probed Model */
+            probed_model: string | null;
+            /** Status Code */
+            status_code: number | null;
+        };
         /**
          * AgentDrawFigureRequest
          * @description A results chart drawn by a figure template from the analyst's numbers,
@@ -3388,6 +3431,16 @@ export interface components {
             } | null;
             /** Validated */
             validated: boolean;
+        };
+        /** AgentLLMSaveResponse */
+        AgentLLMSaveResponse: {
+            /** Base Url */
+            base_url: string;
+            /** Configured */
+            configured: boolean;
+            /** Has Api Key */
+            has_api_key: boolean;
+            test: components["schemas"]["AgentConnectionTestResult"] | null;
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
@@ -11758,7 +11811,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentLLMSettingsResponse"];
+                    "application/json": components["schemas"]["AgentLLMSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_agent_llm_connection_api_v1_settings_agent_llm_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentConnectionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnectionTestResult"];
                 };
             };
             /** @description Validation Error */

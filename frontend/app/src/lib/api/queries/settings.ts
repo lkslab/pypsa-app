@@ -4,7 +4,13 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, unwrap, type AgentLLMSettingsUpdate, type AgentModelUpdate } from "../client"
+import {
+  api,
+  unwrap,
+  type AgentConnectionTestRequest,
+  type AgentLLMSettingsUpdate,
+  type AgentModelUpdate,
+} from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -35,6 +41,15 @@ export function useUpdateAgentLLMSettings() {
       qc.invalidateQueries({ queryKey: keys.agentModels() })
       qc.invalidateQueries({ queryKey: keys.version() })
     },
+    onError: showApiError,
+  })
+}
+
+/** Probe a connection without saving it, so nothing is invalidated and no toast is raised. */
+export function useTestAgentConnection() {
+  return useMutation({
+    mutationFn: async (body: AgentConnectionTestRequest) =>
+      unwrap(await api.POST("/api/v1/settings/agent-llm/test", { body })),
     onError: showApiError,
   })
 }
