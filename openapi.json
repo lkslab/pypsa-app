@@ -9550,24 +9550,9 @@
   },
   "/api/v1/agent/artifacts/check": {
    "get": {
-    "description": "Run the specs check at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
+    "description": "Run the specs check at the session's derived stage. Read-only, scaffolds\non first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
     "parameters": [
-     {
-      "in": "query",
-      "name": "stage",
-      "required": false,
-      "schema": {
-       "default": "scoping",
-       "enum": [
-        "scoping",
-        "pre-bundle",
-        "post-oracle"
-       ],
-       "title": "Stage",
-       "type": "string"
-      }
-     },
      {
       "in": "header",
       "name": "authorization",
@@ -10939,7 +10924,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
-    "description": "Run the specs check at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
+    "description": "Run the specs check at the session's derived stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
     "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
     "parameters": [
      {
@@ -10949,21 +10934,6 @@
       "schema": {
        "format": "uuid",
        "title": "Session Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "stage",
-      "required": false,
-      "schema": {
-       "default": "scoping",
-       "enum": [
-        "scoping",
-        "pre-bundle",
-        "post-oracle"
-       ],
-       "title": "Stage",
        "type": "string"
       }
      }

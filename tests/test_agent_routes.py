@@ -3043,7 +3043,7 @@ def test_owner_artifact_reads_back_exact_written_content(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     content = 'schema_version: "1"\nkeys: {}\n'
-    write_artifact(session, "specs.yaml", content)
+    write_artifact(db, session, "specs.yaml", content)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
 
@@ -3088,10 +3088,7 @@ def test_owner_artifact_check_reports_the_specs_verdict_and_passed(
 ) -> None:
     session_id, _project = _session_with_project(db, _caller(db))
 
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
-        params={"stage": "scoping"},
-    )
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check")
 
     assert r.status_code == 200
     body = r.json()
@@ -3102,15 +3099,30 @@ def test_owner_artifact_check_reports_the_specs_verdict_and_passed(
     assert "report" not in body
 
 
-def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
+def test_owner_artifact_check_derives_the_stage_and_ignores_a_stale_param(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, project = _session_with_project(db, _caller(db))
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        agent_session_id=uuid.UUID(session_id),
+        workflow="https://example.invalid/wf",
+        configfile="config.yaml",
+        kind="bundle",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
 
     r = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
-        params={"stage": "nope"},
+        params={"stage": "scoping"},
     )
 
-    assert r.status_code == 422
+    assert r.status_code == 200
+    assert r.json()["stage"] == "post-oracle"
+    assert r.json()["run_prefix"] == str(run.id)
 
 
 def test_a_strangers_artifact_check_is_404(

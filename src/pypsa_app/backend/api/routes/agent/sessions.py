@@ -29,7 +29,6 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
     ActiveVersionRequest,
     AgentArtifactCheckResponse,
@@ -43,7 +42,6 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
-    latest_bundle_run_id,
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
@@ -272,25 +270,13 @@ def check_session_artifacts(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the specs check at stage, owner only.
+    """Run the specs check at the session's derived stage, owner only.
 
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
     """
-    session = _own_session(db, user, session_id)
-    run_prefix = (
-        latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
-    )
-    verdicts = check_artifacts(session, stage)
-    specs = verdicts["specs.yaml"]
-    return AgentArtifactCheckResponse(
-        stage=stage,
-        run_prefix=run_prefix,
-        specs=specs,
-        passed=not specs.failed,
-    )
+    return check_artifacts(db, _own_session(db, user, session_id))
 
 
 @router.get("/sessions/{session_id}/artifacts/{name}")
