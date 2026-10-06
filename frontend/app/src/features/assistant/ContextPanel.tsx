@@ -9,8 +9,8 @@
  * definitions the model is handed, and last the subagents it can dispatch,
  * each folded to its name until clicked open on its own instructions and tools. A call a subagent made sits
  * indented under the call that dispatched it, badged with the subagent's
- * name. Findings, the session's plots-only report, has its own row once the
- * first finding created it, opening the report tab. Calls and files share one colour per tool family, next to the
+ * name. Findings, the session's report, has its own row once the
+ * first report write created it, opening the report tab. Calls and files share one colour per tool family, next to the
  * tool's name. Every call unfolds to its arguments and the whole return the
  * model read, fetched on demand since the message list carries a preview
  * only: a dispatch's row is where the brief a subagent handed back can be

@@ -83,11 +83,11 @@ Endpoints the agent service calls with a turn token.
 - `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Session figures: a static image a turn attaches, and the assumptions chart.
 - `files.py`: Agent session files: the sources of a bundle's `data` changes.
-- `findings.py`: The Findings back channel: the blocks of the session's plots-only report.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `network_analysis.py`: Agent statistics and figures over the project's networks.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
+- `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone and status.
@@ -154,7 +154,6 @@ Pydantic schemas for API request/response models.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
-- `findings.py`: Findings back-channel bodies: the blocks of the session's plots-only report.
 - `network.py`: Network response schemas
 - `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
@@ -195,7 +194,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
 - `figures.py`: Figures a turn drops into chat.
-- `findings.py`: Findings: the session's plots-only report, curated block by block.
 - `handover.py`: The study's end: a passed submission imports its solved networks and closes the study.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
@@ -212,7 +210,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
-- `session_report.py`: A session's own report, its Findings: one row, created lazily on first write.
+- `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
@@ -362,7 +360,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `findings_tools.py`: The Findings tools: the floor every agent with a project shares.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.

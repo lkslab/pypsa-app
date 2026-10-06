@@ -158,7 +158,7 @@ class TurnRegistry:
 # Event name -> (part type, fields copied from the event data). These events
 # all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "findings-updated": ("report-ref", ("report_id", "name")),
+    "report-ref": ("report-ref", ("report_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
     "plot": ("plot", ("kind", "network_id", "params", "directive")),
     "custom-figure": (
@@ -274,15 +274,14 @@ class _PartsAccumulator:
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
         part sharing its `figure_id` (one chip per edit or regenerate) and
-        a `report-ref` sharing its `report_id` (one Findings link per turn,
-        however many blocks the turn added) instead of appending a second
-        chip."""
+        a `report-ref` sharing its `report_id` (one report link per turn,
+        however many edits it made) instead of appending a second chip."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
         key = {
             "figure": "figure_id",
             "custom-figure": "figure_id",
-            "findings-updated": "report_id",
+            "report-ref": "report_id",
         }.get(event.event)
         if key is not None:
             for i, existing in enumerate(self.parts):

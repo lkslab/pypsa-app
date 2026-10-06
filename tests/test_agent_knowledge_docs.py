@@ -248,6 +248,9 @@ def test_tools_with_the_playground_add_the_toy_tools_to_bobs() -> None:
     assert names == {
         "list_networks",
         "load_skill",
+        "read_report",
+        "save_report",
+        "edit_report",
         "scope_question",
         "research_policy",
         "list_toy_models",
@@ -264,6 +267,9 @@ def test_tools_outside_the_study_are_bobs() -> None:
     assert names == {
         "list_networks",
         "load_skill",
+        "read_report",
+        "save_report",
+        "edit_report",
         "scope_question",
         "research_policy",
     }
@@ -322,8 +328,8 @@ def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> N
         "read_artifact",
         "plot",
         "submit_bundle",
-        "add_finding",
     }.isdisjoint(names)
+    assert "edit_report" in names
 
 
 def test_tools_index_and_one_definition_render_as_documents() -> None:
@@ -480,7 +486,7 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     }
 
     assert "analyse_results" not in scoping
-    assert {"read_artifact", "scope_question", "add_finding"} <= scoping
+    assert {"read_artifact", "scope_question", "edit_report"} <= scoping
     assert "submit_bundle" in pre_bundle
     assert "analyse_results" not in pre_bundle
     assert {"submit_bundle", "analyse_results"} <= post_oracle

@@ -1039,88 +1039,6 @@
     "title": "AgentFigureCreatedResponse",
     "type": "object"
    },
-   "AgentFindingsMutated": {
-    "properties": {
-     "action": {
-      "enum": [
-       "added",
-       "replaced",
-       "removed"
-      ],
-      "title": "Action",
-      "type": "string"
-     },
-     "blocks": {
-      "items": {
-       "$ref": "#/components/schemas/FindingBlock"
-      },
-      "title": "Blocks",
-      "type": "array"
-     },
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "report_id",
-     "project_id",
-     "name",
-     "figure_id",
-     "action",
-     "blocks"
-    ],
-    "title": "AgentFindingsMutated",
-    "type": "object"
-   },
-   "AgentFindingsResponse": {
-    "properties": {
-     "blocks": {
-      "items": {
-       "$ref": "#/components/schemas/FindingBlock"
-      },
-      "title": "Blocks",
-      "type": "array"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
-     }
-    },
-    "required": [
-     "report_id",
-     "name",
-     "blocks"
-    ],
-    "title": "AgentFindingsResponse",
-    "type": "object"
-   },
    "AgentGalleryRow": {
     "description": "One chart the app can draw, with its variants; the Figures tab's row.",
     "properties": {
@@ -2373,6 +2291,123 @@
     "title": "AgentPlotRenderResponse",
     "type": "object"
    },
+   "AgentReportEdit": {
+    "description": "Replace one unique snippet of the current text. An empty ``old_string``\nmatches only an empty document, so it writes the first text.",
+    "properties": {
+     "new_string": {
+      "maxLength": 200000,
+      "title": "New String",
+      "type": "string"
+     },
+     "old_string": {
+      "maxLength": 200000,
+      "title": "Old String",
+      "type": "string"
+     }
+    },
+    "required": [
+     "old_string",
+     "new_string"
+    ],
+    "title": "AgentReportEdit",
+    "type": "object"
+   },
+   "AgentReportResponse": {
+    "description": "The session's bound report as the back channel hands it to the model,\n``updated_at`` doubling as the optimistic-concurrency token a later\n``save_report`` call must echo back.",
+    "properties": {
+     "markdown": {
+      "title": "Markdown",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "name",
+     "markdown",
+     "updated_at",
+     "ref"
+    ],
+    "title": "AgentReportResponse",
+    "type": "object"
+   },
+   "AgentReportSave": {
+    "description": "``updated_at`` is the concurrency token a save must echo, required once\nthe session already has a report and ignored for the first save that\ncreates one.",
+    "properties": {
+     "markdown": {
+      "maxLength": 200000,
+      "title": "Markdown",
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     }
+    },
+    "required": [
+     "markdown"
+    ],
+    "title": "AgentReportSave",
+    "type": "object"
+   },
+   "AgentReportSaved": {
+    "description": "A save's receipt: the report and the token for the next save.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "name",
+     "updated_at",
+     "ref"
+    ],
+    "title": "AgentReportSaved",
+    "type": "object"
+   },
    "AgentRunCancelResponse": {
     "properties": {
      "cancelled": {
@@ -2871,7 +2906,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A session always names its project explicitly.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the session's Findings land there.",
+    "description": "A session always names its project explicitly.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.\n\nA set ``report_id`` must name a report already in that project. It binds\nthe new session to it so the assistant's saves land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -4668,134 +4703,6 @@
      "msg"
     ],
     "title": "Finding",
-    "type": "object"
-   },
-   "FindingBlock": {
-    "properties": {
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "gist": {
-      "title": "Gist",
-      "type": "string"
-     },
-     "headline": {
-      "title": "Headline",
-      "type": "string"
-     },
-     "note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Note"
-     }
-    },
-    "required": [
-     "figure_id",
-     "headline",
-     "gist"
-    ],
-    "title": "FindingBlock",
-    "type": "object"
-   },
-   "FindingBlockCreate": {
-    "properties": {
-     "figure_id": {
-      "pattern": "^[0-9a-f]{32}$",
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "gist": {
-      "default": "",
-      "maxLength": 300,
-      "title": "Gist",
-      "type": "string"
-     },
-     "headline": {
-      "maxLength": 120,
-      "minLength": 1,
-      "title": "Headline",
-      "type": "string"
-     },
-     "note": {
-      "anyOf": [
-       {
-        "maxLength": 300,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Note"
-     }
-    },
-    "required": [
-     "figure_id",
-     "headline"
-    ],
-    "title": "FindingBlockCreate",
-    "type": "object"
-   },
-   "FindingBlockReplace": {
-    "properties": {
-     "gist": {
-      "anyOf": [
-       {
-        "maxLength": 300,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Gist"
-     },
-     "headline": {
-      "anyOf": [
-       {
-        "maxLength": 120,
-        "minLength": 1,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Headline"
-     },
-     "new_figure_id": {
-      "anyOf": [
-       {
-        "pattern": "^[0-9a-f]{32}$",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "New Figure Id"
-     },
-     "note": {
-      "anyOf": [
-       {
-        "maxLength": 300,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Note"
-     }
-    },
-    "title": "FindingBlockReplace",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -7447,7 +7354,7 @@
     "type": "object"
    },
    "ReportRefPart": {
-    "description": "The link to the session's Findings report a turn updated, one per\nreport however many blocks it added.",
+    "description": "A write to the session's report, rendered as a chip linking it.",
     "properties": {
      "name": {
       "title": "Name",
@@ -12209,214 +12116,6 @@
     ]
    }
   },
-  "/api/v1/agent/findings": {
-   "get": {
-    "description": "The blocks in Findings, in document order. Empty, with no report id,\nbefore the first block is added; never creates the row.",
-    "operationId": "get_findings_api_v1_agent_findings_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFindingsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Findings",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/findings/blocks": {
-   "post": {
-    "description": "Append a block for a figure of the project; 422 when the figure is\nalready in Findings or is not a bundle of the project.",
-    "operationId": "add_finding_api_v1_agent_findings_blocks_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/FindingBlockCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFindingsMutated"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Add Finding",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/findings/blocks/{figure_id}": {
-   "delete": {
-    "description": "Delete one block; 404 when no block carries `figure_id`.",
-    "operationId": "remove_finding_api_v1_agent_findings_blocks__figure_id__delete",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFindingsMutated"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Remove Finding",
-    "tags": [
-     "agent"
-    ]
-   },
-   "put": {
-    "description": "Rewrite one block: a new figure, new words, or both; 404 when no\nblock carries `figure_id`.",
-    "operationId": "replace_finding_api_v1_agent_findings_blocks__figure_id__put",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/FindingBlockReplace"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFindingsMutated"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Replace Finding",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/monitors": {
    "post": {
     "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
@@ -13135,6 +12834,153 @@
      }
     },
     "summary": "Replace Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/reports": {
+   "get": {
+    "description": "Read the session's bound report, markdown plus the ``updated_at``\ntoken a later ``POST`` must echo back.",
+    "operationId": "get_agent_report_api_v1_agent_reports_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Report",
+    "tags": [
+     "agent"
+    ]
+   },
+   "post": {
+    "description": "Save the whole document as the session's own report (\"Findings\").\n\nOne report per session, created by its first write and updated by every\nlater one. The markdown is stored verbatim. Once the session has a\nreport, ``updated_at`` must match its current value: a missing or stale\ntoken 409s with the current report instead of overwriting it.",
+    "operationId": "save_agent_report_api_v1_agent_reports_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentReportSave"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentReportSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save Agent Report",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/reports/edit": {
+   "post": {
+    "description": "Replace one unique snippet of the session's report, no token needed.",
+    "operationId": "edit_agent_report_api_v1_agent_reports_edit_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentReportEdit"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Edit Agent Report",
     "tags": [
      "agent"
     ]

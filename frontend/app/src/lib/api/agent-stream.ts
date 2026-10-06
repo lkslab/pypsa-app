@@ -190,23 +190,17 @@ export function useAgentTurn(
       }
       dirty = true
     })
-    source.addEventListener("findings-updated", (e) => {
-      const data = parse<{ report_id: string; project_id?: string; name?: string }>(e, "findings-updated")
+    source.addEventListener("report-ref", (e) => {
+      const data = parse<{ report_id: string; name: string }>(e, "report-ref")
       if (!data) return
-      const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name ?? "Findings" }
-      // Every block the turn adds fires one event; the chat shows one link
-      // to the report, not one per block, so a later event for the same
-      // report replaces the chip in place.
+      const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name }
+      // One chip per report per message: a later write replaces the earlier chip.
       const replaces = partsRef.current.some((p) => p.type === "report-ref" && p.report_id === data.report_id)
       partsRef.current = replaces
         ? partsRef.current.map((p) => (p.type === "report-ref" && p.report_id === data.report_id ? part : p))
         : [...partsRef.current, part]
-      // An open report tab reads `keys.report`; the first finding creates
-      // the row, which the sidebar and the project overview list.
+      // A first write creates the row, so the list refreshes too.
       invalidateAll(qcRef.current, [keys.report(data.report_id), keys.reports()])
-      if (data.project_id) {
-        invalidateAll(qcRef.current, [keys.projectContents(data.project_id)])
-      }
       dirty = true
     })
     source.addEventListener("change-card", (e) => {

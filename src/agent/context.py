@@ -50,6 +50,7 @@ LOAD_TOOL_NAME = "load_skill"
 
 TOOLSET_NAMES: frozenset[str] = frozenset(
     {
+        "core",
         "scope",
         "run",
         "analyse",
@@ -58,7 +59,6 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "bundle",
         "runner",
         "check",
-        "findings",
         "project",
         "runs",
         "plot",

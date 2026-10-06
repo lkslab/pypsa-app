@@ -253,7 +253,7 @@ async def create_figure(
     result to sys.argv[1]. A failing script or a chart the validator rejects
     gets one retry round with the findings; fix the script and call this
     again. Returns the created figure's id; file it in Findings with
-    `add_finding` when it carries a point.
+    `edit_report` when it carries a point.
     """
     return await create_figure_impl(
         ctx.deps, script, title, subtitle, caption, source, networks

@@ -870,7 +870,7 @@ describe("ChatPane stream teardown", () => {
 
   it("refreshes every report the turn touched once it lands", async () => {
     ScriptedEventSource.script = [
-      ["findings-updated", { report_id: "r9", project_id: "p1", name: "Findings" }],
+      ["report-ref", { report_id: "r9", name: "Findings" }],
       ["done"],
     ]
     const { client } = setup({ messages: [streamingMessage] })

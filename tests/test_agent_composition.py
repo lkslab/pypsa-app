@@ -195,10 +195,25 @@ async def test_every_tool_mention_is_a_tool_the_turn_can_call(
     """A backticked tool name in Bob's prompt that drifts from his toolsets
     breaks this test (the study's stage blocks are checked per stage in
     `test_agent_study_text.py`, the playground's body in the toy tests)."""
-    mentioned = backticked_tool_mentions(agent_text())
+    # The root is shared by every turn and names skill tools; checked below.
+    mentioned = backticked_tool_mentions(agent_text()) - backticked_tool_mentions(
+        TREE.system
+    )
     visible: set[str] = set()
     for stage in ("scoping", "pre-bundle", "post-oracle"):
         visible |= await tool_names(_widest(http, stage, *skills))
+    assert mentioned <= visible, mentioned - visible
+
+
+async def test_every_root_tool_mention_is_a_tool_some_turn_can_call(
+    http: httpx.AsyncClient,
+) -> None:
+    """The root's tool names may come with a skill, never from nowhere."""
+    mentioned = backticked_tool_mentions(TREE.system)
+    visible: set[str] = set()
+    for skills in ((), ("study",), ("playground",)):
+        for stage in ("scoping", "pre-bundle", "post-oracle"):
+            visible |= await tool_names(_widest(http, stage, *skills))
     assert mentioned <= visible, mentioned - visible
 
 
