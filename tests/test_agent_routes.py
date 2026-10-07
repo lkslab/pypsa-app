@@ -2449,6 +2449,16 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
                                 "path": "results/reference/networks/solved.nc",
                             }
                         ],
+                        # The settlement's findings: only warn and fail
+                        # lines reach the analyst, a pass is noise to it.
+                        "findings": [
+                            {"level": "pass", "code": "cap-binding", "msg": "ok"},
+                            {
+                                "level": "warn",
+                                "code": "cap-not-binding",
+                                "msg": "slack",
+                            },
+                        ],
                     },
                     {
                         "name": "tight",
@@ -2496,6 +2506,10 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
         ("reference", "results/reference/networks/solved.nc", None),
         ("tight", None, None),
     ]
+    assert body["scenarios"][0]["findings"] == [
+        {"level": "warn", "code": "cap-not-binding", "msg": "slack"}
+    ]
+    assert body["scenarios"][1]["findings"] == []
     assert body["verdict"] is None
     assert body["failed_scenarios"] == ["tight"]
     assert body["shared_resources"]["policy"] == "base"

@@ -364,6 +364,10 @@ class AgentRunScenario(BaseModel):
     network_path: str | None = None
     # pass / fail once settled, null before.
     verdict: str | None = None
+    # The settlement's warn and fail findings on this scenario (a cap that
+    # did not bind, a change that did not land, an assert that failed);
+    # empty before settlement and on a clean pass.
+    findings: list[Finding] = Field(default_factory=list)
 
 
 class AgentRunCancelResponse(BaseModel):

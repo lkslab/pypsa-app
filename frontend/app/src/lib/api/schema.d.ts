@@ -3880,6 +3880,8 @@ export interface components {
          * @description One scenario of a bundle run's submission.
          */
         AgentRunScenario: {
+            /** Findings */
+            findings?: components["schemas"]["Finding"][];
             /** Name */
             name: string;
             /** Network Path */

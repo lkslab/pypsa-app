@@ -90,6 +90,7 @@ def build_run_view(
                 name=scenario.name,
                 network_path=scenario.network_path,
                 verdict=scenario.verdict,
+                findings=[f for f in scenario.findings if f.level in ("warn", "fail")],
             )
             for scenario in (bundle.scenarios if bundle else [])
         ],

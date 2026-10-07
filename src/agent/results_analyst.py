@@ -87,6 +87,10 @@ class ScenarioInSet(BaseModel):
     name: str
     verdict: str | None = None
     network_path: str | None = None
+    # The settlement's warn and fail lines on this scenario, "code: msg":
+    # a cap that did not bind, a change that did not land, a scenario
+    # solved like the reference.
+    findings: list[str] = Field(default_factory=list)
 
 
 @dataclass
@@ -125,6 +129,11 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
             name=str(raw.get("name") or "study"),
             verdict=raw.get("verdict"),
             network_path=raw.get("network_path"),
+            findings=[
+                f"{f.get('code')}: {f.get('msg')}"
+                for f in raw.get("findings") or []
+                if isinstance(f, dict)
+            ],
         )
         deps.scenarios[entry.name] = entry
         if entry.network_path is None:

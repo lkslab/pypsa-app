@@ -2527,6 +2527,13 @@
    "AgentRunScenario": {
     "description": "One scenario of a bundle run's submission.",
     "properties": {
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+     },
      "name": {
       "title": "Name",
       "type": "string"

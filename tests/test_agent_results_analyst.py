@@ -129,8 +129,15 @@ class RecordingExecutor:
         )
 
 
+# What the settlement found on the tight-cap case, as the route serves it.
+TIGHT_FINDINGS = [
+    {"level": "warn", "code": "scenario-no-effect", "msg": "solved like the reference"}
+]
+
+
 def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
-    """A bundle run's status: one run, every scenario with its network."""
+    """A bundle run's status: one run, every scenario with its network; the
+    tight-cap case carries the settlement's warn line."""
     return {
         "run_id": run_id,
         "status": "COMPLETED",
@@ -145,6 +152,7 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
                 if network
                 else None,
                 "verdict": "pass" if network else None,
+                "findings": TIGHT_FINDINGS if name == "tight-cap" else [],
             }
             for name, network in scenarios
         ],
@@ -312,6 +320,11 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     assert listed["primary"] == "tight-cap"
     assert listed["reference"] == "reference"
     assert listed["not_ready"] == []
+    # The settlement's findings reach the analyst as one line each.
+    assert listed["scenarios"][0]["findings"] == []
+    assert listed["scenarios"][1]["findings"] == [
+        "scenario-no-effect: solved like the reference"
+    ]
     # The script ran in the checkout and its stdout came back verbatim.
     assert seen["python"]["exit_code"] == 0
     assert "onwind_gw" in seen["python"]["stdout"]
