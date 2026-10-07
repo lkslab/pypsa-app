@@ -2,17 +2,24 @@
 
 import asyncio
 import contextlib
+import json
 import subprocess
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
+import respx
 from fastapi import FastAPI
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
+from agent.loop import turn_events
+from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -50,6 +57,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_project, admin_user
+from tests.test_agent_service_loop import _request
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -2152,6 +2160,66 @@ async def test_consecutive_edits_chain_from_previous_tree(
     assert cards[0]["to_tree"] == saved2.tree_sha
 
 
+async def test_regenerated_attempt_diffs_from_the_prompt_base(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A regenerated reply's card diffs from the tree before its prompt, not
+    from the superseded attempt's resulting tree."""
+    user = add_user(db)
+    project = _cloned_project(db, user, tmp_path)
+    session = AgentSession(user_id=user.id, name="x", project_id=project.id)
+    db.add(session)
+    db.commit()
+    snakefile = project_dir(project) / "Snakefile"
+    t = datetime(2026, 1, 1)  # noqa: DTZ001
+
+    def _seed(
+        role: str, minute: int, prompt: AgentMessage | None = None, **kw: Any
+    ) -> AgentMessage:
+        m = AgentMessage(
+            session_id=session.id,
+            role=role,
+            parts={},
+            status="streaming" if role == "assistant" else "complete",
+            prompt_id=prompt.id if prompt is not None else None,
+            created_at=t + timedelta(minutes=minute),
+            **kw,
+        )
+        db.add(m)
+        db.commit()
+        return m
+
+    async def edit(content: str, msg: AgentMessage) -> str:
+        async def stream(payload):
+            snakefile.write_text(content)
+            yield TurnEvent("done", {})
+
+        await _run_stream(db, monkeypatch, registry, session, msg, user, stream)
+        db.expire_all()
+        return db.get(AgentMessage, msg.id).tree_sha
+
+    p1 = _seed("user", 0)
+    tree0 = await edit("rule all:\n    input: [0]\n", _seed("assistant", 1, p1))
+    p2 = _seed("user", 2)
+    attempt = _seed("assistant", 3, p2)
+    tree1 = await edit("rule all:\n    input: [1]\n", attempt)
+    assert tree1 != tree0
+
+    attempt.active = False
+    db.commit()
+    retry = _seed("assistant", 4, p2)
+    tree2 = await edit("rule all:\n    input: [2]\n", retry)
+
+    cards = [
+        p
+        for p in db.get(AgentMessage, retry.id).parts["parts"]
+        if p["type"] == "change-card"
+    ]
+    assert len(cards) == 1
+    assert cards[0]["from_tree"] == tree0
+    assert cards[0]["to_tree"] == tree2
+
+
 async def test_session_without_a_clone_skips_snapshot(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
@@ -2882,3 +2950,79 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     with new_session() as fresh:
         saved_session = fresh.get(AgentSession, session.id)
         assert saved_session.name == DEFAULT_SESSION_NAME
+
+
+def test_accumulator_folds_two_report_refs_into_one_part() -> None:
+    acc = turns._PartsAccumulator()
+    for name in ("Findings", "Findings v2"):
+        acc.take(TurnEvent("report-ref", {"report_id": "r1", "name": name, "x": 1}))
+    acc.take(TurnEvent("report-ref", {"report_id": "r2", "name": "Other"}))
+    assert acc.parts == [
+        {"type": "report-ref", "report_id": "r1", "name": "Findings v2"},
+        {"type": "report-ref", "report_id": "r2", "name": "Other"},
+    ]
+
+
+@respx.mock
+async def test_run_turn_folds_two_edit_report_calls_into_one_report_ref_part(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
+    report_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/reports/edit").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "report_id": report_id,
+                    "name": "Findings",
+                    "markdown": markdown,
+                    "updated_at": "t",
+                    "ref": "x",
+                },
+            )
+            for markdown in ("one", "two")
+        ]
+    )
+
+    async def stream_model(messages: list, info: AgentInfo):
+        if len(messages) == 1:
+            yield {
+                i: DeltaToolCall(
+                    name="edit_report",
+                    json_args=json.dumps({"old_string": "", "new_string": snippet}),
+                )
+                for i, snippet in enumerate(("one", "two"))
+            }
+        else:
+            yield "Done."
+
+    async def fake_stream(payload):
+        with agent_instance.override(model=FunctionModel(stream_function=stream_model)):
+            async for name, data in turn_events(_request()):
+                yield TurnEvent(name, data)
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        make_turn_spec(
+            session_id=session.id,
+            message_id=msg.id,
+            user_id=test_user.id,
+            history=[],
+            prompt="hi",
+            project_id=session.project_id,
+            workdir=Path("/data/x"),
+        )
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert [p for p in saved.parts["parts"] if p["type"] == "report-ref"] == [
+        {"type": "report-ref", "report_id": report_id, "name": "Findings"}
+    ]

@@ -39,10 +39,8 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
       return projectId ? [keys.projectWorkdirRoot(projectId)] : []
     case "write_artifact":
     case "edit_artifact":
+    case "edit_report":
     case "save_report":
-    case "add_finding":
-    case "replace_finding":
-    case "remove_finding":
       return [
         boundReportId ? keys.report(boundReportId) : keys.reportRoot(),
         keys.reports(),

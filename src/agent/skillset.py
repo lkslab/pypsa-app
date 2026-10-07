@@ -8,10 +8,11 @@ recorded skills (`AgentSession.skills`). There is no mode to switch: Bob's own t
 and tools stay, the skill widens them.
 """
 
-from agent.context import TREE
+from agent.context import STUDY_SKILL, TREE
 
-STUDY_SKILL = "study"
 PLAYGROUND_SKILL = "playground"
+
+__all__ = ["PLAYGROUND_SKILL", "STUDY_SKILL"]
 
 if {STUDY_SKILL, PLAYGROUND_SKILL} - TREE.skill_names:
     msg = f"the context tree lacks a skill the code names: {sorted(TREE.skill_names)}"

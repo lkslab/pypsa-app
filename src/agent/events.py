@@ -29,9 +29,8 @@ SUMMARY_CAP = 200
 
 # Tool name -> (SSE event name, result key that must be present to fire it).
 _REF_EVENTS: dict[str, tuple[str, str]] = {
-    "add_finding": ("findings-updated", "report_id"),
-    "replace_finding": ("findings-updated", "report_id"),
-    "remove_finding": ("findings-updated", "report_id"),
+    "edit_report": ("report-ref", "report_id"),
+    "save_report": ("report-ref", "report_id"),
     "attach_figure": ("figure", "figure_id"),
     "show_assumptions": ("figure", "figure_id"),
     "render_plot": ("plot", "kind"),
@@ -105,6 +104,8 @@ def ref_event(name: str | None, content: object) -> TurnEvent | None:
     """The chip event a tool result fires, if any."""
     ref = _REF_EVENTS.get(name) if name is not None else None
     if ref is not None and isinstance(content, dict) and ref[1] in content:
+        if ref[0] == "report-ref":
+            return (ref[0], {k: content.get(k) for k in ("report_id", "name")})
         return (ref[0], content)
     return None
 

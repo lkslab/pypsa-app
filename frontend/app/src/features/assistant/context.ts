@@ -163,11 +163,10 @@ const TONES: Record<string, Tone> = {
   // The post-oracle dispatches: the diagnostician runs commands, the analyst plots.
   diagnose_run: "chart-3",
   analyse_results: "chart-4",
-  // The Findings tools, document writes like the artifact calls they sit next to.
-  add_finding: "chart-2",
-  replace_finding: "chart-2",
-  remove_finding: "chart-2",
-  list_findings: "chart-2",
+  // The report tools, document reads and writes like the artifact calls they sit next to.
+  read_report: "chart-2",
+  edit_report: "chart-2",
+  save_report: "chart-2",
   // The Runner and its own tools: bundle.yaml writes, and the fold preview.
   compile_bundle: "chart-2",
   write_bundle: "chart-2",
@@ -177,10 +176,10 @@ const TONES: Record<string, Tone> = {
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"
 
-/** The tools that change Findings, the session's plots-only report. */
-const FINDING_TOOLS = new Set(["add_finding", "replace_finding", "remove_finding"])
+/** The tools that write the session's report (Findings); `read_report` only reads. */
+const FINDING_TOOLS = new Set(["edit_report", "save_report"])
 
-/** Whether a call changed the session's Findings. */
+/** Whether a call wrote the session's report. */
 export const isFindingCall = (name: string): boolean => FINDING_TOOLS.has(name)
 
 type Access = {
@@ -202,7 +201,6 @@ const TOOL_ACCESS: Record<string, Access> = {
 
 /** The arguments that say what a call was about, most telling first. */
 const SUMMARY_ARGS = [
-  "headline",
   "command",
   "script",
   "path",

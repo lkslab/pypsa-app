@@ -1,7 +1,9 @@
 /**
- * The map lens' deck.gl layers: branch edges, bus pies, zero-total dots and a
- * selection ring. Pure, same inputs give same layers, so MapView can rebuild
- * them in a memo without deck.gl re-diffing for nothing.
+ * The map lens' deck.gl layers: branch edges, bus pies, flow arrows,
+ * zero-total dots and a selection ring. Pure, same inputs give same layers,
+ * and built in two halves - `buildBaseLayers` (zoom-independent) and
+ * `buildGlyphLayers` (zoom-dependent) - so a zoom change rebuilds only the
+ * pie and flow geometry while the other layers keep their data identity.
  */
 
 import type { Layer } from "@deck.gl/core"
@@ -154,39 +156,33 @@ function cssColor(input: string): [number, number, number] {
   return [128, 128, 128]
 }
 
-/**
- * The map lens' four layers: branch edges, one wedge row per positive
- * `(bus, carrier)` value, a neutral dot for a bus whose total is 0, and a ring
- * around the selected buses. Row objects carry the payload index `i`, so a
- * pick result can look the rest of the record up in `geo`/`glyphs` without
- * deck.gl having copied it.
- */
-export function buildLayers(inputs: LayerInputs): Layer[] {
-  const {
-    geo,
-    glyphs,
-    branchValues,
-    maxTotal,
-    scale,
-    zoom,
-    selection,
-    selectedBranch,
-    hidden,
-    dim,
-    colorFor,
-    isDark,
-    split,
-    flowValues,
-    mono,
-    busColorRgb,
-    edgeColorRgb,
-    pathGeometry,
-  } = inputs
+/** The zoom-independent half of `LayerInputs`, everything the edge, dot and selection layers draw from. */
+export type BaseLayerInputs = Omit<LayerInputs, "zoom" | "flowValues" | "split" | "mono">
+
+/** The zoom-dependent half of `LayerInputs`, everything the pie-wedge and flow-arrow layers draw from. */
+export type GlyphLayerInputs = Omit<LayerInputs, "pathGeometry" | "branchValues">
+
+export interface BaseLayers {
+  edges: Layer
+  dots: Layer
+  selected: Layer
+}
+
+export interface GlyphLayers {
+  flows: Layer | null
+  pies: Layer
+}
+
+/** Dim state, theme foreground, the edge colour closures and the hidden-filtered edge indices shared by both layer builders. */
+function layerContext(
+  inputs: Pick<
+    LayerInputs,
+    "geo" | "selection" | "selectedBranch" | "hidden" | "dim" | "colorFor" | "isDark" | "edgeColorRgb"
+  >,
+) {
+  const { geo, selection, selectedBranch, hidden, dim, colorFor, isDark, edgeColorRgb } = inputs
   const dimOthers = dim || selection.size > 0
   const foreground = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
-  const maxRadiusPx = MAX_RADIUS_PX * scale
-  const maxWidthPx = MAX_WIDTH_PX * scale
-  const maxArrowPx = MAX_ARROW_PX * scale
 
   const isSelectedBranch = (i: number): boolean =>
     selectedBranch !== null &&
@@ -205,12 +201,29 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
       ? edgeColorRgb[i] ?? NULL_RGB
       : cssColor(branchColor(geo.edges.component[i], geo.edges.carrier[i], colorFor))
 
-  const edgeRows: EdgeRow[] = []
+  const visibleEdges: number[] = []
   for (let i = 0; i < geo.edges.name.length; i++) {
     const key: BranchKey = `${geo.edges.component[i]}:${geo.edges.carrier[i] ?? ""}`
     if (hidden.has(key)) continue
-    edgeRows.push({ i, value: branchValues[i] })
+    visibleEdges.push(i)
   }
+
+  return { dimOthers, foreground, isSelectedBranch, edgeAlpha, edgeRgb, visibleEdges }
+}
+
+/**
+ * The zoom-independent layers: branch edges, a neutral dot for a bus whose
+ * total is 0, and a ring around the selected buses. Row objects carry the
+ * payload index `i`, so a pick result can look the rest of the record up in
+ * `geo`/`glyphs` without deck.gl having copied it.
+ */
+export function buildBaseLayers(inputs: BaseLayerInputs): BaseLayers {
+  const { geo, glyphs, branchValues, maxTotal, scale, selection, busColorRgb, pathGeometry } = inputs
+  const { dimOthers, foreground, isSelectedBranch, edgeAlpha, edgeRgb, visibleEdges } = layerContext(inputs)
+  const maxRadiusPx = MAX_RADIUS_PX * scale
+  const maxWidthPx = MAX_WIDTH_PX * scale
+
+  const edgeRows: EdgeRow[] = visibleEdges.map((i) => ({ i, value: branchValues[i] }))
   // Edge width is a magnitude source - a signed value's width uses |value|
   // unconditionally, scaled against the largest magnitude, not the max value.
   const maxBranchValue = maxAbs(branchValues)
@@ -250,12 +263,63 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
         pickable: true,
       })
 
+  const dotRows: DotRow[] = []
+  for (const glyph of glyphs) {
+    if (glyphSize(glyph) <= 0) dotRows.push({ i: glyph.index, x: glyph.x, y: glyph.y })
+  }
+
+  const dots = new ScatterplotLayer<DotRow>({
+    id: "dots",
+    data: dotRows,
+    getPosition: (d) => [d.x, d.y],
+    getRadius: busColorRgb ? 5 : 2,
+    radiusUnits: "pixels",
+    filled: true,
+    getFillColor: (d) => {
+      const selected = selection.has(glyphs[d.i]!.location)
+      const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
+      const [r, g, b] = busColorRgb ? busColorRgb[d.i] ?? NULL_RGB : foreground
+      return [r, g, b, alpha]
+    },
+    pickable: true,
+  })
+
+  const selectedRows: SelectedRow[] = glyphs
+    .filter((g) => selection.has(g.location))
+    .map((g) => ({ i: g.index, x: g.x, y: g.y, radius: radiusFor(glyphSize(g), maxTotal, maxRadiusPx) + 2 }))
+
+  const selected = new ScatterplotLayer<SelectedRow>({
+    id: "selected",
+    data: selectedRows,
+    getPosition: (d) => [d.x, d.y],
+    getRadius: (d) => d.radius,
+    radiusUnits: "pixels",
+    stroked: true,
+    filled: false,
+    getLineColor: foreground,
+    getLineWidth: 2,
+    lineWidthUnits: "pixels",
+    pickable: false,
+  })
+
+  return { edges, dots, selected }
+}
+
+/**
+ * The zoom-dependent layers: one wedge row per positive `(bus, carrier)`
+ * value and a flow arrow per nonzero flow edge, both built in degrees from
+ * pixel radii via the degrees-per-pixel conversion at the published zoom.
+ */
+export function buildGlyphLayers(inputs: GlyphLayerInputs): GlyphLayers {
+  const { geo, glyphs, maxTotal, scale, zoom, selection, colorFor, split, flowValues, mono, busColorRgb } = inputs
+  const { dimOthers, foreground, edgeAlpha, edgeRgb, visibleEdges } = layerContext(inputs)
+  const maxRadiusPx = MAX_RADIUS_PX * scale
+  const maxArrowPx = MAX_ARROW_PX * scale
+
   const flowRows: FlowRow[] = []
   if (flowValues) {
     const maxFlowValue = maxAbs(flowValues)
-    // Iterates the already hidden-filtered edgeRows rather than recomputing
-    // BranchKey + hidden.has for every edge a second time.
-    for (const { i } of edgeRows) {
+    for (const i of visibleEdges) {
       const value = flowValues[i]
       if (value === null || value === 0) continue
       const midY = (geo.edges.y0[i] + geo.edges.y1[i]) / 2
@@ -281,12 +345,9 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     : null
 
   const pieRows: PieRow[] = []
-  const dotRows: DotRow[] = []
   for (const glyph of glyphs) {
-    if (glyphSize(glyph) <= 0) {
-      dotRows.push({ i: glyph.index, x: glyph.x, y: glyph.y })
-      continue
-    }
+    // A zero-total glyph is `buildBaseLayers`' neutral dot, not a pie.
+    if (glyphSize(glyph) <= 0) continue
     const dpp = degPerPx(zoom, glyph.y)
     if (split) {
       const upperRadiusPx = radiusFor(glyph.total, maxTotal, maxRadiusPx)
@@ -330,39 +391,17 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     pickable: true,
   })
 
-  const dots = new ScatterplotLayer<DotRow>({
-    id: "dots",
-    data: dotRows,
-    getPosition: (d) => [d.x, d.y],
-    getRadius: busColorRgb ? 5 : 2,
-    radiusUnits: "pixels",
-    filled: true,
-    getFillColor: (d) => {
-      const selected = selection.has(glyphs[d.i]!.location)
-      const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
-      const [r, g, b] = busColorRgb ? busColorRgb[d.i] ?? NULL_RGB : foreground
-      return [r, g, b, alpha]
-    },
-    pickable: true,
-  })
+  return { flows: flowsLayer, pies }
+}
 
-  const selectedRows: SelectedRow[] = glyphs
-    .filter((g) => selection.has(g.location))
-    .map((g) => ({ i: g.index, x: g.x, y: g.y, radius: radiusFor(glyphSize(g), maxTotal, maxRadiusPx) + 2 }))
+/** The full layer list in draw order: edges, flows when present, pies, dots, selected. */
+export function composeLayers(base: BaseLayers, glyph: GlyphLayers): Layer[] {
+  const { edges, dots, selected } = base
+  const { flows, pies } = glyph
+  return flows ? [edges, flows, pies, dots, selected] : [edges, pies, dots, selected]
+}
 
-  const selected = new ScatterplotLayer<SelectedRow>({
-    id: "selected",
-    data: selectedRows,
-    getPosition: (d) => [d.x, d.y],
-    getRadius: (d) => d.radius,
-    radiusUnits: "pixels",
-    stroked: true,
-    filled: false,
-    getLineColor: foreground,
-    getLineWidth: 2,
-    lineWidthUnits: "pixels",
-    pickable: false,
-  })
-
-  return flowsLayer ? [edges, flowsLayer, pies, dots, selected] : [edges, pies, dots, selected]
+/** Both halves built from one input set, composed in draw order. */
+export function buildLayers(inputs: LayerInputs): Layer[] {
+  return composeLayers(buildBaseLayers(inputs), buildGlyphLayers(inputs))
 }

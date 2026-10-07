@@ -39,3 +39,31 @@ class ReportConflictError(DomainError):
     def body(self) -> dict[str, Any]:
         """The coded body plus the ``current`` report."""
         return {**super().body(), "current": self.current}
+
+
+class NotLastReplyError(DomainError):
+    """Refused: the target is not the session's active last reply, so it is
+    superseded, mid-thread or frozen behind a newer prompt."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("Only the last reply can be regenerated or switched")
+
+
+class UnknownVersionError(DomainError):
+    """Refused: the version index is outside the reply's completed versions."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("No such version of this reply")
+
+
+class TurnInProgressError(DomainError):
+    """Refused: another message in this session is still streaming."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("A turn is already running in this session")

@@ -31,7 +31,6 @@ from agent.artifact_tools import read_artifact_impl, write_artifact_impl
 from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
-from agent.findings_tools import add_finding_impl
 from agent.policy_tools import prefetch_policy
 from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.workdir import get_run_status_impl
@@ -50,14 +49,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.findings import FindingsBlock, render_block
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
 )
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
-    read_report_file,
 )
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -261,31 +258,3 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         post_oracle = await check_artifacts_impl(deps, "post-oracle")
         assert post_oracle["passed"] is True, post_oracle["fix"]
         assert "report" not in post_oracle
-
-        # 7. Findings: the results charts the analyst drew, filed one block
-        # each; the first creates the session's report row.
-        blocks = []
-        for anchor in ("result", "capacity-map", "energy-flows", "dispatch-weeks"):
-            figure_id = _figure(project, session.id, f"fig-{anchor}")
-            filed = await add_finding_impl(
-                deps,
-                figure_id,
-                f"{anchor} headline",
-                gist=f"{anchor} gist",
-            )
-            assert filed["action"] == "added"
-            assert filed["name"] == "Findings"
-            blocks.append(
-                FindingsBlock(
-                    figure_id=figure_id,
-                    headline=f"{anchor} headline",
-                    gist=f"{anchor} gist",
-                )
-            )
-        with new_session() as fresh:
-            stored = fresh.get(AgentSession, session.id)
-            assert stored is not None
-            assert stored.report_id is not None
-            assert stored.report.name == "Findings"
-            text = read_report_file(stored.project, stored.report_id)
-        assert text == "\n\n".join(render_block(b) for b in blocks) + "\n"

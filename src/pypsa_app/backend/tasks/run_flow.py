@@ -158,8 +158,6 @@ class RunSpec:
     workflow_url: str
     configfile: str | None
     snakemake_args: list[str] | None
-    # Whether the run joins the between-workflow cache.
-    cache: bool
     # rsync filter patterns handed to `collect`, workdir-relative. Dispatch
     # fills in the results-and-logs default for a run that names none. Only
     # meaningful to a backend that pulls
@@ -193,7 +191,6 @@ def _spec_from(run: Run) -> RunSpec:
         workflow_url=run.workflow,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
-        cache=True,
         pull=run.pull,
     )
 
@@ -231,7 +228,6 @@ def _job_create(spec: RunSpec) -> JobCreate:
         workdir_path=str(spec.workdir),
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
-        cache=spec.cache,
         max_duration_seconds=settings.run_max_duration,
     )
 

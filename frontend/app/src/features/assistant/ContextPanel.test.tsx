@@ -133,9 +133,9 @@ describe("ContextPanel", () => {
     setup(
       [
         assistant("m1", [
-          call("add_finding", { figure_id: "a".repeat(32), headline: "Wind dominates" }),
-          call("add_finding", { figure_id: "b".repeat(32), headline: "Storage carries the peak" }),
-          call("list_findings", {}),
+          call("edit_report", { old_string: "a", new_string: "b" }),
+          call("edit_report", { old_string: "b", new_string: "c" }),
+          call("read_report", {}),
         ]),
       ],
       "r9",

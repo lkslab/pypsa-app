@@ -153,6 +153,7 @@ def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBack
             continue
         backend.type = BackendType(spec.type)
         backend.is_active = True
+        backend.is_default = getattr(spec, "default", False)
 
     for spec in remaining.values():
         db.add(
@@ -160,6 +161,7 @@ def sync_backends(db: Session, specs: Sequence[BackendSpec]) -> list[ComputeBack
                 name=spec.name,
                 type=BackendType(spec.type),
                 is_active=True,
+                is_default=getattr(spec, "default", False),
             )
         )
 

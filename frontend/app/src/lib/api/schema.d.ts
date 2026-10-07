@@ -724,73 +724,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/findings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Findings
-         * @description The blocks in Findings, in document order. Empty, with no report id,
-         *     before the first block is added; never creates the row.
-         */
-        get: operations["get_findings_api_v1_agent_findings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/findings/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add Finding
-         * @description Append a block for a figure of the project; 422 when the figure is
-         *     already in Findings or is not a bundle of the project.
-         */
-        post: operations["add_finding_api_v1_agent_findings_blocks_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/findings/blocks/{figure_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Replace Finding
-         * @description Rewrite one block: a new figure, new words, or both; 404 when no
-         *     block carries `figure_id`.
-         */
-        put: operations["replace_finding_api_v1_agent_findings_blocks__figure_id__put"];
-        post?: never;
-        /**
-         * Remove Finding
-         * @description Delete one block; 404 when no block carries `figure_id`.
-         */
-        delete: operations["remove_finding_api_v1_agent_findings_blocks__figure_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/monitors": {
         parameters: {
             query?: never;
@@ -1055,6 +988,56 @@ export interface paths {
          */
         put: operations["replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Report
+         * @description Read the session's bound report, markdown plus the ``updated_at``
+         *     token a later ``POST`` must echo back.
+         */
+        get: operations["get_agent_report_api_v1_agent_reports_get"];
+        put?: never;
+        /**
+         * Save Agent Report
+         * @description Save the whole document as the session's own report ("Findings").
+         *
+         *     One report per session, created by its first write and updated by every
+         *     later one. The markdown is stored verbatim. Once the session has a
+         *     report, ``updated_at`` must match its current value: a missing or stale
+         *     token 409s with the current report instead of overwriting it.
+         */
+        post: operations["save_agent_report_api_v1_agent_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/reports/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Agent Report
+         * @description Replace one unique snippet of the session's report, no token needed.
+         */
+        post: operations["edit_agent_report_api_v1_agent_reports_edit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1406,6 +1389,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/messages/{message_id}/active-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Active Version
+         * @description Switch the last reply to its ``body.index``-th completed version.
+         */
+        put: operations["put_active_version_api_v1_agent_sessions__session_id__messages__message_id__active_version_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/messages/{message_id}/feedback": {
         parameters: {
             query?: never;
@@ -1419,6 +1422,27 @@ export interface paths {
         post?: never;
         /** Clear */
         delete: operations["clear_api_v1_agent_sessions__session_id__messages__message_id__feedback_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Message
+         * @description Answer the session's last prompt again as a new version of its last
+         *     reply. Async for the same reason as `post_message`.
+         */
+        post: operations["regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2737,10 +2761,30 @@ export interface paths {
          * @description Set or clear each override. A null field clears it back to env.
          *
          *     A base URL change drops every curated model, since the enabled set only
-         *     ever describes one provider.
+         *     ever describes one provider. A failing connection test never refuses the save.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/agent-llm/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Agent Llm Connection
+         * @description Test a connection without saving it. Blank fields use the saved values.
+         */
+        post: operations["test_agent_llm_connection_api_v1_settings_agent_llm_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2887,6 +2931,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveVersionRequest */
+        ActiveVersionRequest: {
+            /** Index */
+            index: number;
+        };
         /** AdminProjectListResponse */
         AdminProjectListResponse: {
             /** Data */
@@ -3200,6 +3249,29 @@ export interface components {
             /** Solved */
             solved: boolean;
         };
+        /** AgentConnectionTestRequest */
+        AgentConnectionTestRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+        };
+        /** AgentConnectionTestResult */
+        AgentConnectionTestResult: {
+            /** Message */
+            message: string | null;
+            /** Model Count */
+            model_count: number | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "unreachable" | "key_rejected" | "no_model" | "ok";
+            /** Probed Model */
+            probed_model: string | null;
+            /** Status Code */
+            status_code: number | null;
+        };
         /**
          * AgentDrawFigureRequest
          * @description A results chart drawn by a figure template from the analyst's numbers,
@@ -3330,39 +3402,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** AgentFindingsMutated */
-        AgentFindingsMutated: {
-            /**
-             * Action
-             * @enum {string}
-             */
-            action: "added" | "replaced" | "removed";
-            /** Blocks */
-            blocks: components["schemas"]["FindingBlock"][];
-            /** Figure Id */
-            figure_id: string;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
-        };
-        /** AgentFindingsResponse */
-        AgentFindingsResponse: {
-            /** Blocks */
-            blocks: components["schemas"]["FindingBlock"][];
-            /** Name */
-            name: string;
-            /** Report Id */
-            report_id: string | null;
-        };
         /**
          * AgentGalleryRow
          * @description One chart the app can draw, with its variants; the Figures tab's row.
@@ -3392,6 +3431,16 @@ export interface components {
             } | null;
             /** Validated */
             validated: boolean;
+        };
+        /** AgentLLMSaveResponse */
+        AgentLLMSaveResponse: {
+            /** Base Url */
+            base_url: string;
+            /** Configured */
+            configured: boolean;
+            /** Has Api Key */
+            has_api_key: boolean;
+            test: components["schemas"]["AgentConnectionTestResult"] | null;
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
@@ -3479,6 +3528,10 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+            /** Version Count */
+            version_count?: number | null;
+            /** Version Index */
+            version_index?: number | null;
         };
         /** AgentModelEntry */
         AgentModelEntry: {
@@ -3814,6 +3867,73 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * AgentReportEdit
+         * @description Replace one unique snippet of the current text. An empty ``old_string``
+         *     matches only an empty document, so it writes the first text.
+         */
+        AgentReportEdit: {
+            /** New String */
+            new_string: string;
+            /** Old String */
+            old_string: string;
+        };
+        /**
+         * AgentReportResponse
+         * @description The session's bound report as the back channel hands it to the model,
+         *     ``updated_at`` doubling as the optimistic-concurrency token a later
+         *     ``save_report`` call must echo back.
+         */
+        AgentReportResponse: {
+            /** Markdown */
+            markdown: string;
+            /** Name */
+            name: string;
+            /** Ref */
+            readonly ref: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AgentReportSave
+         * @description ``updated_at`` is the concurrency token a save must echo, required once
+         *     the session already has a report and ignored for the first save that
+         *     creates one.
+         */
+        AgentReportSave: {
+            /** Markdown */
+            markdown: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * AgentReportSaved
+         * @description A save's receipt: the report and the token for the next save.
+         */
+        AgentReportSaved: {
+            /** Name */
+            name: string;
+            /** Ref */
+            readonly ref: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** AgentRunCancelResponse */
         AgentRunCancelResponse: {
             /** Cancelled */
@@ -3984,8 +4104,8 @@ export interface components {
          *     against the registry (`is_known_study_type`) and fixed for the session's
          *     life: there is no field for it on ``AgentSessionUpdate``.
          *
-         *     A set ``report_id`` must name a report already in that project; it binds
-         *     the new session to it so the session's Findings land there.
+         *     A set ``report_id`` must name a report already in that project. It binds
+         *     the new session to it so the assistant's saves land there.
          */
         AgentSessionCreate: {
             /** Instructions */
@@ -4720,42 +4840,6 @@ export interface components {
             level: "pass" | "warn" | "fail" | "skip";
             /** Msg */
             msg: string;
-        };
-        /** FindingBlock */
-        FindingBlock: {
-            /** Figure Id */
-            figure_id: string;
-            /** Gist */
-            gist: string;
-            /** Headline */
-            headline: string;
-            /** Note */
-            note?: string | null;
-        };
-        /** FindingBlockCreate */
-        FindingBlockCreate: {
-            /** Figure Id */
-            figure_id: string;
-            /**
-             * Gist
-             * @default
-             */
-            gist: string;
-            /** Headline */
-            headline: string;
-            /** Note */
-            note?: string | null;
-        };
-        /** FindingBlockReplace */
-        FindingBlockReplace: {
-            /** Gist */
-            gist?: string | null;
-            /** Headline */
-            headline?: string | null;
-            /** New Figure Id */
-            new_figure_id?: string | null;
-            /** Note */
-            note?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5751,8 +5835,7 @@ export interface components {
         };
         /**
          * ReportRefPart
-         * @description The link to the session's Findings report a turn updated, one per
-         *     report however many blocks it added.
+         * @description A write to the session's report, rendered as a chip linking it.
          */
         ReportRefPart: {
             /** Name */
@@ -7973,142 +8056,6 @@ export interface operations {
             };
         };
     };
-    get_findings_api_v1_agent_findings_get: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFindingsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_finding_api_v1_agent_findings_blocks_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FindingBlockCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFindingsMutated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    replace_finding_api_v1_agent_findings_blocks__figure_id__put: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FindingBlockReplace"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFindingsMutated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_finding_api_v1_agent_findings_blocks__figure_id__delete: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFindingsMutated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_agent_monitor_api_v1_agent_monitors_post: {
         parameters: {
             query?: never;
@@ -8567,6 +8514,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_report_api_v1_agent_reports_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_agent_report_api_v1_agent_reports_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReportSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_agent_report_api_v1_agent_reports_edit_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReportEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9174,6 +9222,40 @@ export interface operations {
             };
         };
     };
+    put_active_version_api_v1_agent_sessions__session_id__messages__message_id__active_version_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rate_api_v1_agent_sessions__session_id__messages__message_id__feedback_put: {
         parameters: {
             query?: never;
@@ -9228,6 +9310,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnStartedResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -11699,7 +11813,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentLLMSettingsResponse"];
+                    "application/json": components["schemas"]["AgentLLMSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_agent_llm_connection_api_v1_settings_agent_llm_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentConnectionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnectionTestResult"];
                 };
             };
             /** @description Validation Error */

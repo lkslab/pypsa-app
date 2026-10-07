@@ -8,12 +8,14 @@ past scoping). This file is the one place asserting the full Bob-vs-study
 matrix instead of scattering it across the per-tool test files.
 """
 
+from typing import Any
+
 import httpx
 import pytest
 
 from agent.deps import TurnDeps
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from tests.helpers.agent import tool_names
+from tests.helpers.agent import tool_names as _tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -25,7 +27,12 @@ STUDY_TOOLS = {
     "submit_bundle",
 }
 
-ALWAYS_ON_TOOLS = {"list_networks", "clone_workflow", "list_workflow_configs"}
+REPORT_TOOLS = {"read_report", "save_report", "edit_report"}
+ALWAYS_ON_TOOLS = {
+    "list_networks",
+    "clone_workflow",
+    "list_workflow_configs",
+} | REPORT_TOOLS
 
 
 @pytest.fixture
@@ -44,7 +51,13 @@ async def http():
         yield client
 
 
-BOB_FLOOR = {"list_networks", "load_skill"}
+BOB_FLOOR = {
+    "list_networks",
+    "load_skill",
+    "read_report",
+    "save_report",
+    "edit_report",
+}
 BOB_DISPATCHES = {"scope_question", "research_policy"}
 BOB_PROJECT_TOOLS = {
     "list_workflow_configs",
@@ -53,10 +66,6 @@ BOB_PROJECT_TOOLS = {
     "monitor",
     "query_network",
     "plot_network",
-    "add_finding",
-    "replace_finding",
-    "remove_finding",
-    "list_findings",
 }
 NEVER_BOBS = STUDY_TOOLS | {
     # The report page's plot registry: a chart Bob would draw himself, past
@@ -69,6 +78,13 @@ NEVER_BOBS = STUDY_TOOLS | {
     "show_assumptions",
     "compile_bundle",
 }
+
+
+async def tool_names(deps: TurnDeps, *, skills: Any = None) -> set[str]:
+    """The visible tools, asserting no findings block tool is ever offered."""
+    names = await _tool_names(deps, skills=skills)
+    assert not {n for n in names if n.endswith(("_finding", "_findings"))}
+    return names
 
 
 def _exec() -> ExecConfig:
@@ -95,8 +111,8 @@ async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) 
 async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    """A project, no exec, any stage: the network analyst, the Findings tools
-    and the clone tools; nothing that reads the checkout or a run."""
+    """A project, no exec, any stage gets the network analyst and the clone
+    tools, nothing that reads the checkout or a run."""
     deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
@@ -189,3 +205,20 @@ async def test_study_tools_present_when_study_active(
 
     assert STUDY_TOOLS <= names
     assert ALWAYS_ON_TOOLS <= names
+
+
+async def test_report_tools_present_when_playground_active(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    """the report tools are Bob's core toolset, so a playground turn has them."""
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        skills={"playground"},
+    )
+
+    names = await tool_names(deps)
+
+    assert REPORT_TOOLS <= names

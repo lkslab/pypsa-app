@@ -61,8 +61,6 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.figure_bundles import (
-    FigureMeta,
-    create_bundle,
     read_bundle,
 )
 from pypsa_app.backend.services.projects.workdir import (
@@ -84,7 +82,7 @@ from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.utils.agent_token import mint_turn_token, verify_turn_token
+from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from runner.models import JobStatusResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
@@ -94,7 +92,6 @@ from tests.helpers.git import mark_checkout
 from tests.helpers.networks import add_network
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
 from tests.helpers.users import add_member, authenticate_as
-from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
@@ -188,59 +185,419 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
 
 
 def test_backchannel_rejects_bad_token(agent_client: TestClient) -> None:
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/findings",
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nx"},
         headers={"Authorization": "Bearer garbage"},
     )
     assert r.status_code == 401
 
 
-def _add_finding(
-    agent_client: TestClient, db: Session, token: str, project: Project
-) -> dict:
-    """Add one block to the session's Findings, creating its report row."""
-    turn = db.get(AgentMessage, verify_turn_token(token).turn_id)
-    assert turn is not None
-    figure_id = create_bundle(
-        project,
-        figure_json=VALID_FIGURE_JSON,
-        script="",
-        meta=FigureMeta(title="Chart", networks="custom", session_id=turn.session_id),
-    )
+def _create_report(agent_client: TestClient, token: str) -> dict:
     r = agent_client.post(
-        f"{AGENT_PREFIX}/findings/blocks",
-        json={"figure_id": figure_id, "headline": "Wind dominates"},
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## Findings\nWind dominates."},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 201, r.text
     return r.json()
 
 
-def test_backchannel_finding_creates_the_sessions_findings_report(
-    agent_client: TestClient, db: Session
-) -> None:
-    """The first finding creates the session's report row, named Findings,
-    in the session's project."""
+def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> None:
+    """A report written through the back channel lands in the session's project."""
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    body = _add_finding(agent_client, db, _mint_turn(db, test_user, project), project)
+    body = _create_report(agent_client, _mint_turn(db, test_user, project))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
-    assert report.name == "Findings"
-    assert read_report_file(project, report.id).startswith("### Wind dominates\n")
+    assert read_report_file(project, report.id) == "## Findings\nWind dominates."
+    assert body["ref"] == f':report{{id="{report.id}"}}'
 
 
-def test_backchannel_finding_joins_the_sessions_project(
+def test_backchannel_report_joins_the_sessions_project(
     agent_client: TestClient, db: Session
 ) -> None:
-    """Findings belongs where the chat that produced it does."""
+    """A report the agent writes belongs where the chat that asked for it does."""
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    body = _add_finding(agent_client, db, _mint_turn(db, test_user, project), project)
+    body = _create_report(agent_client, _mint_turn(db, test_user, project))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
+
+
+def test_backchannel_report_saved_twice_updates_the_same_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """One report per session: calling the back channel twice with the
+    current token updates the same row instead of creating a second one."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nfirst"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 201, first.text
+    current = agent_client.get(
+        f"{AGENT_PREFIX}/reports", headers={"Authorization": f"Bearer {token}"}
+    ).json()
+
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={
+            "markdown": "## A\nsecond",
+            "updated_at": current["updated_at"],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert second.status_code == 201, second.text
+
+    assert second.json()["report_id"] == first.json()["report_id"]
+    assert second.json()["name"] == "Findings"
+    report = db.get(Report, uuid.UUID(second.json()["report_id"]))
+    assert report is not None
+    assert read_report_file(project, report.id) == "## A\nsecond"
+
+
+def test_backchannel_gets_the_bound_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """GET returns the session's bound report's markdown and its
+    concurrency token."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/reports", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["report_id"] == created["report_id"]
+    assert body["name"] == created["name"]
+    assert body["markdown"] == "## Findings\nWind dominates."
+    assert body["updated_at"] is not None
+
+
+def test_backchannel_get_report_404_without_one(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/reports", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 404
+    assert r.json()["detail"] == "No report yet"
+
+
+def test_backchannel_save_returns_a_token_the_next_save_accepts(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The save receipt carries the new token, so a second save needs no GET."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nupdated", "updated_at": created["updated_at"]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "Findings"
+    assert r.json()["updated_at"] != created["updated_at"]
+    assert read_report_file(project, uuid.UUID(created["report_id"])) == "## A\nupdated"
+
+
+def test_backchannel_save_report_with_a_stale_token_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A stale token 409s with the current report, and never touches the file."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+    report_id = uuid.UUID(created["report_id"])
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nclobber", "updated_at": "2000-01-01T00:00:00Z"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text
+    body = r.json()
+    assert body["code"] == ErrorCode.REPORT_CONFLICT
+    assert body["current"]["report_id"] == created["report_id"]
+    assert body["current"]["markdown"] == "## Findings\nWind dominates."
+    assert read_report_file(project, report_id) == "## Findings\nWind dominates."
+
+
+def test_backchannel_save_report_with_no_token_on_an_existing_report_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A missing token on a session that already has a report is treated the
+    same as a stale one: nothing written, the 409 carries the current copy."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+    report_id = uuid.UUID(created["report_id"])
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nclobber"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text
+    assert read_report_file(project, report_id) == "## Findings\nWind dominates."
+
+
+def test_backchannel_first_save_creates_findings_and_binds_it(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    token, session, _project = _mint_turn_with_project(db, test_user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nfirst"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "Findings"
+    db.refresh(session)
+    assert str(session.report_id) == r.json()["report_id"]
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _edit(client: TestClient, token: str, old: str, new: str):
+    return client.post(
+        f"{AGENT_PREFIX}/reports/edit",
+        json={"old_string": old, "new_string": new},
+        headers=_auth(token),
+    )
+
+
+def test_backchannel_edit_applies_a_unique_snippet_and_returns_a_new_token(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+
+    r = _edit(agent_client, token, "Wind dominates", "Solar dominates")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["markdown"] == "## Findings\nSolar dominates."
+    assert body["updated_at"] != created["updated_at"]
+    assert body["ref"] == created["ref"]
+    assert (
+        read_report_file(project, uuid.UUID(created["report_id"]))
+        == "## Findings\nSolar dominates."
+    )
+
+
+def test_backchannel_edit_refuses_a_missing_or_repeated_snippet(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "a b a"},
+        headers=_auth(token),
+    ).json()
+    path_text = lambda: read_report_file(  # noqa: E731
+        project, uuid.UUID(first["report_id"])
+    )
+
+    missing = _edit(agent_client, token, "zzz", "y")
+    repeated = _edit(agent_client, token, "a", "y")
+    # An empty snippet only matches an empty document.
+    empty = _edit(agent_client, token, "", "y")
+
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == "old_string not found in the report"
+    assert repeated.status_code == 422
+    assert repeated.json()["detail"] == (
+        "old_string is not unique in the report (2 matches), add more context"
+    )
+    assert empty.status_code == 422
+    assert path_text() == "a b a"
+
+
+def test_backchannel_first_edit_creates_findings_and_binds_it(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    token, session, project = _mint_turn_with_project(db, test_user)
+
+    r = _edit(agent_client, token, "", "### Headline\n")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Findings"
+    assert r.json()["markdown"] == "### Headline\n"
+    db.refresh(session)
+    assert str(session.report_id) == r.json()["report_id"]
+    assert read_report_file(project, session.report_id) == "### Headline\n"
+
+
+def test_backchannel_refused_first_edit_creates_no_row(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    token, session, project = _mint_turn_with_project(db, test_user)
+
+    r = _edit(agent_client, token, "something", "else")
+
+    assert r.status_code == 422
+    db.refresh(session)
+    assert session.report_id is None
+    assert db.query(Report).filter_by(project_id=project.id).count() == 0
+
+
+def test_backchannel_edit_between_read_and_save_makes_the_save_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = _create_report(agent_client, token)
+    read = agent_client.get(f"{AGENT_PREFIX}/reports", headers=_auth(token)).json()
+    assert _edit(agent_client, token, "Wind", "Solar").status_code == 200
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "clobber", "updated_at": read["updated_at"]},
+        headers=_auth(token),
+    )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["current"]["markdown"] == "## Findings\nSolar dominates."
+    assert (
+        read_report_file(project, uuid.UUID(created["report_id"]))
+        == "## Findings\nSolar dominates."
+    )
+
+
+def test_backchannel_two_edits_on_different_snippets_both_persist(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    created = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "one two"},
+        headers=_auth(token),
+    ).json()
+
+    assert _edit(agent_client, token, "one", "1").status_code == 200
+    assert _edit(agent_client, token, "two", "2").status_code == 200
+
+    assert read_report_file(project, uuid.UUID(created["report_id"])) == "1 2"
+
+
+def test_backchannel_edit_keeps_cells_and_refs_byte_for_byte(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+    nid = uuid.uuid4()
+    rid = uuid.uuid4()
+    doc = (
+        'intro TODO\n\n```{python}\nx = networks["a"]\nprint(x)  \n```\n\n'
+        f':network{{id="{nid}"}} and :run{{id="{rid}"}}\n'
+    )
+    created = agent_client.post(
+        f"{AGENT_PREFIX}/reports", json={"markdown": doc}, headers=_auth(token)
+    ).json()
+
+    assert _edit(agent_client, token, "TODO", "done").status_code == 200
+
+    assert read_report_file(project, uuid.UUID(created["report_id"])) == doc.replace(
+        "TODO", "done"
+    )
+
+
+def test_backchannel_edit_routes_into_a_bound_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    existing = create_report(db, project, "Overview", "hello world")
+    session = AgentSession(
+        user_id=test_user.id, project_id=project.id, report_id=existing.id
+    )
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    token = mint_turn_token(test_user.id, turn.id)
+
+    r = _edit(agent_client, token, "world", "there")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["report_id"] == str(existing.id)
+    assert r.json()["name"] == "Overview"
+    assert read_report_file(project, existing.id) == "hello there"
+
+
+def test_concurrent_edits_on_different_snippets_both_persist(
+    engine_db: Session,
+) -> None:
+    """Two writers at once: the row lock serialises them (Postgres; SQLite's
+    single writer is covered sequentially above)."""
+    if engine_db.get_bind().dialect.name != "postgresql":
+        pytest.skip("row lock only exercised on Postgres")
+    from concurrent.futures import ThreadPoolExecutor
+
+    from pypsa_app.backend.services.agent.session_report import edit_session_report
+
+    user = add_user(engine_db)
+    project = _add_project(engine_db, user)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    engine_db.add(session)
+    engine_db.flush()
+    create_session_dir(project, session.id)
+    engine_db.commit()
+    edit_session_report(engine_db, session, "", "one two")
+
+    def work(old: str, new: str) -> None:
+        with new_session() as db2:
+            s2 = db2.get(AgentSession, session.id)
+            edit_session_report(db2, s2, old, new)
+
+    with ThreadPoolExecutor(2) as pool:
+        futures = [pool.submit(work, "one", "1"), pool.submit(work, "two", "2")]
+        for f in futures:
+            f.result()
+
+    engine_db.refresh(session)
+    assert read_report_file(project, session.report_id) == "1 2"
 
 
 def test_backchannel_member_removed_from_project_is_404_on_networks(
@@ -273,8 +630,8 @@ def test_backchannel_viewer_token_reads_but_cannot_write(
     token = _mint_turn(db, viewer, project)
 
     write = agent_client.post(
-        f"{AGENT_PREFIX}/findings/blocks",
-        json={"figure_id": "a" * 32, "headline": "Wind dominates"},
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nx"},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert write.status_code == 403
@@ -294,7 +651,7 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     add_member(db, project, editor, ProjectRole.EDITOR)
     token = _mint_turn(db, editor, project)
 
-    body = _add_finding(agent_client, db, token, project)
+    body = _create_report(agent_client, token)
 
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
@@ -528,7 +885,7 @@ def test_deleting_a_session_keeps_its_report(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).one()
 
-    body = _add_finding(agent_client, db, token, project)
+    body = _create_report(agent_client, token)
     report_id = uuid.UUID(body["report_id"])
     session_id = session.id
 
@@ -1039,6 +1396,81 @@ def test_a_strangers_call_lookup_is_404(agent_client, other_user_client, db) -> 
     )
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/c1")
     assert r.status_code == 404
+
+
+def _seed_reply(
+    db: Session,
+    session_id: str,
+    role: str,
+    text: str,
+    *,
+    prompt_id: uuid.UUID | None = None,
+    active: bool = True,
+    status: str = "complete",
+    seconds: int = 0,
+) -> AgentMessage:
+    message = AgentMessage(
+        session_id=uuid.UUID(session_id),
+        role=role,
+        parts={"version": 1, "parts": [{"type": "text", "text": text}]},
+        status=status,
+        prompt_id=prompt_id,
+        active=active,
+        created_at=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds),
+    )
+    db.add(message)
+    db.commit()
+    return message
+
+
+def _listed(agent_client, session_id: str) -> dict[str, dict]:
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert r.status_code == 200
+    return {m["parts"]["parts"][0]["text"]: m for m in r.json()}
+
+
+def test_list_hides_superseded_rows_and_versions_the_last_reply(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    prompt = _seed_reply(db, session_id, "user", "q", seconds=0)
+    _seed_reply(
+        db, session_id, "assistant", "v1", prompt_id=prompt.id, active=False, seconds=1
+    )
+    _seed_reply(db, session_id, "assistant", "v2", prompt_id=prompt.id, seconds=2)
+
+    listed = _listed(agent_client, session_id)
+
+    assert set(listed) == {"q", "v2"}
+    assert (listed["v2"]["version_index"], listed["v2"]["version_count"]) == (2, 2)
+    assert listed["q"]["version_index"] is None
+
+
+def test_list_versions_are_null_on_frozen_and_single_version_replies(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, session_id, "user", "q1", seconds=0)
+    _seed_reply(
+        db,
+        session_id,
+        "assistant",
+        "a1-old",
+        prompt_id=first.id,
+        active=False,
+        seconds=1,
+    )
+    _seed_reply(db, session_id, "assistant", "a1", prompt_id=first.id, seconds=2)
+    second = _seed_reply(db, session_id, "user", "q2", seconds=3)
+    _seed_reply(db, session_id, "assistant", "a2", prompt_id=second.id, seconds=4)
+
+    listed = _listed(agent_client, session_id)
+
+    for text in ("a1", "a2"):
+        assert listed[text]["version_index"] is None
+        assert listed[text]["version_count"] is None
 
 
 def test_other_users_session_is_404(
@@ -3477,10 +3909,9 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
         "clone_workflow",
         "workflow_status",
         "plot_network",
-        "add_finding",
-        "replace_finding",
-        "remove_finding",
-        "list_findings",
+        "read_report",
+        "save_report",
+        "edit_report",
     } <= names
     assert names.isdisjoint(
         {"read_artifact", "check_specs", "submit_bundle", "diagnose_run"}
@@ -3533,7 +3964,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "research_policy",
         "read_artifact",
         "check_specs",
-        "add_finding",
+        "edit_report",
     } <= names
     assert {
         "analyse_results",

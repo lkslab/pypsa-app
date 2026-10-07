@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0038
+Revision ID: 0040
 Revises:
-Create Date: 2026-10-04 18:29:16.091072
+Create Date: 2026-10-07 08:14:10.740697
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0038"
+revision: str = "0040"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -46,6 +46,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("type", sa.String(length=32), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("is_default", sa.Boolean(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -279,6 +280,8 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("session_id", sa.Uuid(), nullable=False),
         sa.Column("role", sa.String(length=16), nullable=False),
+        sa.Column("prompt_id", sa.Uuid(), nullable=True),
+        sa.Column("active", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("parts", sa.JSON(), nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("tree_sha", sa.String(length=40), nullable=True),
@@ -295,15 +298,32 @@ def upgrade() -> None:
         ),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
+            ["prompt_id"], ["agent_messages.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
             ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_messages_prompt_id"),
+        "agent_messages",
+        ["prompt_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_agent_messages_session_id"),
         "agent_messages",
         ["session_id"],
         unique=False,
+    )
+    op.create_index(
+        "uq_agent_messages_active_reply",
+        "agent_messages",
+        ["prompt_id"],
+        unique=True,
+        sqlite_where=sa.text("active = 1 AND prompt_id IS NOT NULL"),
+        postgresql_where=sa.text("active AND prompt_id IS NOT NULL"),
     )
     op.create_index(
         "uq_agent_messages_streaming",

@@ -39,10 +39,6 @@ class JobCreate(BaseModel):
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     max_duration_seconds: int | None = Field(default=None, ge=1)
-    # Whether this run joins the launcher's between-workflow cache. The
-    # launcher's `cache_dir` says where the cache lives; a run whose workflow
-    # refuses `--cache` opts out.
-    cache: bool = True
 
     @field_validator("workdir_path")
     @classmethod

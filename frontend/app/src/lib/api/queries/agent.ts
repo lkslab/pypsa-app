@@ -350,6 +350,40 @@ export function useReportFigureRenderFailure(sessionId: string) {
   })
 }
 
+export function useRegenerateMessage(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (messageId: string) =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate", {
+          params: { path: { session_id: sessionId, message_id: messageId } },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    },
+    onError: showApiError,
+  })
+}
+
+export function useSetActiveVersion(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ messageId, index }: { messageId: string; index: number }) =>
+      unwrapVoid(
+        await api.PUT("/api/v1/agent/sessions/{session_id}/messages/{message_id}/active-version", {
+          params: { path: { session_id: sessionId, message_id: messageId } },
+          body: { index },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+    },
+    onError: showApiError,
+  })
+}
+
 export function useCancelAgentSession(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({

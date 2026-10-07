@@ -27,6 +27,7 @@ from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import live_run_or_error
 from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
+from agent.project_dir import results_ready as _results_ready
 from agent.project_dir import safe_path as _safe_path
 
 # How much of a failing script's stderr rides along with its ModelRetry, so a
@@ -222,7 +223,7 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
     )
 
 
-@figure_toolset.tool(prepare=_exec_enabled, retries=2)
+@figure_toolset.tool(prepare=_results_ready, retries=2)
 async def attach_figure(
     ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
 ) -> dict[str, Any]:
@@ -253,7 +254,7 @@ async def create_figure(
     result to sys.argv[1]. A failing script or a chart the validator rejects
     gets one retry round with the findings; fix the script and call this
     again. Returns the created figure's id; file it in Findings with
-    `add_finding` when it carries a point.
+    `edit_report` when it carries a point.
     """
     return await create_figure_impl(
         ctx.deps, script, title, subtitle, caption, source, networks

@@ -7,6 +7,7 @@ over it, ``pypsa-earth`` has no entry yet.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -16,12 +17,16 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class WorkflowEntry:
-    """A known model workflow: its repo and pinned ref."""
+    """A known model workflow: its repo, pinned ref and retrieved-input roots."""
 
     model: ModelName
     display_name: str
     repo_url: str
     pinned_ref: str
+    # Workdir-relative directories, trailing slash, that the workflow
+    # retrieves into rather than versions. A remote compute backend leaves
+    # them on the executing side.
+    retrieved_inputs: tuple[str, ...] = ()
 
 
 CATALOG: dict[ModelName, WorkflowEntry] = {
@@ -29,7 +34,8 @@ CATALOG: dict[ModelName, WorkflowEntry] = {
         model="pypsa-eur",
         display_name="PyPSA-Eur",
         repo_url="https://github.com/lkslab/pypsa-eur",
-        pinned_ref="b4ea3b025a0d973c295f0c0181312654417e3d56",
+        pinned_ref="bcb3c75a1b4ab53f6b8df5570f4812739148d957",
+        retrieved_inputs=("data/", "cutouts/"),
     ),
 }
 
@@ -40,6 +46,17 @@ def get_entry(name: str) -> WorkflowEntry | None:
         if model == name:
             return entry
     return None
+
+
+def entry_for_url(url: str) -> WorkflowEntry | None:
+    """The catalog entry whose model id is `url`'s repo basename.
+
+    Matches any owner, so upstream and a fork resolve alike. Takes https and
+    scp-like (`git@host:owner/repo.git`) forms, case-insensitively.
+    """
+    name = re.split(r"[/:]", url.strip().rstrip("/"))[-1]
+    name = name.removesuffix(".git").lower()
+    return get_entry(name) if name else None
 
 
 def catalog_entries() -> list[WorkflowEntry]:
@@ -56,6 +73,7 @@ __all__ = [
     "CATALOG",
     "WorkflowEntry",
     "catalog_entries",
+    "entry_for_url",
     "get_entry",
     "supported_ids",
 ]
