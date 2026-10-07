@@ -13,7 +13,6 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
 
 from agent import bundle_tools, tools
 from agent.deps import TurnDeps
@@ -124,7 +123,7 @@ async def test_submit_bundle_success_hides_every_tool(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_submit_bundle_422_raises_model_retry_with_detail(
+async def test_submit_bundle_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
@@ -133,8 +132,9 @@ async def test_submit_bundle_422_raises_model_retry_with_detail(
         )
     )
 
-    with pytest.raises(ModelRetry, match="core-file-change"):
-        await bundle_tools.submit_bundle_impl(deps)
+    result = await bundle_tools.submit_bundle_impl(deps)
+
+    assert result == {"error": "bundle.yaml: [FAIL] core-file-change"}
 
 
 @respx.mock

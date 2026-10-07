@@ -66,6 +66,13 @@ class TestInnermostFrame:
         assert innermost_frame("ValueError: bad") is None
 
 
+def _enriched(cause: str) -> str:
+    return (
+        "== tail of logs/a.log (last 4096 bytes) ==\nsome output\n"
+        f"== tail of logs/b.log (last 4096 bytes) ==\n{cause}"
+    )
+
+
 class TestFailedJobsBlock:
     def test_one_line_per_job_with_wildcards_and_frame(self, tmp_path: Path) -> None:
         block = failed_jobs_block(
@@ -92,6 +99,39 @@ class TestFailedJobsBlock:
         assert len(lines) == 2
         assert lines[1].startswith(f"- rule_a (jobid 1): {_EXCEPTION}")
         assert lines[1].endswith("(3 jobs: rule_a, rule_b, rule_c)")
+
+    def test_enriched_rows_sharing_a_cause_group(self, tmp_path: Path) -> None:
+        cause = "slurmstepd: error: Detected 1 oom_kill event"
+        jobs = [
+            _job(1, "rule_a", traceback=_enriched(cause)),
+            _job(2, "rule_b", traceback=_enriched(cause)),
+        ]
+        block = failed_jobs_block(_project(tmp_path), jobs)
+        assert block == (
+            f"Failed jobs:\n- rule_a (jobid 1): {cause} (2 jobs: rule_a, rule_b)"
+        )
+
+    def test_enriched_row_shows_cause_not_header(self, tmp_path: Path) -> None:
+        block = failed_jobs_block(
+            _project(tmp_path),
+            [
+                _job(
+                    1,
+                    traceback=_enriched(
+                        "Traceback (most recent call last):\nValueError: bad input"
+                    ),
+                )
+            ],
+        )
+        assert block is not None
+        assert "ValueError: bad input" in block
+        assert "== tail of" not in block
+
+    def test_enriched_row_without_cause_is_unexplained(self, tmp_path: Path) -> None:
+        block = failed_jobs_block(
+            _project(tmp_path), [_job(1, traceback=_enriched("all fine"))]
+        )
+        assert block == "Failed jobs:\n- base_network (jobid 1): no exception captured"
 
     def test_caps_at_five_lines_then_counts_the_rest(self, tmp_path: Path) -> None:
         jobs = [
@@ -149,6 +189,15 @@ class TestStatusFailedJobs:
         run = Run(jobs=[_job(n, traceback=huge) for n in range(30)])
         failures = status_failed_jobs(run)
         assert len(failures) == 20
-        assert all(len(f.traceback or "") == 8000 for f in failures)
+        assert all(len(f.traceback or "") == 16000 for f in failures)
         assert failures[0].traceback is not None
         assert failures[0].traceback.endswith("ValueError: end")
+
+    def test_keeps_a_12_kib_enriched_traceback_intact(self) -> None:
+        text = "".join(
+            f"== tail of logs/{n}.log (last 4096 bytes) ==\n" + "y" * 4000 + "\n"
+            for n in range(3)
+        )
+        assert len(text) > 12_000
+        run = Run(jobs=[_job(1, traceback=text)])
+        assert status_failed_jobs(run)[0].traceback == text

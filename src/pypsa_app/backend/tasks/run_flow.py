@@ -47,13 +47,14 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
 )
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.callback import send_pending
+from pypsa_app.backend.services.runs.callback import PendingCallback, send_pending
 from pypsa_app.backend.services.runs.compute import (
     TRANSIENT_STATUSES,
     ComputeError,
     JobNotFoundError,
     compute_backend_for,
 )
+from pypsa_app.backend.services.runs.job_logs import enrich_failed_jobs
 from pypsa_app.backend.services.runs.limits import (
     acquire_run_slots,
     ensure_run_limits_sync,
@@ -351,13 +352,23 @@ def _drain(
             return "".join(parts), offset
 
 
+@dataclass(frozen=True)
+class MonitorOutcome:
+    """What `monitor` hands back: the job's last status, and the terminal
+    callback its own write earned, held for `finalize` to send once the
+    outputs are pulled."""
+
+    status: JobStatusResponse
+    pending: PendingCallback | None = None
+
+
 @task(cache_policy=NO_CACHE)
 def monitor(
     spec: RunSpec,
     backend: ComputeBackend,
     console_offset: int = 0,
     events_offset: int = 0,
-) -> JobStatusResponse:
+) -> MonitorOutcome:
     """Poll the job to completion, tailing its console and events streams.
 
     A row found terminal at the top of a tick was settled by someone else, so
@@ -384,9 +395,16 @@ def monitor(
     error, the console text already landed and its offset already advanced
     for real, so retrying the tick (which re-reads console from that new
     offset) never re-fetches or loses it.
+
+    The terminal write happens here, so the row settles the moment the job
+    exits, but its callback is never sent from here: a remote backend's
+    outputs are still on the cluster until `finalize` pulls them, and the
+    callback's receivers (the assistant's settlement, a study handover) read
+    those files. The callback travels back as `MonitorOutcome.pending`.
     """
     consecutive_errors = 0
     stop_deadline: float | None = None
+    deferred: PendingCallback | None = None
     while True:
         try:
             status = backend.status(str(spec.run_id), str(spec.workdir))
@@ -407,7 +425,7 @@ def monitor(
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
             if stop_deadline is not None and time.monotonic() >= stop_deadline:
-                return status
+                return MonitorOutcome(status, deferred)
             time.sleep(MONITOR_INTERVAL)
             continue
 
@@ -423,19 +441,21 @@ def monitor(
                 run.status in TERMINAL_STATUSES and status.state != "exited"
             )
             if events_text:
-                apply_events(db, run, parse_events(events_text))
+                failures = apply_events(db, run, parse_events(events_text))
+                enrich_failed_jobs(backend, str(spec.workdir), failures)
             run.heartbeat_at = utcnow()
             pending = apply_backend_status(db, run, status)
             db.commit()
-        send_pending(pending)
+        if pending is not None:
+            deferred = pending
 
         if settled_elsewhere and stop_deadline is None:
             _best_effort_cancel(spec, backend)
             stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
-            return status
+            return MonitorOutcome(status, deferred)
         if stop_deadline is not None and time.monotonic() >= stop_deadline:
-            return status
+            return MonitorOutcome(status, deferred)
         time.sleep(MONITOR_INTERVAL)
 
 
@@ -597,6 +617,7 @@ def finalize(
     status: RunStatus,
     exit_code: int | None,
     reason: str | None,
+    deferred: PendingCallback | None = None,
 ) -> RunStatus | None:
     """Pull the run's outputs back and force the terminal snapshot.
 
@@ -609,6 +630,10 @@ def finalize(
     pull whether or not the row already settled. Its `skipped_paths` and a pull
     failure's reason are written either way, appended to the settled reason
     with `"; "`.
+
+    The callback goes out only after the pull, whichever write earned it:
+    `deferred` is the one `monitor`'s own terminal write captured, else this
+    write's own when it wins. Exactly one of the two is ever set.
     """
     try:
         collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
@@ -634,7 +659,7 @@ def finalize(
             )
         db.commit()
         settled = run.status
-        pending = won.callback if won else None
+        pending = deferred if deferred is not None else won.callback if won else None
     send_pending(pending)
     return settled
 
@@ -672,6 +697,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     monitor_started = False
     settled_elsewhere = False
     settled: RunStatus | None = None
+    deferred: PendingCallback | None = None
 
     try:
         # Resolved once, up front, so `_held_slots` reuses this exact reading
@@ -690,7 +716,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             monitor_started = True
             try:
                 if adoption:
-                    job_status = monitor(
+                    outcome = monitor(
                         spec,
                         backend,
                         console_offset=storage.console_size(spec.run_id),
@@ -701,7 +727,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
                         raise _SettledElsewhereError
                     may_still_be_running = True
                     launch(spec, backend)
-                    job_status = monitor(spec, backend)
+                    outcome = monitor(spec, backend)
+                job_status, deferred = outcome.status, outcome.pending
             except (JobNotFoundError, _BackendUnreachableError):
                 # Gone or unreachable, so there is nothing left to stop.
                 may_still_be_running = False
@@ -760,7 +787,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         if not (crash_bare or nothing_created):
             if may_still_be_running:
                 _best_effort_cancel(spec, backend)
-            settled = finalize(spec, backend, status, exit_code, reason)
+            settled = finalize(spec, backend, status, exit_code, reason, deferred)
 
     if settled in (RunStatus.FAILED, RunStatus.CRASHED):
         msg = f"run {spec.run_id} ended {settled.value}"

@@ -187,7 +187,7 @@ async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
 
 
 @respx.mock
-async def test_attach_figure_422_raises_model_retry_with_findings(
+async def test_attach_figure_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
@@ -200,8 +200,9 @@ async def test_attach_figure_422_raises_model_retry_with_findings(
         return_value=httpx.Response(422, json={"detail": findings})
     )
 
-    with pytest.raises(ModelRetry, match="valueFormatter"):
-        await tools.attach_figure_impl(deps, "figure.json", "Chart")
+    result = await attach_figure_impl(deps, "figure.json", "Chart")
+
+    assert result == {"error": findings}
 
 
 @respx.mock

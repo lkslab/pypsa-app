@@ -13,6 +13,7 @@ faked) live in `test_local_runs.py` instead.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import time
@@ -262,6 +263,43 @@ def test_exited_nonzero_fails_the_row_and_the_flow_run(
     assert row.status is RunStatus.FAILED
     assert row.exit_code == 1
     assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
+
+
+def test_failed_job_row_carries_the_rule_log_tail_after_the_flow(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    events = "".join(
+        json.dumps(e) + "\n"
+        for e in (
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {
+                "event": "job_error",
+                "jobid": 1,
+                "message": "Error in rule solve:",
+                "log": ["logs/solve.log"],
+            },
+        )
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1)],
+        events=[events],
+    )
+    fake.workdir_files["logs/solve.log"] = (
+        'Traceback (most recent call last):\n  File "a.py"\nValueError: infeasible\n'
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    (job,) = job_rows(db, run.id)
+    assert "== tail of logs/solve.log" in job.traceback
+    assert job.error_message == "ValueError: infeasible\nError in rule solve:"
 
 
 def test_exited_nonzero_with_a_control_file_reason_uses_it(
@@ -887,6 +925,45 @@ def test_fresh_terminal_fires_the_callback_exactly_once(
     _execute(run)
 
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+
+
+def test_the_callback_goes_out_only_after_the_outputs_are_pulled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`monitor` settles the row the moment the job exits, but the callback
+    it earns waits for `finalize`'s pull: on a remote backend the callback's
+    receivers (the study settlement) read the pulled results."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    order: list[str] = []
+
+    class _Ordered(FakeComputeBackend):
+        def collect(
+            self, job_id: str, workdir: str, pull: list[str] | None
+        ) -> CollectResult:
+            order.append("collect")
+            return super().collect(job_id, workdir, pull)
+
+    fake = _Ordered(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and order.append(f"callback:{p.payload['status']}"),
+    )
+
+    _execute(run)
+
+    assert order == ["collect", "callback:COMPLETED"]
 
 
 # --- collect / pull -----------------------------------------------------

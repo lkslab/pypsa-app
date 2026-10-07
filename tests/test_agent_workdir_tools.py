@@ -567,15 +567,16 @@ async def test_promote_network_dispatches_and_returns_reference(
 
 
 @respx.mock
-async def test_promote_network_422_is_model_retry(deps: TurnDeps) -> None:
+async def test_promote_network_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     respx.post(PROMOTE_BACKCHANNEL).mock(
         return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
     )
 
     result = await workdir.promote_network_impl(deps, "data/foo.txt")
 
-    assert "error" in result
-    assert ".nc" in result["error"]
+    assert result == {"error": "Only .h5, .nc, .xlsx files are accepted"}
 
 
 @respx.mock
@@ -1016,13 +1017,16 @@ async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_clone_workflow_422_is_model_retry(deps: TurnDeps) -> None:
+async def test_clone_workflow_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(422, "workflow must be an http(s) git URL")
     )
 
-    with pytest.raises(ModelRetry, match="http"):
-        await workdir.clone_workflow_impl(deps, url="bad")
+    result = await workdir.clone_workflow_impl(deps, url="bad")
+
+    assert result == {"error": "workflow must be an http(s) git URL"}
 
 
 @respx.mock
@@ -1231,7 +1235,9 @@ async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> N
 
 
 @respx.mock
-async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
+async def test_query_network_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
         return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")

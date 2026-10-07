@@ -4,6 +4,7 @@ import secrets
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 # Set before anything imports prefect, to keep its profile and result storage
@@ -18,6 +19,7 @@ import pytest
 import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
+from limits.aio.storage import memory as limits_memory
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -218,6 +220,17 @@ def _local_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
     `monkeypatch.delenv(LOCAL_APP_URL_ENV)`.
     """
     monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://127.0.0.1:8000")
+
+
+@pytest.fixture(autouse=True)
+def _frozen_ratelimit_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock `limits`' MemoryStorage counts windows by mid-minute,
+    mid-hour and mid-day, so a test's burst of requests never straddles a
+    window boundary, where the sliding counter's weighting of the previous
+    window lets the N+1th request through."""
+    monkeypatch.setattr(
+        limits_memory, "time", SimpleNamespace(time=lambda: 1_800_000_030.0)
+    )
 
 
 @pytest.fixture(autouse=True)
