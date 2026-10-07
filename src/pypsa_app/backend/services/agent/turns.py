@@ -394,22 +394,14 @@ async def _title_by_source(
         assistant_text = "".join(
             p["text"] for p in acc.parts if p["type"] == "text" and p["text"]
         )
-        try:
-            async with asyncio.timeout(TITLE_TIMEOUT):
-                await maybe_retitle(
-                    spec.session_id,
-                    spec.project_id,
-                    request.roles,
-                    spec.prompt,
-                    assistant_text,
-                    buffer,
-                )
-        except TimeoutError:
-            logger.warning(
-                "Retitle timed out",
-                extra={"session_id": str(spec.session_id)},
-                exc_info=True,
-            )
+        await maybe_retitle(
+            spec.session_id,
+            spec.project_id,
+            request.roles,
+            assistant_text,
+            buffer,
+            TITLE_TIMEOUT,
+        )
 
 
 async def _emit_snapshot(

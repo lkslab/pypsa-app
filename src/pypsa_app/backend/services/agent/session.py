@@ -56,7 +56,7 @@ class FirstExchange:
     assistant_text: str
 
 
-def _parts_text(parts: Any) -> str:
+def parts_text(parts: Any) -> str:
     """Concatenate the ``text`` fields of a message's text parts."""
     return "".join(
         part["text"] for part in parts.get("parts", []) if part.get("type") == "text"
@@ -72,7 +72,7 @@ def _titling_guard_text(session: AgentSession) -> str | None:
     first_user = next((m for m in active_messages(session) if m.role == "user"), None)
     if first_user is None:
         return None
-    user_text = _parts_text(first_user.parts)
+    user_text = parts_text(first_user.parts)
     return user_text if session.title_source == TitleSource.DERIVED else None
 
 
@@ -97,7 +97,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     assistant_message = messages[1]
     if assistant_message.status != MessageStatus.COMPLETE:
         return None
-    assistant_text = _parts_text(assistant_message.parts)
+    assistant_text = parts_text(assistant_message.parts)
     if not assistant_text:
         return None
     user_text = _titling_guard_text(session)

@@ -28,8 +28,8 @@ from pypsa_app.backend.services.agent.client import (
     request_title,
 )
 from pypsa_app.backend.services.agent.session import (
-    _parts_text,
     apply_generated_title,
+    parts_text,
 )
 
 if TYPE_CHECKING:
@@ -54,9 +54,15 @@ _DRIFT_INSTRUCTIONS = (
 
 @dataclass(frozen=True)
 class RetitleContext:
-    """The drift check's input: the current title and the recent exchanges."""
+    """The drift check's input: the current title and the recent exchanges,
+    plus the last user message in them, which names the session if it drifted.
+
+    The title input comes from the persisted window, not the turn's prompt: on
+    a monitor-resume turn the prompt is the monitor's outcome text.
+    """
 
     state: str
+    user_text: str
 
 
 def retitle_context(db: Session, session_id: uuid.UUID) -> RetitleContext | None:
@@ -65,7 +71,8 @@ def retitle_context(db: Session, session_id: uuid.UUID) -> RetitleContext | None
 
     Due means the title is GENERATED and the active COMPLETE assistant
     messages created after ``title_set_at`` are a positive multiple of
-    ``RETITLE_CADENCE``. The just-persisted turn counts.
+    ``RETITLE_CADENCE``. The just-persisted turn counts. A window holding no
+    user message (resumed turns only) is never due: nothing to name it from.
     """
     session = db.get(AgentSession, session_id)
     if (
@@ -96,12 +103,22 @@ def retitle_context(db: Session, session_id: uuid.UUID) -> RetitleContext | None
     lines = [
         f"{m.role}: {text[:STATE_MESSAGE_BUDGET]}"
         for m in messages
-        if (text := _parts_text(m.parts))
+        if (text := parts_text(m.parts))
     ]
     total = len(header) + sum(len(line) + 1 for line in lines)
     while lines and total > STATE_TOTAL_BUDGET:
         total -= len(lines.pop(0)) + 1
-    return RetitleContext(state="\n".join([header, *lines]))
+    user_text = next(
+        (
+            text
+            for m in reversed(messages)
+            if m.role == "user" and (text := parts_text(m.parts))
+        ),
+        "",
+    )
+    if not user_text:
+        return None
+    return RetitleContext(state="\n".join([header, *lines]), user_text=user_text)
 
 
 def _read_context(session_id: uuid.UUID) -> RetitleContext | None:
@@ -114,48 +131,74 @@ def _apply_title(session_id: uuid.UUID, title: str) -> str | None:
         return apply_generated_title(db, session_id, title)
 
 
+async def _decide_and_title(
+    session_id: uuid.UUID,
+    roles: dict[str, Any],
+    context: RetitleContext,
+    assistant_text: str,
+) -> str | None:
+    """The model requests only: the drift decision, then, when it is
+    confident, the new title. ``None`` when no retitle is due."""
+    response = await request_decision(
+        {
+            "model": role_config(roles, "decision").model_dump(),
+            "fallback": role_config(roles, "chat").model_dump(),
+            "state": context.state,
+            "questions": {
+                _DRIFT_QUESTION: {
+                    "type": "noul",
+                    "instructions": _DRIFT_INSTRUCTIONS,
+                }
+            },
+            "subject_id": str(session_id),
+        }
+    )
+    if response["answers"][_DRIFT_QUESTION]["p_yes"] <= RETITLE_THRESHOLD:
+        return None
+    return await request_title(
+        {
+            "model": role_config(roles, "title").model_dump(),
+            "user_text": context.user_text,
+            "assistant_text": assistant_text,
+            "kind": "session",
+        }
+    )
+
+
 async def maybe_retitle(
     session_id: uuid.UUID,
     project_id: uuid.UUID,
     roles: dict[str, Any],
-    prompt: str,
     assistant_text: str,
     buffer: "TurnBuffer",
+    budget: float,
 ) -> None:
     """Retitle ``session_id`` when the decision model says the conversation
     has drifted, appending the `title` event when the write lands.
 
-    Never fails the turn: every failure, a `DecisionError` included, is
-    swallowed with a WARNING carrying the session id.
+    ``budget`` (seconds) bounds the model requests only; the write and the event run
+    outside it, so an expiry never commits a title it then fails to announce.
+    Never fails the turn: every failure, a `DecisionError` or a timeout
+    included, is swallowed with a WARNING carrying the session id.
     """
     try:
         context = await asyncio.to_thread(_read_context, session_id)
         if context is None:
             return
-        response = await request_decision(
-            {
-                "model": role_config(roles, "decision").model_dump(),
-                "fallback": role_config(roles, "chat").model_dump(),
-                "state": context.state,
-                "questions": {
-                    _DRIFT_QUESTION: {
-                        "type": "noul",
-                        "instructions": _DRIFT_INSTRUCTIONS,
-                    }
-                },
-                "subject_id": str(session_id),
-            }
-        )
-        if response["answers"][_DRIFT_QUESTION]["p_yes"] <= RETITLE_THRESHOLD:
+        try:
+            async with asyncio.timeout(budget):
+                title = await _decide_and_title(
+                    session_id, roles, context, assistant_text
+                )
+        except TimeoutError:
+            logger.warning(
+                "Retitle timed out",
+                extra={"session_id": str(session_id)},
+                exc_info=True,
+            )
             return
-        title = await request_title(
-            {
-                "model": role_config(roles, "title").model_dump(),
-                "user_text": prompt,
-                "assistant_text": assistant_text,
-                "kind": "session",
-            }
-        )
+        if title is None:
+            return
         applied = await asyncio.to_thread(_apply_title, session_id, title)
         if applied is None:
             return

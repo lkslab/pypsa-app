@@ -75,6 +75,3 @@ class DecisionError(DomainError):
     client-facing."""
 
     status_code = 502
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)

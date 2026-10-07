@@ -179,7 +179,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
         runtime_settings.set_value(
             db,
             runtime_settings.KEY_DECISION_MODEL,
-            updates["decision_model"],
+            (updates["decision_model"] or "").strip() or None,
             commit=False,
         )
     db.commit()
@@ -187,7 +187,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
 
 def decision_model(db: Session) -> str | None:
     """The model id assigned to the `decision` role, None when unset."""
-    return runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL) or None
+    return runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL)
 
 
 def _list_endpoint_models(

@@ -19,6 +19,7 @@ from pydantic import (
     Field,
     ValidationError,
     create_model,
+    field_validator,
 )
 from pydantic_ai import Agent
 
@@ -29,7 +30,9 @@ from agent.schemas import ModelConfig
 
 logger = logging.getLogger(__name__)
 
-JEV_TIMEOUT_SECONDS = 30.0
+# Well under the retitle's shared TITLE_TIMEOUT (15s), so a hung Jev endpoint
+# leaves room for the emulation fallback and the title request.
+JEV_TIMEOUT_SECONDS = 5.0
 
 
 def _unique(values: list[str]) -> list[str]:
@@ -73,6 +76,16 @@ class DecisionRequest(BaseModel):
     questions: dict[str, DecisionQuestion]
     # Logging only.
     subject_id: str
+
+    @field_validator("fallback")
+    @classmethod
+    def _fallback_is_not_a_decision_model(
+        cls, value: ModelConfig | None
+    ) -> ModelConfig | None:
+        if value is not None and value.kind == "decision":
+            msg = "fallback must be a chat-role config, not a decision model"
+            raise ValueError(msg)
+        return value
 
 
 class NoulAnswer(BaseModel):

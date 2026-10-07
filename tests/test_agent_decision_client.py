@@ -95,3 +95,38 @@ async def test_server_transport_error_maps_to_decision_error() -> None:
     )
     with pytest.raises(DecisionError):
         await request_decision(_payload())
+
+
+@respx.mock
+@pytest.mark.usefixtures("_server")
+async def test_server_non_json_success_body_maps_to_decision_error() -> None:
+    respx.post("http://agent:8000/decisions").mock(
+        return_value=httpx.Response(200, text="<html>gateway</html>")
+    )
+    with pytest.raises(DecisionError):
+        await request_decision(_payload())
+
+
+@respx.mock
+@pytest.mark.usefixtures("_server")
+async def test_server_422_detail_does_not_echo_the_api_key() -> None:
+    respx.post("http://agent:8000/decisions").mock(
+        return_value=httpx.Response(
+            422, json={"detail": [{"loc": ["body"], "input": {"api_key": "sk-secret"}}]}
+        )
+    )
+    with pytest.raises(DecisionError) as err:
+        await request_decision(_payload())
+    assert "sk-secret" not in str(err.value)
+
+
+async def test_local_invalid_payload_does_not_echo_the_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    payload = _payload()
+    payload["model"] = {"kind": "bogus", "model": "m", "api_key": "sk-secret"}
+    with pytest.raises(DecisionError) as err:
+        await request_decision(payload)
+    assert "sk-secret" not in str(err.value)
+    assert "model" in str(err.value)

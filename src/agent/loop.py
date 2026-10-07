@@ -118,6 +118,7 @@ def _turn_deps(
         backends=request.backends,
         local_mode=request.local_mode,
         executor=executor or LocalExecutor(),
+        roles=request.roles,
     )
 
 
@@ -152,7 +153,6 @@ async def turn_events(
             try:
                 model = build_model(role_config(request.roles, "chat"))
                 deps.model = model
-                deps.roles = request.roles
                 history = _to_history(request.history)
                 budget_message: str | None = None
                 async with agent.iter(

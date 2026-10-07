@@ -627,6 +627,17 @@ def test_save_connection_clears_the_decision_model_on_a_base_url_change(
     assert llm.decision_model(db) is None
 
 
+def test_save_connection_strips_the_decision_model(db: Session) -> None:
+    llm.save_connection(db, {"decision_model": "  jev/decide \n"})
+    assert llm.decision_model(db) == "jev/decide"
+
+
+def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
+    from agent.decide import JEV_TIMEOUT_SECONDS
+
+    assert JEV_TIMEOUT_SECONDS < turns.TITLE_TIMEOUT / 2
+
+
 def test_build_turn_request_instructions_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

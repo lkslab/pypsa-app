@@ -250,8 +250,11 @@ async def _request_decision_local(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         request = decide_module.DecisionRequest.model_validate(payload)
     except ValidationError as e:
-        msg = f"Invalid decision request: {str(e)[:500]}"
-        raise DecisionError(msg) from e
+        # Field locations only: pydantic's own text echoes `input_value`, which
+        # for a `model` block is the api key.
+        fields = sorted({".".join(str(p) for p in err["loc"]) for err in e.errors()})
+        msg = f"Invalid decision request: bad fields {', '.join(fields)}"
+        raise DecisionError(msg) from None
     try:
         response = await decide_module.decide(request)
     except decide_module.DecisionError as e:
@@ -270,8 +273,12 @@ async def request_decision(payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=timeout) as http_client:
             response = await http_client.post(url, json=payload)
     except httpx.HTTPError as e:
-        msg = "Agent service is unreachable"
+        msg = "Agent service request failed"
         raise DecisionError(msg) from e
+    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
+        # FastAPI's 422 detail echoes each error's `input`, the api key included.
+        msg = "Invalid decision request"
+        raise DecisionError(msg)
     if response.status_code >= HTTPStatus.BAD_REQUEST:
         try:
             detail = str(response.json()["detail"])
@@ -279,4 +286,8 @@ async def request_decision(payload: dict[str, Any]) -> dict[str, Any]:
             detail = response.text
         msg = f"Agent service error: {detail[:500]}"
         raise DecisionError(msg)
-    return cast("dict[str, Any]", response.json())
+    try:
+        return cast("dict[str, Any]", response.json())
+    except ValueError as e:
+        msg = "Agent service sent a malformed response"
+        raise DecisionError(msg) from e
