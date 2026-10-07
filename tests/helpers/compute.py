@@ -88,8 +88,8 @@ class FakeComputeBackend:
         self.created_at: list[float] = []
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
-        # Every (job_id, workdir, pull) a collect call was made with, in order.
         self.created_keep: list[list[str]] = []
+        # Every (job_id, workdir, pull) a collect call was made with, in order.
         self.collected: list[tuple[str, str, list[str] | None]] = []
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
