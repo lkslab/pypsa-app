@@ -123,8 +123,7 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
     # Uses a Core update instead of `session.name = new_title`. Naming
     # updated_at's prior value explicitly in the SET clause suppresses the
     # column's own `onupdate`, so the write bumps nothing else on the row.
-    # The WHERE re-checks title_source so a rename committed after the read
-    # above still wins; zero matched rows is a refusal.
+    # The WHERE re-checks title_source so a rename committed after the read wins.
     result = db.execute(
         update(AgentSession)
         .where(

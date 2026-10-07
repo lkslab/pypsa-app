@@ -15,8 +15,7 @@ class ModelConfig(BaseModel):
     model: str
     api_key: str | None = None
     base_url: str
-    # "decision" marks a purpose-built decision model, legal only on the
-    # "decision" role; every other role is served by a chat model.
+    # A `decision` kind is legal only on the `decision` role.
     kind: ModelKind = "chat"
 
 
@@ -141,8 +140,7 @@ class TurnRequest(BaseModel):
     instructions: str | None = None
     skills: list[str] = Field(default_factory=list)
     monitors: MonitorContext | None = None
-    # Role name -> model: "chat" (required), "title", "decision",
-    # "subagent:<name>". A role left out falls back to "chat".
+    # A role left out falls back to `chat`, which is required.
     roles: dict[str, ModelConfig]
     app: AppConfig
     exec: ExecConfig | None = None
