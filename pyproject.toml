@@ -337,6 +337,7 @@ ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.failures -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.config_snapshot",
+    "pypsa_app.backend.services.runs.compute.slurm_ssh -> pypsa_app.backend.services.projects.layout",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.metrics",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.time",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.sources",

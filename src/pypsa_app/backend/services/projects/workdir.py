@@ -38,6 +38,11 @@ from pypsa_app.backend.services.networks.uploads import (
     make_temp_path,
     stream_to_file_with_limit,
 )
+from pypsa_app.backend.services.projects.layout import (
+    LAYOUT_FILE,
+    WorkflowLayout,
+    parse_layout,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from runner.control import APP_DIR
@@ -161,6 +166,18 @@ def is_checkout(path: Path) -> bool:
     (`agent.vm.tool_volumes`).
     """
     return (path / ".git" / "HEAD").is_file()
+
+
+def read_workflow_layout(project: Project) -> WorkflowLayout | None:
+    """The checkout's ``pypsa-app.yaml`` parsed, None when it declares none.
+
+    Raises ``WorkflowLayoutError`` on a malformed file.
+    """
+    try:
+        text = (project_dir(project) / LAYOUT_FILE).read_text()
+    except FileNotFoundError:
+        return None
+    return parse_layout(text)
 
 
 def has_workflow(project: Project) -> bool:

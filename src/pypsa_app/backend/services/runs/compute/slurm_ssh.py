@@ -38,6 +38,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.process.command import run_git
+from pypsa_app.backend.services.projects.layout import escape_pattern
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
@@ -103,16 +104,6 @@ SYNC_EXCLUDES: tuple[str, ...] = (
 PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
-
-
-def _escape_pattern(path: str) -> str:
-    """`path` as an rsync pattern matching only itself.
-
-    rsync reads a backslash as an escape only in a pattern holding a wildcard.
-    """
-    if not any(char in path for char in "*?["):
-        return path
-    return re.sub(r"([\\*?\[])", r"\\\1", path)
 
 
 def _write_exclude_file(patterns: list[str]) -> Path:
@@ -327,7 +318,7 @@ class SlurmSshComputeBackend:
                     extra={"job_id": job_id},
                 )
                 continue
-            excludes.append(f"/{_escape_pattern(path)}")
+            excludes.append(f"/{escape_pattern(path)}")
         return excludes
 
     def resolve_profile(self) -> ProfileResources:

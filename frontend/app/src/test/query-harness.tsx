@@ -225,6 +225,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   has_config_snapshot: false,
   monitored: false,
   networks: [],
+  keep: [],
 }
 
 export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {

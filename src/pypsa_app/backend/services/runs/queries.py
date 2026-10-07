@@ -107,6 +107,7 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         monitored=monitored,
         snakemake_args=run.snakemake_args,
         pull=run.pull,
+        keep=run.keep or [],
         callback_url=run.callback_url,
         networks=[RunNetworkSummary.model_validate(n) for n in run.networks],
         error=run.error,
