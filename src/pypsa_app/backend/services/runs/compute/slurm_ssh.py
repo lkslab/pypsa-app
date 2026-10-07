@@ -447,7 +447,7 @@ class SlurmSshComputeBackend:
                     *(spec.snakemake_args or []),
                 ],
                 job_id=job_id,
-                cache_dir=f"{self.remote_root}/.cache" if spec.cache else None,
+                cache_dir=f"{self.remote_root}/.cache",
                 heartbeat_interval=HEARTBEAT_INTERVAL,
                 setup_script=build_env_setup(
                     pixi_path=self.pixi_path,

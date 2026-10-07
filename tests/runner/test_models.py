@@ -30,11 +30,6 @@ class TestJobCreate:
     def test_accepts_a_positive_max_duration_seconds(self) -> None:
         spec = JobCreate(workdir_path="/abs/path", max_duration_seconds=3600)
         assert spec.max_duration_seconds == 3600
-        assert spec.cache is True
-
-    def test_cache_can_be_opted_out(self) -> None:
-        spec = JobCreate(workdir_path="/abs/path", cache=False)
-        assert spec.cache is False
 
     def test_rejects_relative_workdir_path(self) -> None:
         with pytest.raises(ValidationError, match="absolute"):
