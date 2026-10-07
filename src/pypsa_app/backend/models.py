@@ -34,16 +34,6 @@ from sqlalchemy.sql import false, func, text, true
 from pypsa_app.backend.database import Base
 
 
-def utcnow() -> datetime:
-    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
-
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one.
-    """
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
 def str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
     """Create SQLAlchemy Enum that stores enum values as native PostgreSQL enum."""
     return Enum(
