@@ -28,7 +28,21 @@ planning_horizons, clustering.cluster_network.n_clusters,
 clustering.temporal.averaging (false for hourly), co2_budget.upper as the
 whole {year: fraction} mapping or null when uncapped (null still needs the
 change), sector.enabled plus each sector.<toggle> only when sectors is
-narrowed, one costs.overwrites entry per assumptions line. A lever cites
+narrowed (electricity alone switches sector.enabled and the transport,
+heating, industry and agriculture toggles off, since the model builds the
+1990 CO2 baseline from those four, never from sector.enabled). An
+assumptions line is one cost change citing it: an absolute value is
+costs.overwrites.<parameter>.<technology> with the raw cost-table parameter
+(investment, lifetime, FOM, VOM, efficiency, fuel), never capital_cost or
+marginal_cost under overwrites (the model clobbers those; a prepared cost
+is costs.capital_cost.<technology> or costs.marginal_cost.<technology>),
+and solar's costs are read from the solar-utility row; a relative value
+("+10%") is adjustments.<electricity|sector>.factor.<Component>.<carrier>
+.<attribute> set to the factor (1.1), in exactly that nesting (Generator,
+then the carrier id, then the attribute: capital_cost, marginal_cost,
+p_nom_max), citing the carrier card at L1, since the model matches no
+component with a carrier named after an attribute and skips such a change
+without a word. A lever cites
 its carrier card (book, id, a ladder rung) or a method (book: methods); a
 method's own entries arrive through the fold, never transcribe them: its
 config entries fold into the base config and its payload (a rule, scripts,
@@ -68,8 +82,9 @@ scenario's changes when the cause is that case's alone, else into common
 changes with supersedes "<iteration>/<index>" of the change it replaces; a
 changed scenario redeclares the whole set. A refinement supersedes the
 frame changes it moves; a sensitivity redeclares the set with the new
-case. When a request needs a specs value the specs lacks, return
-BundleFailure naming the key.
+case beside every case the specs still lists, never in place of one. When
+a request needs a specs value the specs lacks, return BundleFailure naming
+the key.
 
 Write with write_bundle, then clear every [FAIL] with edit_bundle: schema,
 frame-missing (a settled key without its change), frame-mismatch (value

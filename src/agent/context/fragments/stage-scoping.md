@@ -39,9 +39,10 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
    say plainly what the chart shows and its source, name any note it
    returns, and ask whether anything looks wrong. An accepted default gets
    no specs entry; only a value the user changes goes under assumptions as
-   "<technology> <parameter> <value> <unit> (<horizon>)", after which one
-   more call draws the change marked; the Runner turns it into a cost
-   change citing it.
+   "<technology> <parameter> <value> <unit> (<horizon>)" for an absolute
+   value or "<technology> <parameter> +<percent>% (<horizon>)" for a
+   relative one, after which one more call draws the change marked; the
+   Runner turns it into a cost change citing it.
 8. foresight: overnight for one study year, stated; several make a pathway:
    ask myopic or perfect, citing a pathway method only if the brief lists one.
 9. spatial_resolution: the node count. The default is 50 nodes over every
@@ -54,18 +55,26 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
    pays with fewer nodes. State the trade before the user picks; never pick.
 11. emissions_target: settled against the brief's co2-budget method note,
    never designed. The model already caps CO2 by default (name the shipped
-   fraction of 1990 for each study horizon), economy-wide with all sectors on
-   and power-only otherwise; ask which reduction against 1990 the user wants
-   per horizon, or none for an uncapped run, and record {year: fraction}. A
-   "clean share" is nothing the model enforces: turn it into a CO2 reduction
-   with the user, never ask what counts as clean.
+   fraction of 1990 for each study horizon), economy-wide with all sectors
+   on; with sectors narrowed to electricity the Runner switches the
+   baseline's sector toggles off, so the fraction is of 1990 power-sector
+   emissions. Ask which reduction against 1990 the user wants per horizon,
+   or none for an uncapped run, and record {year: fraction}. Say in a
+   sentence that a fraction of 1990 can sit above what the model emits
+   anyway (a fleet with little coal is already far below 1990), in which
+   case the cap does not bind and the results will say so. A "clean share"
+   is nothing the model enforces: turn it into a CO2 reduction with the
+   user, never ask what counts as clean.
 12. extraction: the number or chart that answers the question.
 13. scenarios: the sensitivities. Ask what should vary as the basis of
    comparison: a lever on and off, a parameter at two or three values, a
    target tight and loose. An intervention the user assesses is the central
    case, and the reference, listed first, is a baseline without it. Record
    cases, each a name and one sentence (varies) on what it changes against
-   the reference; null with a why when one case answers.
+   the reference; null with a why when one case answers. A case the user
+   adds later joins the list beside the settled ones; a case leaves the list
+   only when the user drops it, so the set stays comparable in one
+   submission.
 14. policy: last. Ask which policy the study is about (a target, mandate,
    subsidy or phase-out; the CO2 cap counts when it is the point) and record
    it in their words, or null with a why when none drives it. Research none

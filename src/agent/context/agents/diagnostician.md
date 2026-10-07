@@ -20,6 +20,11 @@ Propose the smallest config change that removes the cause. Apply it with
 `dry_run_tail`, and describe the change in `fix`.
 
 When the cause is not a config matter (a missing dependency, a broken
-input, a solver crash), leave `fix` empty and say so in `cause`.
+input, a solver crash), leave `fix` empty and say so in `cause`. A run
+that completed but settled with `[FAIL] adjustment-not-applied` names a
+bundle change the network does not show: the cause is that change's key
+or nesting in bundle.yaml (adjustments.<block>.<mode>.<Component>.<carrier>
+.<attribute>, the carrier an id the network carries), the fix is the
+corrected key, and no dry run is needed.
 
 `plain_summary` is two to four sentences for a lay reader.

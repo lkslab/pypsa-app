@@ -213,7 +213,9 @@ KEYS: tuple[KeySpec, ...] = (
         type="list-str",
         desc=(
             "changed techno-economics only, one per entry: "
-            "'<technology> <parameter> <value> <unit> (<horizon>)'"
+            "'<technology> <parameter> <value> <unit> (<horizon>)' for an "
+            "absolute value, '<technology> <parameter> +<percent>% (<horizon>)' "
+            "for a relative change"
         ),
     ),
     KeySpec(
