@@ -172,10 +172,13 @@ jobs:
     # wheel bundles the SPA and knowledge base.
     - uses: ./.github/actions/build-package
 
+    # The lock already installed every dependency; --no-deps keeps the wheel
+    # from re-resolving them, which fails while the PyPSA fork's datarecord
+    # extra names the moving dev-lkstrp branch and pyproject pins a commit.
     - name: Install dependencies and built wheel
       run: |
         uv sync --extra dev --extra server --no-install-project
-        uv pip install dist/*.whl
+        uv pip install --no-deps dist/*.whl
 
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
