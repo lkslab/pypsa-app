@@ -1,14 +1,14 @@
 """The one way an agent tool calls the app's back channel, and its error policy.
 
 Every non-2xx comes back as an `{"error": ...}` result rather than raised,
-since a tool's default `retries=1` would otherwise fail the whole turn: a 422
+since a tool's default `retries=1` would otherwise fail the whole turn. A 422
 is a refusal like any other and returns its detail, so the model reads it and
 decides for itself whether to change its arguments. A transport error or a
 5xx is a failure, reported the same way. A `workflow_not_ready` refusal
-becomes `workflow_not_ready`'s own result. Any other refusal returns its
-detail, or raises `BackChannelRefusal` for a caller that branches on it. A
-caller with a success-only side effect calls `send` and hands a
-`BackChannelError` to `error_result`.
+becomes `workflow_not_ready`'s own result. A refusal raises
+`BackChannelRefusal` instead for a caller that branches on it. A caller with
+a success-only side effect calls `send` and hands a `BackChannelError` to
+`error_result`.
 """
 
 from http import HTTPStatus
