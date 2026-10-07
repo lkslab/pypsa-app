@@ -1,11 +1,7 @@
 """Enrich failed job rows with the tail of the logs their rule wrote.
 
-Snakemake's own `job_error` for a shell rule is the generic "see the log
-files" line with no traceback. The monitor hands the jobs `apply_events`
-flagged to `enrich_failed_jobs`, which reads the tail of each named log
-through the compute backend (so a cluster mirror is read where it lives),
-stores the sections in `RunJob.traceback` and lifts the cause line (a Python
-exception or a slurm kill notice) onto the front of `error_message`.
+Reads the tails through the compute backend, stores them in `RunJob.traceback`
+and prefixes the cause line onto `error_message`.
 """
 
 from __future__ import annotations
@@ -38,11 +34,7 @@ _SLURM_KILL = re.compile(
 
 
 def cause_line(text: str) -> str | None:
-    """The line naming why a log's job died, or None.
-
-    The last unindented `Name: message` line after the final traceback
-    marker; else the last slurm-kill line (OOM, time limit, cancellation).
-    """
+    """The last exception line after the final traceback, else a slurm kill line."""
     lines = text.splitlines()
     for index in range(len(lines) - 1, -1, -1):
         if lines[index].startswith(_TRACEBACK_MARKER):
@@ -57,12 +49,7 @@ def cause_line(text: str) -> str | None:
 
 
 def _root_relative(workdir: str, path: str) -> str | None:
-    """`path` as the execution root sees it, or None when it cannot be told.
-
-    A relative path is already root-relative. An absolute one is relative to
-    the hub workdir when inside it, else to the cluster mirror, found as the
-    `<workdir name>-<digest>` segment `slurm_ssh` mirrors the workdir into.
-    """
+    """`path` relative to the execution root, finding a mirror by its digest."""
     if not posixpath.isabs(path):
         return path
     try:
@@ -78,8 +65,7 @@ def _root_relative(workdir: str, path: str) -> str | None:
 
 
 def _capped(paths: list[str]) -> list[str]:
-    """At most `MAX_LOG_FILES` paths: the first two plus the last, since the
-    executor's own log is appended last."""
+    """At most `MAX_LOG_FILES` paths, always keeping the last (the executor's log)."""
     if len(paths) <= MAX_LOG_FILES:
         return paths
     return [*paths[: MAX_LOG_FILES - 1], paths[-1]]
@@ -88,12 +74,7 @@ def _capped(paths: list[str]) -> list[str]:
 def enrich_failed_jobs(
     backend: ComputeBackend, workdir: str, failures: Sequence[FailedJobLogs]
 ) -> None:
-    """Fill `traceback` and prefix `error_message` for each failed job.
-
-    Best-effort: unreadable files are skipped, and a backend transport
-    failure logs a warning and stops the batch, rows already written keeping
-    their values. The caller commits.
-    """
+    """Fill `traceback` and prefix `error_message` per failed job, best-effort."""
     for failure in failures:
         job = failure.job
         if job.traceback is not None or not failure.log_paths:

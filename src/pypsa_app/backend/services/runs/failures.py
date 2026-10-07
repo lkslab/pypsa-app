@@ -49,11 +49,7 @@ def innermost_frame(traceback: str) -> str | None:
 
 
 def failure_line(job: RunJob) -> str | None:
-    """The one line naming why ``job`` failed, None when nothing explains it.
-
-    An event-supplied traceback yields its exception line; a log-tail
-    traceback (see ``job_logs``) yields the cause found in those tails.
-    """
+    """The line naming why ``job`` failed, None when nothing explains it."""
     traceback = job.traceback
     if traceback is None:
         return None

@@ -130,7 +130,7 @@ def test_failed_job_carries_the_rule_log_tail_from_the_mirror(
     traceback = failed_job["traceback"] or ""
     assert "== tail of logs/write_output.log" in traceback, failed_job
     assert "fixture workflow: failing on purpose" in traceback, failed_job
-    # The slurm `.out` is a second section; only its presence is asserted.
+    # The slurm `.out` is a second section, only its presence is asserted.
     assert traceback.count("== tail of ") >= 2, traceback
     # Stored text never carries a cluster-absolute path.
     for line in traceback.splitlines():

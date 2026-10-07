@@ -48,12 +48,7 @@ __all__ = [
 
 
 def contained_path(root: str, path: str) -> str | None:
-    """`path` resolved against `root` lexically, `None` if it leaves the root.
-
-    Any `..` segment is refused outright; an absolute `path` must sit under
-    `root` after normalization. No filesystem access, so it holds for a
-    remote root too.
-    """
+    """`path` resolved lexically against `root`, `None` if it leaves the root."""
     if ".." in PurePath(path).parts:
         return None
     root = posixpath.normpath(root)
@@ -120,13 +115,7 @@ class ComputeBackend(Protocol):
         ...
 
     def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
-        """The last `limit` bytes of a file in the run's execution root.
-
-        `path` is as a snakemake event reported it: relative to the root, or
-        absolute inside it. The root is the hub workdir locally and the
-        cluster-side mirror over ssh. `None` for a missing file or a path
-        escaping the root.
-        """
+        """Last `limit` bytes of a file in the execution root, else `None`."""
         ...
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:

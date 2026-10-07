@@ -81,8 +81,7 @@ def _log_paths(value: object) -> list[str]:
 
 @dataclass(frozen=True)
 class FailedJobLogs:
-    """A failed job whose event carried no traceback, and the log paths (as
-    the event named them, relative to the execution root) worth tailing."""
+    """A failed job with no traceback and the log paths its event named."""
 
     job: RunJob
     log_paths: list[str]
@@ -203,9 +202,7 @@ class _EventProjector:
         exception = event.get("exception")
         row.error_message = f"{exception}\n{message}" if exception else message
         row.traceback = event.get("traceback")
-        # Snakemake's generic "see the log files" error carries no traceback;
-        # the last event for a job decides, so a later one with a traceback
-        # drops the entry. Only a candidate list: the caller does the reading.
+        # The last event per job decides, so a later traceback drops the entry.
         if row.traceback:
             self._failed.pop(jobid, None)
         else:
@@ -246,9 +243,8 @@ def apply_events(
     for it arrives), so `job_started` racing ahead of `job_info` never loses
     events.
 
-    Returns the jobs that failed without a traceback, one per job id, with the
-    log paths their last `job_error` named (the row's own `log_path` when it
-    named none), for the caller to enrich from the workdir.
+    Returns the jobs that failed without a traceback, with the log paths their
+    last `job_error` named (the row's `log_path` when none), for enrichment.
     """
     return _EventProjector(db, run).apply(events)
 
