@@ -231,7 +231,9 @@ keep:
 Precedence for `pull`: the run request's own `pull`, then the file's, then everything. `keep`
 comes only from the file. With no file a run pulls everything and protects nothing. A file
 that is malformed (invalid YAML, an unknown key, a non-list or non-string entry) refuses the
-run with a 422 naming `pypsa-app.yaml` and the key. The local backend ignores the file.
+run with a 422 naming `pypsa-app.yaml` and the key, on every backend. The file is read and
+stored on every run; the local backend stores the lists but acts on neither, since it has no
+mirror to protect and nothing to pull.
 
 A file the hub deletes under a `keep` tree stays on the mirror, since the push never prunes
 there.
