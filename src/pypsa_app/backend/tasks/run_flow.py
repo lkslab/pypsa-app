@@ -323,8 +323,8 @@ def _with_heartbeat[T](
 
     `fn` stays on the calling (flow) thread on purpose: a termination signal
     then interrupts `subprocess.run`, which kills the child transfer, so no
-    rsync outlives the lease the flow is about to release. The worker only
-    bumps; a failed bump is logged and retried, never allowed to fail `fn`.
+    rsync outlives the lease the flow is about to release. A failed bump is
+    logged and retried, never allowed to fail `fn`.
     """
     stop = threading.Event()
     context = contextvars.copy_context()
@@ -631,7 +631,7 @@ class _Outcome:
     status: RunStatus  # target of the flow's one terminal transition
     exit_code: int | None = None
     reason: str | None = None
-    stop_job: bool = False  # the job may still be live: cancel it before the pull
+    stop_job: bool = False  # the job may still be live, so cancel it before the pull
     from_job: bool = False  # backend-reported, so `started_at` is backfilled
     ending: _Ending = _Ending.SETTLE
 
@@ -785,7 +785,7 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
 
     The ending is computed once, as an `_Outcome`, and `_epilogue` carries it
     out exactly once. When the flow entered its lease the epilogue runs inside
-    it, so the lease is released only after the terminal write; the leased
+    it, so the lease is released only after the terminal write. The leased
     section never lets an exception escape before then, and what it caught is
     re-raised once `_held_slots` has exited. An ending before the lease runs
     the same epilogue unleased.

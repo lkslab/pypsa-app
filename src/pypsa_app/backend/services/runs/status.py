@@ -16,8 +16,8 @@ member below.
 ``transition`` is the one writer of an existing row's status: a guarded
 conditional UPDATE, so one writer wins and one callback fires.
 ``apply_backend_status`` maps the backend's ``JobStatusResponse`` onto it, used
-by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick; it
-never writes a terminal (the flow's ``finalize`` does, after the pull). Job counts
+by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. It
+never writes a terminal, the flow's ``finalize`` does after the pull. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
 (``services/runs/record.py``), projected off the same events tail the flow
 already drains, so there is no separate progress-application entry point here.
@@ -192,7 +192,7 @@ def apply_backend_status(db: Session, run: Run, status: JobStatusResponse) -> No
     Copies the git fields onto ``run`` and moves QUEUED to RUNNING through
     ``transition`` on a ``running`` or ``exited`` report (the job did start, and
     the pull-back that follows an exit runs as RUNNING). The caller commits. A
-    ``queued`` report writes no status, and none writes a terminal: the run
+    ``queued`` report writes no status, and none writes a terminal. The run
     flow's ``finalize`` is the one terminal writer, after the results are pulled
     back.
     """
