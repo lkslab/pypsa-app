@@ -459,8 +459,12 @@ A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial
 configs, `run.name` the specs' scenario list, and `run.shared_resources.policy` decided by the
 harness (`model_profile.sharing_decision`: `base` unless a scenario changes a key a horizon-free
-rule reads, then `false`); the referee refuses `run.*` in bundles and method cards and refuses
-per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes for the whole
+rule reads, then `false`); the referee refuses `run.*` and `custom_rules` in bundles and method
+cards and refuses per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes
+for the whole submission. A submission never writes the workflow checkout: method payloads, bundle
+code/rule changes and data files are staged into its own submission directory
+(`services/agent/staging.py`, written through `workdir.py`), reach the run via the fork's
+`custom_rules` include key and the folded config, and `run.prefix` namespaces its outputs per
 submission. `GET /agent/runs/{id}` carries a failed run's log tail and a bundle run's submission,
 every scenario with the network it produced and the scenarios the workflow reported failed, so the
 analyst and diagnostician self-serve.
