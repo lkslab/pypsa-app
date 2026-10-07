@@ -6,6 +6,7 @@ because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -20,7 +21,12 @@ if TYPE_CHECKING:
     from runner.control import Stream
     from runner.models import JobCreate
 
-__all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
+__all__ = [
+    "BlockingCollectBackend",
+    "FakeComputeBackend",
+    "install_fake_backend",
+    "wait_for_create_calls",
+]
 
 # The default `health()` answer, matching the fixed value every caller got
 # before `health_response` became settable.
@@ -157,6 +163,28 @@ class FakeComputeBackend:
         if isinstance(self.collect_result, Exception):
             raise self.collect_result
         return self.collect_result
+
+
+class BlockingCollectBackend(FakeComputeBackend):
+    """A fake whose ``collect`` parks until ``release_collect`` is set.
+
+    ``collect_entered`` is set the moment a collect call starts, so a test
+    can observe the world while a pull is in flight.
+    """
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.collect_entered = threading.Event()
+        self.release_collect = threading.Event()
+
+    def collect(
+        self, job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        self.collect_entered.set()
+        if not self.release_collect.wait(timeout=30):
+            msg = "collect was never released"
+            raise AssertionError(msg)
+        return super().collect(job_id, workdir, pull)
 
 
 def install_fake_backend(

@@ -591,43 +591,59 @@ def _coarse_outcome(
     return RunStatus.FAILED, None, REASON_PROCESS_DIED
 
 
+@dataclass(frozen=True)
+class PullOutcome:
+    """What `pull_outputs` brought back: the skipped paths, or why it failed."""
+
+    skipped_paths: list[str] | None
+    failure: str | None
+
+
+@task(cache_policy=NO_CACHE)
+def pull_outputs(spec: RunSpec, backend: ComputeBackend) -> PullOutcome:
+    """Pull the run's outputs back through `backend.collect`.
+
+    Runs inside the held slots, so the project's lease outlives the pull and a
+    second run cannot push into the mirror while it is still being read. A
+    `ComputeError` is captured as `failure` (logged at WARNING) instead of
+    raised: a pull failure never changes the run's status.
+    """
+    try:
+        result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
+    except ComputeError as exc:
+        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+        return PullOutcome(skipped_paths=None, failure=exc.detail)
+    return PullOutcome(skipped_paths=result.skipped_paths, failure=None)
+
+
 @task(cache_policy=NO_CACHE)
 def finalize(
     spec: RunSpec,
-    backend: ComputeBackend,
     status: RunStatus,
     exit_code: int | None,
     reason: str | None,
+    pulled: PullOutcome | None,
 ) -> RunStatus | None:
-    """Pull the run's outputs back and force the terminal snapshot.
+    """Force the terminal snapshot and record the pull's outcome.
 
     The catch-all terminal-and-callback site for every path that does not
     reach one on its own. The write is a guarded `transition`, so a row already
     settled loses and only the winner's callback fires. Returns the row's
     settled status, None if it vanished.
 
-    `backend.collect` runs first on every path, since a remote backend must
-    pull whether or not the row already settled. Its `skipped_paths` and a pull
-    failure's reason are written either way, appended to the settled reason
-    with `"; "`.
+    `pulled` is `pull_outputs`' result, None on paths that never held the
+    slots and so pulled nothing. Its `skipped_paths` and a pull failure's
+    reason are written either way, appended to the settled reason with `"; "`.
     """
-    try:
-        collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
-        pull_failure: str | None = None
-    except ComputeError as exc:
-        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-        collect_result = None
-        pull_failure = exc.detail
-
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             return None
         won = transition(db, spec.run_id, status, reason=reason, exit_code=exit_code)
-        if collect_result is not None:
-            run.skipped_paths = collect_result.skipped_paths
-        if pull_failure is not None:
-            pull_reason = f"pull failed: {pull_failure}"
+        if pulled is not None and pulled.failure is None:
+            run.skipped_paths = pulled.skipped_paths
+        if pulled is not None and pulled.failure is not None:
+            pull_reason = f"pull failed: {pulled.failure}"
             run.status_reason = (
                 f"{run.status_reason}; {pull_reason}"
                 if run.status_reason
@@ -655,7 +671,11 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     `may_still_be_running` is True for adoption from the start and for a fresh
     run right before `launch`, until the job is gone. The cancel runs inside
     `_held_slots`, before the project's lease is released, since
-    `ComputeBackend.cancel` blocks until the job is terminal.
+    `ComputeBackend.cancel` blocks until the job is terminal; the pull
+    (`pull_outputs`) follows it inside the same block, so the lease is held
+    until `collect` returns. Paths that never enter the held slots (failed
+    prepare or acquire, a crash-bare adoption, a run settled before launch)
+    hand `finalize` `pulled=None`: nothing was pushed, so nothing is pulled.
 
     Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
     adoption failure before the held-slots block propagates untouched, with no
@@ -673,6 +693,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     monitor_started = False
     settled_elsewhere = False
     settled: RunStatus | None = None
+    pulled: PullOutcome | None = None
 
     try:
         # Resolved once, up front, so `_held_slots` reuses this exact reading
@@ -712,6 +733,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             finally:
                 if may_still_be_running:
                     _best_effort_cancel(spec, backend)
+                # Still inside the held slots: the project lease outlives the pull.
+                pulled = pull_outputs(spec, backend)
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:
             logger.info(
@@ -761,7 +784,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         if not (crash_bare or nothing_created):
             if may_still_be_running:
                 _best_effort_cancel(spec, backend)
-            settled = finalize(spec, backend, status, exit_code, reason)
+            settled = finalize(spec, status, exit_code, reason, pulled)
 
     if settled in (RunStatus.FAILED, RunStatus.CRASHED):
         msg = f"run {spec.run_id} ended {settled.value}"
