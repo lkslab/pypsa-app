@@ -166,10 +166,8 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     wait_for_create_calls(fake, 1)
     spec = fake.created[0][1]
     assert spec.workdir_path == str(provisioned_dir(project_id))
-    # A plain run joins the between-workflow cache; the old cache-key and
-    # import fields are gone and have nothing to leak onto.
-    assert spec.cache is True
-    for gone in ("cache_key", "cache_dirs", "import_networks", "local_path"):
+    # JobCreate has no cache/import fields for them to leak onto.
+    for gone in ("cache", "cache_key", "cache_dirs", "import_networks", "local_path"):
         assert not hasattr(spec, gone)
 
 

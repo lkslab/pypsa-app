@@ -182,7 +182,7 @@ class ShellBackend:
                 *(spec.snakemake_args or []),
             ],
             job_id=job_id,
-            cache_dir=self._config.cache_dir if spec.cache else None,
+            cache_dir=self._config.cache_dir,
         )
         await self._transport.write_file(marker, script, executable=True)
 

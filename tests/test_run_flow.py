@@ -1141,7 +1141,6 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         workflow_url="https://example.invalid/wf.git",
         configfile=None,
         snakemake_args=None,
-        cache=True,
         pull=None,
     )
 
@@ -1170,32 +1169,6 @@ def _running_run(
     db.add(run)
     db.commit()
     return run
-
-
-@pytest.mark.parametrize(
-    ("configfile", "cache"),
-    [
-        ("config/test/config.validator.yaml", True),
-        (None, True),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", True),
-    ],
-    ids=["plain-config", "no-config", "bundle-submission"],
-)
-def test_spec_joins_every_run_to_the_cache(
-    db: Session,
-    configfile: str | None,
-    cache: bool,  # noqa: FBT001 parametrized
-) -> None:
-    """Every run joins the between-workflow cache, a bundle run in
-    pypsa-eur's `run.scenarios` form included."""
-    project = _project(db)
-    backend_row = _backend(db)
-    run = _running_run(db, project, backend_row, configfile=configfile)
-
-    spec = run_flow._spec_from(run)
-
-    assert spec.cache is cache
-    assert run_flow._job_create(spec).cache is cache
 
 
 def _adopt(run: Run):

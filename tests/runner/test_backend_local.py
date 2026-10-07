@@ -373,26 +373,6 @@ class TestCreateWithCache:
         assert (cache_dir / "storage").is_dir()
         assert list((cache_dir / "storage").iterdir()) == []
 
-    async def test_a_run_opting_out_gets_no_cache_flags_despite_cache_dir(
-        self, workdir: Path, pixi_dir: Path, tmp_path: Path
-    ) -> None:
-        """`JobCreate.cache=False` is the per-run opt-out: a scenarios
-        submission whose workflow refuses `--cache` runs cache-free even
-        though the launcher is configured with a cache directory."""
-        argv_log = tmp_path / "argv.log"
-        pixi = write_fake_pixi(pixi_dir, sleep=0.1, argv_log=argv_log)
-        cache_dir = tmp_path / "cache"
-        backend = _backend(pixi, cache_dir=str(cache_dir))
-
-        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir), cache=False))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
-
-        lines = argv_log.read_text().splitlines()
-        assert "--cache" not in lines
-        assert "--local-storage-prefix" not in lines
-        assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE="
-        assert not (cache_dir / "output-cache").exists()
-
     async def test_no_cache_flags_or_env_when_cache_dir_unset(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
     ) -> None:
