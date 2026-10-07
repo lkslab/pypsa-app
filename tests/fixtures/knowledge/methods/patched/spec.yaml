@@ -17,4 +17,4 @@ models:
     value: true
     note: also flips a config key.
   - kind: payload
-    note: rules/patched.smk plus a Snakefile include.
+    note: rules/patched.smk plus a script it runs.
