@@ -889,6 +889,45 @@ def test_fresh_terminal_fires_the_callback_exactly_once(
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
 
 
+def test_the_callback_goes_out_only_after_the_outputs_are_pulled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`monitor` settles the row the moment the job exits, but the callback
+    it earns waits for `finalize`'s pull: on a remote backend the callback's
+    receivers (the study settlement) read the pulled results."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    order: list[str] = []
+
+    class _Ordered(FakeComputeBackend):
+        def collect(
+            self, job_id: str, workdir: str, pull: list[str] | None
+        ) -> CollectResult:
+            order.append("collect")
+            return super().collect(job_id, workdir, pull)
+
+    fake = _Ordered(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and order.append(f"callback:{p.payload['status']}"),
+    )
+
+    _execute(run)
+
+    assert order == ["collect", "callback:COMPLETED"]
+
+
 # --- collect / pull -----------------------------------------------------
 
 
