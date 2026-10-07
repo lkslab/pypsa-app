@@ -15,6 +15,7 @@ import pytest
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.services.runs.record import (
+    FailedJobLogs,
     apply_events,
     exception_line,
     failed_job_of,
@@ -257,6 +258,78 @@ class TestApplyEventsErrorAttachment:
         run = _reload(db, run)
         assert run.error == "WorkflowError"
         assert run.jobs == []
+
+
+class TestFailedJobLogs:
+    def test_traceback_less_failure_lists_event_logs_in_order(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        failed = apply_events(
+            db,
+            run,
+            [
+                {"event": "job_info", "jobid": 1, "rule": "solve"},
+                {
+                    "event": "job_error",
+                    "jobid": 1,
+                    "message": "see the log files",
+                    "log": ["logs/a.log", "logs/a.log", 7, "slurm/out.log"],
+                },
+            ],
+        )
+        db.commit()
+
+        assert [(f.job.snakemake_job_id, f.log_paths) for f in failed] == [
+            (1, ["logs/a.log", "slurm/out.log"])
+        ]
+        assert isinstance(failed[0], FailedJobLogs)
+
+    def test_event_traceback_is_never_listed(self, db: Session) -> None:
+        run = _run(db)
+        failed = apply_events(
+            db,
+            run,
+            [
+                {
+                    "event": "job_error",
+                    "jobid": 1,
+                    "message": "boom",
+                    "traceback": "Traceback ...",
+                    "log": ["logs/a.log"],
+                }
+            ],
+        )
+
+        assert failed == []
+
+    def test_empty_log_falls_back_to_the_job_info_log_path(self, db: Session) -> None:
+        run = _run(db)
+        failed = apply_events(
+            db,
+            run,
+            [
+                {"event": "job_info", "jobid": 1, "rule": "r", "log": ["logs/x.log"]},
+                {"event": "job_error", "jobid": 1, "message": "m", "log": []},
+            ],
+        )
+
+        assert [f.log_paths for f in failed] == [["logs/x.log"]]
+
+    def test_duplicate_failure_in_a_batch_yields_the_last_one(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        failed = apply_events(
+            db,
+            run,
+            [
+                {"event": "job_error", "jobid": 1, "message": "m", "log": ["a.log"]},
+                {"event": "job_error", "jobid": 1, "message": "m", "log": ["b.log"]},
+            ],
+        )
+
+        assert [f.log_paths for f in failed] == [["b.log"]]
 
 
 class TestFailedJobsOf:
