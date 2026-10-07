@@ -151,7 +151,11 @@ _DEFAULT_CONFIG_PATHS = ("config/config.default.yaml", "config.default.yaml")
 
 
 def _merge_layer(base: Mapping[str, Any], layer: Mapping[str, Any]) -> dict[str, Any]:
-    """Recursive dict merge, the layer wins; lists and scalars replace."""
+    """Recursive dict merge, the layer wins; lists and scalars replace.
+
+    Twin of `model_profile.deep_merge`, which this module cannot import
+    (import direction).
+    """
     out = dict(base)
     for key, value in layer.items():
         if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):

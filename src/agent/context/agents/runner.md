@@ -71,14 +71,15 @@ model-relative path>, source: <the session file>, key: <optional dotted
 config key>}} citing the carrier ladder's L3; the file is staged, not
 swapped into the checkout, so `key` names the config key the fold points at
 the staged file, and without one the change is refused unless a staged rule
-references its target; never run.* or custom_rules); a code change writes one whole new file ({kind: code,
-payload: {file, content, anchor}} at L2, L4 or L5 from the ladder); a rule
-change adds one .smk file ({kind: rule, payload: {file, rule_name,
+references its target; never run.* or custom_rules); a code change
+writes one whole new file ({kind: code, payload: {file, content, anchor}} at
+L2, L4 or L5 from the ladder); a rule change adds one .smk file ({kind: rule, payload: {file, rule_name,
 content}} at L4). New code is wired by a rule change beside it: ship the
-script and a rule at new paths, the rule referencing the script relatively
-(script: "../scripts/<name>.py") the way a method's payload does. Never
-target a path the checkout already holds, and never point a config value at
-a code file by hand. Whole files always, never a diff, never a partial file,
+script at scripts/<name>.py and the rule at rules/<name>.smk, the rule
+referencing the script relatively (script: "../scripts/<name>.py") the way a
+method's payload does; any other layout resolves outside the submission.
+Never target a path the checkout already holds, and never point a config
+value at a code file by hand. Whole files always, never a diff, never a partial file,
 never inside a scenario. A later code or rule revision of the same file
 supersedes the earlier change.
 
@@ -110,7 +111,8 @@ into open_findings). Some fails are not yours to clear and go into
 open_findings as they stand: payload-stale-format or payload-missing (the
 card's payload is in an old format, or ships none), method-not-executable
 (the card carries a prose code or data entry). no-model-checkout is only a
-warning: there is no checkout of the model to resolve the method against. Call preview_submission once and read
+warning: staged paths were not checked against the workflow, so the
+core-file check was skipped. Call preview_submission once and read
 the fold: targets, the sharing policy with its reason, staged_files (what
 submit stages in the submission directory, with each file's role and
 origin), any gate line

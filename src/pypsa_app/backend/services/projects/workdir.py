@@ -175,18 +175,24 @@ def has_workflow(project: Project) -> bool:
     )
 
 
+def is_plain_relative(rel: str) -> bool:
+    """The one path rule for caller-supplied relative keys: non-empty, not
+    absolute, no `..` and no dot-prefixed segment."""
+    pure = PurePosixPath(rel)
+    if not pure.parts or pure.is_absolute():
+        return False
+    return not any(part == ".." or part.startswith(".") for part in pure.parts)
+
+
 def workflow_has_file(project: Project, rel: str) -> bool:
     """Whether the workflow checkout holds `rel` (a checkout-relative path).
 
     `rel` is validated like a submission file: no absolute path, `..` or
     dot-prefixed segment; an invalid one is simply not a file of the checkout.
     """
-    pure = PurePosixPath(rel)
-    if not pure.parts or pure.is_absolute():
+    if not is_plain_relative(rel):
         return False
-    if any(part == ".." or part.startswith(".") for part in pure.parts):
-        return False
-    return (project_dir(project) / pure).exists()
+    return (project_dir(project) / PurePosixPath(rel)).exists()
 
 
 def _is_empty_dir(path: Path) -> bool:
@@ -307,10 +313,7 @@ def session_file_path(project: Project, session_id: uuid.UUID, rel_path: str) ->
     resolved parent has to sit inside the files dir (a symlink planted there
     cannot point out). Existence is the caller's question.
     """
-    parts = PurePosixPath(rel_path).parts
-    if not parts or PurePosixPath(rel_path).is_absolute():
-        raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
-    if any(part == ".." or part.startswith(".") for part in parts):
+    if not is_plain_relative(rel_path):
         raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
     files = session_files_dir(project, session_id)
     candidate = files / rel_path
@@ -390,13 +393,13 @@ def write_submission_file(
     `rel` is validated like a session file key: no absolute path, `..` or
     dot-prefixed segment, and the resolved parent stays inside the dir.
     """
-    parts = PurePosixPath(rel).parts
-    if not parts or PurePosixPath(rel).is_absolute():
-        raise InvalidPathError(422, f"not a submission-relative file: {rel!r}")
-    if any(part == ".." or part.startswith(".") for part in parts):
+    if not is_plain_relative(rel):
         raise InvalidPathError(422, f"not a submission-relative file: {rel!r}")
     base = session_dir(project, session_id) / SESSION_RUNS_DIR / str(submission)
     target = base / rel
+    # Validate the unresolved parent first, so a symlink planted in the dir
+    # is refused before mkdir creates anything through it.
+    validate_path(target.parent, base_dir=base, must_exist=False)
     target.parent.mkdir(parents=True, exist_ok=True)
     validate_path(target.parent, base_dir=base, must_exist=False)
     target.write_text(content)

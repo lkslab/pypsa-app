@@ -179,7 +179,7 @@ def method_payload_specs(
                     f"{bundle.model}; the method is not executable here",
                 )
                 continue
-            if (payload_dir / "edits").exists():
+            if (payload_dir / "edits").is_dir():
                 verdict.fail(
                     "payload-stale-format",
                     f"{addr}: method '{source}' payload for {bundle.model} still "
@@ -189,11 +189,11 @@ def method_payload_specs(
                 continue
             missing = [
                 name
-                for name, path in (
-                    ("config.yaml", payload_dir / "config.yaml"),
-                    ("new/rules", payload_dir / "new" / "rules"),
+                for name, ok in (
+                    ("config.yaml", (payload_dir / "config.yaml").is_file()),
+                    ("new/rules", (payload_dir / "new" / "rules").is_dir()),
                 )
-                if not path.exists()
+                if not ok
             ]
             if missing:
                 verdict.fail(

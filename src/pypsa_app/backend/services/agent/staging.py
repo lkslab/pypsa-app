@@ -8,12 +8,13 @@ a config key at its file, and a payload's `config.yaml` is the lowest layer.
 
 `stage_submission` computes that set from the cited methods' `payload/<model>/`
 trees, the bundle's `code`, `rule` and `data` changes and the session's source
-files. It writes nothing and runs no git, so every check can run it.
+files. It writes nothing and runs at most a read-only `git rev-parse` (`pin_sha`, for
+a registered project), so every check can run it.
 `bundle.write_submission_file` is the one writer, at submit.
 
 A code or rule change carries a whole file and only for a new path: a path
-the pinned checkout already holds is a core-file change, which needs a fork
-change, not a submission.
+the pinned checkout already holds is a core-file change, which is either moved
+to a new path or needs a fork change, not a submission.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from pypsa_app.backend.services.projects.workdir import (
     SUBMISSION_CONFIG,
     SUBMISSION_SCENARIOS,
     has_workflow,
+    is_plain_relative,
     session_file_path,
     workflow_has_file,
 )
@@ -130,13 +132,9 @@ def empty_staging(sha: str) -> Staging:
 def _valid_path(rel: str) -> str | None:
     """A normalised submission-relative path, or None when the policy refuses
     it: absolute, `..`, a dot-prefixed segment, or empty."""
-    pure = PurePosixPath(rel)
-    parts = pure.parts
-    if not parts or pure.is_absolute() or str(pure) in (".", ""):
+    if not is_plain_relative(rel):
         return None
-    if any(part == ".." or part.startswith(".") for part in parts):
-        return None
-    return str(pure)
+    return str(PurePosixPath(rel))
 
 
 def _looks_like_diff(content: str) -> bool:

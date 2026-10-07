@@ -176,3 +176,31 @@ def test_payload_specs_refuse_a_tree_without_new_rules(tmp_path: Path) -> None:
     assert len(fails) == 1
     assert "patched" in fails[0].msg
     assert "new/rules" in fails[0].msg
+
+
+def test_payload_specs_refuse_a_config_that_is_a_directory(tmp_path: Path) -> None:
+    root = _payload_copy(tmp_path)
+    config = root / "methods/patched/payload/pypsa-eur/config.yaml"
+    config.unlink()
+    config.mkdir()
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "config.yaml" in fails[0].msg
+
+
+def test_payload_specs_refuse_new_rules_that_is_a_file(tmp_path: Path) -> None:
+    root = _payload_copy(tmp_path)
+    rules = root / "methods/patched/payload/pypsa-eur/new/rules"
+    shutil.rmtree(rules)
+    rules.write_text("")
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "new/rules" in fails[0].msg

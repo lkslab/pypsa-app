@@ -3,7 +3,7 @@ title: A method that patches the workflow
 family: tooling-and-reproducibility
 what: >-
   Adds a rule to the workflow through its payload: rules/patched.smk plus a
-  Snakefile include.
+  script it runs.
 when_to_use:
 - a study that needs the patched rule
 models:
