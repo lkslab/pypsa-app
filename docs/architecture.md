@@ -257,6 +257,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
+- `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.

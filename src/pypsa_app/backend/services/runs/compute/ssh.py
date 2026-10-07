@@ -136,13 +136,16 @@ class SshSession:
         )
 
     def file_size(self, path: str) -> int | None:
-        """The remote file's size in bytes, or `None` if it does not exist.
+        """The remote regular file's size in bytes, else `None`.
+
+        A missing path and a non-regular one (a directory) both read as `None`.
 
         Raises `ComputeError(503, ...)` for an ssh transport failure (exit
         255, e.g. a refused host key, an unreachable host, a dead
         ControlMaster socket) rather than reporting it as a missing file.
         """
-        result = self.run(f"stat -c %s {shlex.quote(path)}", check=False)
+        quoted = shlex.quote(path)
+        result = self.run(f"[ -f {quoted} ] && stat -c %s {quoted}", check=False)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
             raise ComputeError(503, result.stderr.strip())
         if not result.ok:

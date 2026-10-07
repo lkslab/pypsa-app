@@ -28,6 +28,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -42,6 +43,7 @@ from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
+    contained_path,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -660,6 +662,38 @@ class SlurmSshComputeBackend:
             data=kept.decode("utf-8", errors="replace"),
             exited=exited,
         )
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        """`path` relative to the mirror, also from a symlink-resolved prefix.
+
+        An absolute path outside the mirror still maps when it contains the
+        mirror's own `<name>-<digest>` directory segment.
+        """
+        require_valid_workdir(workdir)
+        mirror = self.mirror(workdir)
+        resolved = contained_path(mirror, path)
+        if resolved is not None:
+            return posixpath.relpath(resolved, posixpath.normpath(mirror))
+        if not posixpath.isabs(path) or ".." in PurePosixPath(path).parts:
+            return None
+        segment = PurePosixPath(mirror).name
+        parts = PurePosixPath(path).parts
+        for index, part in enumerate(parts):
+            if part == segment and index + 1 < len(parts):
+                return PurePosixPath(*parts[index + 1 :]).as_posix()
+        return None
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        """The last `limit` bytes of a regular file under the workdir's mirror."""
+        require_valid_workdir(workdir)
+        resolved = contained_path(self.mirror(workdir), path)
+        if resolved is None:
+            return None
+        size = self._session.file_size(resolved)
+        if size is None:
+            return None
+        raw = self._session.read_range(resolved, max(0, size - limit), limit)
+        return raw.decode("utf-8", errors="replace")
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run's scheduler jobs and process group, escalating
