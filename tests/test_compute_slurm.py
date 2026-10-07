@@ -1059,7 +1059,9 @@ def test_push_refuses_when_git_cannot_list_ignored_inputs(
         backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     assert excinfo.value.status_code == 500
-    assert not (Path(backend.mirror(str(workdir))) / "Snakefile").exists()
+    mirror = Path(backend.mirror(str(workdir)))
+    assert not (mirror / "Snakefile").exists()
+    assert not (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
 
 
 def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
