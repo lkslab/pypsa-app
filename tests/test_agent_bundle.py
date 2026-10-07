@@ -374,7 +374,7 @@ def _system_session(db: Session, tmp_path: Path) -> tuple[User, Project, AgentSe
 
 def _provisioned_project(db: Session, user: User, repo: Path) -> Project:
     """An app-provisioned project whose checkout is a clone of `repo`,
-    pinned at its HEAD: the only kind of project an overlay is applied to."""
+    pinned at its HEAD."""
     project = Project(name="p", path=None)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)

@@ -270,7 +270,8 @@ class _Stager:
             self.verdict.fail(
                 "core-file-change",
                 f"{addr}: '{path}' is a file of the workflow itself; a {kind} "
-                "change brings new files only, so this method needs a fork change",
+                "change brings new files only; target a new path, or the feature "
+                "needs a fork change",
             )
             return True
         return False
