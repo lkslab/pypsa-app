@@ -760,6 +760,13 @@ def test_push_carries_an_app_owned_configfile_and_its_siblings(
     run_dir.mkdir(parents=True)
     (run_dir / "config.yaml").write_text("run: {}")
     (run_dir / "scenarios.yaml").write_text("a: {}")
+    for rel, body in (
+        ("rules/extra.smk", "rule a: pass"),
+        ("scripts/helper.py", "x = 1"),
+        ("data/input.csv", "a,b"),
+    ):
+        (run_dir / rel).parent.mkdir(exist_ok=True)
+        (run_dir / rel).write_text(body)
     (workdir / ".pypsa-app" / "sessions" / "s1" / "figure.png").write_text("hub-only")
     (workdir / ".pypsa-app" / "project.json").write_text("hub-only")
     configfile = ".pypsa-app/sessions/s1/runs/1/config.yaml"
@@ -774,6 +781,9 @@ def test_push_carries_an_app_owned_configfile_and_its_siblings(
     pushed = mirror / ".pypsa-app" / "sessions" / "s1"
     assert (pushed / "runs" / "1" / "config.yaml").read_text() == "run: {}"
     assert (pushed / "runs" / "1" / "scenarios.yaml").read_text() == "a: {}"
+    assert (pushed / "runs" / "1" / "rules" / "extra.smk").read_text() == "rule a: pass"
+    assert (pushed / "runs" / "1" / "scripts" / "helper.py").read_text() == "x = 1"
+    assert (pushed / "runs" / "1" / "data" / "input.csv").read_text() == "a,b"
     assert not (pushed / "figure.png").exists()
     assert not (mirror / ".pypsa-app" / "project.json").exists()
     assert (mirror / ".pypsa-app" / "runs" / JOB_ID / "run.sh").exists()
