@@ -199,7 +199,11 @@ class _Stager:
             return None
         prior = self.files.get(path)
         if prior is not None:
-            if prior.origin == origin and prior.role == role:
+            if (
+                prior.origin == origin
+                and prior.role == role
+                and prior.content == content
+            ):
                 return path
             self.verdict.fail(
                 "staged-path-refused",

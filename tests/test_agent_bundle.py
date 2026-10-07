@@ -2051,6 +2051,26 @@ def test_gate_bundle_fails_when_a_data_file_takes_a_staged_rule_path(
     assert "rules/patched.smk" in str(exc.value.detail)
 
 
+def test_gate_bundle_refuses_two_different_data_files_on_one_target(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "files").mkdir()
+    (sdir / "files" / "a.csv").write_text("a,b\n")
+    (sdir / "files" / "b.csv").write_text("c,d\n")
+    changes = [
+        _data_change("data/x.csv", "a.csv", key="solving.minmax"),
+        _data_change("data/x.csv", "b.csv", key="solving.minmax"),
+    ]
+    _write_passing_session(sdir, _bundle_text(extra_changes=changes))
+
+    with pytest.raises(BundleError, match="staged-path-refused") as exc:
+        gate_bundle(project, session.id)
+
+    assert "data/x.csv" in str(exc.value.detail)
+
+
 def test_stage_submission_fails_on_an_unparsable_payload_fragment(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
