@@ -16,7 +16,8 @@ with a heartbeat) runs detached on the login node. `status`/`tail`/`cancel`
 derive everything from `rctl`'s control files and the login node's own clock,
 never from a live process handle this process holds. `collect` pulls the
 mirror's outputs back into the hub workdir with `rsync --update` (hub wins
-any conflict), then restores the mirror's own cache symlinks' mtimes onto
+any conflict), leaving a catalog workflow's retrieved inputs on the cluster,
+then restores the mirror's own cache symlinks' mtimes onto
 their dereferenced hub copies.
 """
 
@@ -57,6 +58,7 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
+from pypsa_app.backend.workflow_catalog import entry_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
@@ -249,6 +251,20 @@ class SlurmSshComputeBackend:
     def pixi_path(self) -> str:
         """Where the bootstrapped pixi lives on the cluster."""
         return pixi_binary_path(self.remote_root)
+
+    def _retrieved_inputs(self, workdir: str) -> tuple[str, ...]:
+        """Root-anchored rsync patterns for the workflow's retrieved inputs.
+
+        The workflow is the catalog entry `origin` resolves to. A workdir
+        with no `origin`, or one outside the catalog, has none.
+        """
+        result = run_git(
+            ["remote", "get-url", "origin"], cwd=Path(workdir), check=False
+        )
+        entry = entry_for_url(result.stdout.strip()) if result.ok else None
+        if entry is None:
+            return ()
+        return tuple(f"/{root}" for root in entry.retrieved_inputs)
 
     def resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
@@ -698,7 +714,8 @@ class SlurmSshComputeBackend:
         "<path> is newer" lines into `skipped_paths`, workdir-relative as
         rsync prints them. No `--delete`, a pull never prunes the hub.
         `pull`, when given, restricts the transfer to those patterns (still
-        under the fixed and the spec's own `pull_exclude` excludes). `None`
+        under the fixed excludes, the workflow's retrieved inputs and the
+        spec's own `pull_exclude`). `None`
         pulls everything else. A transport failure raises `ComputeError`
         and leaves the hub as it was.
         """
@@ -710,6 +727,7 @@ class SlurmSshComputeBackend:
         if self._session.file_size(marker) is None:
             return CollectResult()
 
+        retrieved = self._retrieved_inputs(workdir)
         args = [
             "-a",
             "--update",
@@ -717,6 +735,7 @@ class SlurmSshComputeBackend:
             "-vv",
             "--copy-links",
             *[f"--exclude={pattern}" for pattern in PULL_EXCLUDES],
+            *[f"--exclude={pattern}" for pattern in retrieved],
             *[f"--exclude={pattern}" for pattern in self._spec.pull_exclude],
         ]
         if pull is not None:
@@ -731,12 +750,16 @@ class SlurmSshComputeBackend:
         result = self._session.rsync(args, timeout=_PULL_TIMEOUT)
         skipped_paths = _SKIPPED_PATH_RE.findall(result.stdout)
 
-        self._restore_symlink_mtimes(mirror, workdir, set(skipped_paths))
+        self._restore_symlink_mtimes(mirror, workdir, set(skipped_paths), retrieved)
 
         return CollectResult(skipped_paths=skipped_paths)
 
     def _restore_symlink_mtimes(
-        self, mirror: str, workdir: str, skipped_paths: set[str]
+        self,
+        mirror: str,
+        workdir: str,
+        skipped_paths: set[str],
+        retrieved: tuple[str, ...],
     ) -> None:
         """Give every pulled cache symlink back its own mtime.
 
@@ -744,14 +767,18 @@ class SlurmSshComputeBackend:
         referent's mtime (`-a` includes `-t`), not the symlink's own mtime --
         so a cache hit Snakemake would otherwise see as freshly produced. One
         remote `find` lists every mirror symlink outside the run/cache/pixi
-        trees (never pulled anyway) with its own mtime. Every listed path
+        trees and the `retrieved` roots (never pulled anyway) with its own
+        mtime. Every listed path
         that landed on the hub as a regular file, and was not left alone by
         `--update`, gets that mtime back.
         """
+        prunes = "".join(
+            f"-not -path {shlex.quote(f'{mirror}{root}*')} " for root in retrieved
+        )
         command = (
             f"find {shlex.quote(mirror)} -type l "
             "-not -path '*/.snakemake/*' -not -path '*/.pypsa-app/*' "
-            "-not -path '*/.pixi/*' -printf '%P\\t%T@\\n'"
+            f"-not -path '*/.pixi/*' {prunes}-printf '%P\\t%T@\\n'"
         )
         result = self._session.run(command, timeout=_PULL_TIMEOUT)
         for line in result.stdout.splitlines():

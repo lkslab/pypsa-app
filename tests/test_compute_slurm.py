@@ -843,6 +843,91 @@ def test_collect_excludes_fixed_and_pull_exclude_patterns(
     assert not (workdir / "secrets" / "token.txt").exists()
 
 
+PYPSA_EUR_ORIGIN = "https://github.com/PyPSA/pypsa-eur"
+
+
+def _seed_mirror_inputs(mirror: Path) -> None:
+    for rel in ("data/bundle/cutout.nc", "cutouts/europe.nc", "results/out.txt"):
+        (mirror / rel).parent.mkdir(parents=True, exist_ok=True)
+        (mirror / rel).write_text(rel)
+
+
+def test_collect_never_pulls_a_catalog_workflows_retrieved_inputs(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
+
+    backend.collect(JOB_ID, str(workdir), None)
+
+    assert not (workdir / "data").exists()
+    assert not (workdir / "cutouts").exists()
+    assert (workdir / "results" / "out.txt").read_text() == "results/out.txt"
+
+
+def test_collect_pull_patterns_cannot_reach_retrieved_inputs(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
+
+    backend.collect(JOB_ID, str(workdir), ["data/**", "cutouts/**"])
+
+    assert not (workdir / "data" / "bundle" / "cutout.nc").exists()
+    assert not (workdir / "cutouts" / "europe.nc").exists()
+
+
+@pytest.mark.parametrize("origin", [None, "https://github.com/someone/my-model"])
+def test_collect_pulls_inputs_of_a_workdir_outside_the_catalog(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    origin: str | None,
+) -> None:
+    if origin is not None:
+        git("remote", "add", "origin", origin, cwd=workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
+
+    backend.collect(JOB_ID, str(workdir), None)
+
+    assert (workdir / "data" / "bundle" / "cutout.nc").exists()
+    assert (workdir / "cutouts" / "europe.nc").exists()
+
+
+def test_symlink_listing_skips_retrieved_input_roots(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = backend.mirror(str(workdir))
+    commands: list[str] = []
+    real_run = backend._session.run
+
+    def _recording_run(command: str, **kwargs: object) -> CommandResult:
+        commands.append(command)
+        return real_run(command, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(backend._session, "run", _recording_run)
+
+    backend.collect(JOB_ID, str(workdir), None)
+
+    find = next(c for c in commands if " -type l " in c)
+    assert f"-not -path '{mirror}/data/*'" in find
+    assert f"-not -path '{mirror}/cutouts/*'" in find
+
+
 def test_push_carries_git_but_collect_never_pulls_it_back(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
