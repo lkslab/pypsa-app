@@ -17,5 +17,5 @@ immutables = "*"
 # ponytail: git pin to the snakemake fork with the cache fixes, kept equal to
 # workflows/pypsa-eur's pin, back to conda snakemake-minimal once a release has them.
 [pypi-dependencies]
-snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "3230abfdb2ffe14d7a0880254f7b29c233286d2f" }
+snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "6a15e65d0a937859ee1bd734c8fc526dfd10991c" }
 snakemake-executor-plugin-slurm = ">=1,<2"
