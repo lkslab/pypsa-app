@@ -161,15 +161,18 @@ async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
 
 
 @respx.mock
-async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> None:
+async def test_attach_figure_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     path = _project_path(deps)
     (path / "chart.txt").write_bytes(b"not an image")
     respx.post(FIGURES_BACKCHANNEL).mock(
         return_value=refusal(422, "unsupported figure type")
     )
 
-    with pytest.raises(ModelRetry, match="unsupported figure type"):
-        await attach_figure_impl(deps, "chart.txt", "Chart")
+    result = await attach_figure_impl(deps, "chart.txt", "Chart")
+
+    assert result == {"error": "unsupported figure type"}
 
 
 # --- create_figure ---------------------------------------------------------
@@ -234,13 +237,16 @@ async def test_create_figure_failing_script_is_retryable_and_never_posts(
 
 
 @respx.mock
-async def test_create_figure_422_is_model_retry_with_findings(deps: TurnDeps) -> None:
+async def test_create_figure_422_returns_the_findings_as_an_error(
+    deps: TurnDeps,
+) -> None:
     _mock_idle()
     findings = "option.series: at least one series is required"
     respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(return_value=refusal(422, findings))
 
-    with pytest.raises(ModelRetry, match="at least one series"):
-        await create_figure_impl(deps, _WRITE_SPEC_SCRIPT, "Bad chart")
+    result = await create_figure_impl(deps, _WRITE_SPEC_SCRIPT, "Bad chart")
+
+    assert result == {"error": findings}
 
 
 # --- regenerate_figure -------------------------------------------------------
@@ -326,7 +332,7 @@ async def test_regenerate_figure_failing_script_is_retryable_and_never_puts(
 
 
 @respx.mock
-async def test_regenerate_figure_422_is_model_retry_with_findings(
+async def test_regenerate_figure_422_returns_the_findings_as_an_error(
     deps: TurnDeps,
 ) -> None:
     _mock_idle()
@@ -355,8 +361,9 @@ async def test_regenerate_figure_422_is_model_retry_with_findings(
         return_value=refusal(422, findings)
     )
 
-    with pytest.raises(ModelRetry, match="at least one series"):
-        await regenerate_figure_impl(deps, figure_id)
+    result = await regenerate_figure_impl(deps, figure_id)
+
+    assert result == {"error": findings}
 
 
 # --- gating and instructions --------------------------------------------------
