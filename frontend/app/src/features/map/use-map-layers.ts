@@ -47,11 +47,12 @@ export function useMapLayers(args: {
   pathGeometry: boolean
   zoom: number
   viewBounds: Maplibre["viewBounds"]
+  mapGeneration: number // a recreated map gets freshly built deck layers
   isDark: boolean
   colorFor(c: string): string
   nameFor(c: string): string
 }): MapLayers {
-  const { geo, tables, encoding, selection, mode, pathGeometry, zoom, viewBounds, isDark, colorFor, nameFor } = args
+  const { geo, tables, encoding, selection, mode, pathGeometry, zoom, viewBounds, mapGeneration, isDark, colorFor, nameFor } = args
   const { busTable, busColorTable, branchTable, branchColorTable, flowTable } = tables
   const { resolutions, scale, grouped, mono, splitActive, busColormap, branchColormap } = encoding
   const { selection: sel, selectedBranch, hidden, hiddenCarriers } = selection
@@ -140,6 +141,7 @@ export function useMapLayers(args: {
             pathGeometry,
           })
         : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mapGeneration only invalidates: a recreated map needs fresh layer instances
     [
       geo,
       glyphs,
@@ -155,6 +157,7 @@ export function useMapLayers(args: {
       busColorRgb,
       edgeColorRgb,
       pathGeometry,
+      mapGeneration,
     ],
   )
   const glyphLayers = useMemo(
@@ -179,6 +182,7 @@ export function useMapLayers(args: {
             edgeColorRgb,
           })
         : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mapGeneration only invalidates: a recreated map needs fresh layer instances
     [
       geo,
       glyphs,
@@ -196,6 +200,7 @@ export function useMapLayers(args: {
       mono,
       busColorRgb,
       edgeColorRgb,
+      mapGeneration,
     ],
   )
   const layers = useMemo(

@@ -10,7 +10,7 @@ import { act, render } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { VERSION } from "@/test/query-harness"
 import type { MapGeoResponse } from "@/lib/api/client"
-import { useMaplibre, useOverlayProps } from "./use-maplibre"
+import { useMaplibre } from "./use-maplibre"
 
 const fake = vi.hoisted(() => {
   const handlers = new Map<string, Set<() => void>>()
@@ -69,20 +69,6 @@ vi.mock("maplibre-gl", () => {
   }
   return { Map: FakeMap, setWorkerUrl: () => {} }
 })
-
-const overlays = vi.hoisted(() => [] as { pushed: unknown[][] }[])
-
-vi.mock("@deck.gl/mapbox", () => ({
-  MapboxOverlay: class {
-    pushed: unknown[][] = []
-    constructor() {
-      overlays.push(this as never)
-    }
-    setProps(p: { layers?: unknown[] }) {
-      if (p.layers) this.pushed.push(p.layers)
-    }
-  },
-}))
 
 let frames: Map<number, FrameRequestCallback>
 let nextFrame: number
@@ -227,26 +213,5 @@ describe("useMaplibre first fit", () => {
       width.mockRestore()
       height.mockRestore()
     }
-  })
-})
-
-describe("useOverlayProps", () => {
-  it("hands a recreated overlay fresh layer instances, the same ones otherwise", () => {
-    const layer = { clone: () => ({ cloned: true }) }
-    const noop = () => {}
-    function OverlayProbe({ version }: { version: typeof VERSION }): ReactElement {
-      const map = useMaplibre({ version, style: "https://tiles.test/style.json", mode: "pan", geo: undefined })
-      // a fresh array per render, as the real glyph layers are, over the same memoized instance
-      useOverlayProps(map, [layer] as never, noop, noop)
-      return <div ref={map.containerRef} />
-    }
-    overlays.length = 0
-    const { rerender } = render(<OverlayProbe version={VERSION} />)
-    const first = overlays[0]
-    expect(first.pushed.at(-1)?.[0]).toBe(layer)
-    rerender(<OverlayProbe version={{ ...VERSION }} />)
-    const second = overlays[1]
-    expect(second.pushed.at(-1)?.[0]).not.toBe(layer)
-    expect(second.pushed.at(-1)?.[0]).toEqual({ cloned: true })
   })
 })

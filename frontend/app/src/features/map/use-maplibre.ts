@@ -23,6 +23,7 @@ export interface Maplibre {
   mapRef: RefObject<MaplibreMap | null>
   overlayRef: RefObject<MapboxOverlay | null> // read by useOverlayProps only
   mapReady: boolean
+  mapGeneration: number // bumps per created map; layers built for an earlier one are dead in the new WebGL context
   zoom: number
   viewBounds: [[number, number], [number, number]] | null
   fit(): void
@@ -39,6 +40,7 @@ export function useMaplibre(args: {
   const mapRef = useRef<MaplibreMap | null>(null)
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [mapReady, setMapReady] = useState(false)
+  const [mapGeneration, setMapGeneration] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
   const firstFit = useRef(false)
@@ -68,6 +70,7 @@ export function useMaplibre(args: {
     mapRef.current = map
     overlayRef.current = overlay
     setMapReady(true)
+    setMapGeneration((g) => g + 1)
     return () => {
       map.remove()
       mapRef.current = null
@@ -159,20 +162,13 @@ export function useMaplibre(args: {
     firstFitIfSized()
   }, [firstFitIfSized])
 
-  return { containerRef, mapRef, overlayRef, mapReady, zoom, viewBounds, fit }
+  return { containerRef, mapRef, overlayRef, mapReady, mapGeneration, zoom, viewBounds, fit }
 }
 
 /** Pushes layers and pick handlers onto the overlay once the map is ready. Separate from useMaplibre so the layers, which need zoom and viewBounds, can be computed after the map exists. */
 export function useOverlayProps(map: Maplibre, layers: Layer[], onHover: HoverHandler, onClick: ClickHandler): void {
-  const pushedTo = useRef<MapboxOverlay | null>(null)
   useEffect(() => {
-    const overlay = map.overlayRef.current
-    if (!map.mapReady || !overlay) return
-    // Memoized layers outlive a recreated overlay, but instances already
-    // initialized against the destroyed WebGL context cannot render in the new
-    // one; a clone is a fresh instance with the same props.
-    const fresh = pushedTo.current !== null && pushedTo.current !== overlay
-    pushedTo.current = overlay
-    overlay.setProps({ layers: fresh ? layers.map((l) => l.clone({})) : layers, onHover, onClick })
+    if (!map.mapReady || !map.overlayRef.current) return
+    map.overlayRef.current.setProps({ layers, onHover, onClick })
   }, [map.mapReady, map.overlayRef, layers, onHover, onClick])
 }
