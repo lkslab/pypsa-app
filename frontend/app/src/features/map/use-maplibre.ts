@@ -164,8 +164,15 @@ export function useMaplibre(args: {
 
 /** Pushes layers and pick handlers onto the overlay once the map is ready. Separate from useMaplibre so the layers, which need zoom and viewBounds, can be computed after the map exists. */
 export function useOverlayProps(map: Maplibre, layers: Layer[], onHover: HoverHandler, onClick: ClickHandler): void {
+  const pushedTo = useRef<MapboxOverlay | null>(null)
   useEffect(() => {
-    if (!map.mapReady || !map.overlayRef.current) return
-    map.overlayRef.current.setProps({ layers, onHover, onClick })
+    const overlay = map.overlayRef.current
+    if (!map.mapReady || !overlay) return
+    // Memoized layers outlive a recreated overlay, but instances already
+    // initialized against the destroyed WebGL context cannot render in the new
+    // one; a clone is a fresh instance with the same props.
+    const fresh = pushedTo.current !== null && pushedTo.current !== overlay
+    pushedTo.current = overlay
+    overlay.setProps({ layers: fresh ? layers.map((l) => l.clone({})) : layers, onHover, onClick })
   }, [map.mapReady, map.overlayRef, layers, onHover, onClick])
 }
