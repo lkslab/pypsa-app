@@ -409,7 +409,9 @@ class SlurmSshComputeBackend:
                 msg = "Another run is still active in this project"
                 raise ComputeError(409, msg)
 
-    def _push_workdir(self, workdir: str, mirror: str, job_id: str) -> None:
+    def _push_workdir(
+        self, workdir: str, mirror: str, job_id: str, keep: list[str]
+    ) -> None:
         """Mirror the hub workdir onto the cluster, `--delete` included."""
         retrieved = self._retrieved_inputs(workdir)
         push_args = [
@@ -418,7 +420,7 @@ class SlurmSshComputeBackend:
             *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
             # Protect, not exclude: hub files still push, but `--delete`
             # keeps what the cluster made under paths that never pull back.
-            *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
+            *[f"--filter=P {_protect(p)}" for p in keep],
             *[f"--filter=P {_protect(p)}" for p in retrieved],
         ]
         ignored = self._ignored_input_excludes(workdir, retrieved, job_id)
@@ -432,7 +434,9 @@ class SlurmSshComputeBackend:
             if exclude_from is not None:
                 exclude_from.unlink(missing_ok=True)
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self, job_id: str, spec: JobCreate, keep: list[str]
+    ) -> JobStatusResponse:
         """Resolve the profile, mirror the workdir, push control files and launch.
 
         Idempotent on `job_id`. A mirror whose control directory already has
@@ -471,7 +475,7 @@ class SlurmSshComputeBackend:
                 f"mkdir -p {shlex.quote(mirror)} {shlex.quote(str(rctl))}",
                 timeout=_CONTROL_TIMEOUT,
             )
-            self._push_workdir(workdir, mirror, job_id)
+            self._push_workdir(workdir, mirror, job_id, keep)
 
             hctl_path.mkdir(parents=True, exist_ok=True)
             (hctl_path / control.GIT_FILE).write_text(
@@ -782,8 +786,7 @@ class SlurmSshComputeBackend:
         "<path> is newer" lines into `skipped_paths`, workdir-relative as
         rsync prints them. No `--delete`, a pull never prunes the hub.
         `pull`, when given, restricts the transfer to those patterns (still
-        under the fixed excludes, the workflow's retrieved inputs and the
-        spec's own `pull_exclude`). `None`
+        under the fixed excludes and the workflow's retrieved inputs). `None`
         pulls everything else. A transport failure raises `ComputeError`
         and leaves the hub as it was.
         """
@@ -804,7 +807,6 @@ class SlurmSshComputeBackend:
             "--copy-links",
             *[f"--exclude={pattern}" for pattern in PULL_EXCLUDES],
             *[f"--exclude={pattern}" for pattern in retrieved],
-            *[f"--exclude={pattern}" for pattern in self._spec.pull_exclude],
         ]
         if pull is not None:
             args += [

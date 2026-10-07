@@ -82,8 +82,14 @@ class ComputeBackend(Protocol):
     in-process event loop, a blocking SSH session) behind it.
     """
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
-        """Launch a new run, or hand back the existing one for the same id."""
+    def create(
+        self, job_id: str, spec: JobCreate, keep: list[str]
+    ) -> JobStatusResponse:
+        """Launch a new run, or hand back the existing one for the same id.
+
+        `keep` is the run's workflow-declared cache patterns, which a backend
+        that mirrors the workdir must protect from its push's deletions.
+        """
         ...
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:

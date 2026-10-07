@@ -16,4 +16,3 @@ backends: []
 #   remote_root: /scratch/pypsa-app
 #   profile: slurm
 #   snakemake_args: ["--rerun-incomplete"]
-#   pull_exclude: ["resources/**"]

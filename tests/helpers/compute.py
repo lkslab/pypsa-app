@@ -100,7 +100,9 @@ class FakeComputeBackend:
         self._current = current
         return current
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self, job_id: str, spec: JobCreate, keep: list[str]
+    ) -> JobStatusResponse:
         self.created.append((job_id, spec))
         self.created_at.append(time.monotonic())
         return self._next(job_id)

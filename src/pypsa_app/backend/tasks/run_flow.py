@@ -159,6 +159,8 @@ class RunSpec:
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
+    # Workflow-declared cache patterns the backend's push must not delete.
+    keep: list[str]
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -188,6 +190,7 @@ def _spec_from(run: Run) -> RunSpec:
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         pull=run.pull,
+        keep=run.keep or [],
     )
 
 
@@ -309,7 +312,9 @@ def _create_with_heartbeat(spec: RunSpec, backend: ComputeBackend) -> JobStatusR
     context = contextvars.copy_context()
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        future = pool.submit(context.run, backend.create, str(spec.run_id), job)
+        future = pool.submit(
+            context.run, backend.create, str(spec.run_id), job, spec.keep
+        )
         while True:
             try:
                 return future.result(timeout=LAUNCH_HEARTBEAT_INTERVAL)

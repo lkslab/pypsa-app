@@ -213,9 +213,11 @@ def test_launch_keeps_heartbeating_while_create_runs(
     run = _queued_run(db, project, backend_row)
 
     class _SlowCreate(FakeComputeBackend):
-        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        def create(
+            self, job_id: str, spec: JobCreate, keep: list[str]
+        ) -> JobStatusResponse:
             time.sleep(0.3)
-            return super().create(job_id, spec)
+            return super().create(job_id, spec, keep)
 
     fake = _SlowCreate(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
@@ -807,8 +809,8 @@ class _SettlesDuringCreate(FakeComputeBackend):
         super().__init__(statuses)
         self._run_id = run_id
 
-    def create(self, job_id: str, spec: object) -> JobStatusResponse:
-        result = super().create(job_id, spec)  # type: ignore[arg-type]
+    def create(self, job_id: str, spec: object, keep: list[str]) -> JobStatusResponse:
+        result = super().create(job_id, spec, keep)  # type: ignore[arg-type]
         with new_session() as other:
             row = other.get(Run, self._run_id)
             row.status = RunStatus.CANCELLED
@@ -1142,6 +1144,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         configfile=None,
         snakemake_args=None,
         pull=None,
+        keep=[],
     )
 
     text, offset = run_flow._drain(backend, spec, "console", 0)
@@ -1463,11 +1466,11 @@ class _LeaseObservingFake(FakeComputeBackend):
         self._run_id = run_id
         self.seen_lease_ids: list[uuid.UUID | None] = []
 
-    def create(self, job_id: str, spec: object) -> JobStatusResponse:
+    def create(self, job_id: str, spec: object, keep: list[str]) -> JobStatusResponse:
         with new_session() as db:
             row = db.get(Run, self._run_id)
             self.seen_lease_ids.append(row.concurrency_lease_id)
-        return super().create(job_id, spec)  # type: ignore[arg-type]
+        return super().create(job_id, spec, keep)  # type: ignore[arg-type]
 
 
 def test_fresh_run_persists_lease_before_launch_and_clears_it_on_success(

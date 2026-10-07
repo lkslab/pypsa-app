@@ -1067,10 +1067,12 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         cannot race the flow's own background thread.
         """
 
-        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        def create(
+            self, job_id: str, spec: JobCreate, keep: list[str]
+        ) -> JobStatusResponse:
             submitted.set()
             release.wait(timeout=5)
-            return super().create(job_id, spec)
+            return super().create(job_id, spec, keep)
 
     blocking_client = _BlockingClient(
         statuses=[
