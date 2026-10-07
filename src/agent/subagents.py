@@ -7,11 +7,12 @@ holds a delegating tool.
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.toolsets import (
     AbstractToolset,
     CombinedToolset,
@@ -23,10 +24,21 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 from agent import telemetry
 from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
-from agent.events import stream_nodes
+from agent.events import TreeBudgetExceeded, stream_nodes
 from agent.llm import build_model
 
+if TYPE_CHECKING:
+    from pydantic_ai.messages import ModelMessage
+
 logger = logging.getLogger(__name__)
+
+SALVAGE_PROMPT = (
+    "Your request budget is exhausted and you cannot call any more tools. Produce "
+    "your final structured output now from what you already found, and state "
+    "clearly in it that the investigation was cut short."
+)
+# The wind-down request plus one output-validation retry.
+SALVAGE_REQUEST_LIMIT = 2
 
 
 @dataclass
@@ -45,6 +57,14 @@ class DelegationFailure(BaseModel):
 
 
 @dataclass(frozen=True)
+class Delegated[OutputT: BaseModel]:
+    """A delegation's typed output; `partial` when the budget cut the run short."""
+
+    output: OutputT
+    partial: bool = False
+
+
+@dataclass(frozen=True)
 class SubagentSpec[InputT: BaseModel, OutputT: BaseModel]:
     """One registered subagent: its tree config plus its built agent."""
 
@@ -55,6 +75,8 @@ class SubagentSpec[InputT: BaseModel, OutputT: BaseModel]:
     input_type: type[InputT]
     output_type: type[OutputT]
     agent: Agent[SubagentDeps[InputT], OutputT]
+    # The same agent without tools, for the wind-down after a request limit.
+    salvage_agent: Agent[SubagentDeps[InputT], OutputT]
 
 
 REGISTRY: dict[str, SubagentSpec[Any, Any]] = {}
@@ -76,13 +98,18 @@ def define[InputT: BaseModel, OutputT: BaseModel](
     Raises `ContextError` when the tree has no such subagent.
     """
     config = tree.subagent(name)
-    agent: Agent[SubagentDeps[InputT], OutputT] = Agent(
-        name=name,
-        deps_type=SubagentDeps,
-        output_type=output_type,
-        instructions=config.body,
-        toolsets=list(toolsets),
-    )
+
+    def build(
+        held: Sequence[AbstractToolset[SubagentDeps[InputT]]],
+    ) -> Agent[SubagentDeps[InputT], OutputT]:
+        return Agent(
+            name=name,
+            deps_type=SubagentDeps,
+            output_type=output_type,
+            instructions=config.body,
+            toolsets=list(held),
+        )
+
     return SubagentSpec(
         name=name,
         description=config.description,
@@ -90,7 +117,8 @@ def define[InputT: BaseModel, OutputT: BaseModel](
         request_limit=config.request_limit,
         input_type=input_type,
         output_type=output_type,
-        agent=agent,
+        agent=build(toolsets),
+        salvage_agent=build([]),
     )
 
 
@@ -124,11 +152,13 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     spec: SubagentSpec[InputT, OutputT],
     input: InputT,  # noqa: A002 the brief names the parameter
     ctx: RunContext[TurnDeps],
-) -> OutputT | DelegationFailure:
+) -> Delegated[OutputT] | DelegationFailure:
     """Run `spec`'s agent in-process on `input` and return its typed output.
 
     Child tool events ride the turn's queue tagged, between `delegation-start` and
-    `delegation-end`. Every child failure comes back as a `DelegationFailure`.
+    `delegation-end`. When the child hits its own request limit, one tool-less
+    request salvages a `partial` output from what it found so far. Every other
+    child failure, and a failed salvage, comes back as a `DelegationFailure`.
     """
     if ctx.tool_call_id is None:
         msg = "delegate must run inside a tool call"
@@ -142,29 +172,58 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
             {"id": delegation_id, **tag, "input": input.model_dump(mode="json")},
         )
     )
+    child_deps = SubagentDeps(turn=deps, input=input)
     usage = RunUsage()
     role = deps.roles.get(f"subagent:{spec.name}")
-    output: OutputT | None = None
+    result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
         model = build_model(role) if role is not None else ctx.model
         with telemetry.role_span(f"subagent:{spec.name}"):
             async with deps.slots:
-                async with spec.agent.iter(
-                    render_prompt(input),
-                    deps=SubagentDeps(turn=deps, input=input),
-                    model=model,
-                    usage=usage,
-                    usage_limits=UsageLimits(request_limit=spec.request_limit),
-                ) as run:
-                    async for event in stream_nodes(run, budget=deps.budget, tag=tag):
-                        await deps.events.put(event)
+                history: list[ModelMessage] | None = None
+                try:
+                    async with spec.agent.iter(
+                        render_prompt(input),
+                        deps=child_deps,
+                        model=model,
+                        usage=usage,
+                        usage_limits=UsageLimits(request_limit=spec.request_limit),
+                    ) as run:
+                        async for event in stream_nodes(
+                            run, budget=deps.budget, tag=tag
+                        ):
+                            await deps.events.put(event)
+                except TreeBudgetExceeded:
+                    raise  # the turn's budget is spent, nothing is left to salvage with
+                except UsageLimitExceeded:
+                    history = run.all_messages()
+                if history is not None:
+                    # A fresh usage: the exhausted one would trip the salvage limit.
+                    salvage_usage = RunUsage()
+                    try:
+                        async with spec.salvage_agent.iter(
+                            SALVAGE_PROMPT,
+                            message_history=history,
+                            deps=child_deps,
+                            model=model,
+                            usage=salvage_usage,
+                            usage_limits=UsageLimits(
+                                request_limit=SALVAGE_REQUEST_LIMIT
+                            ),
+                        ) as run:
+                            async for event in stream_nodes(
+                                run, budget=deps.budget, tag=tag
+                            ):
+                                await deps.events.put(event)
+                    finally:
+                        usage.incr(salvage_usage)
                 if run.result is None:
                     failure = DelegationFailure(
                         reason="the subagent ended without an output"
                     )
                 else:
-                    output = run.result.output
+                    result = Delegated(run.result.output, partial=history is not None)
     except (
         Exception
     ) as e:  # fault isolation; cancellation is a BaseException and propagates
@@ -180,8 +239,9 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
                 "id": delegation_id,
                 **tag,
                 "status": "failed" if failure is not None else "succeeded",
-                "output": output.model_dump(mode="json")
-                if output is not None
+                "partial": result is not None and result.partial,
+                "output": result.output.model_dump(mode="json")
+                if result is not None
                 else None,
                 "error": failure.reason if failure is not None else None,
                 "usage": _usage_data(usage),
@@ -190,8 +250,8 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     )
     if failure is not None:
         return failure
-    assert output is not None  # noqa: S101 failure is set whenever output is not
-    return output
+    assert result is not None  # noqa: S101 failure is set whenever result is not
+    return result
 
 
 def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:

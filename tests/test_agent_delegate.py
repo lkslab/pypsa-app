@@ -10,7 +10,7 @@ import pytest
 import respx
 from pydantic import BaseModel
 from pydantic_ai import RunContext
-from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -19,6 +19,8 @@ from agent.deps import TurnDeps
 from agent.loop import turn_events
 from agent.schemas import AppConfig, ModelConfig, TurnRequest
 from agent.subagents import (
+    SALVAGE_PROMPT,
+    Delegated,
     DelegationFailure,
     SubagentDeps,
     define,
@@ -42,6 +44,8 @@ class _Probe:
     """What the scripted child tool observes and how the models behave."""
 
     child = "answer"  # answer | loop | text | raise
+    salvage = "answer"  # answer | text
+    salvaged = 0  # requests the wind-down run made
     parent = "call_helper"
     inside = 0
     peak = 0
@@ -85,14 +89,18 @@ HELPER = define(
 async def call_helper(
     ctx: RunContext[TurnDeps], task: str
 ) -> HelperOutput | DelegationFailure:
-    return await delegate(HELPER, HelperInput(task=task), ctx)
+    result = await delegate(HELPER, HelperInput(task=task), ctx)
+    return result.output if isinstance(result, Delegated) else result
 
 
 async def call_helpers(ctx: RunContext[TurnDeps], n: int) -> list[str]:
     results = await asyncio.gather(
         *(delegate(HELPER, HelperInput(task=str(i)), ctx) for i in range(n))
     )
-    return [r.status if isinstance(r, DelegationFailure) else r.answer for r in results]
+    return [
+        r.status if isinstance(r, DelegationFailure) else r.output.answer
+        for r in results
+    ]
 
 
 async def call_helper_forever(ctx: RunContext[TurnDeps]) -> str:
@@ -111,12 +119,28 @@ def _returns(messages: list[ModelMessage]) -> int:
     return sum(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
 
 
+def _winding_down(messages: list[ModelMessage]) -> bool:
+    return any(
+        isinstance(p, UserPromptPart) and p.content == SALVAGE_PROMPT
+        for m in messages
+        for p in m.parts
+    )
+
+
 async def _script(
     messages: list[ModelMessage], info: AgentInfo
 ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
     names = {t.name for t in info.function_tools}
     returns = _returns(messages)
-    if "look" in names:
+    if _winding_down(messages):
+        PROBE.salvaged += 1
+        if PROBE.salvage == "text":
+            yield "I still would rather chat"
+        else:
+            yield {
+                0: DeltaToolCall(name="final_result", json_args='{"answer": "partly"}')
+            }
+    elif "look" in names:
         if PROBE.child == "raise":
             msg = "child model exploded"
             raise RuntimeError(msg)
@@ -221,6 +245,7 @@ async def test_result_summary_carries_the_typed_output() -> None:
     assert end["status"] == "succeeded"
     assert end["output"] == {"answer": "found"}
     assert end["error"] is None
+    assert end["partial"] is False
     assert end["usage"]["requests"] == 2
 
 
@@ -240,20 +265,41 @@ async def test_one_start_and_one_end_with_matching_ids() -> None:
 
 
 @respx.mock
-async def test_request_limit_exhaustion_fails_the_delegation() -> None:
+async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
+    events = await _run(child="loop")
+
+    (end,) = _named(events, "delegation-end")
+    assert end["status"] == "succeeded"
+    assert end["partial"] is True
+    assert end["output"] == {"answer": "partly"}
+    assert end["error"] is None
+    assert end["usage"]["requests"] == 11
+    assert PROBE.salvaged == 1
+    result = next(
+        d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
+    )
+    assert "partly" in result["summary"]
+    (usage,) = _named(events, "usage")
+    assert usage["input_tokens"] >= end["usage"]["input_tokens"] > 0
+    assert len(_named(events, "done")) == 1
+
+
+@respx.mock
+async def test_a_salvage_without_output_fails_the_delegation() -> None:
+    PROBE.salvage = "text"
+
     events = await _run(child="loop")
 
     (end,) = _named(events, "delegation-end")
     assert end["status"] == "failed"
-    assert end["usage"]["requests"] == 10
+    assert end["partial"] is False
     assert end["output"] is None
     assert end["error"]
+    assert end["usage"]["requests"] > 10
     result = next(
         d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
     )
     assert "failed" in result["summary"]
-    (usage,) = _named(events, "usage")
-    assert usage["input_tokens"] >= end["usage"]["input_tokens"] > 0
     assert len(_named(events, "done")) == 1
 
 
@@ -268,6 +314,7 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     (end,) = _named(events, "delegation-end")
     assert end["status"] == "failed"
     assert "Request budget of 5" in end["error"]
+    assert PROBE.salvaged == 0
     assert len(_named(events, "done")) == 1
 
 

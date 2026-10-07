@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
-from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from agent.context import TREE
@@ -21,7 +21,7 @@ from agent.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
-from agent.subagents import REGISTRY
+from agent.subagents import REGISTRY, SALVAGE_PROMPT
 from agent.tools import TurnDeps, agent
 from tests.helpers.agent import tool_names
 
@@ -81,6 +81,8 @@ class Script:
     """How the scripted child behaves."""
 
     child = "fix"  # fix | loop
+    salvage = "answer"  # answer | text
+    returned: Any = None  # what `diagnose_run` handed the parent
 
 
 SCRIPT = Script()
@@ -91,7 +93,25 @@ async def _model(
 ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
     names = {t.name for t in info.function_tools}
     returns = sum(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
-    if "dry_run" in names:
+    winding_down = any(
+        isinstance(p, UserPromptPart) and p.content == SALVAGE_PROMPT
+        for m in messages
+        for p in m.parts
+    )
+    if winding_down:
+        if SCRIPT.salvage == "text":
+            yield "no idea"
+        else:
+            diagnosis = {
+                "run_id": RUN_ID,
+                "cause": "rule solve failed, cause not yet pinned down",
+                "evidence": ["TimeLimit in the solve traceback"],
+                "plain_summary": "The diagnosis was cut short.",
+            }
+            yield {
+                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+            }
+    elif "dry_run" in names:
         if SCRIPT.child == "loop":
             yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
         elif returns == 0:
@@ -126,6 +146,12 @@ async def _model(
             )
         }
     else:
+        SCRIPT.returned = next(
+            p.content
+            for m in messages
+            for p in m.parts
+            if isinstance(p, ToolReturnPart) and p.tool_name == "diagnose_run"
+        )
         yield "diagnosed"
 
 
@@ -200,7 +226,9 @@ async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> Non
     assert "dry_run_ok" in result["summary"]
     (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "succeeded"
+    assert end["partial"] is False
     assert end["output"]["dry_run_ok"] is True
+    assert "partial" not in SCRIPT.returned
 
 
 @respx.mock
@@ -251,17 +279,32 @@ async def test_child_events_are_tagged_under_the_diagnose_run_call(
 
 
 @respx.mock
-async def test_a_child_that_never_answers_yields_a_failed_delegation(
-    workdir: Path,
-) -> None:
+async def test_a_child_cut_short_yields_a_partial_diagnosis(workdir: Path) -> None:
     SCRIPT.child = "loop"
     events = await _run(workdir, RecordingExecutor())
 
     (end,) = [d for n, d in events if n == "delegation-end"]
+    assert end["status"] == "succeeded"
+    assert end["partial"] is True
+    limit = REGISTRY["diagnostician"].request_limit
+    assert end["usage"]["requests"] == limit + 1
+    assert SCRIPT.returned["partial"] is True
+    assert SCRIPT.returned["cause"]
+    assert SCRIPT.returned["fix"] is None
+    assert SCRIPT.returned["dry_run_ok"] is False
+
+
+@respx.mock
+async def test_a_failed_salvage_yields_a_failed_delegation(workdir: Path) -> None:
+    SCRIPT.child = "loop"
+    SCRIPT.salvage = "text"
+    events = await _run(workdir, RecordingExecutor())
+
+    (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "failed"
-    assert end["usage"]["requests"] == 16
-    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
-    assert "failed" in result["summary"]
+    assert SCRIPT.returned["status"] == "failed"
+    assert SCRIPT.returned["reason"]
+    assert "partial" not in SCRIPT.returned
 
 
 @respx.mock

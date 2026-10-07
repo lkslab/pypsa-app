@@ -15,7 +15,7 @@ from agent.back_channel import BackChannelError, back_channel, error_result, sen
 from agent.deps import TurnDeps, json_dict
 from agent.diagnostician import DIAGNOSTICIAN, RunInput
 from agent.exec_tools import TERMINAL_RUN_STATUSES
-from agent.subagents import DELEGATING_TOOL_NAMES, delegate
+from agent.subagents import DELEGATING_TOOL_NAMES, DelegationFailure, delegate
 
 DELEGATING_TOOL_NAMES.add("diagnose_run")
 
@@ -40,8 +40,9 @@ runs_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """Diagnose a failed run: its cause, evidence and a dry-run-checked config fix.
 
-    Returns the diagnosis, or `{"status": "failed", "reason": ...}` on failure.
-    A run that has not finished is refused.
+    Returns the diagnosis, carrying `partial: true` when the request budget cut
+    it short, or `{"status": "failed", "reason": ...}` on failure. A run that has
+    not finished is refused.
     """
     try:
         body = json_dict(await send(ctx.deps, "GET", f"/runs/{run_id}"))
@@ -53,7 +54,10 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
             "wait for it to finish before diagnosing"
         }
     result = await delegate(DIAGNOSTICIAN, RunInput(run_id=run_id), ctx)
-    return result.model_dump(mode="json")
+    if isinstance(result, DelegationFailure):
+        return result.model_dump(mode="json")
+    diagnosis = result.output.model_dump(mode="json")
+    return {**diagnosis, "partial": True} if result.partial else diagnosis
 
 
 async def _local_mode_only(

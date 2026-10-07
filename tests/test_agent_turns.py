@@ -1405,6 +1405,15 @@ async def test_run_turn_persists_failed_delegation(
     assert row.output is None
 
 
+def test_accumulator_stores_whether_a_delegation_was_cut_short() -> None:
+    acc = turns._PartsAccumulator()
+    for event in (_start("d1"), _end("d1", partial=True), _start("d2"), _end("d2")):
+        acc.take(event)
+
+    assert acc.delegations["d1"]["partial"] is True
+    assert acc.delegations["d2"]["partial"] is False
+
+
 async def test_run_turn_drops_delegation_without_end(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
