@@ -36,6 +36,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
+    TitleSource,
     User,
     UserRole,
     UserStatus,
@@ -43,6 +44,10 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.session import (
+    apply_generated_title,
+    first_exchange,
+)
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_open import open_spec
@@ -2754,6 +2759,7 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     with new_session() as renaming:
         renamed_session = renaming.get(AgentSession, session.id)
         renamed_session.name = "My study"
+        renamed_session.title_source = TitleSource.USER
         renaming.commit()
     renamed.set()
 
@@ -2879,3 +2885,58 @@ async def test_run_turn_folds_two_edit_report_calls_into_one_report_ref_part(
     assert [p for p in saved.parts["parts"] if p["type"] == "report-ref"] == [
         {"type": "report-ref", "report_id": report_id, "name": "Findings"}
     ]
+
+
+def test_generated_title_stamps_source_and_title_set_at(db: Session) -> None:
+    _, session, _ = seed_first_exchange_session(db)
+    assert session.title_source == TitleSource.DERIVED
+    assert session.title_set_at is None
+    before = session.updated_at
+
+    assert apply_generated_title(db, session.id, "Peak load") == "Peak load"
+
+    db.refresh(session)
+    assert session.name == "Peak load"
+    assert session.title_source == TitleSource.GENERATED
+    assert session.title_set_at is not None
+    assert session.updated_at == before
+
+
+def test_user_title_source_is_refused_forever(db: Session) -> None:
+    _, session, _ = seed_first_exchange_session(db)
+    session.name = "My study"
+    session.title_source = TitleSource.USER
+    db.commit()
+
+    assert apply_generated_title(db, session.id, "Peak load") is None
+    assert apply_generated_title(db, session.id, "Another") is None
+    db.refresh(session)
+    assert session.name == "My study"
+    assert session.title_set_at is None
+
+
+def test_custom_named_session_is_user_sourced_and_never_auto_titled(
+    db: Session,
+) -> None:
+    _, session, msg = seed_first_exchange_session(db)
+    session.name = "Chosen at creation"
+    session.title_source = TitleSource.USER
+    msg.status = MessageStatus.COMPLETE
+    msg.parts = {"version": 1, "parts": [{"type": "text", "text": "ok"}]}
+    db.commit()
+
+    assert first_exchange(db, session.id) is None
+    assert apply_generated_title(db, session.id, "Peak load") is None
+
+
+def test_derived_session_is_first_exchange_eligible_until_generated(
+    db: Session,
+) -> None:
+    _, session, msg = seed_first_exchange_session(db)
+    msg.status = MessageStatus.COMPLETE
+    msg.parts = {"version": 1, "parts": [{"type": "text", "text": "ok"}]}
+    db.commit()
+    assert first_exchange(db, session.id) is not None
+
+    apply_generated_title(db, session.id, "Peak load")
+    assert first_exchange(db, session.id) is None

@@ -10,10 +10,11 @@ from sqlalchemy import select, update
 
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
-    DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
     MessageStatus,
+    TitleSource,
+    utcnow,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
@@ -66,16 +67,12 @@ _FIRST_EXCHANGE_MESSAGE_COUNT = 2
 
 
 def _titling_guard_text(session: AgentSession) -> str | None:
-    """The session's first user text, if the current name still matches the
-    app-set default or the truncated title derived from it, else ``None``.
-    """
+    """The session's first user text while its title is still DERIVED, else None."""
     first_user = next((m for m in active_messages(session) if m.role == "user"), None)
     if first_user is None:
         return None
     user_text = _parts_text(first_user.parts)
-    if session.name == DEFAULT_SESSION_NAME or session.name == derive_title(user_text):
-        return user_text
-    return None
+    return user_text if session.title_source == TitleSource.DERIVED else None
 
 
 def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
@@ -84,8 +81,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
 
     Eligible means the session exists, has exactly
     one user message followed by one completed assistant message with
-    non-empty text, and its name is still the app-set default or the
-    truncated title `derive_title` derived from that user message.
+    non-empty text, and its ``title_source`` is still DERIVED.
     """
     session = db.get(AgentSession, session_id)
     if session is None:
@@ -111,14 +107,14 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
 
 def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str | None:
     """Write a model-generated title, guarded by a fresh read of the session's
-    current name so a user rename during the model call wins.
+    ``title_source`` so a user rename during the model call wins.
 
     Returns the applied (derived) title on a successful write, or ``None``
-    without writing when the session is gone, the guard no longer matches, or
+    without writing when the session is gone, the session is user-named, or
     the derived title is empty.
     """
     session = db.get(AgentSession, session_id)
-    if session is None or _titling_guard_text(session) is None:
+    if session is None or session.title_source == TitleSource.USER:
         return None
     new_title = derive_title(title)
     if not new_title:
@@ -129,7 +125,12 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
     db.execute(
         update(AgentSession)
         .where(AgentSession.id == session_id)
-        .values(name=new_title, updated_at=session.updated_at)
+        .values(
+            name=new_title,
+            title_source=TitleSource.GENERATED,
+            title_set_at=utcnow(),
+            updated_at=session.updated_at,
+        )
     )
     db.commit()
     return new_title

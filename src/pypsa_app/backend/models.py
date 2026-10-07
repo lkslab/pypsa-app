@@ -365,6 +365,19 @@ class Report(Base):
 DEFAULT_SESSION_NAME = "New session"
 
 
+class TitleSource(enum.StrEnum):
+    """Who last set an ``AgentSession``'s name, stored as a plain string.
+
+    DERIVED is the app's own naming (the default or the first message,
+    truncated), GENERATED a model-written title, USER an explicit name that
+    automatic titling never overwrites.
+    """
+
+    DERIVED = "derived"
+    GENERATED = "generated"
+    USER = "user"
+
+
 class AgentSession(Base):
     """One assistant conversation. Messages are the content, this is the handle."""
 
@@ -387,6 +400,14 @@ class AgentSession(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
+    title_source: Mapped[TitleSource] = mapped_column(
+        String(16),
+        default=TitleSource.DERIVED,
+        server_default=TitleSource.DERIVED.value,
+        nullable=False,
+    )
+    # When a generated title was last written, null until one is.
+    title_set_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # Null means the instance default model.
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
