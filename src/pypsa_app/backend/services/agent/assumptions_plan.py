@@ -56,12 +56,24 @@ SECTOR_TECHNOLOGIES: dict[str, list[str]] = {
         "central resistive heater",
         "decentral gas boiler",
         "central water tank storage",
+        "central geothermal heat source",
+        "central water pit storage",
     ],
     "transport": _TRANSPORT_FUELS,
     "shipping": _TRANSPORT_FUELS,
     "aviation": _TRANSPORT_FUELS,
     "biomass": ["BtL", "biogas", "solid biomass", "electrobiofuels"],
-    "industry": ["electrolysis", "hydrogen storage underground"],
+    # The hydrogen grid, the DRI route and carbon management ride the
+    # industry toggle: that is the sector whose demand they serve.
+    "industry": [
+        "electrolysis",
+        "hydrogen storage underground",
+        "H2 (g) pipeline",
+        "H2 (g) pipeline repurposed",
+        "hydrogen direct iron reduction furnace",
+        "direct air capture",
+        "CO2 pipeline",
+    ],
 }
 
 # The sector block a row sits in; an unlisted row is power.
@@ -74,9 +86,13 @@ SECTOR_OF: dict[str, str] = {
             "fuel cell",
             "hydrogen storage underground",
             "hydrogen storage tank type 1",
+            "H2 (g) pipeline",
+            "H2 (g) pipeline repurposed",
+            "hydrogen direct iron reduction furnace",
         ),
         "Hydrogen",
     ),
+    **dict.fromkeys(("direct air capture", "CO2 pipeline"), "Carbon"),
     **dict.fromkeys(
         (
             "Fischer-Tropsch",
