@@ -1,7 +1,8 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
-Drives the assistant black-box over HTTP in the integration suite. It never
-inspects the `tools` a request carries, just the five tool functions the
+Drives the assistant black-box over HTTP in the integration suite. It reads
+the `tools` a request carries only to spot `final_result`, and otherwise
+scripts the five tool functions the
 agent registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
 `run_config`), picked from a directive in the last user message. A tool
 result always ends a turn in plain text, so exactly one tool call happens per
@@ -85,13 +86,23 @@ def parse_directive(text: str) -> ToolCall | None:
     return None
 
 
-def reply_for(messages: list[dict]) -> Reply:
+def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
     """Script the next assistant turn from the conversation's last message.
+
+    A request whose `tools` include pydantic-ai's `final_result` output tool
+    (a structured-output call, such as an emulated decision) gets a
+    `final_result` call answering `no`, ahead of any directive parsing.
 
     A trailing tool message is echoed back verbatim as text (the turn's
     final answer once the tool result is in). A trailing user message with a
     directive becomes that tool call. Anything else gets a flat `ok`.
     """
+    if any(t.get("function", {}).get("name") == "final_result" for t in tools or []):
+        return Reply(
+            text=None,
+            tool_call=ToolCall(name="final_result", arguments={"answer": "no"}),
+        )
+
     if not messages:
         return Reply(text="ok", tool_call=None)
 
@@ -213,7 +224,7 @@ class _Handler(BaseHTTPRequestHandler):
         body = json.loads(raw)
         messages = body["messages"]
         model = body.get("model") or MODEL_ID
-        reply = reply_for(messages)
+        reply = reply_for(messages, body.get("tools"))
 
         if body.get("stream"):
             self.send_response(200)

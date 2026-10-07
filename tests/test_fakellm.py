@@ -170,3 +170,20 @@ def test_streaming_completion_reassembles_to_the_same_call(server_url: str) -> N
     assert function_name == "run_shell"
     assert json.loads(arguments_json) == {"command": "echo hi"}
     assert finish_reasons[-1] == "tool_calls"
+
+
+def test_reply_for_answers_a_final_result_request_quietly() -> None:
+    tools = [
+        {"type": "function", "function": {"name": "final_result", "parameters": {}}}
+    ]
+    reply = reply_for([{"role": "user", "content": "!shell id"}], tools)
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "final_result"
+    assert reply.tool_call.arguments == {"answer": "no"}
+
+
+def test_reply_for_ignores_unrelated_tools() -> None:
+    tools = [{"type": "function", "function": {"name": "run_shell"}}]
+    reply = reply_for([{"role": "user", "content": "!shell id"}], tools)
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "run_shell"

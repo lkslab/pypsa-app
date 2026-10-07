@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     Project,
+    TitleSource,
     utcnow,
 )
 from pypsa_app.backend.services.agent.client import (
@@ -32,6 +33,7 @@ from pypsa_app.backend.services.agent.client import (
     request_title,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.retitle import maybe_retitle
 from pypsa_app.backend.services.agent.session import (
     FirstExchange,
     apply_generated_title,
@@ -352,14 +354,62 @@ async def _title_then_close(
             and acc.status is MessageStatus.COMPLETE
             and any(p["type"] == "text" and p["text"] for p in acc.parts)
         ):
-            await _title_turn(
-                spec.session_id,
-                spec.project_id,
-                role_config(request.roles, "title").model_dump(),
-                buffer,
-            )
+            await _title_by_source(spec, request, acc, buffer)
     finally:
         await buffer.close()
+
+
+def _title_source(session_id: uuid.UUID) -> TitleSource | None:
+    with new_session() as db:
+        session = db.get(AgentSession, session_id)
+        return None if session is None else session.title_source
+
+
+async def _title_by_source(
+    spec: TurnSpec,
+    request: TurnRequest,
+    acc: _PartsAccumulator,
+    buffer: TurnBuffer,
+) -> None:
+    """Dispatch the answered turn on how the session was last named: a
+    DERIVED name gets its first generated title, a GENERATED one a staleness
+    check, a user-set one nothing."""
+    try:
+        source = await asyncio.to_thread(_title_source, spec.session_id)
+    except Exception:
+        logger.warning(
+            "Titling failed",
+            extra={"session_id": str(spec.session_id)},
+            exc_info=True,
+        )
+        return
+    if source == TitleSource.DERIVED:
+        await _title_turn(
+            spec.session_id,
+            spec.project_id,
+            role_config(request.roles, "title").model_dump(),
+            buffer,
+        )
+    elif source == TitleSource.GENERATED:
+        assistant_text = "".join(
+            p["text"] for p in acc.parts if p["type"] == "text" and p["text"]
+        )
+        try:
+            async with asyncio.timeout(TITLE_TIMEOUT):
+                await maybe_retitle(
+                    spec.session_id,
+                    spec.project_id,
+                    request.roles,
+                    spec.prompt,
+                    assistant_text,
+                    buffer,
+                )
+        except TimeoutError:
+            logger.warning(
+                "Retitle timed out",
+                extra={"session_id": str(spec.session_id)},
+                exc_info=True,
+            )
 
 
 async def _emit_snapshot(
