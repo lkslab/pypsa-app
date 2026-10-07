@@ -34,7 +34,7 @@ CATALOG: dict[ModelName, WorkflowEntry] = {
         model="pypsa-eur",
         display_name="PyPSA-Eur",
         repo_url="https://github.com/lkslab/pypsa-eur",
-        pinned_ref="d13df6d8eabdf7510efbacbeda8cbb6db301740b",
+        pinned_ref="6f30c7f801f31ae34efe0743741a4900be0fea5f",
         retrieved_inputs=("data/", "cutouts/"),
     ),
 }
