@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunJobStatus
 from pypsa_app.backend.schemas.agent import (
-    AgentOverlayFile,
     AgentRunJob,
     AgentRunScenario,
     AgentRunStatusResponse,
     AgentSharedResources,
+    AgentStagedFile,
 )
 from pypsa_app.backend.services.agent.bundle import bundle_run_submission
 from pypsa_app.backend.services.agent.monitors import FAILURE_STATUSES, log_tail
@@ -100,8 +100,8 @@ def build_run_view(
         shared_resources=AgentSharedResources.model_validate(shared)
         if shared
         else None,
-        overlay_files=[
-            AgentOverlayFile(path=f["path"], mode=f["role"], origin=f["origin"])
+        staged_files=[
+            AgentStagedFile.model_validate(f)
             for f in (bundle.staged_files if bundle else [])
         ],
         status_reason=run.status_reason,

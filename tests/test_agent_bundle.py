@@ -1291,16 +1291,15 @@ def test_preview_route_lists_the_staged_files_and_writes_nothing(
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["passed"] is True
-    # `mode` carries the staged file's role until the API schema is renamed.
-    assert body["overlay_files"] == [
+    assert body["staged_files"] == [
         {
             "path": "rules/patched.smk",
-            "mode": "rule",
+            "role": "rule",
             "origin": "methods/patched/payload",
         },
         {
             "path": "scripts/patched_helper.py",
-            "mode": "script",
+            "role": "script",
             "origin": "methods/patched/payload",
         },
     ]

@@ -46,7 +46,7 @@ without a word. A lever cites
 its carrier card (book, id, a ladder rung) or a method (book: methods); a
 method's own entries arrive through the fold, never transcribe them: its
 config entries fold into the base config and its payload (a rule, scripts,
-patches the card ships) is stitched onto the checkout at submit, so a
+patches the card ships) is staged in the submission directory at submit, so a
 method that ships one is executable as it stands. A method's invocation
 note names what the bundle's invocation block declares: extra_targets (a
 list of path templates) and verify_networks (a list of {stage, path}
@@ -67,8 +67,11 @@ Beyond config, in the common changes only, when a note or the brief needs
 what no config key gives: a data change replaces one model input file
 wholesale (read the original with read_workdir_file, write the whole new
 file with write_session_file, then {kind: data, payload: {target: <the
-model-relative path>, source: <the session file>}} citing the carrier
-ladder's L3); a code change writes one whole file, typically a new
+model-relative path>, source: <the session file>, key: <optional dotted
+config key>}} citing the carrier ladder's L3; the file is staged, not
+swapped into the checkout, so `key` names the config key the fold points at
+the staged file, and without one the change is refused unless a staged rule
+references its target; never run.* or custom_rules); a code change writes one whole file, typically a new
 custom constraint script at data/custom_extra_functionality.py with
 solving.options.custom_extra_functionality set alongside ({kind: code,
 payload: {file, content, anchor}} at L2, L4 or L5 from the ladder); a rule
@@ -94,17 +97,21 @@ scenario-key-global, kind-rung-mismatch (config above L1, or a code, data
 or rule change on the wrong rung), key-not-in-schema and dead-key (take
 the card's lever key), data-source-missing (write the session file first),
 diff-payload and rule-name-missing (whole file, defining the named rule),
-overlay-path-refused (a plain workdir-relative path). Some fails are not
-yours to clear and go into open_findings as they stand: payload-stale or
-payload-missing (the card's payload does not fit this checkout, or ships
-none), method-not-executable (the card carries a prose code or data entry),
-overlay-registered-project (this project runs the user's own directory,
-which nothing stitches into). Call preview_submission once and read the
-fold: targets, the sharing policy with its reason, overlay_files (what
-submit stitches onto the checkout, with each file's origin), any gate line
+data-key-missing (a data change names the config key pointing at the
+staged file), staged-path-refused (a plain relative path, never config.yaml,
+scenarios.yaml or manifest.json). Some fails are not yours to clear and go
+into open_findings as they stand: core-file-change (the method needs a
+change to a core file of the fork), payload-stale-format or payload-missing
+(the card's payload is in an old format, or ships none), payload-shared (a
+payload file two methods both ship), method-not-executable (the card
+carries a prose code or data entry), no-model-checkout (no checkout of the
+model to resolve the method against). Call preview_submission once and read
+the fold: targets, the sharing policy with its reason, staged_files (what
+submit stages in the submission directory, with each file's role and
+origin), any gate line
 still failing. Return BundleBrief: the frame in words, per scenario its
-changes with the card each cites, methods, notes_handled, stitched_files
-(one line per overlay file: its path and where it comes from), targets,
+changes with the card each cites, methods, notes_handled, staged_files
+(one line per staged file: its path and where it comes from), targets,
 sharing_policy and sharing_reason, open_findings (warn lines and any fail
 you could not clear) and a plain_summary of two to four sentences for a
 lay reader.

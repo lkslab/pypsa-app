@@ -3165,8 +3165,6 @@ export interface components {
             findings?: components["schemas"]["Finding"][];
             /** Model */
             model?: ("pypsa-eur" | "pypsa-earth") | null;
-            /** Overlay Files */
-            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /** Passed */
             passed: boolean;
             /** Run Names */
@@ -3176,6 +3174,8 @@ export interface components {
             shared_resources?: components["schemas"]["AgentSharedResources"] | null;
             /** Snakemake Args */
             snakemake_args?: string[];
+            /** Staged Files */
+            staged_files?: components["schemas"]["AgentStagedFile"][];
             /** Submission */
             submission?: number | null;
             /** Targets */
@@ -3214,8 +3214,6 @@ export interface components {
             monitor_id: string;
             /** Name */
             name: string;
-            /** Overlay Files */
-            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /** Ref */
             readonly ref: string;
             /**
@@ -3228,6 +3226,8 @@ export interface components {
             /** Scenarios File */
             scenarios_file: string;
             shared_resources: components["schemas"]["AgentSharedResources"];
+            /** Staged Files */
+            staged_files?: components["schemas"]["AgentStagedFile"][];
             status: components["schemas"]["RunStatus"];
             /** Submission */
             submission: number;
@@ -3824,19 +3824,6 @@ export interface components {
             };
         };
         /**
-         * AgentOverlayFile
-         * @description One file a submission stitches onto the checkout: a method payload's
-         *     rule or script, or the bundle's own code, rule or data change.
-         */
-        AgentOverlayFile: {
-            /** Mode */
-            mode: string;
-            /** Origin */
-            origin: string;
-            /** Path */
-            path: string;
-        };
-        /**
          * AgentPlotRenderResponse
          * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
          *     can quote back into a chat message or a report.
@@ -4034,8 +4021,6 @@ export interface components {
             log_tail?: string | null;
             /** Model */
             model?: string | null;
-            /** Overlay Files */
-            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /** Recent Jobs */
             recent_jobs?: components["schemas"]["AgentRunJob"][];
             /** Ref */
@@ -4052,6 +4037,8 @@ export interface components {
             /** Scenarios File */
             scenarios_file?: string | null;
             shared_resources?: components["schemas"]["AgentSharedResources"] | null;
+            /** Staged Files */
+            staged_files?: components["schemas"]["AgentStagedFile"][];
             /** Status */
             status: string;
             /** Status Reason */
@@ -4206,6 +4193,19 @@ export interface components {
             reason: string;
             /** Unshared Keys */
             unshared_keys?: string[];
+        };
+        /**
+         * AgentStagedFile
+         * @description One file a submission stages in its own directory: a method payload's
+         *     rule or script, or the bundle's own code, rule or data change.
+         */
+        AgentStagedFile: {
+            /** Origin */
+            origin: string;
+            /** Path */
+            path: string;
+            /** Role */
+            role: string;
         };
         /**
          * AgentStatisticSpec

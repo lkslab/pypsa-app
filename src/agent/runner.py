@@ -60,7 +60,7 @@ RUNNER_INSTRUCTIONS = TREE.nested("runner").body
 # two methods, the write, the preview, up to three edits, the brief (16),
 # plus, for a study that replaces an input or adds a constraint file, a
 # workdir read or two, a session file write, a read-back and one more edit
-# round for the overlay fail codes, with three requests to spare.
+# round for the staging fail codes, with three requests to spare.
 RUNNER_REQUEST_LIMIT = TREE.nested("runner").request_limit
 
 RunnerArtifact = Literal["specs.yaml", "bundle.yaml"]
@@ -89,9 +89,10 @@ class BundleBrief(BaseModel):
     methods: list[str] = Field(default_factory=list)
     # "<note> -> <how it was handled>", one per specs note.
     notes_handled: list[str] = Field(default_factory=list)
-    # "<path> (<origin>)" per file submit stitches onto the checkout: a
-    # method payload's rule or script, the bundle's own code/data/rule change.
-    stitched_files: list[str] = Field(default_factory=list)
+    # "<path> (<origin>)" per file submit stages in the submission
+    # directory: a method payload's rule or script, the bundle's own
+    # code/data/rule change.
+    staged_files: list[str] = Field(default_factory=list)
     targets: list[str] = Field(default_factory=list)
     sharing_policy: str = ""
     sharing_reason: str = ""
@@ -147,8 +148,8 @@ async def preview_submission_impl(deps: TurnDeps) -> dict[str, Any]:
     A non-2xx answer is information for the Runner (the gate refused the
     bundle, or nothing exists yet), never a retry; it comes back under
     `error`. A 2xx body gains `fix`, every failing finding as a
-    '[FAIL] code: msg' line, and carries `overlay_files`, what submit
-    would stitch onto the checkout.
+    '[FAIL] code: msg' line, and carries `staged_files`, what submit
+    would stage in the submission directory.
     """
     try:
         response = await deps.http.get(
@@ -257,8 +258,8 @@ async def get_method(ctx: RunContext[RunnerDeps], method_id: str) -> dict[str, A
 async def preview_submission(ctx: RunContext[RunnerDeps]) -> dict[str, Any]:
     """Fold the bundle the way submit will: the base config with run.* set
     by the harness, the scenarios file, every scenario's targets and verify
-    paths, the sharing policy with its reason, the overlay files submit
-    stitches onto the checkout (path, added or modified, origin), and the
+    paths, the sharing policy with its reason, the staged files submit
+    writes to the submission directory (path, role, origin), and the
     gate's remaining fail lines under fix. Dispatches nothing. Call it
     once, after the verdict is clean.
     """

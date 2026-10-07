@@ -44,7 +44,7 @@ SUCCESS_BODY = {
         "unshared_keys": [],
     },
     "manifest_path": "runs/1/manifest.json",
-    "overlay_files": [],
+    "staged_files": [],
     "monitor_id": "mon-1",
 }
 

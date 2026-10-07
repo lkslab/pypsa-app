@@ -657,3 +657,12 @@ def test_the_runner_is_registered_for_the_context_tab() -> None:
     assert "run-key-reserved" in spec.instructions
     assert "preview_submission" in spec.instructions
     assert "Never write run.*" in RUNNER_INSTRUCTIONS
+
+
+def test_bundle_brief_carries_staged_files_as_path_and_origin() -> None:
+    brief = BundleBrief.model_validate(
+        {**BRIEF_ONE, "staged_files": ["rules/x.smk (methods/x/payload)"]}
+    )
+
+    assert brief.staged_files == ["rules/x.smk (methods/x/payload)"]
+    assert "stitched_files" not in BundleBrief.model_fields
