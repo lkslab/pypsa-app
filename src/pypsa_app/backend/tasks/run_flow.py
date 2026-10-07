@@ -14,7 +14,10 @@ flow-side terminal writer, pulls the results back to the hub *before* it writes
 the terminal status and fires the callback. That epilogue (stop the job if
 needed, pull, terminal write, callback) runs inside the held concurrency
 lease, for fresh and adopted runs alike, so a terminal status means the hub
-workdir reflects the run and the run reads RUNNING while it is pulled.
+workdir reflects the run and the run reads RUNNING while it is pulled, under a
+heartbeat. A failed pull settles the run FAILED (or appends to a failing run's
+reason). The reconciler and the cancel service are the only other terminal
+writers.
 
 A row settled by anyone else (a cancel, the reconciler) means the job must
 stop, so the flow cancels it instead of writing over the row.
@@ -29,7 +32,7 @@ import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at r
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
@@ -83,7 +86,7 @@ from runner.events import parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from prefect.client.schemas import TaskRun
@@ -285,7 +288,13 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     returns, so the flow's epilogue cancels the job just created. Observes
     only: a terminal is written by `finalize`, never here.
     """
-    status = _create_with_heartbeat(spec, backend)
+    status = _with_heartbeat(
+        spec.run_id,
+        LAUNCH_HEARTBEAT_INTERVAL,
+        backend.create,
+        str(spec.run_id),
+        _job_create(spec),
+    )
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -298,32 +307,33 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     return status
 
 
-# Seconds between heartbeat bumps while `create` runs, well inside the
-# reconciler's stale window.
+# Seconds between heartbeat bumps while `create` or the pull runs, well inside
+# the reconciler's stale window.
 LAUNCH_HEARTBEAT_INTERVAL = 30.0
+PULL_HEARTBEAT_INTERVAL = 30.0
 
 
-def _create_with_heartbeat(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
-    """`backend.create` on a worker thread, bumping the heartbeat until it returns.
+def _with_heartbeat[T](
+    run_id: uuid.UUID, interval: float, fn: Callable[..., T], *args: object
+) -> T:
+    """`fn(*args)` on a worker thread, bumping the heartbeat until it returns.
 
-    A slurm-ssh `create` mirrors the whole workdir to the cluster first, so a
-    large project keeps it busy for minutes, and the reconciler would read
-    the silent row as a dead worker and crash the run before anything
-    launched.
+    A slurm-ssh `create` mirrors the whole workdir to the cluster and `collect`
+    pulls it back, so a large project keeps either busy for minutes, and the
+    reconciler would read the silent row as a dead worker and crash the run.
     """
-    job = _job_create(spec)
     context = contextvars.copy_context()
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        future = pool.submit(context.run, backend.create, str(spec.run_id), job)
+        future = pool.submit(context.run, fn, *args)
         while True:
             try:
-                return future.result(timeout=LAUNCH_HEARTBEAT_INTERVAL)
+                return future.result(timeout=interval)
             except FutureTimeoutError:
-                bump_heartbeat(spec.run_id)
+                bump_heartbeat(run_id)
     finally:
-        # No wait: a termination signal mid-push must propagate at once, the
-        # same as it did when create ran on this thread.
+        # No wait: a termination signal mid-transfer must propagate at once,
+        # the same as it did when the call ran on this thread.
         pool.shutdown(wait=False)
 
 
@@ -681,18 +691,36 @@ def finalize(
     a row already settled loses and only the winner's callback fires. Returns
     the row's settled status, None if it vanished.
 
-    `backend.collect` runs first on every path, since a remote backend must
-    pull whether or not the row already settled, and the run stays RUNNING
-    until it returns. Its `skipped_paths` and a pull failure's reason are
-    written either way, appended to the settled reason with `"; "`.
+    `backend.collect` runs first on every path, under a heartbeat, since a
+    remote backend must pull whether or not the row already settled, and the
+    run stays RUNNING until it returns. A `ComputeError` from it is a pull
+    failure, folded into the outcome before the one `transition`: a COMPLETED
+    run becomes FAILED, any other status keeps itself and appends the pull
+    failure to its reason. Anything else propagates with no terminal write,
+    leaving the row RUNNING for the reconciler.
     """
+    pull_failure: str | None = None
+    skipped_paths: list[str] | None = None
     try:
-        collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
-        pull_failure: str | None = None
+        collect_result = _with_heartbeat(
+            spec.run_id,
+            PULL_HEARTBEAT_INTERVAL,
+            backend.collect,
+            str(spec.run_id),
+            str(spec.workdir),
+            spec.pull,
+        )
+        skipped_paths = collect_result.skipped_paths
     except ComputeError as exc:
         logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-        collect_result = None
-        pull_failure = exc.detail
+        pull_failure = f"pull failed: {exc.detail}"
+        if outcome.status is RunStatus.COMPLETED:
+            outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
+        else:
+            reason = (
+                f"{outcome.reason}; {pull_failure}" if outcome.reason else pull_failure
+            )
+            outcome = replace(outcome, reason=reason)
 
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -706,18 +734,15 @@ def finalize(
             exit_code=outcome.exit_code,
             backfill_started=outcome.from_job,
         )
-        if collect_result is not None:
-            run.skipped_paths = collect_result.skipped_paths
-        if pull_failure is not None:
-            pull_reason = f"pull failed: {pull_failure}"
-            run.status_reason = (
-                f"{run.status_reason}; {pull_reason}"
-                if run.status_reason
-                else pull_reason
-            )
+        if skipped_paths is not None:
+            run.skipped_paths = skipped_paths
         db.commit()
         settled = run.status
         pending = won.callback if won else None
+    if pull_failure is not None and won is None:
+        logger.warning(
+            "Run %s was settled elsewhere; its %s", spec.run_id, pull_failure
+        )
     send_pending(pending)
     return settled
 

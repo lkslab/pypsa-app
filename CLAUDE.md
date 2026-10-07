@@ -345,11 +345,15 @@ runner's own pydantic models: `LocalComputeBackend` wraps runner's `ShellBackend
 built from the app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm`
 transport (the same `/dev/kvm` mechanism the agent container uses) in both deployment modes now.
 The api process only ever constructs the adapter; the worker's own per-flow instance lazily starts
-the shell, and so pays any guest-image boot probe, on its first `create`. `monitor` tails the
+the shell, and so pays any guest-image boot probe, on its first `create`. `launch` and `monitor` only observe
+(the RUNNING move, events, console, heartbeats): `monitor` tails the
 backend's console and event streams by byte offset, appending
 console text to the app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs`
-rows (`services/runs/record.py`); `finalize` is the catch-all for every non-monitor way the flow
-ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
+rows (`services/runs/record.py`). The flow computes its ending once, and `finalize` pulls the
+results back under a heartbeat inside the held lease, then writes the flow's one terminal status
+and fires the callback, so a terminal row means the hub workdir holds the outputs and a failed
+pull settles FAILED. The reconciler and the cancel service remain the only other terminal writers.
+The tick loop
 (`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
 and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
 (consecutive-failure escalation) lives on `app.state.tick_health`. Every status change of an
