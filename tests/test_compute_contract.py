@@ -342,3 +342,62 @@ def test_local_backend_serializes_concurrent_calls(
         thread.join()
 
     assert errors == []
+
+
+def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
+    """Where `read_workdir_tail` resolves: the mirror over ssh, else the workdir."""
+    if isinstance(backend, SlurmSshComputeBackend):
+        return Path(backend.mirror(str(workdir)))
+    return workdir
+
+
+def test_read_workdir_tail_returns_the_last_bytes_of_a_file(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    (root / "logs" / "rule.log").write_text("0123456789\nTraceback: boom\n")
+
+    assert (
+        backend.read_workdir_tail(str(workdir), "logs/rule.log", 15)
+        == ("\nTraceback: boom\n"[-15:])
+    )
+    assert backend.read_workdir_tail(str(workdir), "logs/rule.log", 4096) == (
+        "0123456789\nTraceback: boom\n"
+    )
+
+
+def test_read_workdir_tail_relative_and_in_root_absolute_paths_agree(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "a.log").write_text("hello")
+
+    relative = backend.read_workdir_tail(str(workdir), "a.log", 100)
+    absolute = backend.read_workdir_tail(str(workdir), str(root / "a.log"), 100)
+
+    assert relative == absolute == "hello"
+
+
+def test_read_workdir_tail_of_a_missing_file_is_none(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    assert backend.read_workdir_tail(str(workdir), "nope.log", 100) is None
+
+
+def test_read_workdir_tail_refuses_paths_leaving_the_root(
+    make_backend: Callable[..., ComputeBackend], workdir: Path, tmp_path: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    outside = root.parent / "secret.txt"
+    outside.write_text("secret")
+
+    assert backend.read_workdir_tail(str(workdir), "../secret.txt", 100) is None
+    assert backend.read_workdir_tail(str(workdir), "a/../../secret.txt", 100) is None
+    assert backend.read_workdir_tail(str(workdir), str(outside), 100) is None

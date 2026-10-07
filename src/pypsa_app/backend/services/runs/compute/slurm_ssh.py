@@ -40,6 +40,7 @@ from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
+    contained_path,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -567,6 +568,18 @@ class SlurmSshComputeBackend:
             data=kept.decode("utf-8", errors="replace"),
             exited=exited,
         )
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        """The last `limit` bytes of a file under the workdir's mirror."""
+        require_valid_workdir(workdir)
+        resolved = contained_path(self.mirror(workdir), path)
+        if resolved is None:
+            return None
+        size = self._session.file_size(resolved)
+        if size is None:
+            return None
+        raw = self._session.read_range(resolved, max(0, size - limit), limit)
+        return raw.decode("utf-8", errors="replace")
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run's scheduler jobs and process group, escalating

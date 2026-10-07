@@ -13,6 +13,7 @@ is the one place a `ComputeBackendRow` becomes one or the other.
 
 from __future__ import annotations
 
+import posixpath
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
@@ -39,10 +40,27 @@ __all__ = [
     "ComputeError",
     "JobNotFoundError",
     "compute_backend_for",
+    "contained_path",
     "require_valid_job_id",
     "require_valid_workdir",
     "validate_workdir",
 ]
+
+
+def contained_path(root: str, path: str) -> str | None:
+    """`path` resolved against `root` lexically, `None` if it leaves the root.
+
+    Any `..` segment is refused outright; an absolute `path` must sit under
+    `root` after normalization. No filesystem access, so it holds for a
+    remote root too.
+    """
+    if ".." in PurePath(path).parts:
+        return None
+    root = posixpath.normpath(root)
+    resolved = posixpath.normpath(posixpath.join(root, path))
+    if resolved != root and not resolved.startswith(root.rstrip("/") + "/"):
+        return None
+    return resolved
 
 
 class CollectResult(BaseModel):
@@ -99,6 +117,16 @@ class ComputeBackend(Protocol):
         limit: int = 65536,
     ) -> TailResponse:
         """One chunk of `stream` (`console` or `events`), starting at `offset`."""
+        ...
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        """The last `limit` bytes of a file in the run's execution root.
+
+        `path` is as a snakemake event reported it: relative to the root, or
+        absolute inside it. The root is the hub workdir locally and the
+        cluster-side mirror over ssh. `None` for a missing file or a path
+        escaping the root.
+        """
         ...
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
