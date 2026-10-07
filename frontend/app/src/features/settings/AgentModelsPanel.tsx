@@ -131,7 +131,9 @@ function ConnectionForm() {
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="agent-decision-model">Decision model</Label>
+        <Label htmlFor="agent-decision-model">
+          Decision model <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
         <Input
           id="agent-decision-model"
           value={shownDecisionModel}

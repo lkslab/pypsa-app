@@ -115,7 +115,7 @@ describe("AgentModelsPanel connection form", () => {
 describe("AgentModelsPanel decision model", () => {
   it("renders the saved value and a blank save clears it with null", async () => {
     setup()
-    const field = (await screen.findByLabelText("Decision model")) as HTMLInputElement
+    const field = (await screen.findByLabelText("Decision model (optional)")) as HTMLInputElement
     await waitFor(() => expect(field.value).toBe("openai/gpt-4o-mini"))
     await userEvent.clear(field)
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
