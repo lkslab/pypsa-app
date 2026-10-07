@@ -27,10 +27,9 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import threading
 import time
 import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at runtime
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum, auto
@@ -316,25 +315,40 @@ PULL_HEARTBEAT_INTERVAL = 30.0
 def _with_heartbeat[T](
     run_id: uuid.UUID, interval: float, fn: Callable[..., T], *args: object
 ) -> T:
-    """`fn(*args)` on a worker thread, bumping the heartbeat until it returns.
+    """`fn(*args)` on this thread while a worker thread bumps the heartbeat.
 
     A slurm-ssh `create` mirrors the whole workdir to the cluster and `collect`
     pulls it back, so a large project keeps either busy for minutes, and the
     reconciler would read the silent row as a dead worker and crash the run.
+
+    `fn` stays on the calling (flow) thread on purpose: a termination signal
+    then interrupts `subprocess.run`, which kills the child transfer, so no
+    rsync outlives the lease the flow is about to release. The worker only
+    bumps; a failed bump is logged and retried, never allowed to fail `fn`.
     """
+    stop = threading.Event()
     context = contextvars.copy_context()
-    pool = ThreadPoolExecutor(max_workers=1)
-    try:
-        future = pool.submit(context.run, fn, *args)
-        while True:
+
+    def beat() -> None:
+        while not stop.wait(interval):
             try:
-                return future.result(timeout=interval)
-            except FutureTimeoutError:
                 bump_heartbeat(run_id)
+            except Exception:
+                logger.warning(
+                    "heartbeat bump failed, will retry",
+                    extra={"run_id": str(run_id)},
+                    exc_info=True,
+                )
+
+    thread = threading.Thread(
+        target=context.run, args=(beat,), name=f"heartbeat-{run_id}", daemon=True
+    )
+    thread.start()
+    try:
+        return fn(*args)
     finally:
-        # No wait: a termination signal mid-transfer must propagate at once,
-        # the same as it did when the call ran on this thread.
-        pool.shutdown(wait=False)
+        stop.set()
+        thread.join(timeout=5)
 
 
 def _drain(
