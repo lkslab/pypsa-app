@@ -1,13 +1,9 @@
-"""Status mapping tables from external vocabularies to the app's coarse RunStatus.
+"""Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 
-Two systems report status in their own terms, both collapsed onto the six
-RunStatus members here rather than in the callers that read them:
-
-- The backend's job state (``queued``/``running``/``exited``), read by the
-  one run flow (``tasks/run_flow.py``) at launch and on every monitor tick.
-- Prefect's StateType, for ``services/runs/reconcile.py``'s crash-net poller,
-  which reads every run as a Prefect flow run. Forward-only: a terminal row
-  is never re-derived from a state read after the fact.
+Prefect's StateType is collapsed onto the six RunStatus members here, for
+``services/runs/reconcile.py``'s crash-net poller, which reads every run as a
+Prefect flow run. Forward-only: a terminal row is never re-derived from a
+state read after the fact.
 
 The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
@@ -15,7 +11,8 @@ member below.
 
 ``transition`` is the one writer of an existing row's status: a guarded
 conditional UPDATE, so one writer wins and one callback fires.
-``apply_backend_status`` maps the backend's ``JobStatusResponse`` onto it, used
+``apply_backend_status`` copies the backend's git fields and moves QUEUED to
+RUNNING through it, used
 by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. It
 never writes a terminal, the flow's ``finalize`` does after the pull. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead

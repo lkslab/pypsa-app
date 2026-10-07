@@ -947,7 +947,7 @@ def test_fresh_terminal_fires_the_callback_exactly_once_after_the_pull(
 
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
     assert order == ["collect", "callback"]
-    assert seen[0]["status"] is not RunStatus.COMPLETED
+    assert seen[0]["status"] is RunStatus.RUNNING
     assert seen[0]["completed_at"] is None
     db.expire_all()
     row = db.get(Run, run.id)

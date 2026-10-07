@@ -323,22 +323,14 @@ def _with_heartbeat[T](
 
     `fn` stays on the calling (flow) thread on purpose: a termination signal
     then interrupts `subprocess.run`, which kills the child transfer, so no
-    rsync outlives the lease the flow is about to release. A failed bump is
-    logged and retried, never allowed to fail `fn`.
+    rsync outlives the lease the flow is about to release.
     """
     stop = threading.Event()
     context = contextvars.copy_context()
 
     def beat() -> None:
         while not stop.wait(interval):
-            try:
-                bump_heartbeat(run_id)
-            except Exception:
-                logger.warning(
-                    "heartbeat bump failed, will retry",
-                    extra={"run_id": str(run_id)},
-                    exc_info=True,
-                )
+            bump_heartbeat(run_id)
 
     thread = threading.Thread(
         target=context.run, args=(beat,), name=f"heartbeat-{run_id}", daemon=True
@@ -634,6 +626,7 @@ class _Outcome:
     stop_job: bool = False  # the job may still be live, so cancel it before the pull
     from_job: bool = False  # backend-reported, so `started_at` is backfilled
     ending: _Ending = _Ending.SETTLE
+    reraise: bool = False  # the caught exception propagates once the row is settled
 
     @classmethod
     def for_job(cls, status: JobStatusResponse) -> _Outcome:
@@ -651,10 +644,24 @@ class _Outcome:
         return cls(RunStatus.FAILED, reason=REASON_PROCESS_DIED, from_job=True)
 
 
-def _outcome_for(  # noqa: PLR0911 one flat mapping table, one return per ending
+def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
+    """The ending an exception at `phase` means, and whether it is re-raised.
+
+    The flow settles on `_SettledElsewhereError`, `JobNotFoundError` and
+    `_BackendUnreachableError` and re-raises everything else.
+    """
+    swallowed = isinstance(
+        exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
+    )
+    return replace(
+        _ending_for(exc, phase=phase, adoption=adoption), reraise=not swallowed
+    )
+
+
+def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
     exc: BaseException, *, phase: _Phase, adoption: bool
 ) -> _Outcome:
-    """The ending an exception at `phase` means.
+    """The status, reason and cleanup an exception at `phase` means.
 
     Cancellation arrives as a BaseException Prefect raises inside the flow, so
     anything that is not an `Exception` is CANCELLED, and the job is stopped
@@ -686,13 +693,6 @@ def _outcome_for(  # noqa: PLR0911 one flat mapping table, one return per ending
         # 5xx details may carry paths, so only 4xx details become the reason.
         return _Outcome(RunStatus.FAILED, reason=exc.detail, stop_job=stop_job)
     return _Outcome(RunStatus.FAILED, reason=REASON_SUBMIT_FAILED, stop_job=stop_job)
-
-
-def _is_swallowed(exc: BaseException) -> bool:
-    """Endings the flow settles on and does not re-raise."""
-    return isinstance(
-        exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
-    )
 
 
 @task(cache_policy=NO_CACHE)
@@ -843,8 +843,15 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
         epilogue_ran = True
         settled = _epilogue(spec, backend, outcome)
 
-    if exc is not None and not _is_swallowed(exc):
-        raise exc
+    if exc is not None:
+        if outcome.reraise:
+            raise exc
+        logger.warning(
+            "run %s ending swallowed after settling",
+            spec.run_id,
+            exc_info=exc,
+            extra={"run_id": str(spec.run_id)},
+        )
     if settled is RunStatus.COMPLETED and exc is None:
         logger.info(
             "Run adoption flow completed" if adoption else "Run flow completed",
