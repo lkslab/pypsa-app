@@ -6,13 +6,13 @@ import { STUDY_TYPES } from "./study-types"
 import { StudyTypeTiles } from "./StudyTypeTiles"
 
 describe("StudyTypeTiles", () => {
-  it("renders the nine tiles in order, each with an icon", () => {
+  it("renders the sixteen tiles in order, each with an icon", () => {
     render(<StudyTypeTiles value={null} onChange={vi.fn()} />)
 
     const group = screen.getByRole("group", { name: "Study type" })
     const buttons = group.querySelectorAll("button")
     expect([...buttons].map((b) => b.textContent)).toEqual(STUDY_TYPES.map((t) => t.label))
-    expect(buttons).toHaveLength(9)
+    expect(buttons).toHaveLength(16)
     for (const b of buttons) expect(b.querySelector("svg")).toBeTruthy()
   })
 

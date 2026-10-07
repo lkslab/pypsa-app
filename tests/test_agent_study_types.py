@@ -20,12 +20,19 @@ TILE_ORDER = [
     "locational-electricity-markets",
     "marginal-price-prediction",
     "asset-cost-benefit",
+    "hydrogen-grid",
+    "municipal-heat",
+    "industrial-decarbonisation",
+    "e-fuels",
+    "carbon-management",
+    "transport-electrification",
+    "security-of-supply",
     IMPORT_NETWORK,
     PLAYGROUND,
 ]
 
 
-def test_registry_holds_the_nine_tiles_in_order() -> None:
+def test_registry_holds_the_sixteen_tiles_in_order() -> None:
     assert list(STUDY_TYPES) == TILE_ORDER
 
 

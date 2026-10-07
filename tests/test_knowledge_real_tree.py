@@ -12,6 +12,7 @@ import pytest
 
 from agent import knowledge, registry
 from agent.knowledge import Model
+from agent.study_types import STUDY_TYPES
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
 pytestmark = pytest.mark.knowledge
@@ -24,6 +25,15 @@ def test_every_topic_parses_with_a_section():
 
     assert topics
     assert all(topic.models for topic in topics)
+
+
+def test_every_topic_tile_has_a_card():
+    """The landing tiles are static (`agent.study_types`); the cards they stand
+    for ship with the tree, so a tile without a card is a pin that lags."""
+    ids = {topic.id for topic in knowledge.list_topics(KNOWLEDGE_ROOT)}
+    tiles = {t.topic for t in STUDY_TYPES.values() if t.topic is not None}
+
+    assert tiles <= ids, sorted(tiles - ids)
 
 
 def test_every_carrier_parses_with_a_section_and_ladder():

@@ -2,7 +2,7 @@
 
 A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
-PyPSA playground. The frontend hardcodes the same nine for their icons;
+PyPSA playground. The frontend hardcodes the same sixteen for their icons;
 the backend validates a session's
 `study_type` here at creation through `agent.contract`; and every
 prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
@@ -98,6 +98,69 @@ STUDY_TYPES: dict[str, StudyType] = {
             brief=(
                 "whether one interconnector, plant or storage project is worth "
                 "building and who captures the benefit"
+            ),
+        ),
+        StudyType(
+            id="hydrogen-grid",
+            title="Hydrogen grid",
+            topic="hydrogen-grid",
+            brief=(
+                "where a hydrogen backbone pays off, which gas pipelines to "
+                "repurpose, how much storage, and when to import instead"
+            ),
+        ),
+        StudyType(
+            id="municipal-heat",
+            title="Municipal heat",
+            topic="municipal-heat",
+            brief=(
+                "whether a city or region expands district heating or goes "
+                "building by building with heat pumps, on which heat sources"
+            ),
+        ),
+        StudyType(
+            id="industrial-decarbonisation",
+            title="Industrial decarbonisation",
+            topic="industrial-decarbonisation",
+            brief=(
+                "how a region's industry gets off fossil fuels, what hydrogen "
+                "and electricity that needs and where, what remains to capture"
+            ),
+        ),
+        StudyType(
+            id="e-fuels",
+            title="E-fuels",
+            topic="e-fuels",
+            brief=(
+                "what synthetic fuels for ships and aircraft cost, how much "
+                "synthesis that takes and where, and when imports beat making them"
+            ),
+        ),
+        StudyType(
+            id="carbon-management",
+            title="Carbon management",
+            topic="carbon-management",
+            brief=(
+                "how much capture and removal a target needs, which of CCS, "
+                "DAC and BECCS the system buys, and where the CO2 goes"
+            ),
+        ),
+        StudyType(
+            id="transport-electrification",
+            title="Transport electrification",
+            topic="transport-electrification",
+            brief=(
+                "what an EV uptake path does to the power system, what smart "
+                "charging and V2G are worth, electric or hydrogen trucks"
+            ),
+        ),
+        StudyType(
+            id="security-of-supply",
+            title="Security of supply",
+            topic="security-of-supply",
+            brief=(
+                "whether the plan keeps the lights on through a bad weather "
+                "year or a lost fleet, corridor or import, and what a shortfall costs"
             ),
         ),
         StudyType(
