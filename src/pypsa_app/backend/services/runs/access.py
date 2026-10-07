@@ -70,9 +70,13 @@ def default_backend(
 ) -> ComputeBackendRow | None:
     """The backend a run lands on when the request names none.
 
-    The only one when there is one, else the local sentinel. A choice among
-    several non-local backends has no default.
+    The one the backends file marks `default: true` when the user may run on
+    it, else the only one when there is one, else the local sentinel. A
+    choice among several non-local backends has no default.
     """
+    flagged = next((b for b in available if b.is_default), None)
+    if flagged is not None:
+        return flagged
     if len(available) == 1:
         return available[0]
     return next((b for b in available if is_local_backend(b)), None)

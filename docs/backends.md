@@ -53,6 +53,7 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `pixi_cache_dir` | no | Shared package cache for the install job. Absent, the cache is node-local `/tmp`, because pixi's cache locks hang on BeeGFS. Set it on clusters with per-job tmpfs and a POSIX scratch (z3). Absolute or `~`-rooted like `remote_root`. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. Placed after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. |
 | `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
+| `default` | no (default `false`) | Marks the backend a run lands on when the request names none, on at most one entry. Without it, a run with several non-local backends must name one (see Choosing a backend from chat). |
 | `pull_exclude` | no (default `[]`) | Extra rsync filter patterns excluded from a run's pull-back, on top of the fixed excludes below. The push protects the same patterns from its `--delete`, so what a run left on the cluster under them survives the next run (a `dir/` pattern covers everything inside it). |
 | `config` | no (default `{}`) | Workflow config a study submission on this backend starts from, layered over the model profile's own and under the study's: the cluster's facts, such as its licensed solver and the threads, memory and runtime a solve should request. A study on a cluster also drops the profile's local `--cores 1`, leaving job and core counts to the Snakemake profile. Plain runs do not read it. |
 
@@ -230,9 +231,9 @@ The assistant picks a backend by its `name`. Each turn lists the backends the us
 on in the project instructions whenever there is more than one, the default marked, and the
 `run_config` and `snakemake` (with `execute=True`) tools take one of those names as
 `backend`. The app resolves it against the user's own list, so an unknown or restricted
-name is refused with the same 403 as the human route. Left out, a run lands on the only
-backend, else the local sentinel; with several non-local backends and no sentinel the run
-is refused until one is named. Bundles resolve the same way but still run on
+name is refused with the same 403 as the human route. Left out, a run lands on the entry
+marked `default: true`, else the only backend, else the local sentinel; with several
+non-local backends and no default the run is refused until one is named. Bundles resolve the same way but still run on
 the local backend only.
 
 ## Local mode
