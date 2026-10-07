@@ -112,7 +112,7 @@ export function WorkspaceFrame({
   // A hidden pane is an Activity, which closes its effects (the live stream) but keeps state and DOM.
   const split = !!chat && !chatFill && chatOpen && !isMobile
   const chatVisible = chatFill || (isMobile ? mobileChat : chatOpen)
-  const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat) && (isMobile || !chatOpen || split))
+  const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat))
 
   return (
     <ResizablePanelGroup

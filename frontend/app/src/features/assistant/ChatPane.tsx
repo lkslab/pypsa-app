@@ -166,20 +166,30 @@ export function ChatPane({
   /** Sends one message and arms the stream of the turn it starts. `useMutation`
    * hands back a fresh result object every render, so wrapping this in
    * `useCallback` would buy no stable identity anyway. */
-  const startTurn = (content: string, onSent?: () => void) => {
-    send.mutate(content, {
-      onSuccess: (result) => {
+  const startTurn = (content: string, onSent?: () => void, onFailed?: () => void) => {
+    // mutateAsync, not mutate: per-call callbacks are dropped once the pane unmounts.
+    send.mutateAsync(content).then(
+      (result) => {
         onSent?.()
         setLiveMessageId(result.message_id)
       },
-    })
+      () => onFailed?.(),
+    )
   }
 
-  // Only a send that lands clears the composer, so a rejected one keeps the text.
-  const submit = (content: string) => startTurn(content, () => {
-      setInput("")
-      clearChatDraft(draftKey)
-    })
+  // The stash is cleared at send start so a pane that unmounts mid-flight leaves
+  // none behind; only a rejected send puts it back, and the input is cleared only
+  // when one lands.
+  const submit = (content: string) => {
+    clearChatDraft(draftKey)
+    startTurn(
+      content,
+      () => setInput(""),
+      () => {
+        if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, content)
+      },
+    )
+  }
 
   // The ref guards a resend on re-render, the parent's clear one after a remount.
   const initialSentRef = useRef(false)

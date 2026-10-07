@@ -271,7 +271,7 @@ export default function ProjectAssistantPanel({
         />
       ) : (
         <NewChatComposer
-          // The shell survives a project switch; keying drops the previous project's draft.
+          // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.
           key={projectId}
           projectId={projectId}
           onStarted={(id, msg) => {

@@ -155,7 +155,7 @@ const setup = ({
       </AuthProvider>
     </Wrapper>,
   )
-  return { client, view }
+  return { client, view, Wrapper }
 }
 
 describe("ChatPane", () => {
@@ -1333,6 +1333,24 @@ describe("ChatPane draft stash", () => {
     expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
   })
 
+  it("clears the draft when the pane unmounts before the send lands", async () => {
+    const { view, ui, a } = mount("draft-midflight")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "In flight")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    view.unmount()
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
   it("keeps the draft across a remount when the send is rejected", async () => {
     const { view, ui, a } = mount("draft-rejected")
     const box = await screen.findByPlaceholderText(/ask/i)
@@ -1340,7 +1358,6 @@ describe("ChatPane draft stash", () => {
     http.reply({ detail: "A turn is already running" }, 409)
     await userEvent.type(box, "Not sent")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
-    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(0))
     await waitFor(() =>
       expect(
         http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
@@ -1350,6 +1367,22 @@ describe("ChatPane draft stash", () => {
     view.unmount()
     render(ui(a))
     expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Not sent")
+  })
+})
+
+describe("ChatPane composer focus", () => {
+  it("focuses the composer when fill flips on for an already-mounted pane", async () => {
+    const { view, Wrapper } = setup({ fill: false })
+    const box = await screen.findByPlaceholderText(/ask/i)
+    expect(document.activeElement).not.toBe(box)
+    view.rerender(
+      <Wrapper>
+        <AuthProvider>
+          <ChatPane sessionId="s1" projectId="p1" fill />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    await waitFor(() => expect(document.activeElement).toBe(box))
   })
 })
 

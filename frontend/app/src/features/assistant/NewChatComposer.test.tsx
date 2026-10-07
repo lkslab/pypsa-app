@@ -220,7 +220,6 @@ describe("NewChatComposer", () => {
   })
 })
 
-/** The zero-projects landing composer: no `projectId` prop at all. */
 describe("NewChatComposer draft stash", () => {
   // The stash is module-level, so each test owns its project ids.
   it("keeps a draft per project across a switch and back", async () => {
@@ -276,6 +275,7 @@ describe("NewChatComposer draft stash", () => {
   })
 })
 
+/** The zero-projects landing composer: no `projectId` prop at all. */
 describe("NewChatComposer with no project yet", () => {
   it("creates a project before the session, and hands its id back on start", async () => {
     const onStarted = vi.fn()
