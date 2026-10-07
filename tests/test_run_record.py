@@ -15,6 +15,7 @@ import pytest
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.services.runs.record import (
+    TAIL_HEADER,
     FailedJobLogs,
     apply_events,
     exception_line,
@@ -302,6 +303,35 @@ class TestFailedJobLogs:
         )
 
         assert failed == []
+
+    def test_replay_keeps_an_enriched_row_and_does_not_list_it(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {
+                "event": "job_error",
+                "jobid": 1,
+                "message": "Error in rule solve:",
+                "log": ["logs/a.log"],
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+        job = _reload(db, run).jobs[0]
+        enriched = f"{TAIL_HEADER}logs/a.log (last 4096 bytes) ==\nboom"
+        job.traceback = enriched
+        job.error_message = f"ValueError: boom\n{job.error_message}"
+        db.commit()
+
+        replayed = apply_events(db, run, events)
+        db.commit()
+
+        job = _reload(db, run).jobs[0]
+        assert replayed == []
+        assert job.traceback == enriched
+        assert job.error_message == "ValueError: boom\nError in rule solve:"
 
     def test_empty_log_falls_back_to_the_job_info_log_path(self, db: Session) -> None:
         run = _run(db)

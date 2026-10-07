@@ -1188,3 +1188,27 @@ def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
     with pytest.raises(ComputeError) as exc_info:
         backend.read_workdir_tail(str(workdir), "a.log", 10)
     assert exc_info.value.status_code == 503
+
+
+def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    basename = Path(backend.mirror(str(workdir))).name
+
+    assert (
+        backend.workdir_relative(
+            str(workdir), f"/beegfs/scratch/u/{basename}/logs/x.log"
+        )
+        == "logs/x.log"
+    )
+
+
+def test_workdir_relative_ignores_a_lookalike_directory_name(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    lookalike = f"{workdir.name}-1a2b3c4d"
+
+    assert backend.mirror(str(workdir)).rsplit("/", 1)[1] != lookalike
+    assert backend.workdir_relative(str(workdir), f"/x/{lookalike}/logs/x.log") is None

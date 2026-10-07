@@ -6,11 +6,12 @@ because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
 
 from __future__ import annotations
 
+import posixpath
 import time
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.compute import CollectResult
+from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
@@ -142,6 +143,12 @@ class FakeComputeBackend:
     def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
         text = self.workdir_files.get(path)
         return None if text is None else text[-limit:]
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        return posixpath.relpath(resolved, posixpath.normpath(workdir))
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled.append(job_id)

@@ -401,3 +401,27 @@ def test_read_workdir_tail_refuses_paths_leaving_the_root(
     assert backend.read_workdir_tail(str(workdir), "../secret.txt", 100) is None
     assert backend.read_workdir_tail(str(workdir), "a/../../secret.txt", 100) is None
     assert backend.read_workdir_tail(str(workdir), str(outside), 100) is None
+
+
+def test_read_workdir_tail_of_a_directory_is_none(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    (root / "logs" / "dir.log").mkdir(parents=True, exist_ok=True)
+
+    assert backend.read_workdir_tail(str(workdir), "logs/dir.log", 100) is None
+
+
+def test_workdir_relative_maps_in_root_paths_and_refuses_others(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+
+    assert backend.workdir_relative(str(workdir), "logs/a.log") == "logs/a.log"
+    assert backend.workdir_relative(str(workdir), str(root / "logs/a.log")) == (
+        "logs/a.log"
+    )
+    assert backend.workdir_relative(str(workdir), "../a.log") is None
+    assert backend.workdir_relative(str(workdir), "/elsewhere/a.log") is None

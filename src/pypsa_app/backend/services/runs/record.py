@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
 
+# Opens every section of a traceback built from rule log tails (`job_logs`).
+TAIL_HEADER = "== tail of "
+
 # Kept in step with the logger plugin's copy, which cannot import this module.
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
 _ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
@@ -198,6 +201,10 @@ class _EventProjector:
         row = self._row(jobid)
         row.status = RunJobStatus.FAILED
         row.finished_at = _parse_ts(event.get("ts"))
+        if not event.get("traceback") and (row.traceback or "").startswith(TAIL_HEADER):
+            # A replayed drain: the row already carries its log-tail enrichment.
+            self._failed.pop(jobid, None)
+            return
         message = event.get("message")
         exception = event.get("exception")
         row.error_message = f"{exception}\n{message}" if exception else message

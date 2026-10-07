@@ -114,8 +114,12 @@ class ComputeBackend(Protocol):
         """One chunk of `stream` (`console` or `events`), starting at `offset`."""
         ...
 
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        """`path` relative to the execution root, `None` when it lies outside."""
+        ...
+
     def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
-        """Last `limit` bytes of a file in the execution root, else `None`."""
+        """Last `limit` bytes of a regular file in the execution root, else `None`."""
         ...
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:

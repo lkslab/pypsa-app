@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 from pypsa_app.backend.models import RunJob, RunJobStatus
+from pypsa_app.backend.services.runs import job_logs
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.job_logs import (
     MAX_LOG_FILES,
@@ -32,6 +33,14 @@ class _Files:
     def __init__(self, files: dict[str, str | Exception]) -> None:
         self.files = files
         self.calls: list[tuple[str, str, int]] = []
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        if not path.startswith("/"):
+            return path
+        for prefix in (f"{workdir}/", "/scratch/me/pypsa-app/p1-0123abcd/"):
+            if path.startswith(prefix):
+                return path[len(prefix) :]
+        return None
 
     def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
         self.calls.append((workdir, path, limit))
@@ -190,6 +199,29 @@ def test_more_than_the_cap_keeps_the_first_two_and_the_last() -> None:
 
     assert MAX_LOG_FILES == 3
     assert [c[1] for c in files.calls] == [names[0], names[1], names[4]]
+
+
+def test_budget_exceeded_stops_the_batch_and_warns(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _Files({"logs/a.log": "a", "logs/b.log": "b", "logs/c.log": "c"})
+    failures = [_failure(f"logs/{n}.log") for n in "abc"]
+    clock = iter([0.0, 1.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0, 1000.0])
+
+    monkeypatch.setattr(job_logs.time, "monotonic", lambda: next(clock))
+    with caplog.at_level(logging.WARNING):
+        enrich_failed_jobs(files, WORKDIR, failures)  # type: ignore[arg-type]
+
+    assert failures[0].job.traceback is not None
+    assert failures[1].job.traceback is None
+    assert failures[2].job.traceback is None
+    assert [c[1] for c in files.calls] == ["logs/a.log"]
+    assert any(
+        r.levelname == "WARNING"
+        and getattr(r, "run_id", None) == str(failures[1].job.run_id)
+        and getattr(r, "skipped", None) == 2
+        for r in caplog.records
+    )
 
 
 class TestCauseLine:

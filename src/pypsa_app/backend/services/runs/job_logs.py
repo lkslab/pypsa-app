@@ -7,12 +7,12 @@ and prefixes the cause line onto `error_message`.
 from __future__ import annotations
 
 import logging
-import posixpath
 import re
-from pathlib import PurePosixPath
+import time
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.record import TAIL_HEADER
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 TAIL_BYTES = 4096
 MAX_LOG_FILES = 3
-TAIL_HEADER = "== tail of "
+ENRICH_BUDGET_SECONDS = 30.0
 
 _TRACEBACK_MARKER = "Traceback (most recent call last):"
 _EXCEPTION_LINE = re.compile(r"[A-Za-z_][\w.]*: \S")
@@ -48,22 +48,6 @@ def cause_line(text: str) -> str | None:
     return None
 
 
-def _root_relative(workdir: str, path: str) -> str | None:
-    """`path` relative to the execution root, finding a mirror by its digest."""
-    if not posixpath.isabs(path):
-        return path
-    try:
-        return PurePosixPath(path).relative_to(workdir).as_posix()
-    except ValueError:
-        pass
-    prefix = f"{PurePosixPath(workdir).name}-"
-    parts = PurePosixPath(path).parts
-    for index, part in enumerate(parts):
-        if part.startswith(prefix) and index + 1 < len(parts):
-            return PurePosixPath(*parts[index + 1 :]).as_posix()
-    return None
-
-
 def _capped(paths: list[str]) -> list[str]:
     """At most `MAX_LOG_FILES` paths, always keeping the last (the executor's log)."""
     if len(paths) <= MAX_LOG_FILES:
@@ -74,8 +58,22 @@ def _capped(paths: list[str]) -> list[str]:
 def enrich_failed_jobs(
     backend: ComputeBackend, workdir: str, failures: Sequence[FailedJobLogs]
 ) -> None:
-    """Fill `traceback` and prefix `error_message` per failed job, best-effort."""
-    for failure in failures:
+    """Fill `traceback` and prefix `error_message` per failed job, best-effort.
+
+    Stops once `ENRICH_BUDGET_SECONDS` have passed, so a slow cluster cannot
+    stall the monitor tick; the skipped jobs keep their plain rows.
+    """
+    started = time.monotonic()
+    for position, failure in enumerate(failures):
+        if time.monotonic() - started > ENRICH_BUDGET_SECONDS:
+            logger.warning(
+                "failed job log enrichment over budget; skipping the rest",
+                extra={
+                    "run_id": str(failure.job.run_id),
+                    "skipped": len(failures) - position,
+                },
+            )
+            return
         job = failure.job
         if job.traceback is not None or not failure.log_paths:
             continue
@@ -83,7 +81,7 @@ def enrich_failed_jobs(
         cause: str | None = None
         try:
             for raw in _capped(failure.log_paths):
-                path = _root_relative(workdir, raw)
+                path = backend.workdir_relative(workdir, raw)
                 if path is None:
                     continue
                 tail = backend.read_workdir_tail(workdir, path, TAIL_BYTES)
