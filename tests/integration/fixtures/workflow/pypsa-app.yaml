@@ -1,0 +1,9 @@
+# pypsa-app layout contract for the fixture workflow. `benchmarks/` is
+# generated on the cluster and never pulled, so only `keep` stops the next
+# push from deleting it and forcing Snakemake to rerun per_sample.
+pull:
+- /results/**
+- /logs/**
+keep:
+- /benchmarks/
+- /.snakemake/

@@ -206,6 +206,36 @@ it is newer than the mirror's, and every such path is left alone rather than ove
 Those hub-newer paths come back as `skipped_paths` on the run, so which files were kept in
 place is visible after the fact instead of silently discarded.
 
+## Workflow layout: `pypsa-app.yaml`
+
+A workflow repo can declare which of its trees matter to the app in a root `pypsa-app.yaml`,
+tracked alongside the workflow. It is read from the project's checkout when a run is created
+and both lists are stored on the run. Two optional keys, each a list of strings; unknown keys
+and wrong types are errors.
+
+```yaml
+pull:
+  - /results/**
+  - /logs/**
+keep:
+  - /benchmarks/
+  - /.snakemake/
+```
+
+- `pull`: what a remote run brings back to the hub. Patterns use the same syntax as a run's
+  `pull` (see [`pull`](#pull)), and the fixed sync excludes still apply first.
+- `keep`: trees the cluster owns. The push protects each from its `--delete`, so a generated
+  cache such as `benchmarks/` or `.snakemake/` survives the next push instead of being pruned
+  because the hub never pulled it.
+
+Precedence for `pull`: the run request's own `pull`, then the file's, then everything. `keep`
+comes only from the file. With no file a run pulls everything and protects nothing. A file
+that is malformed (invalid YAML, an unknown key, a non-list or non-string entry) refuses the
+run with a 422 naming `pypsa-app.yaml` and the key. The local backend ignores the file.
+
+A file the hub deletes under a `keep` tree stays on the mirror, since the push never prunes
+there.
+
 ## Remote host requirements
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
