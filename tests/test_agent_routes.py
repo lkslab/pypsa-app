@@ -72,13 +72,14 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
+from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
-from runner.models import JobStatusResponse
+from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -2125,6 +2126,17 @@ def _mock_client(
     client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
+    # monitor polls status and tails both streams before finalize pulls and
+    # writes the terminal, so all three need real responses from the mock.
+    client.status.side_effect = lambda job_id, _wd: JobStatusResponse(
+        job_id=job_id, state=state, exit_code=exit_code
+    )
+    client.tail.side_effect = lambda _job_id, _wd, stream, offset, limit=65536: (
+        TailResponse(
+            stream=stream, offset=offset, next_offset=offset, data="", exited=True
+        )
+    )
+    client.collect.return_value = CollectResult()
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
     return client
 
