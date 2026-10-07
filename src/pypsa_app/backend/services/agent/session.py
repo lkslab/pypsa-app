@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.pagination import FilteredListParams
@@ -122,9 +123,14 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
     # Uses a Core update instead of `session.name = new_title`. Naming
     # updated_at's prior value explicitly in the SET clause suppresses the
     # column's own `onupdate`, so the write bumps nothing else on the row.
-    db.execute(
+    # The WHERE re-checks title_source so a rename committed after the read
+    # above still wins; zero matched rows is a refusal.
+    result = db.execute(
         update(AgentSession)
-        .where(AgentSession.id == session_id)
+        .where(
+            AgentSession.id == session_id,
+            AgentSession.title_source != TitleSource.USER,
+        )
         .values(
             name=new_title,
             title_source=TitleSource.GENERATED,
@@ -132,6 +138,9 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
             updated_at=session.updated_at,
         )
     )
+    if cast("CursorResult[Any]", result).rowcount != 1:
+        db.rollback()
+        return None
     db.commit()
     return new_title
 

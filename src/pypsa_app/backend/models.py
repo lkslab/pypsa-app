@@ -366,7 +366,7 @@ DEFAULT_SESSION_NAME = "New session"
 
 
 class TitleSource(enum.StrEnum):
-    """Who last set an ``AgentSession``'s name, stored as a plain string.
+    """Who last set an ``AgentSession``'s name, stored as a native enum.
 
     DERIVED is the app's own naming (the default or the first message,
     truncated), GENERATED a model-written title, USER an explicit name that
@@ -401,7 +401,7 @@ class AgentSession(Base):
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     title_source: Mapped[TitleSource] = mapped_column(
-        String(16),
+        str_enum(TitleSource, "title_source"),
         default=TitleSource.DERIVED,
         server_default=TitleSource.DERIVED.value,
         nullable=False,
