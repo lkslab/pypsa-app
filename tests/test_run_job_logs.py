@@ -206,7 +206,7 @@ def test_budget_exceeded_stops_the_batch_and_warns(
 ) -> None:
     files = _Files({"logs/a.log": "a", "logs/b.log": "b", "logs/c.log": "c"})
     failures = [_failure(f"logs/{n}.log") for n in "abc"]
-    clock = iter([0.0, 1.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0, 1000.0])
+    clock = iter([0.0, 1.0, 2.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0, 1000.0])
 
     monkeypatch.setattr(job_logs.time, "monotonic", lambda: next(clock))
     with caplog.at_level(logging.WARNING):
@@ -254,3 +254,44 @@ class TestCauseLine:
 
     def test_nothing_recognisable(self) -> None:
         assert cause_line("all fine\nstill fine") is None
+
+
+def test_os_error_logs_a_warning_and_stops_the_batch(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    files = _Files({"logs/a.log": PermissionError("denied"), "logs/b.log": "x"})
+    first, second = _failure("logs/a.log"), _failure("logs/b.log")
+
+    with caplog.at_level(logging.WARNING):
+        enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]
+
+    assert first.job.traceback is None
+    assert second.job.traceback is None
+    assert [c[1] for c in files.calls] == ["logs/a.log"]
+    assert any(
+        r.levelname == "WARNING"
+        and r.exc_info
+        and getattr(r, "run_id", None) == str(first.job.run_id)
+        for r in caplog.records
+    )
+
+
+def test_budget_exceeded_mid_job_stops_before_the_next_file(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _Files({"logs/a.log": "a", "logs/b.log": "b"})
+    failure = _failure("logs/a.log", "logs/b.log")
+    clock = iter([0.0, 1.0, 2.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0])
+
+    monkeypatch.setattr(job_logs.time, "monotonic", lambda: next(clock))
+    with caplog.at_level(logging.WARNING):
+        enrich_failed_jobs(files, WORKDIR, [failure, _failure("logs/b.log")])  # type: ignore[arg-type]
+
+    assert [c[1] for c in files.calls] == ["logs/a.log"]
+    assert failure.job.traceback is not None
+    assert "logs/b.log" not in failure.job.traceback
+    assert any(
+        r.levelname == "WARNING"
+        and getattr(r, "run_id", None) == str(failure.job.run_id)
+        for r in caplog.records
+    )

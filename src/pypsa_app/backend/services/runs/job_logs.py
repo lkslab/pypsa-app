@@ -64,23 +64,30 @@ def enrich_failed_jobs(
     stall the monitor tick; the skipped jobs keep their plain rows.
     """
     started = time.monotonic()
+
+    def over_budget(failure: FailedJobLogs, skipped: int) -> bool:
+        if time.monotonic() - started <= ENRICH_BUDGET_SECONDS:
+            return False
+        logger.warning(
+            "failed job log enrichment over budget; skipping the rest",
+            extra={"run_id": str(failure.job.run_id), "skipped": skipped},
+        )
+        return True
+
     for position, failure in enumerate(failures):
-        if time.monotonic() - started > ENRICH_BUDGET_SECONDS:
-            logger.warning(
-                "failed job log enrichment over budget; skipping the rest",
-                extra={
-                    "run_id": str(failure.job.run_id),
-                    "skipped": len(failures) - position,
-                },
-            )
+        if over_budget(failure, len(failures) - position):
             return
         job = failure.job
         if job.traceback is not None or not failure.log_paths:
             continue
         sections: list[str] = []
         cause: str | None = None
+        out_of_time = False
         try:
             for raw in _capped(failure.log_paths):
+                if over_budget(failure, len(failures) - position):
+                    out_of_time = True
+                    break
                 path = backend.workdir_relative(workdir, raw)
                 if path is None:
                     continue
@@ -91,7 +98,7 @@ def enrich_failed_jobs(
                     f"{TAIL_HEADER}{path} (last {TAIL_BYTES} bytes) ==\n{tail}"
                 )
                 cause = cause or cause_line(tail)
-        except ComputeError:
+        except (ComputeError, OSError):
             logger.warning(
                 "reading failed job logs failed; skipping enrichment",
                 extra={"run_id": str(job.run_id)},
@@ -102,3 +109,5 @@ def enrich_failed_jobs(
             job.traceback = "\n".join(sections)
         if cause:
             job.error_message = f"{cause}\n{job.error_message}"
+        if out_of_time:
+            return
