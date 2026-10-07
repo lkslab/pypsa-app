@@ -74,6 +74,18 @@ class BackendType(enum.StrEnum):
     SLURM_SSH = "slurm-ssh"
 
 
+def utcnow() -> datetime:
+    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
+
+    Stamped in Python rather than by the server, because a report's updated_at is
+    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
+    second resolution — two saves in the same second would look like one. Also
+    Prefect's server import recompiles SQLite's ``func.now()`` with
+    literal-execute binds, which a multi-row flush cannot carry.
+    """
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 class ComputeBackendRow(Base):
     """A registered compute backend (`local` or `slurm-ssh`).
 
@@ -97,7 +109,7 @@ class ComputeBackendRow(Base):
         TIMESTAMP, server_default=func.now()
     )
     updated_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now(), onupdate=func.now()
+        TIMESTAMP, server_default=func.now(), onupdate=utcnow
     )
 
     allowlist_users: Mapped[list["User"]] = relationship(secondary=backend_allowlist)
@@ -246,16 +258,6 @@ class Network(Base):
         serialization, against a local path the app itself wrote.
         """
         return not Path(self.record_path).exists()
-
-
-def utcnow() -> datetime:
-    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
-
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one.
-    """
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Project(Base):
