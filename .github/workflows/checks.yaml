@@ -172,9 +172,9 @@ jobs:
     # wheel bundles the SPA and knowledge base.
     - uses: ./.github/actions/build-package
 
-    # The lock already installed every dependency; --no-deps keeps the wheel
-    # from re-resolving them, which fails while the PyPSA fork's datarecord
-    # extra names the moving dev-lkstrp branch and pyproject pins a commit.
+    # --no-deps: the locked env is already synced; re-resolving the wheel's
+    # metadata pits our datarecord SHA pin against the PyPSA fork's moving
+    # dev-lkstrp branch pin.
     - name: Install dependencies and built wheel
       run: |
         uv sync --extra dev --extra server --no-install-project

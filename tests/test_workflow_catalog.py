@@ -16,6 +16,7 @@ import pytest
 from pypsa_app.backend.workflow_catalog import (
     CATALOG,
     catalog_entries,
+    entry_for_url,
     get_entry,
     supported_ids,
 )
@@ -62,6 +63,30 @@ def test_get_entry_returns_none_for_an_unknown_id() -> None:
 def test_get_entry_returns_none_for_pypsa_earth() -> None:
     # Catalog is keyed by ModelName but deliberately not total over it.
     assert get_entry("pypsa-earth") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/lkslab/pypsa-eur",
+        "https://github.com/PyPSA/pypsa-eur.git",
+        "https://github.com/PyPSA/PyPSA-Eur/",
+        "git@github.com:PyPSA/pypsa-eur.git",
+    ],
+)
+def test_entry_for_url_matches_the_repo_basename(url: str) -> None:
+    assert entry_for_url(url) == CATALOG["pypsa-eur"]
+
+
+@pytest.mark.parametrize(
+    "url", ["", "https://github.com/PyPSA/pypsa-earth", "not a url", "/"]
+)
+def test_entry_for_url_returns_none_for_an_unknown_repo(url: str) -> None:
+    assert entry_for_url(url) is None
+
+
+def test_pypsa_eur_declares_its_retrieved_inputs() -> None:
+    assert CATALOG["pypsa-eur"].retrieved_inputs == ("data/", "cutouts/")
 
 
 def test_catalog_entries_lists_exactly_the_curated_set() -> None:
