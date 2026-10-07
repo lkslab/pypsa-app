@@ -1,0 +1,82 @@
+[
+ {
+  "route": "/settings",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8977/settings",
+  "errors": [
+   "404 http://localhost:8977/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "settings-1280-light.png"
+ },
+ {
+  "route": "/settings",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8977/settings",
+  "errors": [
+   "404 http://localhost:8977/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "settings-1280-dark.png"
+ },
+ {
+  "route": "/settings",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8977/settings",
+  "errors": [
+   "404 http://localhost:8977/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "div.flex.flex-col",
+    "h2.text-sm.font-medium",
+    "p.text-xs.text-muted-foreground",
+    "div",
+    "dl.grid.grid-cols-fields"
+   ],
+   "count": 10
+  },
+  "file": "settings-375-light.png"
+ },
+ {
+  "route": "/settings",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8977/settings",
+  "errors": [
+   "404 http://localhost:8977/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "div.flex.flex-col",
+    "h2.text-sm.font-medium",
+    "p.text-xs.text-muted-foreground",
+    "div",
+    "dl.grid.grid-cols-fields"
+   ],
+   "count": 10
+  },
+  "file": "settings-375-dark.png"
+ }
+]
