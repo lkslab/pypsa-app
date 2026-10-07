@@ -179,15 +179,25 @@ def _toggles(**flags: bool) -> list[dict]:
     return [_frame(f"sector.{name}", on, "sectors") for name, on in flags.items()]
 
 
-def test_electricity_only_needs_sector_enabled_off() -> None:
+BASELINE_TOGGLES = ("transport", "heating", "industry", "agriculture")
+
+
+def test_electricity_only_needs_sector_enabled_and_the_baseline_toggles_off() -> None:
+    """pypsa-eur builds the 1990 CO2 baseline from four sector toggles, not
+    from sector.enabled, so a power-only study has to switch those off too
+    or its cap is a fraction of economy-wide emissions."""
     specs = {**SPECS, "sectors": ["electricity"]}
+    all_off = dict.fromkeys(BASELINE_TOGGLES, False)
 
     missing = check_frame(_bundle(FRAME), specs)
-    off = check_frame(_bundle([*FRAME, *_toggles(enabled=False)]), specs)
-    on = check_frame(_bundle([*FRAME, *_toggles(enabled=True)]), specs)
+    enabled_only = check_frame(_bundle([*FRAME, *_toggles(enabled=False)]), specs)
+    off = check_frame(_bundle([*FRAME, *_toggles(enabled=False, **all_off)]), specs)
+    on = check_frame(_bundle([*FRAME, *_toggles(enabled=True, **all_off)]), specs)
 
-    fails = [f for f in missing.findings if f.code == "frame-missing"]
-    assert [f for f in fails if "sector.enabled" in f.msg]
+    missing_msgs = [f.msg for f in missing.findings if f.code == "frame-missing"]
+    for key in ("sector.enabled", *(f"sector.{t}" for t in BASELINE_TOGGLES)):
+        assert [m for m in missing_msgs if key in m], key
+    assert "frame-missing" in _codes(enabled_only)
     assert not off.failed
     assert "frame-mismatch" in _codes(on)
 

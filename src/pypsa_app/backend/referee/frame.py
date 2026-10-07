@@ -96,10 +96,21 @@ def _sector_toggle(key: str, settled: Any, value: Any) -> bool:
     return value is expected
 
 
+# The toggles pypsa-eur's 1990 CO2 baseline follows
+# (scripts/prepare_sector_network.py:determine_emission_sectors): it never
+# reads sector.enabled, so an electricity-only run that leaves these at their
+# shipped `true` is capped against economy-wide emissions.
+_BASELINE_SECTOR_KEYS: tuple[str, ...] = tuple(
+    f"sector.{t}" for t in ("transport", "heating", "industry", "agriculture")
+)
+
+
 def _sectors_needed(settled: Any) -> tuple[str, ...]:
-    """The toggles a narrowed sector list has to set explicitly."""
+    """The toggles a narrowed sector list has to set explicitly: every one
+    for a sector subset; for electricity-only, `sector.enabled` plus the
+    four the CO2 baseline is built from, so the cap is power-only too."""
     if settled == [ELECTRICITY_ONLY]:
-        return ("sector.enabled",)
+        return ("sector.enabled", *_BASELINE_SECTOR_KEYS)
     return _SECTOR_KEYS
 
 
