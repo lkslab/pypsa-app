@@ -319,6 +319,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
+- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.

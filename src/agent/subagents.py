@@ -20,6 +20,7 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
+from agent import telemetry
 from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
 from agent.events import stream_nodes
@@ -147,22 +148,23 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     failure: DelegationFailure | None = None
     try:
         model = build_model(role) if role is not None else ctx.model
-        async with deps.slots:
-            async with spec.agent.iter(
-                render_prompt(input),
-                deps=SubagentDeps(turn=deps, input=input),
-                model=model,
-                usage=usage,
-                usage_limits=UsageLimits(request_limit=spec.request_limit),
-            ) as run:
-                async for event in stream_nodes(run, budget=deps.budget, tag=tag):
-                    await deps.events.put(event)
-            if run.result is None:
-                failure = DelegationFailure(
-                    reason="the subagent ended without an output"
-                )
-            else:
-                output = run.result.output
+        with telemetry.role_span(f"subagent:{spec.name}"):
+            async with deps.slots:
+                async with spec.agent.iter(
+                    render_prompt(input),
+                    deps=SubagentDeps(turn=deps, input=input),
+                    model=model,
+                    usage=usage,
+                    usage_limits=UsageLimits(request_limit=spec.request_limit),
+                ) as run:
+                    async for event in stream_nodes(run, budget=deps.budget, tag=tag):
+                        await deps.events.put(event)
+                if run.result is None:
+                    failure = DelegationFailure(
+                        reason="the subagent ended without an output"
+                    )
+                else:
+                    output = run.result.output
     except (
         Exception
     ) as e:  # fault isolation; cancellation is a BaseException and propagates

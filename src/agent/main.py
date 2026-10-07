@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from agent.cell_run import CellRunRequest, run_cells
+from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
 from agent.executor import Executor, ExecutorError
 from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
 from agent.loop import turn_sse
@@ -216,3 +217,12 @@ async def post_cells_run(
 async def post_title(body: TitleRequest) -> TitleResponse:
     """Generate a session title. Needs no exec runtime."""
     return TitleResponse(title=await generate_title(body))
+
+
+@app.post("/decisions", response_model=DecisionResponse)
+async def post_decisions(body: DecisionRequest) -> Any:
+    """Answer a question set over a state. Needs no exec runtime."""
+    try:
+        return await decide(body)
+    except DecisionError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
