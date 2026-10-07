@@ -92,7 +92,11 @@ export function useMaplibre(args: {
 
   useEffect(() => {
     if (!mapReady || !containerRef.current) return
-    const observer = new ResizeObserver(() => mapRef.current?.resize())
+    const observer = new ResizeObserver(() => {
+      mapRef.current?.resize()
+      // A map born at 0x0 skipped its first fit; do it now it has a size.
+      firstFitRef.current()
+    })
     observer.observe(containerRef.current)
     return () => observer.disconnect()
   }, [mapReady])
@@ -134,12 +138,23 @@ export function useMaplibre(args: {
     mapRef.current.fitBounds(b, { padding: 48, duration: 0 })
   }, [geo])
 
-  useEffect(() => {
-    if (geo && mapReady && !firstFit.current) {
-      fit()
-      firstFit.current = true
-    }
+  // Fits once, and only when the container has a size: a map created while its
+  // pane is 0x0 (Activity-hidden, or not yet laid out) would compute a
+  // world-zoom camera that `resize()` never corrects.
+  const firstFitIfSized = useCallback(() => {
+    const el = containerRef.current
+    if (!geo || !mapReady || firstFit.current || !el) return
+    if (el.clientWidth === 0 || el.clientHeight === 0) return
+    fit()
+    firstFit.current = true
   }, [geo, mapReady, fit])
+  // The resize observer outlives renders, so it calls through a ref.
+  const firstFitRef = useRef(firstFitIfSized)
+  firstFitRef.current = firstFitIfSized
+
+  useEffect(() => {
+    firstFitIfSized()
+  }, [firstFitIfSized])
 
   return { containerRef, mapRef, overlayRef, mapReady, zoom, viewBounds, fit }
 }
