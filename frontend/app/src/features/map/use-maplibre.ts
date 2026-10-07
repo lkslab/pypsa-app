@@ -43,7 +43,7 @@ export function useMaplibre(args: {
   const [mapGeneration, setMapGeneration] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
-  const firstFit = useRef(false)
+  const fittedGeneration = useRef(0) // the map generation the first fit ran for
   // Read by the creation effect below, which intentionally excludes `style`
   // from its own deps (a style change reloads in place via the next effect
   // rather than recreating the map) - kept current every render so the
@@ -76,7 +76,6 @@ export function useMaplibre(args: {
       mapRef.current = null
       overlayRef.current = null
       setMapReady(false)
-      firstFit.current = false
     }
   }, [version])
 
@@ -146,16 +145,13 @@ export function useMaplibre(args: {
   // world-zoom camera that `resize()` never corrects.
   const firstFitIfSized = useCallback(() => {
     const el = containerRef.current
-    if (!geo || !mapReady || firstFit.current || !el) return
+    if (!geo || !mapReady || fittedGeneration.current === mapGeneration || !el) return
     if (el.clientWidth === 0 || el.clientHeight === 0) return
     // The container may already be final while maplibre's transform still holds
     // the size it was created with; sync it so fitBounds sees the real viewport.
     mapRef.current?.resize()
     fit()
-    firstFit.current = true
-  // mapGeneration: a recreate cycles mapReady within one batch, so it alone
-  // would not re-run this for the new map.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- invalidation only
+    fittedGeneration.current = mapGeneration
   }, [geo, mapReady, mapGeneration, fit])
   // The resize observer outlives renders, so it calls through a ref.
   const firstFitRef = useRef(firstFitIfSized)

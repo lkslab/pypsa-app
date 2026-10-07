@@ -120,10 +120,11 @@ export function useMapLayers(args: {
 
   // The base memo deliberately omits zoom from its deps, so edges, dots and
   // the selection ring keep their data identity through a zoom gesture and
-  // only the glyph memo rebuilds per 0.1 step.
+  // only the glyph memo rebuilds per 0.1 step. Both key on mapGeneration: no
+  // layers before a map exists, and fresh instances for each recreated one.
   const baseLayers = useMemo(
     () =>
-      geo
+      geo && mapGeneration > 0
         ? buildBaseLayers({
             geo,
             glyphs,
@@ -141,7 +142,6 @@ export function useMapLayers(args: {
             pathGeometry,
           })
         : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mapGeneration only invalidates: a recreated map needs fresh layer instances
     [
       geo,
       glyphs,
@@ -162,7 +162,7 @@ export function useMapLayers(args: {
   )
   const glyphLayers = useMemo(
     () =>
-      geo
+      geo && mapGeneration > 0
         ? buildGlyphLayers({
             geo,
             glyphs,
@@ -182,7 +182,6 @@ export function useMapLayers(args: {
             edgeColorRgb,
           })
         : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mapGeneration only invalidates: a recreated map needs fresh layer instances
     [
       geo,
       glyphs,
