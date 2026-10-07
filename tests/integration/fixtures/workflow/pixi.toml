@@ -14,8 +14,11 @@ python = ">=3.12"
 connection_pool = "*"
 immutables = "*"
 
-# ponytail: git pin to the snakemake fork with the cache fixes, kept equal to
-# workflows/pypsa-eur's pin, back to conda snakemake-minimal once a release has them.
+# ponytail: git pin to the snakemake fork with the cache fixes, back to conda
+# snakemake-minimal once a release has them. Held behind workflows/pypsa-eur's
+# pin: from cc83dd38 the fork forwards --cache to the subprocess a local run: job
+# spawns, so build_shared_run stores twice and its cache entry ends up a symlink
+# to itself. Follow pypsa-eur again once the fork stores a spawned job once.
 [pypi-dependencies]
-snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "6a15e65d0a937859ee1bd734c8fc526dfd10991c" }
+snakemake = { git = "https://github.com/lkstrp/snakemake.git", rev = "3230abfdb2ffe14d7a0880254f7b29c233286d2f" }
 snakemake-executor-plugin-slurm = ">=1,<2"
