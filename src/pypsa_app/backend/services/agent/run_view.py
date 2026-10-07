@@ -101,8 +101,8 @@ def build_run_view(
         if shared
         else None,
         overlay_files=[
-            AgentOverlayFile.model_validate(f)
-            for f in (bundle.overlay_files if bundle else [])
+            AgentOverlayFile(path=f["path"], mode=f["role"], origin=f["origin"])
+            for f in (bundle.staged_files if bundle else [])
         ],
         status_reason=run.status_reason,
         error=run.error,

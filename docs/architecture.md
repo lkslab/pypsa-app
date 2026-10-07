@@ -206,7 +206,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `network_charts.py`: Chart payloads for the app's standard network figures, read off a record.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
 - `network_figures.py`: Draw one of the app's standard network figures for a session.
-- `overlay.py`: The overlay: the files a submission stitches onto the workflow checkout.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
@@ -215,6 +214,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
+- `staging.py`: The staged files a submission carries in its own directory.
 - `status.py`: The one writer moving an agent message off ``streaming``.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.

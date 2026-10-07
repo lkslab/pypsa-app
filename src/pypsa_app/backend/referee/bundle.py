@@ -83,6 +83,8 @@ class RulePayload(_Strict):
 class DataPayload(_Strict):
     target: str
     source: str
+    # The dotted config key the fold points at the staged file.
+    key: str | None = None
 
 
 class ConfigChange(_Strict):

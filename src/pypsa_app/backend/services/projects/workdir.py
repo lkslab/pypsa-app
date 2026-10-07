@@ -276,9 +276,9 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 SESSION_RUNS_DIR = "runs"
 
 # Files a session's agents author for the workflow to read: the sources of a
-# bundle's `data` changes, copied onto their model-relative targets when the
-# submission's overlay is applied. Session-relative, never visible through
-# the workdir file API (the session dir sits under the dot-prefixed app dir).
+# bundle's `data` changes, staged into the submission's own dir at submit.
+# Session-relative, never visible through the workdir file API (the session
+# dir sits under the dot-prefixed app dir).
 SESSION_FILES_DIR = "files"
 
 
@@ -315,6 +315,11 @@ SUBMISSION_SCENARIOS = "scenarios.yaml"
 def submission_reldir(session_id: uuid.UUID, submission: int) -> str:
     """The workdir-relative dir one bundle submission's files live under."""
     return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
+
+
+def submission_prefix(session_id: uuid.UUID, submission: int) -> str:
+    """The `run.prefix` namespacing one submission's outputs and resources."""
+    return f"sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
 
 
 def submission_file_relpath(session_id: uuid.UUID, submission: int, name: str) -> str:
@@ -357,6 +362,31 @@ def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> 
     path = sdir / SESSION_RUNS_DIR / str(submission)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def write_submission_file(
+    project: Project,
+    session_id: uuid.UUID,
+    submission: int,
+    rel: str,
+    content: str,
+) -> Path:
+    """Write one staged file into a submission's dir, creating parents.
+
+    `rel` is validated like a session file key: no absolute path, `..` or
+    dot-prefixed segment, and the resolved parent stays inside the dir.
+    """
+    parts = PurePosixPath(rel).parts
+    if not parts or PurePosixPath(rel).is_absolute():
+        raise InvalidPathError(422, f"not a submission-relative file: {rel!r}")
+    if any(part == ".." or part.startswith(".") for part in parts):
+        raise InvalidPathError(422, f"not a submission-relative file: {rel!r}")
+    base = session_dir(project, session_id) / SESSION_RUNS_DIR / str(submission)
+    target = base / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    validate_path(target.parent, base_dir=base, must_exist=False)
+    target.write_text(content)
+    return target
 
 
 def next_submission_index(project: Project, session_id: uuid.UUID) -> int:

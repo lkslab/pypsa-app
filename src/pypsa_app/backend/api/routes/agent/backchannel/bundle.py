@@ -37,8 +37,9 @@ router = APIRouter()
 
 def _overlay_files(submission: BundleSubmission) -> list[AgentOverlayFile]:
     return [
-        AgentOverlayFile(path=f.path, mode=f.mode, origin=f.origin)
-        for f in submission.overlay.files.values()
+        # `mode` carries the staged file's role until the API schema is renamed.
+        AgentOverlayFile(path=f.path, mode=f.role, origin=f.origin)
+        for f in submission.staging.files.values()
     ]
 
 

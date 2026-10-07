@@ -1,20 +1,21 @@
 """Turning a verified bundle into the study's run: one submission, one DAG.
 
 `submit_bundle` gates a session's `bundle.yaml` against every static check
-the harness can run before dispatch (structure, the overlay staged against
-the pinned commit, config-static with the cited method cards' entries
-folded in, the frame against the specs, extraction-static, the
-pre-bundle specs gate; Findings is never a gate),
-folds it the way upstream pypsa-eur runs several scenarios, stitches the
-overlay onto the checkout (`services/agent/overlay.py`: the cited methods'
-payload trees and the bundle's code, rule and data changes, the previous
-submission's files taken off first) and dispatches ONE `kind="bundle"` run
-through the same pipeline every other run executes through. The fold is
-deterministic from the artifacts: one base config (the model profile's
-deployment overlay, then the cited methods' config entries, then the
-bundle's common changes, then the harness's own `run:` block) and one
-scenarios file, a flat mapping of scenario name to the partial config its
-own changes make. pypsa-eur reads
+the harness can run before dispatch (structure, the staged files computed
+from the cited methods' payloads and the bundle's own changes, config-static
+with the payload fragments and method entries folded in, the frame against
+the specs, extraction-static, the pre-bundle specs gate; Findings is never
+a gate), folds it the way upstream pypsa-eur runs several scenarios, and
+dispatches ONE `kind="bundle"` run through the same pipeline every other run
+executes through. The workflow checkout is never written: the staged files
+(`services/agent/staging.py`) are written only into the submission's own
+directory, and reach the run through its configfile (`custom_rules` lists
+the staged rule files, `run.prefix` namespaces the outputs). The fold is
+deterministic from the artifacts: one base config (the payload fragments,
+the model profile's deployment overlay, the cited methods' config entries,
+the bundle's common changes, then the harness's own `run:` block,
+`custom_rules` and data keys) and one scenarios file, a flat mapping of
+scenario name to the partial config its own changes make. pypsa-eur reads
 `run.name` as the list of scenarios, `run.scenarios.file` as that mapping,
 builds one DAG with a `{run}` wildcard on every per-scenario path, and
 shares the pre-composition resources or not as `run.shared_resources`
@@ -25,7 +26,8 @@ exercised, and previewed by the Runner, without a database or a dispatch.
 
 The scenario names, their verify paths and their verdicts live in the
 submission's manifest; the run's configfile path encodes only the
-submission index.
+submission index. Two submissions on one project serialize on the run
+flow's project lease, so a second waits QUEUED instead of being refused.
 """
 
 from __future__ import annotations
@@ -40,7 +42,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 from sqlalchemy import select
-from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunStatus
@@ -83,19 +84,18 @@ from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
     effective_config,
     load_profile,
+    prefixed,
     render_templates,
     run_targets,
     scenario_config,
     sharing_decision,
     verify_pairs,
 )
-from pypsa_app.backend.services.agent.overlay import (
-    Overlay,
-    OverlayError,
-    apply_overlay,
-    empty_overlay,
-    needs_overlay,
-    stage_overlay,
+from pypsa_app.backend.services.agent.staging import (
+    Staging,
+    empty_staging,
+    needs_staging,
+    stage_submission,
 )
 from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
@@ -108,6 +108,9 @@ from pypsa_app.backend.services.projects.workdir import (
     session_dir,
     submission_dir,
     submission_file_relpath,
+    submission_prefix,
+    submission_reldir,
+    write_submission_file,
 )
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
@@ -119,7 +122,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
-from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, active_run_ids
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -134,7 +137,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
-MANIFEST_VERSION = 4
+MANIFEST_VERSION = 5
 BundleVerdict = Literal["pass", "fail", "infra-error"]
 
 # A crashed run never produced artifacts to check, and the resume's existing
@@ -154,11 +157,11 @@ class BundleError(DomainError):
 @dataclass(frozen=True)
 class GatedBundle:
     """A bundle that passed every static gate, with the specs it agrees
-    with and the overlay staged for it."""
+    with and the files staged for it."""
 
     bundle: Bundle
     specs: dict[str, Any]
-    overlay: Overlay
+    staging: Staging
 
 
 @dataclass(frozen=True)
@@ -194,9 +197,9 @@ class BundleSubmission:
     # Workdir-relative.
     configfile: str
     scenarios_file: str
-    # The files stitched onto the checkout before the run, staged against
-    # the pinned commit; empty for a config-only study.
-    overlay: Overlay
+    # The files written into the submission's own dir, staged against the
+    # pinned commit; empty for a config-only study.
+    staging: Staging
 
 
 @dataclass(frozen=True)
@@ -220,21 +223,20 @@ def _extraction_declared(bundle: Bundle) -> bool:
 
 def stage_for(
     project: Project, session_id: uuid.UUID, bundle: Bundle
-) -> tuple[Overlay, Verdict]:
-    """The overlay a bundle needs, staged against the checkout, or an empty
-    one without a finding when the bundle cites no method and holds no
-    non-config change, so a config-only study never touches git."""
-    if not needs_overlay(bundle):
-        return empty_overlay(project.workflow_sha or ""), Verdict(checker="overlay")
-    return stage_overlay(project, session_id, bundle, settings.knowledge_path)
+) -> tuple[Staging, Verdict]:
+    """The files a bundle stages, or an empty staging without a finding when
+    the bundle cites no method and holds no non-config change."""
+    if not needs_staging(bundle):
+        return empty_staging(project.workflow_sha or ""), Verdict(checker="staging")
+    return stage_submission(project, session_id, bundle, settings.knowledge_path)
 
 
 def _gate(
     project: Project, session_id: uuid.UUID
-) -> tuple[Bundle | None, Verdict, str | None, Overlay]:
+) -> tuple[Bundle | None, Verdict, str | None, Staging]:
     """Every static check a bundle must pass before it can be submitted, as
     a verdict: the parsed bundle (None when it does not parse), the merged
-    findings, the specs text and the staged overlay. Nothing is written
+    findings, the specs text and the staged files. Nothing is written
     or dispatched here. Findings is not gated: the interview settles a
     study in specs.yaml alone.
     """
@@ -244,8 +246,8 @@ def _gate(
 
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
-        return None, parse_verdict, specs_text, empty_overlay("")
-    overlay, overlay_verdict = stage_for(project, session_id, parsed)
+        return None, parse_verdict, specs_text, empty_staging("")
+    staging, staging_verdict = stage_for(project, session_id, parsed)
 
     bundle, verdict = check_bundle_static(
         text,
@@ -253,11 +255,12 @@ def _gate(
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
-        consumers=overlay.texts(),
+        layers=staging.layers,
+        consumers=staging.texts(),
     )
-    verdict.merge(overlay_verdict)
+    verdict.merge(staging_verdict)
     if bundle is None:
-        return None, verdict, specs_text, overlay
+        return None, verdict, specs_text, staging
 
     if _extraction_declared(bundle) and not settings.agent_exec_active:
         verdict.fail(
@@ -268,16 +271,16 @@ def _gate(
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
     verdict.merge(check_specs(sdir, "pre-bundle"))
-    return bundle, verdict, specs_text, overlay
+    return bundle, verdict, specs_text, staging
 
 
 def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
     """`_gate`, raising `BundleError` with every failing check's fail lines."""
-    bundle, verdict, specs_text, overlay = _gate(project, session_id)
+    bundle, verdict, specs_text, staging = _gate(project, session_id)
     if bundle is None or verdict.failed:
         raise BundleError(verdict.fail_lines())
     return GatedBundle(
-        bundle=bundle, specs=settled_entries(specs_text or ""), overlay=overlay
+        bundle=bundle, specs=settled_entries(specs_text or ""), staging=staging
     )
 
 
@@ -330,32 +333,46 @@ class RunPlace:
     config: dict[str, Any] = field(default_factory=dict)
 
 
-def fold_base_config(
+def fold_base_config(  # noqa: PLR0913, PLR0917 -- the fold's layers are its inputs
     profile: ModelProfile,
     method_changes: list[tuple[str, ConfigChange]],
     common: list[tuple[str, ConfigChange]],
     run_names: list[str],
     scenarios_file: str,
     sharing: SharingDecision,
+    staging: Staging,
+    reldir: str,
+    prefix: str,
     place: RunPlace = RunPlace(),
 ) -> dict[str, Any]:
-    """The submission's base config overlay: the profile's deployment
-    overlay, then the backend's own, then the methods' entries, then the
-    common changes, then the `run:` block only the harness writes."""
-    overlay = copy.deepcopy(deep_merge(profile.base_config, place.config))
+    """The submission's base config: the payload fragments (lowest), the
+    profile's deployment overlay, the backend's own, the methods' entries,
+    the common changes, then what only the harness writes: the `run:` block
+    (with the submission's output `prefix`), `custom_rules` pointing at the
+    staged rule files and each data change's key pointing at its staged file.
+    `reldir` is the submission's workdir-relative dir."""
+    cfg: dict[str, Any] = {}
+    for layer in staging.layers:
+        cfg = deep_merge(cfg, layer)
+    cfg = copy.deepcopy(deep_merge(deep_merge(cfg, profile.base_config), place.config))
     for _addr, change in method_changes:
-        deep_set(overlay, change.payload.key, change.payload.value)
+        deep_set(cfg, change.payload.key, change.payload.value)
     for _addr, change in common:
-        deep_set(overlay, change.payload.key, change.payload.value)
-    overlay["run"] = {
+        deep_set(cfg, change.payload.key, change.payload.value)
+    cfg["run"] = {
         "name": list(run_names),
+        "prefix": prefix,
         "scenarios": {"enable": True, "file": scenarios_file},
         "shared_resources": {
             "policy": sharing.policy,
             "exclude": list(sharing.exclude),
         },
     }
-    return overlay
+    if staging.rule_files:
+        cfg["custom_rules"] = [f"{reldir}/{p}" for p in staging.rule_files]
+    for key, path in staging.data_keys:
+        deep_set(cfg, key, f"{reldir}/{path}")
+    return cfg
 
 
 def _dedupe(paths: list[str]) -> list[str]:
@@ -367,7 +384,7 @@ def _assemble(
     session_id: uuid.UUID,
     bundle: Bundle,
     knowledge_root: Path | None,
-    overlay: Overlay,
+    staging: Staging,
     *,
     index: int,
     place: RunPlace = RunPlace(),
@@ -375,9 +392,8 @@ def _assemble(
     """Fold a gated bundle into a submission addressed under `index`.
 
     A `ProfileError` here means a target or verify template names a key
-    absent from the effective config, not a bundle-gate failure. The
-    overlay's files stand in for the checkout's when the templates render,
-    so a payload-introduced key resolves.
+    absent from the effective config, not a bundle-gate failure. Rendered
+    targets and verify paths carry the submission's run prefix.
     """
     profile = load_profile(bundle.model)
     method_changes, verdict = _method_changes(bundle, project, knowledge_root)
@@ -397,6 +413,8 @@ def _assemble(
 
     configfile = submission_file_relpath(session_id, index, SUBMISSION_CONFIG)
     scenarios_file = submission_file_relpath(session_id, index, SUBMISSION_SCENARIOS)
+    reldir = submission_reldir(session_id, index)
+    prefix = submission_prefix(session_id, index)
     config = fold_base_config(
         profile,
         method_changes,
@@ -404,6 +422,9 @@ def _assemble(
         list(overrides),
         scenarios_file,
         sharing,
+        staging,
+        reldir,
+        prefix,
         place,
     )
     config_text = yaml.safe_dump(config)
@@ -419,9 +440,11 @@ def _assemble(
             ScenarioSpec(
                 name=name,
                 overrides=own,
-                targets=render_templates(templates, scfg),
+                targets=[
+                    prefixed(t, prefix) for t in render_templates(templates, scfg)
+                ],
                 verify=[
-                    (stage, rendered)
+                    (stage, prefixed(rendered, prefix))
                     for stage, template in verify_templates
                     for rendered in render_templates([template], scfg)
                 ],
@@ -445,7 +468,7 @@ def _assemble(
         ],
         configfile=configfile,
         scenarios_file=scenarios_file,
-        overlay=overlay,
+        staging=staging,
     )
     return submission, verdict
 
@@ -467,7 +490,7 @@ def build_submission(
         session_id,
         gated.bundle,
         knowledge_root,
-        gated.overlay,
+        gated.staging,
         index=index,
         place=place,
     )
@@ -482,12 +505,12 @@ def preview_submission(
     """What the next `submit_bundle` would dispatch, as a verdict plus the
     folded submission when nothing fails. Writes nothing, creates no
     directory: `next_submission_index` is pure path math."""
-    bundle, verdict, _specs_text, overlay = _gate(project, session_id)
+    bundle, verdict, _specs_text, staging = _gate(project, session_id)
     if bundle is None or verdict.failed:
         return BundlePreview(verdict=verdict, submission=None)
     index = next_submission_index(project, session_id)
     submission, fold_verdict = _assemble(
-        project, session_id, bundle, knowledge_root, overlay, index=index
+        project, session_id, bundle, knowledge_root, staging, index=index
     )
     verdict.merge(fold_verdict)
     return BundlePreview(
@@ -526,17 +549,17 @@ def _new_manifest(submission: BundleSubmission, bundle_sha: str) -> dict[str, An
             "unshared_keys": list(submission.sharing.unshared_keys),
         },
         "targets": submission.targets,
-        "overlay": {
-            "sha": submission.overlay.sha,
-            "digest": submission.overlay.digest(),
+        "staged": {
+            "sha": submission.staging.sha,
+            "digest": submission.staging.digest(),
             "files": [
                 {
                     "path": f.path,
-                    "mode": f.mode,
+                    "role": f.role,
                     "sha256": f.sha256,
                     "origin": f.origin,
                 }
-                for f in submission.overlay.files.values()
+                for f in submission.staging.files.values()
             ],
         },
         "scenarios": [
@@ -586,19 +609,18 @@ async def submit_bundle(
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
 ) -> SubmittedBundle:
-    """Gate the session's bundle, stitch its overlay onto the checkout,
-    materialize the submission's config, scenarios file and manifest, and
-    dispatch its one run.
+    """Gate the session's bundle, materialize the submission's config,
+    scenarios file, staged files and manifest in its own dir, and dispatch
+    its one run.
 
     The backend and workflow resolve like every other run
     (`resolve_run_target`: a registered project runs in place, a provisioned
     one runs its cloned workflow), and the fold starts from that backend's
-    own config and flags. The overlay is applied while no other run of the
-    project is live (taking the previous submission's files off under a
-    running snakemake would corrupt it) and, like the files, before the
-    dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
+    own config and flags. The checkout is never written, so a registered
+    project submits like any other and a submission made while another run
+    is live waits QUEUED on the project's run lease. The files land before
+    the dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
     without complaint, so a run row must never exist ahead of its files.
-    The git work runs off the event loop.
     """
     backend, workflow = resolve_run_target(
         db,
@@ -620,26 +642,11 @@ async def submit_bundle(
     bundle_text = read_session_artifact(project, session.id, "bundle.yaml")
     bundle_sha = hashlib.sha256(bundle_text.encode()).hexdigest()
 
-    # A registered directory is never stitched into (the gate refused any
-    # overlay above), so only a provisioned checkout is set to its overlay,
-    # and only while no other run of the project is live.
-    if project.path is None:
-        live = active_run_ids(db, project.id)
-        if live:
-            run_id, status = live[0]
-            msg = (
-                f"[FAIL] project-busy: run {run_id} is still {status.value}; the "
-                "checkout cannot be re-stitched under a live run"
-            )
-            raise BundleError(msg)
-        try:
-            await run_in_threadpool(apply_overlay, project, submission.overlay)
-        except OverlayError as exc:
-            raise BundleError(exc.detail) from exc
-
     run_dir = submission_dir(project, session.id, index)
     run_dir.joinpath(SUBMISSION_CONFIG).write_text(submission.config_text)
     run_dir.joinpath(SUBMISSION_SCENARIOS).write_text(submission.scenarios_text)
+    for staged in submission.staging.files.values():
+        write_submission_file(project, session.id, index, staged.path, staged.content)
     manifest = _new_manifest(submission, bundle_sha)
     _write_manifest(project, session.id, index, manifest)
 
@@ -1093,8 +1100,8 @@ class BundleRunSubmission:
     verdict: str | None
     failed_scenarios: list[str]
     scenarios: list[ScenarioResult]
-    # Path, mode and origin of every stitched file, as the manifest recorded them.
-    overlay_files: list[dict[str, str]]
+    # Path, role and origin of every staged file, as the manifest recorded them.
+    staged_files: list[dict[str, str]]
 
 
 def _manifest_scenarios(
@@ -1137,14 +1144,14 @@ def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:
     project, _session_id, manifest = resolved
     shared = manifest.get("shared_resources")
     verdict = manifest.get("verdict")
-    overlay = manifest.get("overlay") or {}
-    overlay_files = [
+    staged = manifest.get("staged") or {}
+    staged_files = [
         {
             "path": str(f.get("path", "")),
-            "mode": str(f.get("mode", "")),
+            "role": str(f.get("role", "")),
             "origin": str(f.get("origin", "")),
         }
-        for f in (overlay.get("files") or [] if isinstance(overlay, dict) else [])
+        for f in (staged.get("files") or [] if isinstance(staged, dict) else [])
         if isinstance(f, dict)
     ]
     return BundleRunSubmission(
@@ -1156,7 +1163,7 @@ def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:
         verdict=str(verdict) if verdict else None,
         failed_scenarios=[str(n) for n in manifest.get("failed_scenarios") or []],
         scenarios=_manifest_scenarios(project, manifest),
-        overlay_files=overlay_files,
+        staged_files=staged_files,
     )
 
 
