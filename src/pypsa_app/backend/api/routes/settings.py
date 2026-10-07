@@ -31,7 +31,10 @@ router = APIRouter()
 def _llm_response(db: Session) -> AgentLLMSettingsResponse:
     base_url, has_api_key, configured = llm.connection_settings(db)
     return AgentLLMSettingsResponse(
-        base_url=base_url, has_api_key=has_api_key, configured=configured
+        base_url=base_url,
+        has_api_key=has_api_key,
+        configured=configured,
+        decision_model=llm.decision_model(db),
     )
 
 

@@ -146,6 +146,8 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
 def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     """Apply the given overrides, keys absent from `updates` stay untouched.
 
+    The keys are `base_url`, `api_key` and `decision_model`.
+
     A None or blank value clears that override back to env. When the
     resolved base URL changes (ignoring a trailing slash), every curated
     model, the decision model and any stored bootstrap refusal is dropped,
@@ -171,6 +173,13 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
         )
         runtime_settings.set_value(
             db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
+        )
+    if "decision_model" in updates:
+        runtime_settings.set_value(
+            db,
+            runtime_settings.KEY_DECISION_MODEL,
+            updates["decision_model"],
+            commit=False,
         )
     db.commit()
 
