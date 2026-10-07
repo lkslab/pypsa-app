@@ -42,7 +42,7 @@ import { compactTokens, formatRelative } from "@/lib/format"
 import { splitModelId } from "@/lib/model-names"
 import { cn } from "@/lib/utils"
 
-/** A blank input clears the base URL override, so it goes to the server as null. */
+/** A blank input clears the base URL or decision model override, so it goes to the server as null. */
 const orNull = (value: string) => (value.trim() === "" ? null : value.trim())
 
 /** The one-line outcome of a connection test, plain text. */
@@ -64,12 +64,19 @@ function ConnectionForm() {
   const update = useUpdateAgentLLMSettings()
   const [baseUrl, setBaseUrl] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState("")
+  const [decisionModel, setDecisionModel] = useState<string | null>(null)
   const test = useTestAgentConnection()
   const [result, setResult] = useState<AgentConnectionTestResult | null>(null)
 
   const resolvedBaseUrl = data?.base_url ?? ""
   const shownBaseUrl = baseUrl ?? resolvedBaseUrl
-  const changed = !!data && (shownBaseUrl !== resolvedBaseUrl || apiKey.trim() !== "")
+  const resolvedDecisionModel = data?.decision_model ?? ""
+  const shownDecisionModel = decisionModel ?? resolvedDecisionModel
+  const changed =
+    !!data &&
+    (shownBaseUrl !== resolvedBaseUrl ||
+      apiKey.trim() !== "" ||
+      shownDecisionModel !== resolvedDecisionModel)
 
   const save = () => {
     const body: AgentLLMSettingsUpdate = {}
@@ -77,10 +84,12 @@ function ConnectionForm() {
     // A blank key never clears the saved one, since the API cannot echo it back
     // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
+    if (shownDecisionModel !== resolvedDecisionModel) body.decision_model = orNull(shownDecisionModel)
     update.mutate(body, {
       onSuccess: (saved) => {
         setApiKey("")
         setBaseUrl(null)
+        setDecisionModel(null)
         setResult(saved.test)
       },
     })
@@ -120,6 +129,19 @@ function ConnectionForm() {
           }}
           placeholder={data?.has_api_key ? "Saved" : "sk-…"}
         />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="agent-decision-model">Decision model</Label>
+        <Input
+          id="agent-decision-model"
+          value={shownDecisionModel}
+          onChange={(e) => setDecisionModel(e.target.value)}
+          placeholder="gpt-4o-mini"
+          aria-describedby="agent-decision-model-description"
+        />
+        <FieldDescription id="agent-decision-model-description">
+          Empty means the chat model emulates decisions.
+        </FieldDescription>
       </div>
       <div className="flex gap-2">
         <Button onClick={save} disabled={!changed || update.isPending}>

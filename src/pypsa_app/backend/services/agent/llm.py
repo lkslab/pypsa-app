@@ -148,7 +148,8 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
 
     The keys are `base_url`, `api_key` and `decision_model`.
 
-    A None or blank value clears that override back to env. When the
+    A None or blank value clears that override back to env (the decision
+    model has no env default; clearing it unsets it). When the
     resolved base URL changes (ignoring a trailing slash), every curated
     model, the decision model and any stored bootstrap refusal is dropped,
     since each only ever describes one provider.

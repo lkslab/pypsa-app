@@ -91,6 +91,7 @@ def update_agent_llm_settings(
     admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSaveResponse:
     """Set or clear each override. A null field clears it back to env.
+    The decision model has no env default; clearing it unsets it.
 
     A base URL change drops every curated model, since the enabled set only
     ever describes one provider. A failing connection test never refuses the save.

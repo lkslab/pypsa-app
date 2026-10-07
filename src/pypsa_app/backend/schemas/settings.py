@@ -18,7 +18,8 @@ class AgentLLMSettingsResponse(BaseModel):
 
 class AgentLLMSettingsUpdate(BaseModel):
     # An omitted field stays unchanged, a null or blank field clears that
-    # override back to the env default.
+    # override back to the env default (the decision model has no env
+    # default, clearing it unsets it).
     base_url: str | None = None
     api_key: str | None = None
     # The model id for the decision role. Not validated against the endpoint's
