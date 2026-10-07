@@ -6,12 +6,13 @@ because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
 
 from __future__ import annotations
 
+import posixpath
 import threading
 import time
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.compute import CollectResult
+from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
@@ -96,6 +97,8 @@ class FakeComputeBackend:
         # How many times `health()` was called, so a test can prove the flow
         # probes the backend's runtime only once per supervised run.
         self.health_calls = 0
+        # Workdir-relative path -> file text, what `read_workdir_tail` serves.
+        self.workdir_files: dict[str, str] = {}
 
     def _next(self, job_id: str) -> JobStatusResponse:
         index = min(self._position, len(self._statuses) - 1)
@@ -146,6 +149,16 @@ class FakeComputeBackend:
             data=data,
             exited=exited,
         )
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        text = self.workdir_files.get(path)
+        return None if text is None else text[-limit:]
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        return posixpath.relpath(resolved, posixpath.normpath(workdir))
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled.append(job_id)

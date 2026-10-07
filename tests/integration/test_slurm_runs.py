@@ -131,6 +131,29 @@ def test_round_trip_and_rerun_are_both_clean(
     assert "installing the environment" not in logs.text, logs.text[-2000:]
 
 
+def test_failed_job_carries_the_rule_log_tail_from_the_mirror(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """A failed shell rule's row holds the log tail read off the cluster mirror."""
+    ensure_workflow(api, project)
+    run = submit_run(api, project, slurm_backend_id, "config/fail.yaml")
+    status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+    assert status == "FAILED", status
+
+    failed_job = api.get(f"/api/v1/runs/{run['id']}").json()["failed_job"]
+    assert failed_job is not None, failed_job
+    assert failed_job["rule"] == "write_output", failed_job
+    traceback = failed_job["traceback"] or ""
+    assert "== tail of logs/write_output.log" in traceback, failed_job
+    assert "fixture workflow: failing on purpose" in traceback, failed_job
+    # The slurm `.out` is a second section, only its presence is asserted.
+    assert traceback.count("== tail of ") >= 2, traceback
+    # Stored text never carries a cluster-absolute path.
+    for line in traceback.splitlines():
+        if line.startswith("== tail of "):
+            assert not line.removeprefix("== tail of ").startswith("/"), line
+
+
 def test_missing_profile_fails_the_run_naming_the_path(
     api: httpx.Client, project: dict[str, Any], slurm_noprofile_backend_id: str
 ) -> None:
