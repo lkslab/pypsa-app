@@ -253,7 +253,7 @@ def _gate(
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
-        overlay=overlay.texts(),
+        consumers=overlay.texts(),
     )
     verdict.merge(overlay_verdict)
     if bundle is None:
@@ -409,7 +409,7 @@ def _assemble(
     config_text = yaml.safe_dump(config)
     scenarios_text = yaml.safe_dump(overrides, sort_keys=False)
 
-    cfg = effective_config(project_dir(project), config_text, files=overlay.texts())
+    cfg = effective_config(project_dir(project), config_text)
     templates = run_targets(profile, bundle.invocation)
     verify_templates = verify_pairs(profile, bundle.invocation)
     specs: list[ScenarioSpec] = []

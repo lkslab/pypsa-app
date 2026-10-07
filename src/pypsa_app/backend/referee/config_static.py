@@ -23,14 +23,15 @@ the method card and requires the bundle to list it under `methods`, so its
 own entries are folded in. The `specs` book is a study-frame citation,
 checked against the specs by referee.frame, not here.
 
-The config surface is the checkout plus the `overlay`: the staged files a
-submission stitches onto the checkout (method payloads, the bundle's own
-code, rule and data changes), as a mapping of workdir-relative path to
-text. A payload that patches `config/config.default.yaml` or ships a rule
-introduces keys and consumers the checkout alone does not have, so the
-overlay is read first and shadows the file on disk (zygon's
-payload_patched_config and grep_payload_consumers, over text the caller
-already staged instead of a temp copy and a subprocess).
+The config surface is the checkout plus the staged submission: `layers`, the
+parsed config fragments the cited methods' payloads ship (in merge order),
+deep-merge over the default config, and `consumers`, the staged rule and
+script texts (submission-relative path to text), are scanned beside the
+checkout's own files. A payload fragment or rule introduces keys and
+consumers the checkout alone does not have (zygon's payload_patched_config
+and grep_payload_consumers, over text the caller already staged instead of
+a temp copy and a subprocess). Staged paths never collide with checkout
+paths, so nothing shadows.
 
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
@@ -43,7 +44,7 @@ CLI/--json surface.
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -149,22 +150,31 @@ def _deep_get(cfg: Any, dotted: str) -> Any:
 _DEFAULT_CONFIG_PATHS = ("config/config.default.yaml", "config.default.yaml")
 
 
+def _merge_layer(base: Mapping[str, Any], layer: Mapping[str, Any]) -> dict[str, Any]:
+    """Recursive dict merge, the layer wins; lists and scalars replace."""
+    out = dict(base)
+    for key, value in layer.items():
+        if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = _merge_layer(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 def _load_default_config(
-    model_root: Path, verdict: Verdict, overlay: Mapping[str, str]
+    model_root: Path, verdict: Verdict, layers: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any] | None:
     """The model's default config: config/ for eur, the repo root for earth,
-    the overlay's text ahead of the file on disk.
+    with the staged payload `layers` deep-merged over it in order.
 
     Ported from zygon's common.load_model_config, over an explicit root
     instead of a bundle-derived one.
     """
     for rel in _DEFAULT_CONFIG_PATHS:
-        text = overlay.get(rel)
-        if text is None:
-            candidate = model_root / rel
-            if not candidate.is_file():
-                continue
-            text = candidate.read_text()
+        candidate = model_root / rel
+        if not candidate.is_file():
+            continue
+        text = candidate.read_text()
         try:
             doc = yaml.safe_load(text)
         except yaml.YAMLError as e:
@@ -176,7 +186,9 @@ def _load_default_config(
                 f"{rel}: top level is not a mapping -- key checks skipped",
             )
             return None
-        return doc
+        for layer in layers:
+            doc = _merge_layer(doc, layer)
+        return cast("dict[str, Any]", doc)
     verdict.warn(
         "config-default-missing",
         "no config.default.yaml in the model checkout -- is it checked out?",
@@ -380,24 +392,22 @@ def _is_consumer_path(rel: str) -> bool:
 def _grep_consumers(
     model_root: Path,
     token: str,
-    overlay: Mapping[str, str] | None = None,
+    consumers: Mapping[str, str] | None = None,
     cap: int = _GREP_CAP,
 ) -> list[str]:
     """Model-relative paths of files that read `token` (word-boundary), the
     dead-key oracle -- the worst silent failure is a config key nothing
-    reads. The overlay's texts are searched first and shadow the same paths
-    on disk, so a key only a stitched rule reads is live.
+    reads. The staged `consumers` texts are scanned beside the checkout's
+    files, so a key only a staged rule reads is live.
 
     Ported from zygon's common.grep_consumers. Pure Python file reads, no
     shelling out and no glob-as-subprocess.
     """
     pattern = re.compile(r"\b" + re.escape(token) + r"\b")
     hits: list[str] = []
-    shadowed: set[str] = set()
-    for rel, text in sorted((overlay or {}).items()):
+    for rel, text in sorted((consumers or {}).items()):
         if not _is_consumer_path(rel):
             continue
-        shadowed.add(rel)
         if pattern.search(text):
             hits.append(rel)
             if len(hits) >= cap:
@@ -419,8 +429,6 @@ def _grep_consumers(
 
     for f in files:
         rel = str(f.relative_to(model_root))
-        if rel in shadowed:
-            continue
         try:
             text = f.read_text(errors="ignore")
         except OSError:
@@ -433,15 +441,20 @@ def _grep_consumers(
 
 
 class _Model:
-    """The model checkout's default config and schema, loaded once, with the
-    overlay's files shadowing the checkout's."""
+    """The model checkout's default config (payload layers merged over it) and
+    schema, loaded once, plus the staged consumer texts the dead-key grep
+    scans beside the checkout."""
 
     def __init__(
-        self, model_root: Path, verdict: Verdict, overlay: Mapping[str, str] | None
+        self,
+        model_root: Path,
+        verdict: Verdict,
+        layers: Sequence[Mapping[str, Any]] | None,
+        consumers: Mapping[str, str] | None,
     ) -> None:
         self.root = model_root
-        self.overlay: Mapping[str, str] = overlay or {}
-        self.default_cfg = _load_default_config(model_root, verdict, self.overlay)
+        self.consumers: Mapping[str, str] = consumers or {}
+        self.default_cfg = _load_default_config(model_root, verdict, layers or [])
         self.schema = _load_default_schema(model_root, verdict)
 
     def check_key(self, addr: str, key: str, value: Any, verdict: Verdict) -> None:
@@ -454,9 +467,9 @@ class _Model:
         """
         self._check_existence(addr, key, value, verdict)
 
-        if self.root.is_dir() or self.overlay:
+        if self.root.is_dir() or self.consumers:
             leaf = key.rsplit(".", maxsplit=1)[-1] if key else ""
-            hits = _grep_consumers(self.root, leaf, self.overlay) if leaf else []
+            hits = _grep_consumers(self.root, leaf, self.consumers) if leaf else []
             if not hits:
                 verdict.fail(
                     "dead-key",
@@ -596,10 +609,11 @@ def check_config_static(
     knowledge_root: Path | None,
     *,
     workflow_sha: str | None = None,
-    overlay: Mapping[str, str] | None = None,
+    layers: Sequence[Mapping[str, Any]] | None = None,
+    consumers: Mapping[str, str] | None = None,
 ) -> Verdict:
     """Validate the folded bundle's config surface. Pure: bundle, roots and
-    the staged overlay in, verdict out."""
+    the staged submission (config `layers`, `consumers` texts) in, verdict out."""
     verdict = Verdict(checker="config-static")
     config_changes = bundle_config_changes(bundle)
 
@@ -620,7 +634,7 @@ def check_config_static(
         verdict.skip("no-config-changes", "nothing of kind 'config' in scope")
         return verdict
 
-    model = _Model(model_root, verdict, overlay)
+    model = _Model(model_root, verdict, layers, consumers)
 
     bundle_keys = {change.payload.key for _addr, change in config_changes}
     for addr, change in method_changes:

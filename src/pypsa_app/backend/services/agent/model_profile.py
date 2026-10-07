@@ -2,11 +2,11 @@
 way its Snakefile does, and the config layering the fold reproduces.
 
 A profile is app-owned: the target templates the run builds, the verify
-templates the post-run checks read, and the one deployment overlay every
+templates the post-run checks read, and the one deployment config every
 study starts from (the solver, a fact of this installation rather than of
 any study, so no card or specs key could honestly justify it). Templates
 render against the effective config (`config.default.yaml` <- the workdir's
-own `config.yaml` when present <- the study's overlay), so a study that
+own `config.yaml` when present <- the submission's config text), so a study that
 moves `run.name` or `planning_horizons` retargets correctly.
 
 Ported from zygon's `referee/workspace.py` (`deep_merge`, `effective_config`,
@@ -239,41 +239,45 @@ def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str,
     return out
 
 
-def _first_text(
-    workdir: Path, candidates: tuple[str, ...], files: Mapping[str, str] | None
-) -> str | None:
-    """The text of the first candidate path that exists, the stitched
-    overlay's version ahead of the file on disk."""
+def _first_text(workdir: Path, candidates: tuple[str, ...]) -> str | None:
+    """The text of the first candidate path that exists on disk."""
     for rel in candidates:
-        if files is not None and rel in files:
-            return files[rel]
         path = workdir / rel
         if path.is_file():
             return path.read_text()
     return None
 
 
-def effective_config(
-    workdir: Path, overlay_text: str, *, files: Mapping[str, str] | None = None
-) -> dict[str, Any]:
+def effective_config(workdir: Path, overlay_text: str) -> dict[str, Any]:
     """The config a workflow run in `workdir` will actually see, layered the
     way snakemake layers it: `config.default.yaml` (fallback root-level),
     then the installed `config.yaml` (fallback root-level) when present,
-    then the overlay text. `files` is the submission's stitched overlay,
-    path to text: a payload that patches the default config introduces
-    keys the checkout alone does not have, and a target template may name
-    one.
+    then the submission's config text. Payload fragments reach the effective
+    config inside that text, folded in by the bundle service.
     """
     cfg: dict[str, Any] = {}
     default = _first_text(
-        workdir, ("config/config.default.yaml", "config.default.yaml"), files
+        workdir, ("config/config.default.yaml", "config.default.yaml")
     )
     if default is not None:
         cfg = yaml.safe_load(default) or {}
-    installed = _first_text(workdir, ("config/config.yaml", "config.yaml"), files)
+    installed = _first_text(workdir, ("config/config.yaml", "config.yaml"))
     if installed is not None:
         cfg = deep_merge(cfg, yaml.safe_load(installed) or {})
     return deep_merge(cfg, yaml.safe_load(overlay_text) or {})
+
+
+def prefixed(path: str, prefix: str) -> str:
+    """`path` with the submission's run prefix injected after a leading
+    `results/` or `resources/` segment (`results/a/b` becomes
+    `results/<prefix>/a/b`), mirroring the fork's `get_rdir`. Unchanged for an
+    empty prefix or any other root."""
+    if not prefix:
+        return path
+    root, sep, rest = path.partition("/")
+    if root in ("results", "resources") and sep:
+        return f"{root}/{prefix}/{rest}"
+    return path
 
 
 def _deep_get(cfg: Mapping[str, Any], dotted: str) -> Any:

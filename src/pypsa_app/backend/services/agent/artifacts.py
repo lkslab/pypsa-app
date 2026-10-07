@@ -147,7 +147,7 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
-        overlay=overlay.texts(),
+        consumers=overlay.texts(),
     )
     if overlay_verdict is not None:
         verdict.merge(overlay_verdict)
