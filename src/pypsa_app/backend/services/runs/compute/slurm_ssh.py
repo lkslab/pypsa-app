@@ -6,7 +6,8 @@ anything is pushed, and the wrapper's setup fragment
 before snakemake runs with `--profile`.
 
 Every run's control files are staged locally in the hub workdir's own
-`.pypsa-app/runs/<job_id>/` (`hctl`), then the whole workdir is mirrored to
+`.pypsa-app/runs/<job_id>/` (`hctl`), then the workdir, less the hub's
+gitignored copies of a catalog workflow's retrieved inputs, is mirrored to
 `<remote_root>/<workdir basename>-<digest>` on the cluster's login node
 (`mirror`), the digest a hash of the hub path so same-named checkouts never
 collide, and
@@ -102,6 +103,26 @@ SYNC_EXCLUDES: tuple[str, ...] = (
 PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
+
+
+def _escape_pattern(path: str) -> str:
+    """`path` as an rsync pattern matching only itself.
+
+    rsync reads a backslash as an escape only in a pattern holding a wildcard.
+    """
+    if not any(char in path for char in "*?["):
+        return path
+    return re.sub(r"([\\*?\[])", r"\\\1", path)
+
+
+def _write_exclude_file(patterns: list[str]) -> Path:
+    """`patterns` in a temp file for `--exclude-from`, the caller unlinks it.
+
+    Newline-delimited rather than `--from0`, which macOS openrsync lacks.
+    """
+    with tempfile.NamedTemporaryFile("w", suffix=".exclude", delete=False) as handle:
+        handle.write("".join(f"{pattern}\n" for pattern in patterns))
+    return Path(handle.name)
 
 
 def _protect(pattern: str) -> str:
@@ -266,6 +287,47 @@ class SlurmSshComputeBackend:
             return ()
         return tuple(f"/{root}" for root in entry.retrieved_inputs)
 
+    def _ignored_input_excludes(
+        self, workdir: str, roots: tuple[str, ...], job_id: str
+    ) -> list[str]:
+        """Root-anchored excludes for the hub's gitignored content under `roots`.
+
+        What the workflow retrieved there on the hub (a stale or truncated
+        download) must never overwrite the cluster's own copy, while tracked
+        and untracked-not-ignored inputs still push. A path holding a newline
+        can't be written to an exclude file, so it is left out and pushes.
+        """
+        if not roots:
+            return []
+        result = run_git(
+            [
+                "ls-files",
+                "-z",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "--directory",
+                "--",
+                *[root.lstrip("/") for root in roots],
+            ],
+            cwd=Path(workdir),
+            check=False,
+        )
+        if not result.ok:
+            return []
+        excludes = []
+        for path in result.stdout.split("\0"):
+            if not path:
+                continue
+            if "\n" in path:
+                logger.warning(
+                    "Pushing an ignored input whose name holds a newline",
+                    extra={"job_id": job_id},
+                )
+                continue
+            excludes.append(f"/{_escape_pattern(path)}")
+        return excludes
+
     def resolve_profile(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
 
@@ -354,6 +416,29 @@ class SlurmSshComputeBackend:
                 msg = "Another run is still active in this project"
                 raise ComputeError(409, msg)
 
+    def _push_workdir(self, workdir: str, mirror: str, job_id: str) -> None:
+        """Mirror the hub workdir onto the cluster, `--delete` included."""
+        retrieved = self._retrieved_inputs(workdir)
+        push_args = [
+            "-a",
+            "--delete",
+            *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
+            # Protect, not exclude: hub files still push, but `--delete`
+            # keeps what the cluster made under paths that never pull back.
+            *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
+            *[f"--filter=P {_protect(p)}" for p in retrieved],
+        ]
+        ignored = self._ignored_input_excludes(workdir, retrieved, job_id)
+        exclude_from = _write_exclude_file(ignored) if ignored else None
+        try:
+            if exclude_from is not None:
+                push_args.append(f"--exclude-from={exclude_from}")
+            push_args += [f"{workdir}/", f"{self._session.target}:{mirror}/"]
+            self._session.rsync(push_args, timeout=_PUSH_TIMEOUT)
+        finally:
+            if exclude_from is not None:
+                exclude_from.unlink(missing_ok=True)
+
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         """Resolve the profile, mirror the workdir, push control files and launch.
 
@@ -393,17 +478,7 @@ class SlurmSshComputeBackend:
                 f"mkdir -p {shlex.quote(mirror)} {shlex.quote(str(rctl))}",
                 timeout=_CONTROL_TIMEOUT,
             )
-            push_args = [
-                "-a",
-                "--delete",
-                *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
-                # Protect, not exclude: hub files still push, but `--delete`
-                # keeps what the cluster made under paths that never pull back.
-                *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
-                f"{workdir}/",
-                f"{self._session.target}:{mirror}/",
-            ]
-            self._session.rsync(push_args, timeout=_PUSH_TIMEOUT)
+            self._push_workdir(workdir, mirror, job_id)
 
             hctl_path.mkdir(parents=True, exist_ok=True)
             (hctl_path / control.GIT_FILE).write_text(

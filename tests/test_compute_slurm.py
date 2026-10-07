@@ -928,6 +928,134 @@ def test_symlink_listing_skips_retrieved_input_roots(
     assert f"-not -path '{mirror}/cutouts/*'" in find
 
 
+def _pypsa_eur_like(workdir: Path) -> None:
+    """A hub checkout shaped like pypsa-eur: tracked inputs under `data/`,
+    retrieved ones gitignored, origin resolving to the catalog entry."""
+    (workdir / ".gitignore").write_text("/data/bundle/\n/data/*.nc\n/cutouts\n")
+    (workdir / "data").mkdir()
+    (workdir / "data" / "tracked.csv").write_text("tracked")
+    git("add", "-A", cwd=workdir)
+    git("commit", "-m", "inputs", cwd=workdir)
+    git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
+
+
+def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    """The z3 regression: a truncated retrieved file left on the hub must
+    not overwrite the cluster's good copy on the next dispatch, and the
+    round trip after it brings no retrieved input home."""
+    _pypsa_eur_like(workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = Path(backend.mirror(str(workdir)))
+    good = mirror / "data" / "bundle" / "cutout.nc"
+    good.parent.mkdir(parents=True)
+    good.write_text("good")
+    (mirror / "cutouts").mkdir()
+    (mirror / "cutouts" / "europe.nc").write_text("good")
+    stale = workdir / "data" / "bundle" / "cutout.nc"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("truncated")
+    (workdir / "data" / "tracked.csv").write_text("edited")
+
+    backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, "job-2", str(workdir))
+
+    assert good.read_text() == "good"
+    assert (mirror / "cutouts" / "europe.nc").read_text() == "good"
+    assert (mirror / "data" / "tracked.csv").read_text() == "edited"
+
+    (mirror / "results").mkdir()
+    (mirror / "results" / "out.txt").write_text("result")
+    stale.unlink()
+    backend.collect("job-2", str(workdir), None)
+
+    assert (workdir / "results" / "out.txt").read_text() == "result"
+    assert not stale.exists()
+    assert not (workdir / "cutouts").exists()
+
+
+def test_push_carries_tracked_and_unignored_inputs(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    _pypsa_eur_like(workdir)
+    (workdir / "data" / "user.csv").write_text("user")
+    (workdir / "data" / "retrieved.nc").write_text("retrieved")
+
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    mirror = Path(backend.mirror(str(workdir)))
+    assert (mirror / "data" / "tracked.csv").read_text() == "tracked"
+    assert (mirror / "data" / "user.csv").read_text() == "user"
+    assert not (mirror / "data" / "retrieved.nc").exists()
+
+
+def test_push_delete_spares_a_retrieved_root_the_hub_lacks(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    _pypsa_eur_like(workdir)
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+    mirror = Path(backend.mirror(str(workdir)))
+    (mirror / "cutouts").mkdir()
+    (mirror / "cutouts" / "europe.nc").write_text("cluster-only")
+
+    backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, "job-2", str(workdir))
+
+    assert not (workdir / "cutouts").exists()
+    assert (mirror / "cutouts" / "europe.nc").read_text() == "cluster-only"
+
+
+@pytest.mark.parametrize(
+    ("ignored", "tracked"),
+    [("star*.nc", "starX.nc"), ("b[1].nc", "b1.nc"), ("what?.nc", "whatX.nc")],
+)
+def test_push_excludes_an_ignored_input_by_its_literal_name(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    ignored: str,
+    tracked: str,
+) -> None:
+    """Unescaped, `star*.nc` would also exclude the tracked `starX.nc` and
+    `b[1].nc` would match `b1.nc` instead of itself."""
+    _pypsa_eur_like(workdir)
+    (workdir / "data" / tracked).write_text("tracked")
+    git("add", "-f", f"data/{tracked}", cwd=workdir)
+    git("commit", "-m", "force-tracked input", cwd=workdir)
+    (workdir / "data" / ignored).write_text("retrieved")
+
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    mirror = Path(backend.mirror(str(workdir)))
+    assert not (mirror / "data" / ignored).exists()
+    assert (mirror / "data" / tracked).read_text() == "tracked"
+
+
+def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    (workdir / ".gitignore").write_text("/data/*.nc\n")
+    git("add", "-A", cwd=workdir)
+    git("commit", "-m", "ignore", cwd=workdir)
+    (workdir / "data").mkdir()
+    (workdir / "data" / "retrieved.nc").write_text("retrieved")
+
+    backend = make_backend(sleep=0.1)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    mirror = Path(backend.mirror(str(workdir)))
+    assert (mirror / "data" / "retrieved.nc").read_text() == "retrieved"
+
+
 def test_push_carries_git_but_collect_never_pulls_it_back(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
