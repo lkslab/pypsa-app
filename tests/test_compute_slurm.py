@@ -1444,3 +1444,67 @@ def test_status_carries_the_reason_file(
     (rctl / control.REASON_FILE).write_text("because\n")
 
     assert backend.status(JOB_ID, str(workdir)).reason == "because"
+
+
+def test_read_workdir_tail_reads_the_mirror_path(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    mirror = backend.mirror(str(workdir))
+    seen: list[str] = []
+    original_run = backend._session.run
+
+    def _spy(command: str, **kwargs: object) -> CommandResult:
+        seen.append(command)
+        return original_run(command, **kwargs)
+
+    monkeypatch.setattr(backend._session, "run", _spy)
+
+    assert backend.read_workdir_tail(str(workdir), "logs/x.log", 10) is None
+    assert any(f"{mirror}/logs/x.log" in command for command in seen)
+    assert not any(str(workdir) in command for command in seen)
+
+
+def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+
+    def _down(command: str, **kwargs: object) -> CommandResult:
+        return CommandResult(
+            argv=("ssh",), returncode=255, stdout="", stderr="Host unreachable"
+        )
+
+    monkeypatch.setattr(backend._session, "run", _down)
+
+    with pytest.raises(ComputeError) as exc_info:
+        backend.read_workdir_tail(str(workdir), "a.log", 10)
+    assert exc_info.value.status_code == 503
+
+
+def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    basename = Path(backend.mirror(str(workdir))).name
+
+    assert (
+        backend.workdir_relative(
+            str(workdir), f"/beegfs/scratch/u/{basename}/logs/x.log"
+        )
+        == "logs/x.log"
+    )
+
+
+def test_workdir_relative_ignores_a_lookalike_directory_name(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    lookalike = f"{workdir.name}-1a2b3c4d"
+
+    assert backend.mirror(str(workdir)).rsplit("/", 1)[1] != lookalike
+    assert backend.workdir_relative(str(workdir), f"/x/{lookalike}/logs/x.log") is None

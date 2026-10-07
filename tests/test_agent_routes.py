@@ -79,6 +79,7 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
+from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -2964,7 +2965,10 @@ def test_agent_run_status_lists_every_failed_job_capped(
     )
     db.add(run)
     db.commit()
-    traceback = "x" * 9000 + "\nFileExistsError: [Errno 17] File exists"
+    traceback = (
+        "x" * (STATUS_TRACEBACK_MAX_CHARS + 1000)
+        + "\nFileExistsError: [Errno 17] File exists"
+    )
     db.add_all(
         RunJob(
             run_id=run.id,
@@ -2996,7 +3000,7 @@ def test_agent_run_status_lists_every_failed_job_capped(
     assert first["wildcards"] == {"clusters": 37}
     assert first["error_message"].startswith("FileExistsError")
     assert first["log_path"] == "logs/base_0.log"
-    assert len(first["traceback"]) == 8000
+    assert len(first["traceback"]) == STATUS_TRACEBACK_MAX_CHARS
     assert first["traceback"].endswith("FileExistsError: [Errno 17] File exists")
 
 

@@ -265,6 +265,7 @@ class _PartsAccumulator:
         elif call_id in self.delegations:
             self.delegations[call_id] |= {
                 "status": event.data.get("status", "failed"),
+                "partial": event.data.get("partial", False),
                 "output": event.data.get("output"),
                 "error": event.data.get("error"),
                 "usage": event.data.get("usage") or {},

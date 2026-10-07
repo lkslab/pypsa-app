@@ -1717,6 +1717,32 @@ def _reload_run(db: Session, run: Run) -> Run:
     return db.get(Run, run.id)
 
 
+def test_run_outcome_text_keeps_the_tail_when_an_enriched_job_has_no_cause(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED, exit_code=1)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            error_message="Error in rule write_output:",
+            traceback="== tail of logs/w.log (last 4096 bytes) ==\nnothing useful",
+        )
+    )
+    db.commit()
+    storage.append_console(run.id, "fixture workflow: failing on purpose\n")
+
+    text = monitors_module.outcome_text(db, _fired_run_monitor(db, run, session))
+
+    assert "- write_output (jobid 2): no exception captured" in text
+    assert "Recent logs:" in text
+
+
 def test_run_outcome_text_keeps_the_tail_when_no_job_has_an_exception(
     app: FastAPI, db: Session
 ) -> None:

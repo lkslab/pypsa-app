@@ -56,8 +56,8 @@ from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.projects.workdir import run_label
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.failures import failed_jobs_block
-from pypsa_app.backend.services.runs.record import exception_line, failed_jobs_of
+from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
+from pypsa_app.backend.services.runs.record import failed_jobs_of
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
 
 if TYPE_CHECKING:
@@ -760,7 +760,7 @@ def _run_fired_text(db: Session, run: Run) -> str:
         block = failed_jobs_block(run.project, failed)
         if block is not None:
             lines += ["", block]
-        if not any(exception_line(job.traceback) for job in failed):
+        if not any(failure_line(job) for job in failed):
             lines += ["", "Recent logs:", log_tail(run)]
         lines += [
             "",

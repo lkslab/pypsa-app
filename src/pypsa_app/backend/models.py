@@ -108,8 +108,8 @@ class ComputeBackendRow(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
-    # Python-side onupdate: Prefect's server overrides func.now() on SQLite with
-    # a literal_execute bind, which breaks a flush batching two row updates.
+    # Stamped in Python: Prefect compiles SQLite's now() with literal_execute
+    # params, which breaks the ORM's batched executemany UPDATE of two rows.
     updated_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now(), onupdate=utcnow
     )

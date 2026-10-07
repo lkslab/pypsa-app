@@ -17,8 +17,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import posixpath
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
@@ -26,6 +29,7 @@ from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
+    contained_path,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -208,6 +212,27 @@ class LocalComputeBackend:
             return self._loop.run_until_complete(
                 self._shell.tail(job_id, workdir, stream, offset, limit)
             )
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        require_valid_workdir(workdir)
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        return posixpath.relpath(resolved, posixpath.normpath(workdir))
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        require_valid_workdir(workdir)
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        try:
+            with Path(resolved).open("rb") as handle:
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - limit))
+                raw = handle.read(limit)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+        return raw.decode("utf-8", errors="replace")
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         require_valid_workdir(workdir)
