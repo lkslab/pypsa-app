@@ -66,7 +66,7 @@ def _applicable_asserts(
     return out
 
 
-def _import_pypsa_stack(
+def import_pypsa_stack(
     verdict: Verdict,
 ) -> tuple[ModuleType, ModuleType, ModuleType] | None:
     """pypsa/numpy/pandas, imported lazily since referee modules otherwise
@@ -160,7 +160,7 @@ def check_network_asserts(
         )
         return verdict
 
-    modules = _import_pypsa_stack(verdict)
+    modules = import_pypsa_stack(verdict)
     if modules is None:
         return verdict
     pypsa, np, pd = modules

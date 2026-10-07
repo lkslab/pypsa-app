@@ -134,11 +134,13 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 - `bundle.py`: The bundle contract: typed Python spec for zygon's contracts/BUNDLE.schema.yaml.
 - `bundle_static.py`: Every static check a bundle passes before it runs, in one call.
 - `citations.py`: Shared citation resolver: the referee's own allowed edge into the agent package.
+- `config_semantics.py`: The config-semantics check: what pypsa-eur's config schema cannot say about an `adjustments` or cost-overwrite change, so a run never silently ignores it.
 - `config_static.py`: The config-static check: does a bundle's config surface actually exist, type-check, and get read by the model?
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `frame.py`: The frame check: a bundle's study-frame keys against the specs.
 - `methods.py`: Method cards' own execution entries, the layer the fold applies under a bundle's changes.
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
+- `scenario_effects.py`: The scenario-effects check: did a scenario's own changes reach its network, and did the study's CO2 cap bind?
 - `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
 

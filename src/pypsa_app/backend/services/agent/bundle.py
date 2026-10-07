@@ -66,6 +66,10 @@ from pypsa_app.backend.referee.network_asserts import (
     NetworkStage,
     check_network_asserts,
 )
+from pypsa_app.backend.referee.scenario_effects import (
+    RELAYED_WARN_CODES,
+    check_scenario_effects,
+)
 from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Finding, Verdict
 from pypsa_app.backend.services.agent.artifacts import (
@@ -798,10 +802,16 @@ def _scenario_entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _settle_scenario(
-    bundle: Bundle, workdir: Path, entry: dict[str, Any], extraction_dir: Path
+    bundle: Bundle,
+    workdir: Path,
+    entry: dict[str, Any],
+    extraction_dir: Path,
+    reference: tuple[NetworkStage, str] | None,
 ) -> ScenarioResult:
     """Post-run checks for one scenario: cited asserts against the picked
-    network, plus extraction when declared and exec is active."""
+    network, the scenario's own effects against the reference's network
+    (`reference` None for the reference itself: its cap check alone), plus
+    extraction when declared and exec is active."""
     name = str(entry.get("name") or DEFAULT_SCENARIO)
     checks, picked = _pick_network(workdir, entry.get("verify") or [])
     network_path: str | None = None
@@ -813,6 +823,16 @@ def _settle_scenario(
         network = workdir / relpath
         checks.merge(
             check_network_asserts(bundle, network, stage, settings.knowledge_path)
+        )
+        checks.merge(
+            check_scenario_effects(
+                bundle,
+                name,
+                network,
+                stage,
+                reference_path=workdir / reference[1] if reference else None,
+                reference_stage=reference[0] if reference else None,
+            )
         )
         if _extraction_declared(bundle):
             if settings.agent_exec_active:
@@ -855,10 +875,14 @@ def _settle_scenarios(
 
     workdir = project_dir(project)
     extraction_dir = submission_dir(project, session_id, submission) / "extraction"
-    results = [
-        _settle_scenario(bundle, workdir, entry, extraction_dir)
-        for entry in _scenario_entries(manifest)
-    ]
+    # The first scenario is the reference every other one is held against.
+    results: list[ScenarioResult] = []
+    reference: tuple[NetworkStage, str] | None = None
+    for index, entry in enumerate(_scenario_entries(manifest)):
+        result = _settle_scenario(bundle, workdir, entry, extraction_dir, reference)
+        if index == 0 and result.network_stage and result.network_path:
+            reference = (result.network_stage, result.network_path)
+        results.append(result)
     checks = Verdict(checker="bundle-settlement")
     for result in results:
         for finding in result.findings:
@@ -957,6 +981,14 @@ def _verdict_block(
         lines.append(checks.fail_lines())
     if results:
         lines.append(_scenarios_line(results))
+    # A scenario that changed nothing the solver saw, or a cap that did not
+    # bind, is a result in its own right: relayed on a pass too.
+    if checks is not None:
+        lines.extend(
+            f"[WARN] {f.code}: {f.msg}"
+            for f in checks.findings
+            if f.level == "warn" and f.code in RELAYED_WARN_CODES
+        )
     if failed_scenarios:
         label = "Failed scenario" if len(failed_scenarios) == 1 else "Failed scenarios"
         lines.append(f"{label}: {', '.join(failed_scenarios)}")

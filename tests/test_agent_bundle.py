@@ -41,6 +41,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     BundleRunKey,
@@ -1462,6 +1463,94 @@ def test_settle_bundle_run_reports_every_scenario(
         ("reference", "pass", "results/reference/networks/prepared.nc"),
         ("tight", "fail", None),
     ]
+
+
+def _clean_asserts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fixture card's solved-stage asserts fail against the fixture
+    network; these tests are about the scenario-effects check."""
+    import pypsa_app.backend.services.agent.bundle as bundle_module
+
+    monkeypatch.setattr(
+        bundle_module,
+        "check_network_asserts",
+        lambda *_a, **_k: Verdict(checker="network-asserts"),
+    )
+
+
+def _two_solved_scenarios(
+    db: Session, tmp_path: Path, case_changes: list[dict]
+) -> tuple[Project, AgentSession, Run]:
+    """A settled set of two scenarios, both verified at the solved stage on
+    a copy of the fixture network, so the case is the reference's twin."""
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    scenarios = [
+        {"name": "reference", "changes": []},
+        {"name": "case", "changes": case_changes},
+    ]
+    (sdir / "bundle.yaml").write_text(_bundle_text(scenarios=scenarios))
+    _place_network(project, "results/reference/networks/solved_2050.nc")
+    _place_network(project, "results/case/networks/solved_2050.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            name: [
+                {"stage": "solved", "path": f"results/{name}/networks/solved_2050.nc"}
+            ]
+            for name in ("reference", "case")
+        },
+    )
+    return project, session, run
+
+
+def test_a_scenario_solved_like_the_reference_warns_on_a_pass(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A case whose network is the reference's twin still passes, but the
+    settlement says so in the resume text and in the manifest, so the
+    agents report no effect instead of a result."""
+    _clean_asserts(monkeypatch)
+    cap = _change("co2_budget.upper", {2050: 0.2}, "specs", "emissions_target", "L0")
+    project, session, run = _two_solved_scenarios(db, tmp_path, [cap])
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith("Bundle verdict: pass (submission 1)\n")
+    assert "[WARN] scenario-no-effect: case: solved like the reference" in text
+    assert ": reference: " not in text.split("Scenarios:")[1]
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "pass"
+    by_name = {s["name"]: s for s in manifest["scenarios"]}
+    assert "scenario-no-effect" in [f["code"] for f in by_name["case"]["findings"]]
+    assert "reference-scenario" in [f["code"] for f in by_name["reference"]["findings"]]
+    # The fixture's cap binds, so no cap warning on either.
+    assert "cap-not-binding" not in text
+
+
+def test_an_adjustment_the_network_does_not_show_fails_the_scenario(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _clean_asserts(monkeypatch)
+    factor = _change(
+        "adjustments.electricity.factor.Generator.solar.capital_cost",
+        1.1,
+        "generation_conversion",
+        "wind",
+        "L1",
+    )
+    project, session, run = _two_solved_scenarios(db, tmp_path, [factor])
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith("Bundle verdict: fail (submission 1)\n")
+    assert "[FAIL] adjustment-not-applied: case: 1/case/0:" in text
+    assert "did not land" in text
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["scenarios"][1]["verdict"] == "fail"
 
 
 def test_a_running_submission_is_not_settled_but_reads_its_scenarios(
