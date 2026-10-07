@@ -51,6 +51,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     REASON_TIMED_OUT,
 )
@@ -703,6 +704,84 @@ def test_lease_wait_ends_when_the_row_is_cancelled_mid_wait(
     # The other run's lock is untouched.
     assert limits_module.renew_lease(holder) is True
     limits_module.release_lease(holder)
+
+
+@pytest.mark.parametrize(("keep", "expected"), [(["/data/"], ["/data/"]), (None, [])])
+def test_run_keep_reaches_backend_create(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    keep: list[str] | None,
+    expected: list[str],
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db), keep=keep)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.created_keep == [expected]
+
+
+def test_run_cancelled_before_launch_pulls_nothing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    run.status = RunStatus.CANCELLED
+    db.commit()
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.created == []
+    assert fake.collected == []
+
+
+def test_adoption_settled_while_waiting_for_slots_records_the_skipped_pull(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _running_run(db, project, _backend(db))
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    holder = limits_module.acquire_run_slots(project.id, vm=False, on_wait=lambda: None)
+
+    real_bump = run_flow.bump_heartbeat
+    bumps: list[uuid.UUID] = []
+
+    def _bump_then_cancel(run_id: uuid.UUID) -> None:
+        real_bump(run_id)
+        bumps.append(run_id)
+        if len(bumps) == 3:  # flow start, then two waits
+            with new_session() as other:
+                control.cancel_run(other, other.get(Run, run_id))
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _bump_then_cancel)
+
+    try:
+        _adopt(run)
+    finally:
+        limits_module.release_lease(holder)
+
+    assert fake.collected == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert REASON_PULL_SKIPPED in (row.status_reason or "")
 
 
 def test_duration_timeout_written_by_another_writer_stops_the_job_and_keeps_its_reason(
@@ -1763,6 +1842,7 @@ def _assert_second_run_waits_for_pull(
 def test_second_run_on_the_project_stays_queued_until_the_pull_returns(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -1779,6 +1859,7 @@ def test_second_run_on_the_project_stays_queued_until_the_pull_returns(
 def test_second_run_stays_queued_until_an_adopted_runs_pull_returns(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)

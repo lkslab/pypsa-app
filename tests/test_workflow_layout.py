@@ -126,3 +126,18 @@ def test_layout_symlink_escaping_the_workdir_is_a_422_and_not_read(
     assert exc.value.status_code == 422
     assert "SECRET_KEY" not in exc.value.detail
     assert str(tmp_path) not in exc.value.detail
+
+
+@pytest.mark.parametrize("target", [".git/config", "missing.yaml"])
+def test_layout_symlink_to_a_hidden_or_dangling_target_is_a_422(
+    workdir: tuple[Project, Path], target: str
+) -> None:
+    project, root = workdir
+    (root / ".git").mkdir(exist_ok=True)
+    (root / ".git" / "config").write_text("pull: [a]\n")
+    (root / LAYOUT_FILE).symlink_to(root / target)
+
+    with pytest.raises(WorkflowLayoutError) as exc:
+        read_workflow_layout(project)
+
+    assert exc.value.status_code == 422

@@ -66,6 +66,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -671,8 +672,15 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     run right before `launch`, until the job is gone. The cancel runs inside
     `_held_slots`, before the project's lease is released, since
     `ComputeBackend.cancel` blocks until the job is terminal. The pull
-    (`pull_outputs`) follows inside the same block. Paths that never enter the
-    held slots hand `finalize` `pulled=None`, since nothing was pushed.
+    (`pull_outputs`) follows inside the same block, only once a push could have
+    happened (the run reached `launch`, or the job was adopted), so a fresh run
+    settled while QUEUED pulls nothing. Paths that never enter the held slots
+    hand `finalize` `pulled=None`, since nothing was pushed. The one exception
+    is an adoption settled (cancel, `RUN_MAX_DURATION`) while it waits for
+    fresh slots because its stored lease could not be renewed: the dead flow
+    may have pushed, but without the lease another run may own the mirror, so
+    the pull is deliberately skipped and `REASON_PULL_SKIPPED` is appended to
+    the row's `status_reason`.
 
     Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
     adoption failure before the held-slots block propagates untouched, with no
@@ -687,6 +695,9 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     # own catch-all never consults this.
     reached_launch = False
     may_still_be_running = adoption
+    # A push could have happened: the fresh run reached `launch`, or the job
+    # being adopted was launched by the flow that died. Only then is a pull due.
+    pushable = adoption
     monitor_started = False
     settled_elsewhere = False
     settled: RunStatus | None = None
@@ -719,6 +730,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
                     if _row_settled(spec.run_id):
                         raise _SettledElsewhereError
                     may_still_be_running = True
+                    pushable = True
                     launch(spec, backend)
                     job_status = monitor(spec, backend)
             except (JobNotFoundError, _BackendUnreachableError):
@@ -730,7 +742,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             finally:
                 if may_still_be_running:
                     _best_effort_cancel(spec, backend)
-                pulled = pull_outputs(spec, backend)
+                if pushable:
+                    pulled = pull_outputs(spec, backend)
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:
             logger.info(
@@ -739,6 +752,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             )
     except _SettledElsewhereError:
         settled_elsewhere = True
+        if adoption and not monitor_started:
+            pulled = PullOutcome(skipped_paths=None, failure=REASON_PULL_SKIPPED)
     except PreparationError:
         status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
         raise

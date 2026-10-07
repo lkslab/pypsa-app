@@ -88,6 +88,7 @@ class FakeComputeBackend:
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
         # Every (job_id, workdir, pull) a collect call was made with, in order.
+        self.created_keep: list[list[str]] = []
         self.collected: list[tuple[str, str, list[str] | None]] = []
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
@@ -110,6 +111,7 @@ class FakeComputeBackend:
         self, job_id: str, spec: JobCreate, keep: list[str]
     ) -> JobStatusResponse:
         self.created.append((job_id, spec))
+        self.created_keep.append(keep)
         self.created_at.append(time.monotonic())
         return self._next(job_id)
 

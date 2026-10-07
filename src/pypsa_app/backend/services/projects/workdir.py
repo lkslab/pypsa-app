@@ -19,7 +19,6 @@ import shutil
 import stat
 import tempfile
 import uuid
-from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
@@ -177,11 +176,11 @@ def read_workflow_layout(project: Project) -> WorkflowLayout | None:
     symlink out of the checkout is refused, never followed. Raises
     ``WorkflowLayoutError`` on a malformed or unreadable file.
     """
+    if not os.path.lexists(project_dir(project) / LAYOUT_FILE):
+        return None
     try:
         path = resolve_workdir_file(project, LAYOUT_FILE)
     except InvalidPathError as e:
-        if e.status_code == HTTPStatus.NOT_FOUND:
-            return None
         msg = f"{LAYOUT_FILE} must be a regular file inside the workflow"
         raise WorkflowLayoutError(msg) from e
     try:
