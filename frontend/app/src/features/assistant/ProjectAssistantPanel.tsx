@@ -271,6 +271,8 @@ export default function ProjectAssistantPanel({
         />
       ) : (
         <NewChatComposer
+          // The shell survives a project switch; keying drops the previous project's draft.
+          key={projectId}
           projectId={projectId}
           onStarted={(id, msg) => {
             // Keep startingNew set until the created session lands in the list;

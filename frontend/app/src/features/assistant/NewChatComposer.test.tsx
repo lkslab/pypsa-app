@@ -221,6 +221,61 @@ describe("NewChatComposer", () => {
 })
 
 /** The zero-projects landing composer: no `projectId` prop at all. */
+describe("NewChatComposer draft stash", () => {
+  // The stash is module-level, so each test owns its project ids.
+  it("keeps a draft per project across a switch and back", async () => {
+    const onStarted = vi.fn()
+    const view = renderComposer({ projectId: "dp-a", onStarted })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "For project A")
+
+    view.rerender(
+      <MemoryRouter>
+        <NewChatComposer key="dp-b" projectId="dp-b" onStarted={onStarted} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("")
+
+    view.rerender(
+      <MemoryRouter>
+        <NewChatComposer key="dp-a" projectId="dp-a" onStarted={onStarted} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("For project A")
+  })
+
+  it("keeps an opener chip pick as a draft", async () => {
+    const view = renderComposer({ projectId: "dp-chip", onStarted: vi.fn() })
+    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[0] }))
+    view.unmount()
+
+    renderComposer({ projectId: "dp-chip", onStarted: vi.fn() })
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[0])
+  })
+
+  it("clears the draft once the session is created", async () => {
+    const view = renderComposer({ projectId: "dp-sent", onStarted: vi.fn() })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Goes out")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(created).toHaveBeenCalled())
+    view.unmount()
+
+    renderComposer({ projectId: "dp-sent", onStarted: vi.fn() })
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
+  it("keeps the draft when the create fails", async () => {
+    created.mockRejectedValueOnce(new Error("boom"))
+    const view = renderComposer({ projectId: "dp-fail", onStarted: vi.fn() })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Retry me")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(errored).toHaveBeenCalled())
+    view.unmount()
+
+    renderComposer({ projectId: "dp-fail", onStarted: vi.fn() })
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("Retry me")
+  })
+})
+
 describe("NewChatComposer with no project yet", () => {
   it("creates a project before the session, and hands its id back on start", async () => {
     const onStarted = vi.fn()

@@ -276,6 +276,24 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
   })
 
+  it("keeps a session's unsent draft across picking another session and back", async () => {
+    routes({ sessions: TWO })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Unsent thought")
+
+    await openHistory()
+    await userEvent.click(await screen.findByText("Cost curve"))
+    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+
+    await openHistory()
+    await userEvent.click(await screen.findByText("Grid capacity"))
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Unsent thought")
+  })
+
   it("falls back to the first session when the remembered one is gone", async () => {
     useWorkspaceLayout.setState({ activeSessions: { [ALPHA]: "deleted-elsewhere" } })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })

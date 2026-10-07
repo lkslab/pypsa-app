@@ -22,6 +22,7 @@ import {
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
 import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
+import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "@/stores/chat-drafts"
 
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
@@ -68,7 +69,12 @@ export function ChatPane({
     [sessionId, projectId, boundReportId],
   )
   const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
-  const [input, setInput] = useState("")
+  const draftKey = sessionDraftKey(sessionId)
+  const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")
+  const changeInput = (text: string) => {
+    setInput(text)
+    stashChatDraft(draftKey, text)
+  }
   // Ids the client has already seen through to a terminal state. The session
   // detail poll can still answer with a stale live_message_id for one this
   // client already ran to done/error/cancelled (a beat before the server
@@ -171,7 +177,10 @@ export function ChatPane({
   }
 
   // Only a send that lands clears the composer, so a rejected one keeps the text.
-  const submit = (content: string) => startTurn(content, () => setInput(""))
+  const submit = (content: string) => startTurn(content, () => {
+      setInput("")
+      clearChatDraft(draftKey)
+    })
 
   // The ref guards a resend on re-render, the parent's clear one after a remount.
   const initialSentRef = useRef(false)
@@ -240,7 +249,7 @@ export function ChatPane({
     <PromptInput
       className="mx-auto w-full max-w-3xl"
       value={input}
-      onChange={setInput}
+      onChange={changeInput}
       onSubmit={submit}
       status={streaming ? "streaming" : "ready"}
       onStop={() =>

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "@/lib/api/queries"
 import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
+import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
 import { useTabStore } from "@/stores/tabs"
 import type { components } from "@/lib/api/schema"
 import {
@@ -47,6 +48,8 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   restoreClipboard?.()
   restoreClipboard = undefined
+  // The draft stash outlives the pane, so tests sharing session s1 must not inherit text.
+  clearChatDraft(sessionDraftKey("s1"))
   // The monitor card persists its collapse toggle per session, so a test that
   // collapses it must not leave the key set for the next one.
   localStorage.clear()
@@ -1281,6 +1284,72 @@ describe("ChatPane conversation", () => {
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
+  })
+})
+
+describe("ChatPane draft stash", () => {
+  // The stash is module-level, so each test owns its session ids.
+  const mount = (prefix: string) => {
+    for (const id of [`${prefix}-a`, `${prefix}-b`]) {
+      http.route(`/api/v1/agent/sessions/${id}`, session({ id }), 200)
+      http.route(`/api/v1/agent/sessions/${id}/messages`, [], 200)
+    }
+    http.route("/api/v1/version/", VERSION)
+    http.route("/api/v1/auth/me", ME)
+    const Wrapper = wrapper(testQueryClient())
+    const ui = (id: string) => (
+      <Wrapper>
+        <AuthProvider>
+          <ChatPane key={id} sessionId={id} projectId="p1" />
+        </AuthProvider>
+      </Wrapper>
+    )
+    const view = render(ui(`${prefix}-a`))
+    return { view, ui, a: `${prefix}-a`, b: `${prefix}-b` }
+  }
+
+  it("restores the draft after switching to another session and back", async () => {
+    const { view, ui, a, b } = mount("draft-switch")
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Half a thought")
+
+    view.rerender(ui(b))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+
+    view.rerender(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Half a thought")
+  })
+
+  it("clears the draft on a send that lands", async () => {
+    const { view, ui, a } = mount("draft-sent")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "Sent text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(box).toHaveValue(""))
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
+  it("keeps the draft across a remount when the send is rejected", async () => {
+    const { view, ui, a } = mount("draft-rejected")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.type(box, "Not sent")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(0))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Not sent")
   })
 })
 
