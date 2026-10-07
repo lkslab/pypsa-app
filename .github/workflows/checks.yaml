@@ -172,10 +172,9 @@ jobs:
     # wheel bundles the SPA and knowledge base.
     - uses: ./.github/actions/build-package
 
-    # --no-deps: the sync already installed every dependency from uv.lock.
-    # Re-resolving the wheel's metadata instead follows pypsa's own
-    # branch-tracking datarecord URL, which conflicts with our commit pin as
-    # soon as that branch moves.
+    # --no-deps: the locked env is already synced; re-resolving the wheel's
+    # metadata pits our datarecord SHA pin against the PyPSA fork's moving
+    # dev-lkstrp branch pin.
     - name: Install dependencies and built wheel
       run: |
         uv sync --extra dev --extra server --no-install-project
