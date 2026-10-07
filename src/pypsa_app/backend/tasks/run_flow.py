@@ -603,10 +603,9 @@ class PullOutcome:
 def pull_outputs(spec: RunSpec, backend: ComputeBackend) -> PullOutcome:
     """Pull the run's outputs back through `backend.collect`.
 
-    Runs inside the held slots, so the project's lease outlives the pull and a
-    second run cannot push into the mirror while it is still being read. A
-    `ComputeError` is captured as `failure` (logged at WARNING) instead of
-    raised: a pull failure never changes the run's status.
+    Runs inside the held slots so a second run cannot push into the mirror
+    mid-pull. A `ComputeError` is captured as `failure` and never changes the
+    run's status.
     """
     try:
         result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
@@ -671,11 +670,9 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     `may_still_be_running` is True for adoption from the start and for a fresh
     run right before `launch`, until the job is gone. The cancel runs inside
     `_held_slots`, before the project's lease is released, since
-    `ComputeBackend.cancel` blocks until the job is terminal; the pull
-    (`pull_outputs`) follows it inside the same block, so the lease is held
-    until `collect` returns. Paths that never enter the held slots (failed
-    prepare or acquire, a crash-bare adoption, a run settled before launch)
-    hand `finalize` `pulled=None`: nothing was pushed, so nothing is pulled.
+    `ComputeBackend.cancel` blocks until the job is terminal. The pull
+    (`pull_outputs`) follows inside the same block. Paths that never enter the
+    held slots hand `finalize` `pulled=None`, since nothing was pushed.
 
     Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
     adoption failure before the held-slots block propagates untouched, with no
@@ -733,7 +730,6 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             finally:
                 if may_still_be_running:
                     _best_effort_cancel(spec, backend)
-                # Still inside the held slots: the project lease outlives the pull.
                 pulled = pull_outputs(spec, backend)
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:

@@ -700,9 +700,7 @@ def test_hub_deletions_propagate_to_the_mirror_on_push(
 def test_push_keeps_mirror_content_under_the_runs_keep_patterns(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
-    """A run that pulls only `/results/**` never brings the workflow's caches
-    home, so the next push's `--delete` must leave them on the mirror, while a
-    file the hub deleted outside `keep` is removed."""
+    """`keep` patterns survive the push's `--delete`, other hub deletions do not."""
     keep = ["/data/", "/.snakemake/"]
     backend = make_backend(sleep=0.1)
     (workdir / "gone.txt").write_text("hub")

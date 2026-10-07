@@ -1,9 +1,8 @@
 """The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 
-Pure text parsing, no path access. ``pull`` lists the rsync patterns a remote
-run brings back to the hub, ``keep`` the ones its push never deletes from the
-cluster mirror. Every failure is a 422 naming the file and the key, never a
-filesystem path.
+``pull`` lists the rsync patterns a remote run brings back to the hub, ``keep``
+the ones its push never deletes from the cluster mirror. Every failure is a 422
+naming the file and the key, never a filesystem path.
 """
 
 from __future__ import annotations

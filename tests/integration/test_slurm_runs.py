@@ -45,10 +45,7 @@ def test_round_trip_and_rerun_are_both_clean(
     "Nothing to be done" message in the log is the proof, and since a no-op
     run emits no progress events there is no job-count assertion on it.
 
-    The fixture's `pypsa-app.yaml` pulls only results and logs and keeps
-    `benchmarks/` and `.snakemake/` on the mirror. `benchmarks/` is never
-    pulled, so the rerun is a no-op only if the push protected it: Snakemake
-    reruns a job whose benchmark file is missing.
+    The rerun is a no-op only if the push kept the never-pulled `benchmarks/`.
     """
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
@@ -59,7 +56,6 @@ def test_round_trip_and_rerun_are_both_clean(
     assert finished.status_code == 200, finished.text
     body = finished.json()
 
-    # The run stores the layout read from the workflow's pypsa-app.yaml.
     assert body["pull"] == ["/results/**", "/logs/**"], body
     assert body["keep"] == ["/benchmarks/", "/.snakemake/"], body
 

@@ -148,8 +148,7 @@ async def dispatch_run(
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
-    # Read first, so a malformed file refuses the create before any flow run
-    # exists. The row stores the resolved lists, the flow never re-reads the file.
+    # Read before any flow run exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)
     pull = params.pull
     if pull is None and layout is not None and layout.pull is not None:

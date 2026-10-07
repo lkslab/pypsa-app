@@ -166,11 +166,7 @@ class FakeComputeBackend:
 
 
 class BlockingCollectBackend(FakeComputeBackend):
-    """A fake whose ``collect`` parks until ``release_collect`` is set.
-
-    ``collect_entered`` is set the moment a collect call starts, so a test
-    can observe the world while a pull is in flight.
-    """
+    """A fake whose ``collect`` parks until ``release_collect`` is set."""
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
