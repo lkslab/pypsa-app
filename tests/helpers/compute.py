@@ -89,6 +89,8 @@ class FakeComputeBackend:
         # How many times `health()` was called, so a test can prove the flow
         # probes the backend's runtime only once per supervised run.
         self.health_calls = 0
+        # Workdir-relative path -> file text, what `read_workdir_tail` serves.
+        self.workdir_files: dict[str, str] = {}
 
     def _next(self, job_id: str) -> JobStatusResponse:
         index = min(self._position, len(self._statuses) - 1)
@@ -136,6 +138,10 @@ class FakeComputeBackend:
             data=data,
             exited=exited,
         )
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        text = self.workdir_files.get(path)
+        return None if text is None else text[-limit:]
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled.append(job_id)

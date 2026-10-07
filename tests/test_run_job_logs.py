@@ -1,0 +1,224 @@
+"""Unit tests for `services/runs/job_logs.py`.
+
+`enrich_failed_jobs` runs against a dict-backed fake `ComputeBackend`
+(workdir-relative path to file text) and unsaved `RunJob` rows, so neither a
+database nor a real workdir is involved.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+
+import pytest
+
+from pypsa_app.backend.models import RunJob, RunJobStatus
+from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.job_logs import (
+    MAX_LOG_FILES,
+    TAIL_BYTES,
+    cause_line,
+    enrich_failed_jobs,
+)
+from pypsa_app.backend.services.runs.record import FailedJobLogs
+
+WORKDIR = "/data/projects/p1"
+GENERIC = "Error in rule solve:"
+
+
+class _Files:
+    """Just the `read_workdir_tail` slice of `ComputeBackend`."""
+
+    def __init__(self, files: dict[str, str | Exception]) -> None:
+        self.files = files
+        self.calls: list[tuple[str, str, int]] = []
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        self.calls.append((workdir, path, limit))
+        entry = self.files.get(path)
+        if isinstance(entry, Exception):
+            raise entry
+        return entry
+
+
+def _failure(*paths: str, traceback: str | None = None) -> FailedJobLogs:
+    job = RunJob(
+        run_id=uuid.uuid4(),
+        snakemake_job_id=1,
+        rule="solve",
+        status=RunJobStatus.FAILED,
+        error_message=GENERIC,
+        traceback=traceback,
+    )
+    return FailedJobLogs(job=job, log_paths=list(paths))
+
+
+def test_sections_land_in_traceback_with_relative_headers() -> None:
+    files = _Files({"logs/solve.log": "line a\nline b"})
+    failure = _failure("logs/solve.log")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.traceback == (
+        f"== tail of logs/solve.log (last {TAIL_BYTES} bytes) ==\nline a\nline b"
+    )
+    assert files.calls == [(WORKDIR, "logs/solve.log", TAIL_BYTES)]
+
+
+def test_absolute_path_inside_the_workdir_is_relativized() -> None:
+    files = _Files({"logs/solve.log": "boom"})
+    failure = _failure(f"{WORKDIR}/logs/solve.log")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.traceback.startswith("== tail of logs/solve.log ")
+
+
+def test_cluster_mirror_path_never_reaches_the_stored_text() -> None:
+    files = _Files({"logs/solve.log": "boom"})
+    failure = _failure("/scratch/me/pypsa-app/p1-0123abcd/logs/solve.log")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.traceback.startswith("== tail of logs/solve.log ")
+    assert "/scratch" not in failure.job.traceback
+
+
+def test_python_traceback_cause_leads_the_error_message() -> None:
+    log = (
+        "noise\nTraceback (most recent call last):\n"
+        '  File "x.py", line 1, in <module>\n    boom()\n'
+        "ValueError: infeasible model\n"
+    )
+    failure = _failure("logs/solve.log")
+
+    enrich_failed_jobs(_Files({"logs/solve.log": log}), WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.error_message == f"ValueError: infeasible model\n{GENERIC}"
+
+
+def test_slurm_oom_line_is_found_in_a_second_section() -> None:
+    files = _Files(
+        {
+            "logs/solve.log": "nothing useful",
+            "logs/slurm.out": "slurmstepd: error: Detected 1 oom_kill event\n",
+        }
+    )
+    failure = _failure("logs/solve.log", "logs/slurm.out")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.error_message == (
+        f"slurmstepd: error: Detected 1 oom_kill event\n{GENERIC}"
+    )
+    assert "== tail of logs/slurm.out" in failure.job.traceback
+
+
+def test_unreadable_file_is_skipped_and_the_rest_kept() -> None:
+    files = _Files({"logs/b.log": "kept"})
+    failure = _failure("logs/a.log", "logs/b.log")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert "logs/a.log" not in failure.job.traceback
+    assert failure.job.traceback.endswith("kept")
+
+
+def test_nothing_readable_leaves_traceback_none() -> None:
+    failure = _failure("logs/a.log")
+
+    enrich_failed_jobs(_Files({}), WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.traceback is None
+    assert failure.job.error_message == GENERIC
+
+
+def test_no_log_paths_means_no_fetch() -> None:
+    files = _Files({})
+
+    enrich_failed_jobs(files, WORKDIR, [_failure()])  # type: ignore[arg-type]
+
+    assert files.calls == []
+
+
+def test_traceback_already_set_is_not_refetched() -> None:
+    files = _Files({"logs/a.log": "x"})
+    failure = _failure("logs/a.log", traceback="kept")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert files.calls == []
+    assert failure.job.traceback == "kept"
+
+
+def test_compute_error_logs_a_warning_and_stops_the_batch(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    files = _Files({"logs/a.log": ComputeError(503, "ssh down"), "logs/b.log": "x"})
+    first, second = _failure("logs/a.log"), _failure("logs/b.log")
+
+    with caplog.at_level(logging.WARNING):
+        enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]
+
+    assert first.job.traceback is None
+    assert second.job.traceback is None
+    assert [c[1] for c in files.calls] == ["logs/a.log"]
+    assert any(
+        r.levelname == "WARNING"
+        and r.exc_info
+        and getattr(r, "run_id", None) == str(first.job.run_id)
+        for r in caplog.records
+    )
+
+
+def test_rows_enriched_before_a_compute_error_keep_their_values() -> None:
+    files = _Files({"logs/a.log": "ok", "logs/b.log": ComputeError(503, "down")})
+    first, second = _failure("logs/a.log"), _failure("logs/b.log")
+
+    enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]
+
+    assert first.job.traceback is not None
+    assert second.job.traceback is None
+
+
+def test_more_than_the_cap_keeps_the_first_two_and_the_last() -> None:
+    names = [f"logs/{i}.log" for i in range(5)]
+    files = _Files({n: n for n in names})
+    failure = _failure(*names)
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert MAX_LOG_FILES == 3
+    assert [c[1] for c in files.calls] == [names[0], names[1], names[4]]
+
+
+class TestCauseLine:
+    def test_last_unindented_line_after_the_final_marker(self) -> None:
+        text = (
+            "Traceback (most recent call last):\n  File 'a'\nKeyError: 'old'\n"
+            "Traceback (most recent call last):\n  File 'b'\nValueError: new\n"
+        )
+        assert cause_line(text) == "ValueError: new"
+
+    def test_chained_exception_takes_the_last(self) -> None:
+        text = (
+            "Traceback (most recent call last):\n  File 'a'\nKeyError: 'k'\n\n"
+            "During handling of the above exception, another exception occurred:\n\n"
+            "Traceback (most recent call last):\n  File 'b'\nRuntimeError: wrapped\n"
+        )
+        assert cause_line(text) == "RuntimeError: wrapped"
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "slurmstepd: error: Detected 1 oom-kill event",
+            "Out of memory: killed process",
+            "JOB 5 CANCELLED AT 2026-01-01 DUE TO TIME LIMIT",
+            "slurmstepd: error: *** JOB 5 ON n1 CANCELLED AT 2026-01-01 ***",
+        ],
+    )
+    def test_slurm_kill_patterns(self, line: str) -> None:
+        assert cause_line(f"start\n{line}\nend") == line
+
+    def test_nothing_recognisable(self) -> None:
+        assert cause_line("all fine\nstill fine") is None
