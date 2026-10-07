@@ -193,15 +193,16 @@ async def test_write_artifact_posts_content_and_returns_verdict(
 
 
 @respx.mock
-async def test_write_artifact_422_raises_model_retry_with_detail(
+async def test_write_artifact_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=refusal(422, "unknown artifact: nope")
     )
 
-    with pytest.raises(ModelRetry, match="unknown artifact: nope"):
-        await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
+
+    assert result == {"error": "unknown artifact: nope"}
 
 
 @respx.mock
@@ -250,17 +251,16 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_edit_artifact_422_raises_model_retry_with_detail(
+async def test_edit_artifact_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=refusal(422, "old_string not found in specs.yaml")
     )
 
-    with pytest.raises(
-        ModelRetry, match=re.escape("old_string not found in specs.yaml")
-    ):
-        await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
+
+    assert result == {"error": "old_string not found in specs.yaml"}
 
 
 @respx.mock

@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
 
 from agent.plot_tools import list_plots_impl, render_plot_impl
 from agent.schemas import ProjectDirInfo
@@ -130,15 +129,18 @@ async def test_render_plot_404_is_error_result(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_render_plot_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
+async def test_render_plot_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     respx.post(PLOT_RENDER_BACKCHANNEL).mock(
         return_value=httpx.Response(
             422, json={"detail": "unknown param 'bogus' for capacity_mix"}
         )
     )
 
-    with pytest.raises(ModelRetry, match="unknown param"):
-        await render_plot_impl(deps, "capacity_mix", NETWORK_ID, {"bogus": "1"})
+    result = await render_plot_impl(deps, "capacity_mix", NETWORK_ID, {"bogus": "1"})
+
+    assert result == {"error": "unknown param 'bogus' for capacity_mix"}
 
 
 async def test_plot_tools_visible_with_project(deps: TurnDeps) -> None:
