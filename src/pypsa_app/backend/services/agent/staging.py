@@ -42,9 +42,12 @@ from pypsa_app.backend.referee.methods import PayloadSpec, method_payload_specs
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import (
+    MANIFEST_NAME,
+    SUBMISSION_CONFIG,
+    SUBMISSION_SCENARIOS,
     has_workflow,
-    project_dir,
     session_file_path,
+    workflow_has_file,
 )
 from pypsa_app.backend.utils.validation import InvalidPathError
 
@@ -62,6 +65,9 @@ Role = Literal["rule", "script", "data"]
 # A code or rule change carries a whole file; a diff has nothing here to
 # merge it against.
 _DIFF_MARKERS = ("--- ", "+++ ", "@@ ")
+
+# Names the submission writes itself, so no staged file may take them.
+_RESERVED_NAMES = frozenset({SUBMISSION_CONFIG, SUBMISSION_SCENARIOS, MANIFEST_NAME})
 
 
 @dataclass(frozen=True)
@@ -185,12 +191,21 @@ class _Stager:
                 "(no absolute paths, no '..', no dot-prefixed segment)",
             )
             return None
-        if path in self.files:
-            prior = self.files[path]
-            self.verdict.warn(
-                "staged-shadowed",
-                f"{addr}: '{path}' replaces the file {prior.origin} brought",
+        if path in _RESERVED_NAMES:
+            self.verdict.fail(
+                "staged-path-refused",
+                f"{addr}: '{path}' is a file the submission writes itself",
             )
+            return None
+        prior = self.files.get(path)
+        if prior is not None:
+            if prior.origin == origin and prior.role == role:
+                return path
+            self.verdict.fail(
+                "staged-path-refused",
+                f"{addr}: '{path}' is already staged by {prior.origin}",
+            )
+            return None
         self.files[path] = StagedFile(
             path=path, content=content, origin=origin, role=role
         )
@@ -204,9 +219,17 @@ class _Stager:
             origin = (
                 addr if spec.source == spec.method else f"methods/{spec.source}/payload"
             )
-            fragment = yaml.safe_load(
-                (spec.payload_dir / "config.yaml").read_text(errors="replace")
-            )
+            try:
+                fragment = yaml.safe_load(
+                    (spec.payload_dir / "config.yaml").read_text(errors="replace")
+                )
+            except yaml.YAMLError:
+                self.verdict.fail(
+                    "payload-missing",
+                    f"{addr}: methods/{spec.source}/payload config.yaml "
+                    "is not valid YAML",
+                )
+                continue
             if isinstance(fragment, dict):
                 self.layers.append(fragment)
             elif fragment is not None:
@@ -239,7 +262,7 @@ class _Stager:
         if not self.checkout:
             return False
         path = _valid_path(rel)
-        if path is not None and (project_dir(self.project) / path).exists():
+        if path is not None and workflow_has_file(self.project, path):
             self.verdict.fail(
                 "core-file-change",
                 f"{addr}: '{path}' is a file of the workflow itself; a {kind} "

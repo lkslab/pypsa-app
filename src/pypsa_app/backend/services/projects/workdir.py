@@ -175,6 +175,20 @@ def has_workflow(project: Project) -> bool:
     )
 
 
+def workflow_has_file(project: Project, rel: str) -> bool:
+    """Whether the workflow checkout holds `rel` (a checkout-relative path).
+
+    `rel` is validated like a submission file: no absolute path, `..` or
+    dot-prefixed segment; an invalid one is simply not a file of the checkout.
+    """
+    pure = PurePosixPath(rel)
+    if not pure.parts or pure.is_absolute():
+        return False
+    if any(part == ".." or part.startswith(".") for part in pure.parts):
+        return False
+    return (project_dir(project) / pure).exists()
+
+
 def _is_empty_dir(path: Path) -> bool:
     return path.is_dir() and not any(path.iterdir())
 
@@ -310,6 +324,7 @@ def session_file_path(project: Project, session_id: uuid.UUID, rel_path: str) ->
 # names under run.scenarios.file, both workdir-relative.
 SUBMISSION_CONFIG = "config.yaml"
 SUBMISSION_SCENARIOS = "scenarios.yaml"
+MANIFEST_NAME = "manifest.json"
 
 
 def submission_reldir(session_id: uuid.UUID, submission: int) -> str:

@@ -926,7 +926,7 @@ def test_data_change_key_lands_in_the_folded_config(
 
     reldir = f".pypsa-app/sessions/{session.id}/runs/1"
     assert submission.config["solving"]["minmax"] == f"{reldir}/data/minmax.csv"
-    assert "custom_rules" not in submission.config
+    assert submission.config["custom_rules"] == []
 
 
 def test_gate_bundle_keyless_data_change_needs_a_rule_reading_it(
@@ -1149,7 +1149,7 @@ async def test_submit_bundle_stages_files_in_its_own_dir_and_leaves_the_checkout
 
 
 @pytest.mark.prefect
-async def test_second_submission_is_self_contained_and_queues_behind_a_live_run(
+async def test_second_submission_in_a_session_is_self_contained(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session = _provisioned_session(db, tmp_path)
@@ -1163,24 +1163,17 @@ async def test_second_submission_is_self_contained_and_queues_behind_a_live_run(
     first.run.status = RunStatus.RUNNING
     db.commit()
 
-    other = _new_session(db, user, project)
-    _write_passing_session(create_session_dir(project, other.id), _bundle_text())
-    second = await _submit(app, db, user, other)
+    second = await _submit(app, db, user, session)
 
     # A live run no longer blocks a submission: it dispatches and waits.
     assert second.run.status == RunStatus.QUEUED
+    assert second.submission.index == 2
+    second_dir = submission_dir(project, session.id, 2)
     first_dir = submission_dir(project, session.id, 1)
-    second_dir = submission_dir(project, other.id, 1)
     assert (first_dir / "rules" / "patched.smk").is_file()
-    assert sorted(p.name for p in second_dir.iterdir()) == [
-        "config.yaml",
-        "manifest.json",
-        "scenarios.yaml",
-    ]
-    cfg = yaml.safe_load((project_dir(project) / second.run.configfile).read_text())
-    assert "custom_rules" not in cfg
-    assert "patched_feature" not in cfg
-    assert str(session.id) not in second_dir.joinpath("config.yaml").read_text()
+    config_text = second_dir.joinpath("config.yaml").read_text()
+    assert "runs/1" not in config_text
+    assert "runs/2" in config_text
 
 
 @pytest.mark.prefect
@@ -1985,3 +1978,97 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 )
 def test_bundle_run_key(configfile: str, expected: BundleRunKey | None) -> None:
     assert bundle_run_key(configfile) == expected
+
+
+# --- reserved names and harness keys -------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["config.yaml", "scenarios.yaml", "manifest.json"])
+def test_gate_bundle_refuses_staged_files_named_like_the_submissions_own(
+    app: FastAPI, db: Session, tmp_path: Path, name: str
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "files").mkdir()
+    (sdir / "files" / "x.txt").write_text("a: 1\n")
+    for change in (
+        _code_change(name),
+        _data_change(name, "x.txt", key="solving.minmax"),
+    ):
+        _write_passing_session(sdir, _bundle_text(extra_changes=[change]))
+
+        with pytest.raises(BundleError, match="staged-path-refused") as exc:
+            gate_bundle(project, session.id)
+
+        assert name in str(exc.value.detail)
+
+
+def test_gate_bundle_refuses_a_config_change_to_custom_rules(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    change = _change("custom_rules", ["/abs/x.smk"], "generation_conversion", "wind")
+    _write_passing_session(sdir, _bundle_text(extra_changes=[change]))
+
+    with pytest.raises(BundleError, match="run-key-reserved"):
+        gate_bundle(project, session.id)
+
+
+@pytest.mark.parametrize("key", ["run.prefix", "custom_rules"])
+def test_gate_bundle_refuses_a_data_key_on_a_harness_key(
+    app: FastAPI, db: Session, tmp_path: Path, key: str
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "files").mkdir()
+    (sdir / "files" / "x.csv").write_text("a,b\n")
+    change = _data_change("data/x.csv", "x.csv", key=key)
+    _write_passing_session(sdir, _bundle_text(extra_changes=[change]))
+
+    with pytest.raises(BundleError, match="run-key-reserved"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_fails_when_a_data_file_takes_a_staged_rule_path(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "files").mkdir()
+    (sdir / "files" / "x.csv").write_text("a,b\n")
+    change = _data_change("rules/patched.smk", "x.csv", key="solving.minmax")
+    methods = ["patched"]
+    _write_passing_session(
+        sdir,
+        _bundle_text(methods=methods, extra_changes=[change]),
+        _specs(methods=methods),
+    )
+
+    with pytest.raises(BundleError, match="staged-path-refused") as exc:
+        gate_bundle(project, session.id)
+
+    assert "rules/patched.smk" in str(exc.value.detail)
+
+
+def test_stage_submission_fails_on_an_unparsable_payload_fragment(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    from pypsa_app.backend.referee.bundle import check_bundle
+    from pypsa_app.backend.services.agent.staging import stage_submission
+
+    _user, project, session = _provisioned_session(db, tmp_path)
+    root = tmp_path / "knowledge"
+    shutil.copytree(KNOWLEDGE_ROOT, root)
+    (root / "methods/patched/payload/pypsa-eur/config.yaml").write_text(
+        "a: [unclosed\n"
+    )
+    bundle, _verdict = check_bundle(_bundle_text(methods=["patched"]))
+    assert bundle is not None
+
+    _staging, verdict = stage_submission(project, session.id, bundle, root)
+
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "methods/patched/payload config.yaml" in fails[0].msg
+    assert str(tmp_path) not in fails[0].msg

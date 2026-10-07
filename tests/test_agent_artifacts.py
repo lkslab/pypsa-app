@@ -201,7 +201,7 @@ def test_put_bundle_surfaces_staging_findings_at_write_time(
     materialize(project)
     token, _session = mint_turn(db, user, project)
     staged = (
-        _BUNDLE_TEXT.replace("methods:", "methods:")
+        _BUNDLE_TEXT
         + """\
       - kind: code
         payload:

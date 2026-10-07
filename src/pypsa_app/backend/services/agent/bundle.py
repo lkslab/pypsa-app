@@ -98,6 +98,7 @@ from pypsa_app.backend.services.agent.staging import (
     stage_submission,
 )
 from pypsa_app.backend.services.projects.workdir import (
+    MANIFEST_NAME,
     SESSION_RUNS_DIR,
     SUBMISSION_CONFIG,
     SUBMISSION_SCENARIOS,
@@ -136,7 +137,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MANIFEST_NAME = "manifest.json"
 MANIFEST_VERSION = 5
 BundleVerdict = Literal["pass", "fail", "infra-error"]
 
@@ -368,8 +368,7 @@ def fold_base_config(  # noqa: PLR0913, PLR0917 -- the fold's layers are its inp
             "exclude": list(sharing.exclude),
         },
     }
-    if staging.rule_files:
-        cfg["custom_rules"] = [f"{reldir}/{p}" for p in staging.rule_files]
+    cfg["custom_rules"] = [f"{reldir}/{p}" for p in staging.rule_files]
     for key, path in staging.data_keys:
         deep_set(cfg, key, f"{reldir}/{path}")
     return cfg
