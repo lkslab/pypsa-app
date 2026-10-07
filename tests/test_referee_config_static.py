@@ -567,12 +567,55 @@ def test_schema_resolves_refs_and_admits_keys_the_default_lacks(
         },
     )
     (model_root / "scripts" / "other.py").write_text("x = cfg['only_in_schema']\n")
-    bundle = _bundle([_config_change("renewable.onwind.only_in_schema", "text")])
+    bundle = _bundle([_config_change("renewable.onwind.only_in_schema", 3)])
 
     verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
 
     assert "key-not-in-schema" not in _fail_codes(verdict)
     assert "type-mismatch" not in _fail_codes(verdict)
+
+
+def test_a_typed_schema_node_without_a_default_still_type_checks(
+    model_root: Path,
+) -> None:
+    """A key the default config lacks used to escape the type check; the
+    schema's own type now decides, so a string under a `number` node fails
+    (iteration 2 of the Spain study wrote `"+10%"` into costs.overwrites)."""
+    _write_schema(
+        model_root,
+        {
+            "type": "object",
+            "properties": {
+                "costs": {
+                    "type": "object",
+                    "properties": {
+                        "overwrites": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": {"type": "number"},
+                            },
+                        }
+                    },
+                }
+            },
+        },
+    )
+    (model_root / "scripts" / "costs.py").write_text("x = costs['solar-utility']\n")
+    key = "costs.overwrites.investment.solar-utility"
+    bad = check_config_static(
+        bundle := _bundle([_config_change(key, "+10%")]), model_root, KNOWLEDGE_ROOT
+    )
+    del bundle
+    good = check_config_static(
+        _bundle([_config_change(key, 500.0)]), model_root, KNOWLEDGE_ROOT
+    )
+
+    mismatches = [f for f in bad.findings if f.code == "type-mismatch"]
+    assert len(mismatches) == 1
+    assert "has no default" in mismatches[0].msg
+    assert "number" in mismatches[0].msg
+    assert "type-mismatch" not in _fail_codes(good)
 
 
 def test_key_under_open_additional_properties_passes(model_root: Path) -> None:
@@ -784,3 +827,48 @@ def test_real_pypsa_eur_schema_rejects_top_level_typos() -> None:
     verdict = check_config_static(bundle, EUR_ROOT, KNOWLEDGE_ROOT)
 
     assert _fail_codes(verdict).count("key-not-in-schema") == 2
+
+
+@pytest.mark.skipif(
+    not (EUR_ROOT / "config" / "schema.default.json").is_file(),
+    reason="pypsa-eur submodule not checked out",
+)
+def test_real_pypsa_eur_refuses_the_spain_study_cost_writes() -> None:
+    """The two writes the Spain 2030 study's runner made for a "solar +10%"
+    case, replayed against the real checkout: a `"+10%"` string under
+    costs.overwrites (a runtime failure then) and the adjustments mapping
+    with carrier and attribute swapped (silently ignored then). Both fail
+    at the gate now."""
+    card = {"book": "generation_conversion", "card": "wind", "rung": "L1"}
+    string = _config_change(
+        "costs.overwrites.investment.solar-utility",
+        "+10%",
+        **card,  # type: ignore[arg-type]
+    )
+    swapped = _config_change(
+        "adjustments.electricity.factor",
+        {"Generator": {"capital_cost": {"solar": 1.1, "solar-hsat": 1.1}}},
+        **card,  # type: ignore[arg-type]
+    )
+    right = _config_change(
+        "adjustments.electricity.factor",
+        {
+            "Generator": {
+                "solar": {"capital_cost": 1.1},
+                "solar-hsat": {"capital_cost": 1.1},
+            }
+        },
+        **card,  # type: ignore[arg-type]
+    )
+
+    verdicts = [
+        check_config_static(_bundle([change]), EUR_ROOT, KNOWLEDGE_ROOT)
+        for change in (string, swapped, right)
+    ]
+
+    assert "type-mismatch" in _fail_codes(verdicts[0])
+    assert "cost-overwrite-value" in _fail_codes(verdicts[0])
+    assert _fail_codes(verdicts[1]) == ["adjustment-shape", "adjustment-shape"]
+    assert "swapped" in next(f.msg for f in verdicts[1].findings if f.level == "fail")
+    assert not [c for c in _fail_codes(verdicts[2]) if c.startswith("adjustment")]
+    assert "type-mismatch" not in _fail_codes(verdicts[2])

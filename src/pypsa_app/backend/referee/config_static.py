@@ -64,6 +64,7 @@ from pypsa_app.backend.referee.citations import (
     resolve_carrier_section,
     resolve_method_section,
 )
+from pypsa_app.backend.referee.config_semantics import check_config_semantics
 from pypsa_app.backend.referee.methods import method_config_changes
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -312,18 +313,57 @@ def _schema_allows(
 ) -> bool:
     """Whether some anyOf/oneOf branch of the nodes accepts `value`.
 
-    A branch's `const` or `enum` decides before its `type`.
+    A branch's `const` or `enum` decides before its `type`. A node without
+    alternatives is its own branch: a bare `{type: number}` admits a number
+    and refuses a string.
     """
     for node in nodes:
         if node is _OPEN:
             return True
         if node is _GATED:
             continue
-        for alt in node.get("anyOf") or node.get("oneOf") or []:
+        alts = node.get("anyOf") or node.get("oneOf")
+        if not alts:
+            if _branch_allows(node, value):
+                return True
+            continue
+        for alt in alts:
             branch = _resolve_ref(schema, alt)
             if branch is not None and _branch_allows(branch, value):
                 return True
     return False
+
+
+def _schema_typed(nodes: list[dict[str, Any]]) -> bool:
+    """Whether the schema says anything about the value at these nodes: at
+    least one is a real node (not the open or gated sentinel) carrying a
+    type, alternatives, a const or an enum."""
+    return any(
+        node is not _OPEN
+        and node is not _GATED
+        and any(k in node for k in ("type", "anyOf", "oneOf", "const", "enum"))
+        for node in nodes
+    )
+
+
+def _schema_type_names(schema: dict[str, Any], nodes: list[dict[str, Any]]) -> str:
+    """The type names the nodes admit, for a message; `typed` when none is named."""
+    names: list[str] = []
+    for node in nodes:
+        if node is _OPEN or node is _GATED:
+            continue
+        for branch in _branches(schema, node):
+            if "const" in branch:
+                names.append(f"const {branch['const']!r}")
+            elif "enum" in branch:
+                names.append(f"one of {branch['enum']!r}")
+            types = branch.get("type")
+            names.extend(
+                str(name)
+                for name in (types if isinstance(types, list) else [types])
+                if name is not None
+            )
+    return " | ".join(dict.fromkeys(names)) or "typed"
 
 
 def _is_consumer_path(rel: str) -> bool:
@@ -462,6 +502,20 @@ class _Model:
             verdict.ok("key-exists", f"{addr}: '{key}' found (default: {default!r})")
 
         if default is _MISSING:
+            # No default to compare against: the schema's own type is the
+            # only check left, and a typed node runs it (a `"+10%"` string
+            # under `costs.overwrites`, which pypsa-eur types `number`).
+            if (
+                self.schema is not None
+                and _schema_typed(nodes)
+                and not _schema_allows(self.schema, nodes, value)
+            ):
+                verdict.fail(
+                    "type-mismatch",
+                    f"{addr}: '{key}' has no default; the config schema types "
+                    f"it {_schema_type_names(self.schema, nodes)} but the new "
+                    f"value {value!r} is {type(value).__name__}",
+                )
             return
         if not type_compatible(default, value) and not (
             self.schema is not None and _schema_allows(self.schema, nodes, value)
@@ -581,4 +635,7 @@ def check_config_static(
         model.check_key(addr, change.payload.key, change.payload.value, verdict)
         _check_citation(addr, change, bundle, knowledge_root, workflow_sha, verdict)
 
+    verdict.merge(
+        check_config_semantics(bundle.model, config_changes, model.default_cfg)
+    )
     return verdict
