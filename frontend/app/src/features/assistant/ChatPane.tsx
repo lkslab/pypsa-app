@@ -98,11 +98,10 @@ export function ChatPane({
   // This is the only turn-discovery path besides the immediate
   // TurnStartedResponse.message_id startTurn arms below. When the session
   // detail names no live turn, fall back to the streaming assistant row in the
-  // messages cache. A page reload, a switch back to this session, or a reveal
-  // after the frame hid the chat (Activity) can all find the cached session
-  // detail, fetched before the turn started, still fresh and saying null. A
-  // stale streaming row for an already-finished turn self-corrects - the events
-  // route answers with a bare `done` and the handover refetches.
+  // messages cache. A reload, a switch back to this session, or a reveal after
+  // the frame hid the chat can find the cached session detail still saying null.
+  // A stale streaming row for a finished turn self-corrects, the events route
+  // answers with a bare `done` and the handover refetches.
   useEffect(() => {
     if (liveMessageId) return
     const candidate =

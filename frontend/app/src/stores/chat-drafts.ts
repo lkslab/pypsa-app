@@ -1,10 +1,6 @@
 /**
- * Unsent composer text, held so switching session or project and back brings it
- * back.
- *
- * The composers write through on every change rather than at unmount, so a keyed
- * remount reads the same source whether or not the old pane's cleanup ran. Memory
- * only: a refresh loses the draft, which is accepted.
+ * Unsent composer text, kept in memory so switching session or project and back
+ * restores it. Composers write on every change, not at unmount.
  */
 const stash = new Map<string, string>()
 

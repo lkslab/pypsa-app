@@ -89,7 +89,7 @@ export function WorkspaceFrame({
   const chatOpen = useWorkspaceLayout((s) => s.chat)
   const isMobile = useIsMobile()
   const mobileChat = useMobileView((s) => s.view === "chat")
-  // Read once, at the group's mount: the group keeps its own layout from then on.
+  // Read once at mount, the group keeps its own layout afterwards.
   const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
 
   // mod+alt+B toggles the chat, mirroring VS Code. The sidebar owns mod+B. A
@@ -108,12 +108,8 @@ export function WorkspaceFrame({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [chatFill, isMobile])
 
-  // One tree whatever the layout: the chat and the editor each render exactly
-  // once, so a layout change never remounts them and the draft, scroll and open
-  // blocks inside survive. A hidden pane is an Activity, which unmounts its
-  // effects (the chat's live stream closes) but keeps its state and DOM. The
-  // group unregisters a hidden panel and lays the other out at 100%, restoring
-  // the dragged split from its own cache when both return.
+  // One tree for every layout so a layout change never remounts the chat or editor.
+  // A hidden pane is an Activity, which closes its effects (the live stream) but keeps state and DOM.
   const split = !!chat && !chatFill && chatOpen && !isMobile
   const chatVisible = chatFill || (isMobile ? mobileChat : chatOpen)
   const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat) && (isMobile || !chatOpen || split))
