@@ -1039,6 +1039,29 @@ def test_push_excludes_an_ignored_input_by_its_literal_name(
     assert (mirror / "data" / tracked).read_text() == "tracked"
 
 
+def test_push_refuses_when_git_cannot_list_ignored_inputs(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pypsa_eur_like(workdir)
+    real_run_git = slurm_ssh.run_git
+
+    def _failing_ls_files(args: list[str], **kwargs: object) -> CommandResult:
+        if args[0] == "ls-files":
+            return CommandResult(argv=("git",), returncode=128, stdout="", stderr="")
+        return real_run_git(args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(slurm_ssh, "run_git", _failing_ls_files)
+    backend = make_backend(sleep=0.1)
+
+    with pytest.raises(ComputeError) as excinfo:
+        backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    assert excinfo.value.status_code == 500
+    assert not (Path(backend.mirror(str(workdir))) / "Snakefile").exists()
+
+
 def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:

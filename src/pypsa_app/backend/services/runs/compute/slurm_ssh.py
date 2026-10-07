@@ -314,7 +314,9 @@ class SlurmSshComputeBackend:
             check=False,
         )
         if not result.ok:
-            return []
+            # Pushing without these would overwrite the cluster's downloads.
+            msg = "could not list the workdir's ignored inputs"
+            raise ComputeError(500, msg)
         excludes = []
         for path in result.stdout.split("\0"):
             if not path:
