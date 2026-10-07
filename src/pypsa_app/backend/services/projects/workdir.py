@@ -19,6 +19,7 @@ import shutil
 import stat
 import tempfile
 import uuid
+from http import HTTPStatus
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
@@ -41,6 +42,7 @@ from pypsa_app.backend.services.networks.uploads import (
 from pypsa_app.backend.services.projects.layout import (
     LAYOUT_FILE,
     WorkflowLayout,
+    WorkflowLayoutError,
     parse_layout,
 )
 from pypsa_app.backend.settings import settings
@@ -171,12 +173,27 @@ def is_checkout(path: Path) -> bool:
 def read_workflow_layout(project: Project) -> WorkflowLayout | None:
     """The checkout's ``pypsa-app.yaml`` parsed, None when it declares none.
 
-    Raises ``WorkflowLayoutError`` on a malformed file.
+    The file resolves through the same guard as every other workdir read, so a
+    symlink out of the checkout is refused, never followed. Raises
+    ``WorkflowLayoutError`` on a malformed or unreadable file.
     """
     try:
-        text = (project_dir(project) / LAYOUT_FILE).read_text()
+        path = resolve_workdir_file(project, LAYOUT_FILE)
+    except InvalidPathError as e:
+        if e.status_code == HTTPStatus.NOT_FOUND:
+            return None
+        msg = f"{LAYOUT_FILE} must be a regular file inside the workflow"
+        raise WorkflowLayoutError(msg) from e
+    try:
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except UnicodeDecodeError as e:
+        msg = f"{LAYOUT_FILE} is not valid UTF-8"
+        raise WorkflowLayoutError(msg) from e
+    except OSError as e:
+        msg = f"{LAYOUT_FILE} cannot be read"
+        raise WorkflowLayoutError(msg) from e
     return parse_layout(text)
 
 
