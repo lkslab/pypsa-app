@@ -214,4 +214,25 @@ describe("useMaplibre first fit", () => {
       height.mockRestore()
     }
   })
+  it("fits immediately for a container sized at mount, and again for a recreated map", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const generations: number[] = []
+    function GenProbe({ version }: { version: typeof VERSION }): ReactElement {
+      const map = useMaplibre({ version, style: "https://tiles.test/style.json", mode: "pan", geo })
+      generations.push(map.mapGeneration)
+      return <div ref={map.containerRef} />
+    }
+    try {
+      const { rerender } = render(<GenProbe version={VERSION} />)
+      expect(fake.fits).toBe(1)
+      const first = generations.at(-1)!
+      rerender(<GenProbe version={{ ...VERSION }} />)
+      expect(generations.at(-1)).toBeGreaterThan(first)
+      expect(fake.fits).toBe(2)
+    } finally {
+      width.mockRestore()
+      height.mockRestore()
+    }
+  })
 })

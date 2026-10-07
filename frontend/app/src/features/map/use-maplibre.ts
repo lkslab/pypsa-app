@@ -153,7 +153,10 @@ export function useMaplibre(args: {
     mapRef.current?.resize()
     fit()
     firstFit.current = true
-  }, [geo, mapReady, fit])
+  // mapGeneration: a recreate cycles mapReady within one batch, so it alone
+  // would not re-run this for the new map.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- invalidation only
+  }, [geo, mapReady, mapGeneration, fit])
   // The resize observer outlives renders, so it calls through a ref.
   const firstFitRef = useRef(firstFitIfSized)
   firstFitRef.current = firstFitIfSized
