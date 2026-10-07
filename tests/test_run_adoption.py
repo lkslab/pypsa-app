@@ -158,7 +158,9 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
     log_text = storage.read_console_tail(run.id, 1 << 20)
     assert "adopted-line" in log_text
     # One fresh terminal transition, no duplicate write: the adoption flow's
-    # monitor fired the callback once and finalize's guard held.
+    # monitor fired the callback once and finalize's guard held. The flow
+    # sends it after committing the row, so wait for it rather than race it.
+    wait_for(lambda: callbacks_fired or None, timeout=10, message="no callback")
     assert callbacks_fired == [RunStatus.COMPLETED.value]
     assert await reconcile.reconcile_runs() == []
 
