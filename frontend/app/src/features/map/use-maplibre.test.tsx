@@ -18,6 +18,7 @@ const fake = vi.hoisted(() => {
     handlers,
     zoom: 4,
     fits: 0,
+    calls: [] as string[],
     on(event: string, fn: () => void) {
       const set = handlers.get(event) ?? new Set<() => void>()
       set.add(fn)
@@ -50,11 +51,13 @@ vi.mock("maplibre-gl", () => {
       return this
     }
     resize() {
+      fake.calls.push("resize")
       return this
     }
     remove() {}
     fitBounds() {
       fake.fits += 1
+      fake.calls.push("fit")
       return this
     }
     getZoom() {
@@ -91,6 +94,7 @@ beforeEach(() => {
   fake.handlers.clear()
   fake.zoom = 4
   fake.fits = 0
+  fake.calls.length = 0
   zoomLog.length = 0
   frames = new Map()
   nextFrame = 1
@@ -201,6 +205,8 @@ describe("useMaplibre first fit", () => {
       size = 400
       act(() => notify())
       expect(fake.fits).toBe(1)
+      // the transform is synced to the container before the fit computes
+      expect(fake.calls.indexOf("resize")).toBeLessThan(fake.calls.indexOf("fit"))
       act(() => notify())
       expect(fake.fits).toBe(1)
     } finally {

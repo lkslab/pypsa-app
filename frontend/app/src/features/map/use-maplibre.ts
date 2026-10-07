@@ -145,6 +145,9 @@ export function useMaplibre(args: {
     const el = containerRef.current
     if (!geo || !mapReady || firstFit.current || !el) return
     if (el.clientWidth === 0 || el.clientHeight === 0) return
+    // The container may already be final while maplibre's transform still holds
+    // the size it was created with; sync it so fitBounds sees the real viewport.
+    mapRef.current?.resize()
     fit()
     firstFit.current = true
   }, [geo, mapReady, fit])
