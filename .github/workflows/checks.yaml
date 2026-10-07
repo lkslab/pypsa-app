@@ -172,10 +172,14 @@ jobs:
     # wheel bundles the SPA and knowledge base.
     - uses: ./.github/actions/build-package
 
+    # --no-deps: the sync already installed every dependency from uv.lock.
+    # Re-resolving the wheel's metadata instead follows pypsa's own
+    # branch-tracking datarecord URL, which conflicts with our commit pin as
+    # soon as that branch moves.
     - name: Install dependencies and built wheel
       run: |
         uv sync --extra dev --extra server --no-install-project
-        uv pip install dist/*.whl
+        uv pip install --no-deps dist/*.whl
 
     # The whole suite, not `-k <backend>`: only the migration tests carry a
     # backend in their node ids, so filtering by it dropped every other test
