@@ -22,7 +22,11 @@ from typing import TYPE_CHECKING, Any
 from agent.contract import TurnRequest
 from pypsa_app.backend.models import AgentSession, Network, Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
-from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.agent.llm import (
+    allowed_models,
+    decision_model,
+    resolve_connection,
+)
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.projects.workdir import live_run
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -108,6 +112,20 @@ def _model_block(model: str | None, db: Session) -> dict[str, Any]:
     }
 
 
+def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
+    """The turn's role map: `chat`, plus `decision` when one is assigned.
+
+    Both ride the instance-wide connection. Roles left out fall back to chat
+    inside the agent package.
+    """
+    chat = _model_block(model, db)
+    roles = {"chat": {**chat, "kind": "chat"}}
+    decision = decision_model(db)
+    if decision:
+        roles["decision"] = {**chat, "model": decision, "kind": "decision"}
+    return roles
+
+
 def exec_payload() -> dict[str, Any] | None:
     """The turn payload's `exec` block, absent when exec is disabled instance-wide.
 
@@ -187,7 +205,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         instructions=spec.instructions,
         skills=list(spec.skills),
         monitors=spec.monitors,
-        model=_model_block(spec.model, db),
+        roles=_roles_block(spec.model, db),
         app={
             "base_url": resolve_app_url(),
             "turn_token": mint_turn_token(spec.user_id, spec.message_id),

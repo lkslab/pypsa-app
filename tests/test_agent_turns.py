@@ -18,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
-from agent.contract import TurnRequest
+from agent.contract import TurnRequest, role_config
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -535,16 +535,16 @@ def test_build_turn_request_model_resolution(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch, "default-model", "other-model")
     assert (
-        build_turn_request(db, make_turn_spec(model=None)).model.model
+        build_turn_request(db, make_turn_spec(model=None)).roles["chat"].model
         == "default-model"
     )
     assert (
-        build_turn_request(db, make_turn_spec(model="other-model")).model.model
+        build_turn_request(db, make_turn_spec(model="other-model")).roles["chat"].model
         == "other-model"
     )
     # A model removed from the allowlist degrades to the default.
     stale = build_turn_request(db, make_turn_spec(model="retired-model"))
-    assert stale.model.model == "default-model"
+    assert stale.roles["chat"].model == "default-model"
 
 
 def test_build_turn_request_model_resolves_an_enabled_but_unlisted_model(
@@ -561,7 +561,7 @@ def test_build_turn_request_model_resolves_an_enabled_but_unlisted_model(
 
     request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert request.model.model == "other-model"
+    assert request.roles["chat"].model == "other-model"
 
 
 def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(
@@ -576,7 +576,50 @@ def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(
 
     request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert request.model.model == "other-model"
+    assert request.roles["chat"].model == "other-model"
+
+
+def test_build_turn_request_roles_carry_only_chat_without_a_decision_model(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+
+    request = build_turn_request(db, make_turn_spec())
+
+    assert list(request.roles) == ["chat"]
+    assert request.roles["chat"].kind == "chat"
+    # No title role is assigned, so titling reuses the chat block.
+    assert role_config(request.roles, "title") == request.roles["chat"]
+
+
+def test_build_turn_request_roles_add_the_decision_model_on_the_connection(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+
+    request = build_turn_request(db, make_turn_spec())
+
+    decision = request.roles["decision"]
+    assert decision.kind == "decision"
+    assert decision.model == "jev/decide"
+    assert decision.api_key == "sk-test"
+    assert decision.base_url == request.roles["chat"].base_url
+
+
+def test_save_connection_clears_the_decision_model_on_a_base_url_change(
+    db: Session,
+) -> None:
+    runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://a/v1")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+
+    llm.save_connection(db, {"api_key": "k"})
+    assert llm.decision_model(db) == "jev/decide"
+
+    llm.save_connection(db, {"base_url": "http://b/v1"})
+    assert llm.decision_model(db) is None
 
 
 def test_build_turn_request_instructions_none_by_default(
@@ -657,7 +700,7 @@ def test_turn_request_requires_message_id() -> None:
     payload = {
         "session_id": "s1",
         "prompt": "hi",
-        "model": {"model": "m", "base_url": "http://model"},
+        "roles": {"chat": {"model": "m", "base_url": "http://model"}},
         "app": {"base_url": "http://app", "turn_token": "tok"},
     }
     with pytest.raises(ValidationError):

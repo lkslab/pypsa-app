@@ -13,6 +13,8 @@ from pypsa_app.backend.settings import settings
 
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
+# The model id serving the `decision` role, on the same connection as chat.
+KEY_DECISION_MODEL = "agent_decision_model"
 # JSON {"message", "checked_at"}: the bootstrap probe's refusal while no default exists.
 KEY_AGENT_BOOTSTRAP_REFUSAL = "agent_bootstrap_refusal"
 KEY_PASSWORD_LOGIN_OVERRIDE = "password_login_override"  # noqa: S105 a key name, not a credential

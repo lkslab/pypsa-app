@@ -148,8 +148,8 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
 
     A None or blank value clears that override back to env. When the
     resolved base URL changes (ignoring a trailing slash), every curated
-    model and any stored bootstrap refusal is dropped, since both only ever
-    describe one provider.
+    model, the decision model and any stored bootstrap refusal is dropped,
+    since each only ever describes one provider.
     The setting writes and that wipe land in one commit, so a mid-way
     failure cannot save the new URL while leaving the old provider's rows
     (or vice versa).
@@ -169,7 +169,15 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
         runtime_settings.set_value(
             db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
         )
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
+        )
     db.commit()
+
+
+def decision_model(db: Session) -> str | None:
+    """The model id assigned to the `decision` role, None when unset."""
+    return runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL) or None
 
 
 def _list_endpoint_models(

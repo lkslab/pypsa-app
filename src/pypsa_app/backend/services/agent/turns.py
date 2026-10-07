@@ -16,6 +16,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from agent.contract import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -352,7 +353,10 @@ async def _title_then_close(
             and any(p["type"] == "text" and p["text"] for p in acc.parts)
         ):
             await _title_turn(
-                spec.session_id, spec.project_id, request.model.model_dump(), buffer
+                spec.session_id,
+                spec.project_id,
+                role_config(request.roles, "title").model_dump(),
+                buffer,
             )
     finally:
         await buffer.close()

@@ -184,7 +184,7 @@ def test_a_turn_without_a_project_has_no_stage() -> None:
             "user_id": "u",
             "prompt": "hi",
             "history": [],
-            "model": {"model": "x", "api_key": "k", "base_url": "http://m"},
+            "roles": {"chat": {"model": "x", "api_key": "k", "base_url": "http://m"}},
             "app": {"base_url": "http://a", "turn_token": "t"},
         }
     )
