@@ -128,12 +128,10 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
     sdir = session_dir(project, session.id)
     if name == "specs.yaml":
         return check_specs(sdir, stage)
-    # The staged files (method payloads, code/rule/data changes) are computed
-    # first, so the config surface the static check reads includes the
-    # payload fragments and the rules that consume config keys.
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
         return parse_verdict
+    # Staged first: the static check reads the payload layers and rule texts.
     if needs_staging(parsed):
         staging, staging_verdict = stage_submission(
             project, session.id, parsed, settings.knowledge_path

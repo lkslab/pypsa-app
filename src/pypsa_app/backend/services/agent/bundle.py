@@ -197,8 +197,7 @@ class BundleSubmission:
     # Workdir-relative.
     configfile: str
     scenarios_file: str
-    # The files written into the submission's own dir, staged against the
-    # pinned commit; empty for a config-only study.
+    # Empty for a config-only study.
     staging: Staging
 
 
@@ -1099,7 +1098,7 @@ class BundleRunSubmission:
     verdict: str | None
     failed_scenarios: list[str]
     scenarios: list[ScenarioResult]
-    # Path, role and origin of every staged file, as the manifest recorded them.
+    # Path, role and origin per staged file.
     staged_files: list[dict[str, str]]
 
 

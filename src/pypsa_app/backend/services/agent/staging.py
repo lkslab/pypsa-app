@@ -1,19 +1,15 @@
 """The staged files a submission carries in its own directory.
 
-One base workflow serves every project and its checkout is never written. A
-study that needs more than config, a method's pre-tested rule and scripts, a
-replaced input table, a custom constraint file, brings those files with the
-submission: they are written under the submission's own directory and reach
-the run through its one configfile (`custom_rules` lists the staged rule
-files, a data change's `key` points a config key at its staged file, a
-payload's `config.yaml` fragment is the lowest config layer).
+The base workflow checkout is never written. A study that needs more than
+config (a method's rule and scripts, a replaced input table, a constraint file)
+brings those files in its own directory, and they reach the run through its one
+configfile: `custom_rules` lists the staged rules, a data change's `key` points
+a config key at its file, and a payload's `config.yaml` is the lowest layer.
 
-`stage_submission` computes that set purely from the cited method cards'
-`payload/<model>/` trees (`config.yaml`, `new/rules/**`, `new/scripts/**`),
-the bundle's own `code`, `rule` and `data` changes and the session's
-authored source files. It writes nothing and runs no git, so the artifact
-check and the bundle gate can run it on every write and always get a
-verdict back. `bundle.write_submission_file` is the one writer, at submit.
+`stage_submission` computes that set from the cited methods' `payload/<model>/`
+trees, the bundle's `code`, `rule` and `data` changes and the session's source
+files. It writes nothing and runs no git, so every check can run it.
+`bundle.write_submission_file` is the one writer, at submit.
 
 A code or rule change carries a whole file and only for a new path: a path
 the pinned checkout already holds is a core-file change, which needs a fork

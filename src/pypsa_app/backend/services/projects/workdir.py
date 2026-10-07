@@ -290,9 +290,8 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 SESSION_RUNS_DIR = "runs"
 
 # Files a session's agents author for the workflow to read: the sources of a
-# bundle's `data` changes, staged into the submission's own dir at submit.
-# Session-relative, never visible through the workdir file API (the session
-# dir sits under the dot-prefixed app dir).
+# bundle's `data` changes, staged into the submission's dir at submit.
+# Hidden from the workdir file API (under the dot-prefixed app dir).
 SESSION_FILES_DIR = "files"
 
 
