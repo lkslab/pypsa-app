@@ -9,6 +9,7 @@ from agent.schemas import (
     ModelConfig,
     ProjectDirInfo,
     TurnRequest,
+    role_config,
 )
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
@@ -103,7 +104,7 @@ def _base_turn_request() -> dict:
         "user_id": "u1",
         "prompt": "hi",
         "history": [{"kind": "text", "role": "user", "content": "earlier"}],
-        "model": {"model": "claude", "base_url": "http://llm"},
+        "roles": {"chat": {"model": "claude", "base_url": "http://llm"}},
         "app": {"base_url": "http://x", "turn_token": "t"},
     }
 
@@ -131,7 +132,7 @@ def test_turn_request_rejects_an_unknown_top_level_field() -> None:
 
 def test_turn_request_nested_blocks_reject_extras() -> None:
     raw = _base_turn_request()
-    raw["model"] = {**raw["model"], "bogus_field": "nope"}
+    raw["roles"] = {"chat": {**raw["roles"]["chat"], "bogus_field": "nope"}}
     with pytest.raises(ValidationError):
         TurnRequest.model_validate(raw)
 
@@ -303,3 +304,47 @@ def test_agent_message_response_cache_tokens_default_to_null() -> None:
     dumped = response.model_dump(mode="json")
     assert dumped["cache_read_tokens"] is None
     assert dumped["cache_write_tokens"] is None
+
+
+def _roles_request(roles: dict) -> dict:
+    return {**_base_turn_request(), "roles": roles}
+
+
+CHAT = {"model": "claude", "base_url": "http://llm"}
+
+
+def test_turn_request_requires_a_chat_role() -> None:
+    with pytest.raises(ValidationError, match="chat"):
+        TurnRequest.model_validate(_roles_request({"title": CHAT}))
+
+
+def test_turn_request_rejects_a_decision_kind_on_the_chat_role() -> None:
+    with pytest.raises(ValidationError, match="chat"):
+        TurnRequest.model_validate(
+            _roles_request({"chat": {**CHAT, "kind": "decision"}})
+        )
+
+
+def test_turn_request_rejects_a_decision_kind_on_a_subagent_role() -> None:
+    with pytest.raises(ValidationError, match="decision"):
+        TurnRequest.model_validate(
+            _roles_request(
+                {"chat": CHAT, "subagent:helper": {**CHAT, "kind": "decision"}}
+            )
+        )
+
+
+def test_turn_request_accepts_a_decision_kind_on_the_decision_role() -> None:
+    parsed = TurnRequest.model_validate(
+        _roles_request({"chat": CHAT, "decision": {**CHAT, "kind": "decision"}})
+    )
+    assert parsed.roles["decision"].kind == "decision"
+    assert parsed.roles["chat"].kind == "chat"
+
+
+def test_role_config_falls_back_to_chat() -> None:
+    chat = ModelConfig(model="c", base_url="http://c")
+    title = ModelConfig(model="t", base_url="http://t")
+    roles = {"chat": chat, "title": title}
+    assert role_config(roles, "title") is title
+    assert role_config(roles, "subagent:x") is chat

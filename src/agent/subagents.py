@@ -23,6 +23,7 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
 from agent.events import stream_nodes
+from agent.llm import build_model
 
 logger = logging.getLogger(__name__)
 
@@ -141,14 +142,16 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
         )
     )
     usage = RunUsage()
+    role = deps.roles.get(f"subagent:{spec.name}")
     output: OutputT | None = None
     failure: DelegationFailure | None = None
     try:
+        model = build_model(role) if role is not None else ctx.model
         async with deps.slots:
             async with spec.agent.iter(
                 render_prompt(input),
                 deps=SubagentDeps(turn=deps, input=input),
-                model=ctx.model,
+                model=model,
                 usage=usage,
                 usage_limits=UsageLimits(request_limit=spec.request_limit),
             ) as run:

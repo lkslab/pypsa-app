@@ -43,6 +43,7 @@ from agent.schemas import (
     RecordedEntry,
     TextEntry,
     TurnRequest,
+    role_config,
 )
 from agent.tools import TOOL_CALL_BUDGET, agent
 
@@ -149,8 +150,9 @@ async def turn_events(
         async with httpx.AsyncClient(timeout=30.0) as http:
             deps = _turn_deps(request, http, executor)
             try:
-                model = build_model(request.model)
+                model = build_model(role_config(request.roles, "chat"))
                 deps.model = model
+                deps.roles = request.roles
                 history = _to_history(request.history)
                 budget_message: str | None = None
                 async with agent.iter(

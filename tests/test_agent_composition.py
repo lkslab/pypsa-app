@@ -103,11 +103,13 @@ def _full_request(skills: list[str] | None = None) -> TurnRequest:
         user_id="u1",
         prompt="hello",
         skills=skills or [],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -183,11 +185,13 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
         user_id="u1",
         prompt="hi",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
     )
@@ -217,11 +221,13 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
         message_id="m1",
         user_id="u1",
         prompt="hi",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):
@@ -254,11 +260,13 @@ async def test_study_golden_exec_figure_join_has_one_blank_line(
         user_id="u1",
         prompt="hi",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
         exec=exec_config,

@@ -44,11 +44,13 @@ def _request(prompt: str = "list my networks") -> TurnRequest:
         message_id=MESSAGE_ID,
         user_id="u1",
         prompt=prompt,
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 
