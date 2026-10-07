@@ -8,10 +8,12 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+import agent.decide as decide_module
 import agent.main as agent_main
 from agent.decide import (
     ChoiceAnswer,
@@ -149,6 +151,53 @@ async def test_jev_failure_falls_back_to_emulation_and_warns(
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.exc_info is not None
     assert record.subject_id == "session-1"  # type: ignore[attr-defined]
+
+
+async def test_jev_failure_emulates_on_the_fallback_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[ModelConfig] = []
+
+    def fake_build(config: ModelConfig) -> TestModel:
+        built.append(config)
+        return TestModel()
+
+    monkeypatch.setattr(decide_module, "build_model", fake_build)
+    fallback = ModelConfig(
+        model="chat-1", api_key="sk-y", base_url="https://or.example/api/v1/"
+    )
+    request = _request().model_copy(update={"fallback": fallback})
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="boom")
+
+    async with _client(handler) as http:
+        response = await decide(request, http=http)
+
+    assert built == [fallback]
+    assert set(response.answers) == {"stale", "topic", "size"}
+
+
+def test_duplicate_options_or_scale_are_rejected() -> None:
+    with pytest.raises(ValidationError):
+        ChoiceQuestion(type="choice", instructions="?", options=["a", "a"])
+    with pytest.raises(ValidationError):
+        ScoreQuestion(type="score", instructions="?", scale=["a", "b", "a"])
+
+
+async def test_invalid_url_falls_back_with_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.InvalidURL("bad url")
+
+    caplog.set_level(logging.WARNING)
+    async with _client(handler) as http:
+        with decision_agent.override(model=TestModel()):
+            response = await decide(_request(), http=http)
+
+    assert response.cost is None
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 
 async def test_jev_unparseable_answer_falls_back() -> None:

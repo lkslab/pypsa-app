@@ -220,7 +220,7 @@ async def post_title(body: TitleRequest) -> TitleResponse:
 
 
 @app.post("/decisions", response_model=DecisionResponse)
-async def post_decisions(body: DecisionRequest) -> Any:
+async def post_decisions(body: DecisionRequest) -> DecisionResponse | JSONResponse:
     """Answer a question set over a state. Needs no exec runtime."""
     try:
         return await decide(body)

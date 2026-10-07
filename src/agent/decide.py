@@ -13,7 +13,13 @@ import logging
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError, create_model
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    ValidationError,
+    create_model,
+)
 from pydantic_ai import Agent
 
 from agent import telemetry
@@ -26,6 +32,16 @@ logger = logging.getLogger(__name__)
 JEV_TIMEOUT_SECONDS = 30.0
 
 
+def _unique(values: list[str]) -> list[str]:
+    if len(set(values)) != len(values):
+        msg = "entries must be unique"
+        raise ValueError(msg)
+    return values
+
+
+Unique = Annotated[list[str], Field(min_length=2), AfterValidator(_unique)]
+
+
 class NoulQuestion(BaseModel):
     type: Literal["noul"]
     instructions: str
@@ -34,13 +50,13 @@ class NoulQuestion(BaseModel):
 class ChoiceQuestion(BaseModel):
     type: Literal["choice"]
     instructions: str
-    options: list[str] = Field(min_length=2)
+    options: Unique
 
 
 class ScoreQuestion(BaseModel):
     type: Literal["score"]
     instructions: str
-    scale: list[str] = Field(min_length=2)
+    scale: Unique
 
 
 DecisionQuestion = Annotated[
@@ -50,6 +66,9 @@ DecisionQuestion = Annotated[
 
 class DecisionRequest(BaseModel):
     model: ModelConfig
+    # Chat-role config emulation runs on when `model` is a decision model that
+    # fails; without it emulation reuses `model`.
+    fallback: ModelConfig | None = None
     state: str
     questions: dict[str, DecisionQuestion]
     # Logging only.
@@ -204,7 +223,7 @@ def _options(question: DecisionQuestion) -> tuple[str, ...]:
 
 
 async def _emulate(request: DecisionRequest) -> DecisionResponse:
-    model = build_model(request.model)
+    model = build_model(request.fallback or request.model)
     answers: dict[str, Any] = {}
     for name, question in request.questions.items():
         options = _options(question)
@@ -234,6 +253,7 @@ async def decide(
                 response = await _ask_jev(request, http)
             except (
                 httpx.HTTPError,
+                httpx.InvalidURL,
                 ValidationError,
                 ValueError,
                 KeyError,
