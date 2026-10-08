@@ -2122,7 +2122,7 @@ def _mock_client(
     it back.
     """
     client = Mock()
-    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+    client.create.side_effect = lambda job_id, _spec, _keep: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)

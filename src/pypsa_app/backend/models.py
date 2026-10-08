@@ -808,6 +808,8 @@ class Run(Base):
     # backend allows. Meaningful only to a backend that pulls outputs back to
     # the hub on collect (see services/runs/compute). No-op elsewhere.
     pull: Mapped[Any | None] = mapped_column(JSON)
+    # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
+    keep: Mapped[Any | None] = mapped_column(JSON)
     # The config file this run launched with. Deferred so list queries never
     # ship the text, and paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)

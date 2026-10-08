@@ -6869,6 +6869,14 @@
       ],
       "title": "Jobs Finished"
      },
+     "keep": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Keep",
+      "type": "array"
+     },
      "kind": {
       "default": "study",
       "enum": [

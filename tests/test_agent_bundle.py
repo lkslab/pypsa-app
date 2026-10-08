@@ -630,6 +630,53 @@ async def test_submit_bundle_dispatches_a_run(
     assert second_run.id != run.id
 
 
+@pytest.mark.prefect
+async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    (repo / "pypsa-app.yaml").write_text("pull: [logs/**]\nkeep: [/resources/]\n")
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
+    backend = _add_backend(db)
+
+    run, index = await submit_bundle(
+        db, user=user, session=session, project=project, backend=backend
+    )
+
+    verify = [e["path"] for e in read_manifest(project, session.id, index)["verify"]]
+    assert RENDERED_TARGET in verify
+    assert run.pull == ["logs/**", *(f"/{p}" for p in verify)]
+    assert run.keep == ["/resources/"]
+
+
+@pytest.mark.prefect
+async def test_submit_bundle_without_a_layout_file_pulls_everything(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
+    backend = _add_backend(db)
+
+    run, _ = await submit_bundle(
+        db, user=user, session=session, project=project, backend=backend
+    )
+
+    assert run.pull is None
+    assert run.keep == []
+
+
 async def test_submit_bundle_on_hpc_backend_raises(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

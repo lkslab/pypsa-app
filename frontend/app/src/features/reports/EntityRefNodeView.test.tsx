@@ -52,6 +52,7 @@ describe("EntityRefNodeView", () => {
       has_config_snapshot: false,
       monitored: false,
       networks: [],
+      keep: [],
       configfile: "config/test/config.validator.yaml",
     })
 
@@ -86,6 +87,7 @@ describe("EntityRefNodeView", () => {
       has_config_snapshot: false,
       monitored: false,
       networks: [],
+      keep: [],
       configfile: "config/test/config.validator.yaml",
     })
 

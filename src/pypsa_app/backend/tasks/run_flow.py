@@ -67,6 +67,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -160,6 +161,8 @@ class RunSpec:
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
+    # Workflow-declared cache patterns the backend's push must not delete.
+    keep: list[str]
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -189,6 +192,7 @@ def _spec_from(run: Run) -> RunSpec:
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         pull=run.pull,
+        keep=run.keep or [],
     )
 
 
@@ -310,7 +314,9 @@ def _create_with_heartbeat(spec: RunSpec, backend: ComputeBackend) -> JobStatusR
     context = contextvars.copy_context()
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        future = pool.submit(context.run, backend.create, str(spec.run_id), job)
+        future = pool.submit(
+            context.run, backend.create, str(spec.run_id), job, spec.keep
+        )
         while True:
             try:
                 return future.result(timeout=LAUNCH_HEARTBEAT_INTERVAL)
@@ -588,43 +594,58 @@ def _coarse_outcome(
     return RunStatus.FAILED, None, REASON_PROCESS_DIED
 
 
+@dataclass(frozen=True)
+class PullOutcome:
+    """What `pull_outputs` brought back: the skipped paths, or why it failed."""
+
+    skipped_paths: list[str] | None
+    failure: str | None
+
+
+@task(cache_policy=NO_CACHE)
+def pull_outputs(spec: RunSpec, backend: ComputeBackend) -> PullOutcome:
+    """Pull the run's outputs back through `backend.collect`.
+
+    Runs inside the held slots so a second run cannot push into the mirror
+    mid-pull. A `ComputeError` is captured as `failure` and never changes the
+    run's status.
+    """
+    try:
+        result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
+    except ComputeError as exc:
+        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+        return PullOutcome(skipped_paths=None, failure=exc.detail)
+    return PullOutcome(skipped_paths=result.skipped_paths, failure=None)
+
+
 @task(cache_policy=NO_CACHE)
 def finalize(
     spec: RunSpec,
-    backend: ComputeBackend,
     status: RunStatus,
     exit_code: int | None,
     reason: str | None,
+    pulled: PullOutcome | None,
 ) -> RunStatus | None:
-    """Pull the run's outputs back and force the terminal snapshot.
+    """Force the terminal snapshot and record the pull's outcome.
 
     The catch-all terminal-and-callback site for every path that does not
     reach one on its own. The write is a guarded `transition`, so a row already
     settled loses and only the winner's callback fires. Returns the row's
     settled status, None if it vanished.
 
-    `backend.collect` runs first on every path, since a remote backend must
-    pull whether or not the row already settled. Its `skipped_paths` and a pull
-    failure's reason are written either way, appended to the settled reason
-    with `"; "`.
+    `pulled` is `pull_outputs`' result, None on paths that never held the
+    slots and so pulled nothing. Its `skipped_paths` and a pull failure's
+    reason are written either way, appended to the settled reason with `"; "`.
     """
-    try:
-        collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
-        pull_failure: str | None = None
-    except ComputeError as exc:
-        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-        collect_result = None
-        pull_failure = exc.detail
-
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             return None
         won = transition(db, spec.run_id, status, reason=reason, exit_code=exit_code)
-        if collect_result is not None:
-            run.skipped_paths = collect_result.skipped_paths
-        if pull_failure is not None:
-            pull_reason = f"pull failed: {pull_failure}"
+        if pulled is not None and pulled.failure is None:
+            run.skipped_paths = pulled.skipped_paths
+        if pulled is not None and pulled.failure is not None:
+            pull_reason = f"pull failed: {pulled.failure}"
             run.status_reason = (
                 f"{run.status_reason}; {pull_reason}"
                 if run.status_reason
@@ -652,7 +673,16 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     `may_still_be_running` is True for adoption from the start and for a fresh
     run right before `launch`, until the job is gone. The cancel runs inside
     `_held_slots`, before the project's lease is released, since
-    `ComputeBackend.cancel` blocks until the job is terminal.
+    `ComputeBackend.cancel` blocks until the job is terminal. The pull
+    (`pull_outputs`) follows inside the same block, only once a push could have
+    happened (the run reached `launch`, or the job was adopted), so a fresh run
+    settled while QUEUED pulls nothing. Paths that never enter the held slots
+    hand `finalize` `pulled=None`, since nothing was pushed. The one exception
+    is an adoption settled (cancel, `RUN_MAX_DURATION`) while it waits for
+    fresh slots because its stored lease could not be renewed: the dead flow
+    may have pushed, but without the lease another run may own the mirror, so
+    the pull is deliberately skipped and `REASON_PULL_SKIPPED` is appended to
+    the row's `status_reason`.
 
     Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
     adoption failure before the held-slots block propagates untouched, with no
@@ -667,9 +697,13 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
     # own catch-all never consults this.
     reached_launch = False
     may_still_be_running = adoption
+    # A push could have happened: the fresh run reached `launch`, or the job
+    # being adopted was launched by the flow that died. Only then is a pull due.
+    pushable = adoption
     monitor_started = False
     settled_elsewhere = False
     settled: RunStatus | None = None
+    pulled: PullOutcome | None = None
 
     try:
         # Resolved once, up front, so `_held_slots` reuses this exact reading
@@ -698,6 +732,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
                     if _row_settled(spec.run_id):
                         raise _SettledElsewhereError
                     may_still_be_running = True
+                    pushable = True
                     launch(spec, backend)
                     job_status = monitor(spec, backend)
             except (JobNotFoundError, _BackendUnreachableError):
@@ -709,6 +744,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             finally:
                 if may_still_be_running:
                     _best_effort_cancel(spec, backend)
+                if pushable:
+                    pulled = pull_outputs(spec, backend)
         status, exit_code, reason = _coarse_outcome(job_status)
         if status is RunStatus.COMPLETED:
             logger.info(
@@ -717,6 +754,8 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
             )
     except _SettledElsewhereError:
         settled_elsewhere = True
+        if adoption and not monitor_started:
+            pulled = PullOutcome(skipped_paths=None, failure=REASON_PULL_SKIPPED)
     except PreparationError:
         status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
         raise
@@ -758,7 +797,7 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
         if not (crash_bare or nothing_created):
             if may_still_be_running:
                 _best_effort_cancel(spec, backend)
-            settled = finalize(spec, backend, status, exit_code, reason)
+            settled = finalize(spec, status, exit_code, reason, pulled)
 
     if settled in (RunStatus.FAILED, RunStatus.CRASHED):
         msg = f"run {spec.run_id} ended {settled.value}"
