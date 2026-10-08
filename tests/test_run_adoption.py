@@ -151,6 +151,11 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
 
     reconcile_callbacks = await reconcile.reconcile_runs()
     row = _wait_until_terminal(run.id)
+    # The row settles on monitor's write; its callback follows only once
+    # finalize has pulled the outputs, so wait for the callback itself.
+    wait_for(
+        lambda: callbacks_fired or None, timeout=30.0, message="callback never fired"
+    )
 
     assert reconcile_callbacks == []  # the poller adopted, it settled nothing
     assert row.status is RunStatus.COMPLETED
@@ -158,7 +163,7 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
     log_text = storage.read_console_tail(run.id, 1 << 20)
     assert "adopted-line" in log_text
     # One fresh terminal transition, no duplicate write: the adoption flow's
-    # monitor fired the callback once and finalize's guard held.
+    # monitor captured the callback, finalize sent it once and its guard held.
     assert callbacks_fired == [RunStatus.COMPLETED.value]
     assert await reconcile.reconcile_runs() == []
 
