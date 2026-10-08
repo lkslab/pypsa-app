@@ -41,11 +41,11 @@ def example_network(name: str) -> pypsa.Network:
         os.close(fd)
         try:
             try:
-                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/{version}/{name}.nc", tmp)  # noqa: S310
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/{version}/{name}.nc", tmp)
             except HTTPError as err:
-                if err.code != 404:  # noqa: PLR2004
+                if err.code != 404:
                     raise
-                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/latest/{name}.nc", tmp)  # noqa: S310
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/latest/{name}.nc", tmp)
             Path(tmp).replace(cache)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)

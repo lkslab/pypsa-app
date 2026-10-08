@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pandas as pd
-import pypsa
 import pytest
 from fastapi.testclient import TestClient
 from pypsa.statistics.expressions import get_transmission_carriers
@@ -39,6 +38,7 @@ if TYPE_CHECKING:
     import uuid
 
     import httpx
+    import pypsa
     from fastapi import FastAPI
 
 
