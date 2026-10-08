@@ -23,7 +23,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.services.projects.config_snapshot import fetch_config_snapshot
+from pypsa_app.backend.services.runs.config_snapshot import fetch_config_snapshot
 from tests.helpers.users import add_project
 
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"

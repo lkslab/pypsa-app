@@ -18,6 +18,15 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.kernel.record import (
+    ACCEPTED_SOURCE_SUFFIXES,
+    SUPPORTED_SOURCE_SUFFIXES,
+    RecordError,
+    RecordWriteError,
+    load_source_network,
+    record_size,
+)
+from pypsa_app.backend.kernel.workdir import delete_project_dir
 from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     _apply_network_info,
@@ -26,15 +35,6 @@ from pypsa_app.backend.services.networks.importer import (
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.projects.project import create_project
-from pypsa_app.backend.services.projects.workdir import delete_project_dir
-from pypsa_app.backend.services.record import (
-    ACCEPTED_SOURCE_SUFFIXES,
-    SUPPORTED_SOURCE_SUFFIXES,
-    RecordError,
-    RecordWriteError,
-    load_source_network,
-    record_size,
-)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

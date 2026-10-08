@@ -23,10 +23,10 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.runs.limits import (
     acquire_run_slots,
     ensure_run_limits_sync,

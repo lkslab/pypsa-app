@@ -112,6 +112,14 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 - `ast.py`: Filter Abstract Syntax Tree (AST) schema.
 - `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
 
+### src/pypsa_app/backend/kernel
+
+The kernel layer below the service domains: workdir paths, layout, record.
+
+- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `record.py`: The app's only door to `datarecord`.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
+
 ### src/pypsa_app/backend/observability
 
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
@@ -164,7 +172,6 @@ Pydantic schemas for API request/response models.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `record.py`: The app's only door to `datarecord`.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
@@ -216,7 +223,6 @@ Network import, registration, loading and the read-only query door.
 - `load.py`: Loading a `pypsa.Network` back out of a record.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
-- `registration.py`: Registering a network file that already lives on the user's own disk.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `uploads.py`: Streaming an incoming network file to disk under a size limit.
 
@@ -239,13 +245,11 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 Project lifecycle: creation, membership, registry, workdir and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `file_registration.py`: Registering a network file that already lives on the user's own disk.
 - `git.py`: Read-only git access to a project's workflow clone.
-- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
-- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
@@ -256,6 +260,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.

@@ -32,6 +32,13 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
+from pypsa_app.backend.kernel.workdir import (
+    list_workdir,
+    project_figure_file_path,
+    project_figure_json_path,
+    resolve_workdir_file,
+    write_workdir_file,
+)
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
@@ -73,13 +80,6 @@ from pypsa_app.backend.services.projects.project import (
 from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    list_workdir,
-    project_figure_file_path,
-    project_figure_json_path,
-    resolve_workdir_file,
-    write_workdir_file,
 )
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,

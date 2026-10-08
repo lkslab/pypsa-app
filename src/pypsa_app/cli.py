@@ -155,17 +155,19 @@ def _register(target: Path) -> None:
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
     from pypsa_app.backend.database import get_engine, new_session  # noqa: PLC0415
     from pypsa_app.backend.errors import RegistrationError  # noqa: PLC0415
+    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
+        ACCEPTED_SOURCE_SUFFIXES,
+        SUPPORTED_SOURCE_SUFFIXES,
+    )
     from pypsa_app.backend.migrations import (  # noqa: PLC0415
         run_migrations,
         verify_schema,
     )
-    from pypsa_app.backend.services.networks import registration  # noqa: PLC0415
+    from pypsa_app.backend.services.projects import (  # noqa: PLC0415
+        file_registration as registration,
+    )
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
         registry as project_registry,
-    )
-    from pypsa_app.backend.services.record import (  # noqa: PLC0415
-        ACCEPTED_SOURCE_SUFFIXES,
-        SUPPORTED_SOURCE_SUFFIXES,
     )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415

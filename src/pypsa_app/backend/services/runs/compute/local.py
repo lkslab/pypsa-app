@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
+from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,

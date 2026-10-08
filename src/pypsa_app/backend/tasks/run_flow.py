@@ -41,6 +41,7 @@ from prefect.context import FlowRunContext, get_run_context
 from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     Run,
@@ -49,7 +50,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.services.projects.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (

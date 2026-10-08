@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
@@ -40,7 +41,6 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES

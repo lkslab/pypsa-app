@@ -26,6 +26,13 @@ from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import (
+    delete_report_outputs,
+    project_dir,
+    read_report_file,
+    read_report_outputs,
+    write_report_outputs,
+)
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services.agent.client import AgentServiceError, stream_cell_run
@@ -33,13 +40,6 @@ from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
     live_run_id,
     project_networks_payload,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    delete_report_outputs,
-    project_dir,
-    read_report_file,
-    read_report_outputs,
-    write_report_outputs,
 )
 
 if TYPE_CHECKING:

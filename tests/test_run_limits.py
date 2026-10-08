@@ -23,6 +23,7 @@ from prefect.concurrency.asyncio import ConcurrencySlotAcquisitionError
 from prefect.exceptions import ObjectNotFound
 from pydantic import ValidationError
 
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -30,7 +31,6 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import limits as limits_module
 from pypsa_app.backend.services.runs.limits import (
     RUN_VM_SLOTS_LIMIT,

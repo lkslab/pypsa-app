@@ -24,6 +24,12 @@ from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import (
+    project_dir,
+    project_figure_dir,
+    report_file_path,
+    write_report_file,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Network,
@@ -41,12 +47,6 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import FigureMeta, create_bundle
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.services.projects.workdir import (
-    project_dir,
-    project_figure_dir,
-    report_file_path,
-    write_report_file,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     clone_workflow,

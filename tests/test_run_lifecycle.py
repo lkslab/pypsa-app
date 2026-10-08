@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -23,7 +24,6 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow

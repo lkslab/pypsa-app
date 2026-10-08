@@ -41,7 +41,7 @@ from pypsa_app.backend.services.statistics.metrics import (
 )
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record import RecordSQL
 
 __all__ = [
     "CapexKind",

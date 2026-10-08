@@ -15,15 +15,15 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import UnsupportedSourceError
-from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     load_source_network,
     record_size,
     write_network_record,
 )
+from pypsa_app.backend.models import Network
+from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:

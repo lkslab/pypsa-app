@@ -23,6 +23,7 @@ from pypsa_app.backend.api.deps import (
     resolve_body_project,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
+from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -67,7 +68,6 @@ from pypsa_app.backend.services.agent.versions import (
     version_fields,
 )
 from pypsa_app.backend.services.feedback import ratings_for_session
-from pypsa_app.backend.services.projects.workdir import create_session_dir
 
 logger = logging.getLogger(__name__)
 

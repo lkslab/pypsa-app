@@ -14,8 +14,8 @@ import re
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import resolve_workdir_file
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.projects.workdir import resolve_workdir_file
 from pypsa_app.backend.services.runs.job_logs import cause_line
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,

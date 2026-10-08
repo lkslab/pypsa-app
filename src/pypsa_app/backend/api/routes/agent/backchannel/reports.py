@@ -12,6 +12,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     require_editor,
 )
+from pypsa_app.backend.kernel.workdir import read_report_file
 from pypsa_app.backend.schemas.agent import (
     AgentReportEdit,
     AgentReportResponse,
@@ -24,7 +25,6 @@ from pypsa_app.backend.services.agent.session_report import (
     save_session_report,
     session_report,
 )
-from pypsa_app.backend.services.projects.workdir import read_report_file
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Report

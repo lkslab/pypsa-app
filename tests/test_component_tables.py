@@ -22,8 +22,8 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, Project
-from pypsa_app.backend.services.record import write_network_record
 
 if TYPE_CHECKING:
     import httpx

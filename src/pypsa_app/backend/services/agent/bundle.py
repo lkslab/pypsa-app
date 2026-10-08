@@ -23,6 +23,17 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.layout import escape_pattern
+from pypsa_app.backend.kernel.workdir import (
+    SESSION_RUNS_DIR,
+    WorkflowNotReadyError,
+    bundle_run_dir,
+    bundle_run_reldir,
+    has_workflow,
+    next_bundle_run_index,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -44,17 +55,6 @@ from pypsa_app.backend.services.agent.model_profile import (
     render_templates,
     run_targets,
     verify_pairs,
-)
-from pypsa_app.backend.services.projects.layout import escape_pattern
-from pypsa_app.backend.services.projects.workdir import (
-    SESSION_RUNS_DIR,
-    WorkflowNotReadyError,
-    bundle_run_dir,
-    bundle_run_reldir,
-    has_workflow,
-    next_bundle_run_index,
-    project_dir,
-    session_dir,
 )
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run

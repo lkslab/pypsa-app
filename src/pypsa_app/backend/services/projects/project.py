@@ -15,6 +15,12 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import SharingDisabledError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
+from pypsa_app.backend.kernel.workdir import (
+    delete_project_dir,
+    delete_report_file,
+    delete_report_outputs,
+    ensure_app_dir,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Network,
@@ -48,12 +54,6 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
-from pypsa_app.backend.services.projects.workdir import (
-    delete_project_dir,
-    delete_report_file,
-    delete_report_outputs,
-    ensure_app_dir,
-)
 from pypsa_app.backend.services.report import report_network_ids
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings

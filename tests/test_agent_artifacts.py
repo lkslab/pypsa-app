@@ -9,6 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import (
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -18,10 +22,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    project_dir,
-    session_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token

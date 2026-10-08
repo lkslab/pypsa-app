@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -40,7 +41,6 @@ from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
-from pypsa_app.backend.services.projects.workdir import project_dir
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

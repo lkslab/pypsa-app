@@ -24,6 +24,7 @@ from pypsa_app.backend.api.deps import (
     require_network,
     resolve_body_project,
 )
+from pypsa_app.backend.kernel.record import component_page
 from pypsa_app.backend.models import Network, ProjectRole, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
@@ -55,8 +56,7 @@ from pypsa_app.backend.services.networks.queries import (
     list_networks_page,
     network_response,
 )
-from pypsa_app.backend.services.networks.registration import register_network_path
-from pypsa_app.backend.services.record import component_page
+from pypsa_app.backend.services.projects.file_registration import register_network_path
 from pypsa_app.backend.services.statistics.frames import network_map_frames
 from pypsa_app.backend.services.statistics.geo import network_map
 from pypsa_app.backend.services.statistics.metrics import network_map_metrics

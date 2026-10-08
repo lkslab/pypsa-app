@@ -19,16 +19,16 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, ProjectRole, Report, User
-from pypsa_app.backend.services import report as report_service
-from pypsa_app.backend.services import report_runs
-from pypsa_app.backend.services.projects.project import delete_project_cascade
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_report_outputs,
     report_outputs_path,
     write_report_outputs,
 )
+from pypsa_app.backend.models import Project, ProjectRole, Report, User
+from pypsa_app.backend.services import report as report_service
+from pypsa_app.backend.services import report_runs
+from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from tests.helpers.users import (
     add_member,

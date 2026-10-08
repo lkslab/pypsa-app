@@ -12,6 +12,7 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir, session_dir
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -21,7 +22,6 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent.figures import FigureError, figure_path
-from pypsa_app.backend.services.projects.workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 from tests.helpers.git import mark_checkout

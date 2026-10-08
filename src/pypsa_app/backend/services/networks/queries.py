@@ -21,6 +21,7 @@ from pypsa_app.backend.filters import (
     apply_filter_to_query,
     project_coercer,
 )
+from pypsa_app.backend.kernel.workdir import under_projects_root
 from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
@@ -33,7 +34,6 @@ from pypsa_app.backend.schemas.network import (
     NetworkListResponse,
     NetworkResponse,
 )
-from pypsa_app.backend.services.projects.workdir import under_projects_root
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:

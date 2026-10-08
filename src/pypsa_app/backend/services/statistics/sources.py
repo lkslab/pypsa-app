@@ -23,7 +23,7 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.record import ComponentNotFoundError
+from pypsa_app.backend.kernel.record import ComponentNotFoundError
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
@@ -34,7 +34,7 @@ from pypsa_app.backend.services.statistics.time import (
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record import RecordSQL
 
 # DuckDB numeric type families. Whitelisted rather than blacklisted (a custom
 # static column can carry any DuckDB type the writer chose, e.g. DATE or

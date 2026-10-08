@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import run_label
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -52,7 +53,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
-from pypsa_app.backend.services.projects.workdir import run_label
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line

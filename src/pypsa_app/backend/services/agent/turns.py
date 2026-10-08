@@ -18,6 +18,7 @@ from typing import Any
 
 from agent.contract import role_config
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
@@ -52,7 +53,6 @@ from pypsa_app.backend.services.projects.git import (
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.projects.workdir import has_workflow
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

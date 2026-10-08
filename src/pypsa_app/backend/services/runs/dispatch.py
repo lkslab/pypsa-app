@@ -24,18 +24,18 @@ from prefect.exceptions import ObjectNotFound
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import TaskBackendUnavailableError
-from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
-from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
     read_workflow_layout,
 )
+from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.runs.access import (
     RunRequestError,
     get_user_backends,
     select_backend,
 )
+from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 

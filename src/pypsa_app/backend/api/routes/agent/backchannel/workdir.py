@@ -10,8 +10,8 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
 )
+from pypsa_app.backend.kernel.workdir import live_run, run_label
 from pypsa_app.backend.schemas.agent import AgentLiveRunResponse
-from pypsa_app.backend.services.projects.workdir import live_run, run_label
 
 router = APIRouter()
 

@@ -25,6 +25,12 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 import sqlalchemy as sa
 
 from pypsa_app.backend.errors import DomainError, ErrorCode, UnsupportedSourceError
+from pypsa_app.backend.kernel.layout import (
+    LAYOUT_FILE,
+    WorkflowLayout,
+    WorkflowLayoutError,
+    parse_layout,
+)
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.networks.guest_stat import (
     guest_symlink_target,
@@ -37,12 +43,6 @@ from pypsa_app.backend.services.networks.importer import (
 from pypsa_app.backend.services.networks.uploads import (
     make_temp_path,
     stream_to_file_with_limit,
-)
-from pypsa_app.backend.services.projects.layout import (
-    LAYOUT_FILE,
-    WorkflowLayout,
-    WorkflowLayoutError,
-    parse_layout,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path

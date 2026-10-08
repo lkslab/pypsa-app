@@ -16,7 +16,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     LONG_COLUMNS,
     StaleRecordError,
     build_network,

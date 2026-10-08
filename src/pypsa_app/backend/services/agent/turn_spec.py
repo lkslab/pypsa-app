@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
+from pypsa_app.backend.kernel.workdir import live_run
 from pypsa_app.backend.models import AgentSession, Network, Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import (
@@ -28,7 +29,6 @@ from pypsa_app.backend.services.agent.llm import (
     resolve_connection,
 )
 from pypsa_app.backend.services.agent.stage import session_stage
-from pypsa_app.backend.services.projects.workdir import live_run
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings

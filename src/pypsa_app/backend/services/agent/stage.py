@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.specs import check_specs
-from pypsa_app.backend.services.projects.workdir import session_dir
 
 if TYPE_CHECKING:
     import uuid

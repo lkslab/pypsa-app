@@ -19,6 +19,10 @@ from pypsa_app.backend.api.deps import (
     resolve_access,
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
+from pypsa_app.backend.kernel.workdir import (
+    has_workflow,
+    resolve_workdir_file,
+)
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     Project,
@@ -39,10 +43,6 @@ from pypsa_app.backend.schemas.run import (
 from pypsa_app.backend.services.agent.monitors import armed_subject_ids
 from pypsa_app.backend.services.projects.config_deviations import compute_deviations
 from pypsa_app.backend.services.projects.git import show_file
-from pypsa_app.backend.services.projects.workdir import (
-    has_workflow,
-    resolve_workdir_file,
-)
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
