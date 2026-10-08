@@ -132,12 +132,12 @@ def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     transport = _RecordingTransport()
     backend = _backend(transport)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
     assert transport.start_calls == 1
 
     backend.status(JOB_ID, WORKDIR)
     backend.tail(JOB_ID, WORKDIR, "console", 0)
-    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))  # idempotent create
+    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])  # idempotent create
 
     assert transport.start_calls == 1
 
@@ -204,7 +204,7 @@ def test_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
     backend = _backend(transport)
 
     with pytest.raises(ComputeError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code == 503
 
@@ -213,7 +213,7 @@ def test_local_runs_disabled_error_surfaces_as_a_non_transient_compute_error() -
     backend = _backend(FakeTransport(), local_runtime="disabled")
 
     with pytest.raises(ComputeError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code not in TRANSIENT_STATUSES
 
@@ -225,7 +225,7 @@ def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_500() -> None:
     backend = _backend(_HostBrokenTransport())
 
     with pytest.raises(ComputeError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code not in TRANSIENT_STATUSES
     assert exc.value.status_code == 500
@@ -238,7 +238,7 @@ def test_vm_image_error_on_lazy_start_surfaces_as_a_transient_503() -> None:
     backend = _backend(_ImageBrokenTransport())
 
     with pytest.raises(ComputeError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code in TRANSIENT_STATUSES
     assert exc.value.status_code == 503

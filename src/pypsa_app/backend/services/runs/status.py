@@ -68,6 +68,9 @@ REASON_PROCESS_DIED = "The snakemake process ended without reporting an exit cod
 REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
 REASON_ADOPTION_FAILED = "Monitoring could not be resumed after the run was re-adopted"
 REASON_BACKEND_UNREACHABLE = "The execution backend stopped answering status polls"
+REASON_PULL_SKIPPED = (
+    "skipped, the run was settled while waiting to retake its slots after a restart"
+)
 REASON_SUBMIT_FAILED = "Submitting the job to the execution backend failed"
 
 

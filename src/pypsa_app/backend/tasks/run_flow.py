@@ -74,6 +74,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -167,6 +168,8 @@ class RunSpec:
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
+    # Workflow-declared cache patterns the backend's push must not delete.
+    keep: list[str]
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -196,6 +199,7 @@ def _spec_from(run: Run) -> RunSpec:
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         pull=run.pull,
+        keep=run.keep or [],
     )
 
 
@@ -293,6 +297,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         backend.create,
         str(spec.run_id),
         _job_create(spec),
+        spec.keep,
     )
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -627,6 +632,13 @@ class _Outcome:
     from_job: bool = False  # backend-reported, so `started_at` is backfilled
     ending: _Ending = _Ending.SETTLE
     reraise: bool = False  # the caught exception propagates once the row is settled
+    # A push could have happened (a fresh run reached `launch`, or the job was
+    # adopted), so the outputs are pulled back. Only then is a pull due.
+    pull: bool = True
+    # An adoption settled while it waited for fresh slots: the dead flow may
+    # have pushed, but without its lease another run may own the mirror, so
+    # the pull is skipped and `REASON_PULL_SKIPPED` lands on the row.
+    pull_skipped: bool = False
 
     @classmethod
     def for_job(cls, status: JobStatusResponse) -> _Outcome:
@@ -653,8 +665,12 @@ def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outco
     swallowed = isinstance(
         exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
     )
+    pushable = phase in (_Phase.LAUNCH, _Phase.MONITOR)
     return replace(
-        _ending_for(exc, phase=phase, adoption=adoption), reraise=not swallowed
+        _ending_for(exc, phase=phase, adoption=adoption),
+        reraise=not swallowed,
+        pull=pushable,
+        pull_skipped=adoption and not pushable,
     )
 
 
@@ -705,36 +721,39 @@ def finalize(
     a row already settled loses and only the winner's callback fires. Returns
     the row's settled status, None if it vanished.
 
-    `backend.collect` runs first on every path, under a heartbeat, since a
-    remote backend must pull whether or not the row already settled, and the
-    run stays RUNNING until it returns. A `ComputeError` from it is a pull
-    failure, folded into the outcome before the one `transition`: a COMPLETED
-    run becomes FAILED, any other status keeps itself and appends the pull
-    failure to its reason. Anything else propagates with no terminal write,
+    `backend.collect` runs first whenever `outcome.pull` is set, under a
+    heartbeat, since a remote backend must pull whether or not the row already
+    settled, and the run stays RUNNING until it returns. A `ComputeError` from
+    it is a pull failure, folded into the outcome before the one `transition`:
+    a COMPLETED run becomes FAILED, any other status keeps itself and appends
+    the pull failure to its reason. Anything else propagates with no terminal write,
     leaving the row RUNNING for the reconciler.
     """
     pull_failure: str | None = None
     skipped_paths: list[str] | None = None
-    try:
-        collect_result = _with_heartbeat(
-            spec.run_id,
-            PULL_HEARTBEAT_INTERVAL,
-            backend.collect,
-            str(spec.run_id),
-            str(spec.workdir),
-            spec.pull,
-        )
-        skipped_paths = collect_result.skipped_paths
-    except ComputeError as exc:
-        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-        pull_failure = f"pull failed: {exc.detail}"
-        if outcome.status is RunStatus.COMPLETED:
-            outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
-        else:
-            reason = (
-                f"{outcome.reason}; {pull_failure}" if outcome.reason else pull_failure
+    if outcome.pull:
+        try:
+            collect_result = _with_heartbeat(
+                spec.run_id,
+                PULL_HEARTBEAT_INTERVAL,
+                backend.collect,
+                str(spec.run_id),
+                str(spec.workdir),
+                spec.pull,
             )
-            outcome = replace(outcome, reason=reason)
+            skipped_paths = collect_result.skipped_paths
+        except ComputeError as exc:
+            logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+            pull_failure = f"pull failed: {exc.detail}"
+            if outcome.status is RunStatus.COMPLETED:
+                outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
+            else:
+                reason = (
+                    f"{outcome.reason}; {pull_failure}"
+                    if outcome.reason
+                    else pull_failure
+                )
+                outcome = replace(outcome, reason=reason)
 
     with new_session() as db:
         run = db.get(Run, spec.run_id)
@@ -750,6 +769,11 @@ def finalize(
         )
         if skipped_paths is not None:
             run.skipped_paths = skipped_paths
+        if outcome.pull_skipped:
+            note = f"pull {REASON_PULL_SKIPPED}"
+            run.status_reason = (
+                f"{run.status_reason}; {note}" if run.status_reason else note
+            )
         db.commit()
         settled = run.status
         pending = won.callback if won else None

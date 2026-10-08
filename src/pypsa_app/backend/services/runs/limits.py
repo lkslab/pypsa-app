@@ -1,7 +1,7 @@
 """The Prefect global concurrency limits that queue runs.
 
 Every run holds its project's `project_run_limit` (size 1) for the whole
-launch+monitor window (`tasks/run_flow.py`), since a project's workdir is one
+launch, monitor and pull window (`tasks/run_flow.py`), since a project's workdir is one
 git checkout and runner refuses a second live run in it. A same-project
 run therefore waits QUEUED on the limit instead of failing runner's busy
 check. A `microvm` run also holds one slot of `RUN_VM_SLOTS_LIMIT`, capping

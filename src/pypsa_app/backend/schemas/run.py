@@ -193,6 +193,7 @@ class RunResponse(RunSummary):
 
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
+    keep: list[str] = []
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
     # The workflow-level failure message, null unless the run's `error` event fired.

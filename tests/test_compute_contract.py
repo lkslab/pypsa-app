@@ -140,7 +140,7 @@ def test_create_then_status_reaches_exited_with_console_tail(
 ) -> None:
     backend = make_backend(lines=["line one", "line two"], sleep=0.2)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     final = _wait_for_exit(backend, JOB_ID, str(workdir))
 
     assert final.exit_code == 0
@@ -155,11 +155,11 @@ def test_create_is_idempotent_no_second_wrapper_spawn(
     backend = make_backend(sleep=0.2)
     spec = JobCreate(workdir_path=str(workdir))
 
-    first = backend.create(JOB_ID, spec)
+    first = backend.create(JOB_ID, spec, [])
     run_sh = workdir / ".pypsa-app" / "runs" / JOB_ID / "run.sh"
     mtime = run_sh.stat().st_mtime
 
-    second = backend.create(JOB_ID, spec)
+    second = backend.create(JOB_ID, spec, [])
 
     assert second.job_id == first.job_id
     assert run_sh.stat().st_mtime == mtime
@@ -171,7 +171,7 @@ def test_events_tail_returns_the_fakes_lines_and_advances_offset(
     backend = make_backend(
         events_lines=[json.dumps({"event": "workflow_started"})], sleep=0.1
     )
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     tail = backend.tail(JOB_ID, str(workdir), "events", 0)
@@ -194,7 +194,7 @@ def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=30.0)
-    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     assert status.state == "running"
 
     result = backend.cancel(JOB_ID, str(workdir))
@@ -207,7 +207,7 @@ def test_delete_removes_the_control_directory(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     backend.delete(JOB_ID, str(workdir))
@@ -223,7 +223,7 @@ def test_collect_returns_an_empty_result_after_a_clean_run(
     finished run has nothing on the hub to conflict with, so it comes back
     empty here too."""
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     result = backend.collect(JOB_ID, str(workdir), None)
@@ -259,7 +259,7 @@ def test_create_with_invalid_job_id_raises_422(
     backend = make_backend()
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)))
+        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)), [])
     assert exc.value.status_code == 422
 
 
@@ -271,10 +271,10 @@ def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
     `_map_errors` used to leave it unmapped, escaping as an unexpected
     error)."""
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
     assert "Another run is still active in this project" in str(exc.value)
     backend.cancel(JOB_ID, str(workdir))
@@ -295,10 +295,10 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
         launch_timeout=5.0,
     )
     backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
     assert exc.value.status_code == 409
     assert exc.value.detail == "Another run is still active in this project"
@@ -323,7 +323,7 @@ def test_local_backend_serializes_concurrent_calls(
         launch_timeout=5.0,
     )
     backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     errors: list[BaseException] = []
 

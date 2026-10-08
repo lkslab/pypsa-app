@@ -140,7 +140,7 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
     # with the run's own id, off the loop since the local adapter drives its
     # own event loop internally.
     await asyncio.to_thread(
-        backend.create, str(run.id), JobCreate(workdir_path=str(workdir))
+        backend.create, str(run.id), JobCreate(workdir_path=str(workdir)), []
     )
     callbacks_fired: list[str] = []
     monkeypatch.setattr(

@@ -2123,7 +2123,7 @@ def _mock_client(
     it back.
     """
     client = Mock()
-    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+    client.create.side_effect = lambda job_id, _spec, _keep: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
     # monitor polls status and tails both streams before finalize pulls and

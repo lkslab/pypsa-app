@@ -7,6 +7,7 @@ because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
 from __future__ import annotations
 
 import posixpath
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -23,7 +24,12 @@ if TYPE_CHECKING:
     from runner.control import Stream
     from runner.models import JobCreate
 
-__all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
+__all__ = [
+    "BlockingCollectBackend",
+    "FakeComputeBackend",
+    "install_fake_backend",
+    "wait_for_create_calls",
+]
 
 # The default `health()` answer, matching the fixed value every caller got
 # before `health_response` became settable.
@@ -87,6 +93,7 @@ class FakeComputeBackend:
         self.created_at: list[float] = []
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
+        self.created_keep: list[list[str]] = []
         # Every (job_id, workdir, pull) a collect call was made with, in order.
         self.collected: list[tuple[str, str, list[str] | None]] = []
         # Every (stream, offset) a tail call was made with, in order, so a
@@ -108,8 +115,11 @@ class FakeComputeBackend:
         self._current = current
         return current
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self, job_id: str, spec: JobCreate, keep: list[str]
+    ) -> JobStatusResponse:
         self.created.append((job_id, spec))
+        self.created_keep.append(keep)
         self.created_at.append(time.monotonic())
         return self._next(job_id)
 
@@ -175,6 +185,24 @@ class FakeComputeBackend:
         if isinstance(self.collect_result, Exception):
             raise self.collect_result
         return self.collect_result
+
+
+class BlockingCollectBackend(FakeComputeBackend):
+    """A fake whose ``collect`` parks until ``release_collect`` is set."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.collect_entered = threading.Event()
+        self.release_collect = threading.Event()
+
+    def collect(
+        self, job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        self.collect_entered.set()
+        if not self.release_collect.wait(timeout=30):
+            msg = "collect was never released"
+            raise AssertionError(msg)
+        return super().collect(job_id, workdir, pull)
 
 
 def install_fake_backend(

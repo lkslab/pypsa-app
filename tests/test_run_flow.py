@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import signal
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -51,12 +52,17 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     REASON_TIMED_OUT,
 )
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
+from tests.helpers.compute import (
+    BlockingCollectBackend,
+    FakeComputeBackend,
+    install_fake_backend,
+)
 from tests.helpers.flows import new_flow_run
 from tests.helpers.git import mark_checkout
 
@@ -214,9 +220,11 @@ def test_launch_keeps_heartbeating_while_create_runs(
     run = _queued_run(db, project, backend_row)
 
     class _SlowCreate(FakeComputeBackend):
-        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        def create(
+            self, job_id: str, spec: JobCreate, keep: list[str]
+        ) -> JobStatusResponse:
             time.sleep(0.3)
-            return super().create(job_id, spec)
+            return super().create(job_id, spec, keep)
 
     fake = _SlowCreate(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
@@ -736,6 +744,84 @@ def test_lease_wait_ends_when_the_row_is_cancelled_mid_wait(
     limits_module.release_lease(holder)
 
 
+@pytest.mark.parametrize(("keep", "expected"), [(["/data/"], ["/data/"]), (None, [])])
+def test_run_keep_reaches_backend_create(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    keep: list[str] | None,
+    expected: list[str],
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db), keep=keep)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.created_keep == [expected]
+
+
+def test_run_cancelled_before_launch_pulls_nothing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    run.status = RunStatus.CANCELLED
+    db.commit()
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    assert fake.created == []
+    assert fake.collected == []
+
+
+def test_adoption_settled_while_waiting_for_slots_records_the_skipped_pull(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _running_run(db, project, _backend(db))
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    holder = limits_module.acquire_run_slots(project.id, vm=False, on_wait=lambda: None)
+
+    real_bump = run_flow.bump_heartbeat
+    bumps: list[uuid.UUID] = []
+
+    def _bump_then_cancel(run_id: uuid.UUID) -> None:
+        real_bump(run_id)
+        bumps.append(run_id)
+        if len(bumps) == 3:  # flow start, then two waits
+            with new_session() as other:
+                control.cancel_run(other, other.get(Run, run_id))
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _bump_then_cancel)
+
+    try:
+        _adopt(run)
+    finally:
+        limits_module.release_lease(holder)
+
+    assert fake.collected == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CANCELLED
+    assert REASON_PULL_SKIPPED in (row.status_reason or "")
+
+
 def test_duration_timeout_written_by_another_writer_stops_the_job_and_keeps_its_reason(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -845,8 +931,8 @@ class _SettlesDuringCreate(FakeComputeBackend):
         super().__init__(statuses)
         self._run_id = run_id
 
-    def create(self, job_id: str, spec: object) -> JobStatusResponse:
-        result = super().create(job_id, spec)  # type: ignore[arg-type]
+    def create(self, job_id: str, spec: object, keep: list[str]) -> JobStatusResponse:
+        result = super().create(job_id, spec, keep)  # type: ignore[arg-type]
         with new_session() as other:
             row = other.get(Run, self._run_id)
             row.status = RunStatus.CANCELLED
@@ -1479,6 +1565,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         configfile=None,
         snakemake_args=None,
         pull=None,
+        keep=[],
     )
 
     text, offset = run_flow._drain(backend, spec, "console", 0)
@@ -1800,11 +1887,11 @@ class _LeaseObservingFake(FakeComputeBackend):
         self._run_id = run_id
         self.seen_lease_ids: list[uuid.UUID | None] = []
 
-    def create(self, job_id: str, spec: object) -> JobStatusResponse:
+    def create(self, job_id: str, spec: object, keep: list[str]) -> JobStatusResponse:
         with new_session() as db:
             row = db.get(Run, self._run_id)
             self.seen_lease_ids.append(row.concurrency_lease_id)
-        return super().create(job_id, spec)  # type: ignore[arg-type]
+        return super().create(job_id, spec, keep)  # type: ignore[arg-type]
 
 
 def test_fresh_run_persists_lease_before_launch_and_clears_it_on_success(
@@ -1995,6 +2082,134 @@ def test_best_effort_cancel_runs_before_the_lease_is_released(
 
     # The in-lease cancel lands first; the outer one after is a harmless repeat.
     assert call_order[:2] == ["cancel", "release_lease"]
+
+
+def test_best_effort_cancel_runs_before_collect_and_both_before_release(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = _CancellingFake(cancel_after=1)
+    install_fake_backend(monkeypatch, fake)
+
+    call_order: list[str] = []
+    real_release = limits_module.release_lease
+
+    def _spy_release(lease_id: uuid.UUID) -> None:
+        call_order.append("release_lease")
+        real_release(lease_id)
+
+    monkeypatch.setattr(limits_module, "release_lease", _spy_release)
+    real_cancel = fake.cancel
+    real_collect = fake.collect
+
+    def _spy_cancel(job_id: str, workdir: str) -> JobStatusResponse:
+        call_order.append("cancel")
+        return real_cancel(job_id, workdir)
+
+    def _spy_collect(
+        job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        call_order.append("collect")
+        return real_collect(job_id, workdir, pull)
+
+    monkeypatch.setattr(fake, "cancel", _spy_cancel)
+    monkeypatch.setattr(fake, "collect", _spy_collect)
+
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(TerminationSignal):
+            _execute(run)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    assert call_order[:3] == ["cancel", "collect", "release_lease"]
+
+
+def _run_in_thread(target: object) -> tuple[threading.Thread, list[BaseException]]:
+    errors: list[BaseException] = []
+
+    def _body() -> None:
+        try:
+            target()  # type: ignore[operator]
+        except BaseException as exc:  # noqa: BLE001 handed to the test thread via `errors`
+            errors.append(exc)
+
+    thread = threading.Thread(target=_body, daemon=True)
+    thread.start()
+    return thread, errors
+
+
+def _assert_second_run_waits_for_pull(
+    db: Session,
+    fake: BlockingCollectBackend,
+    first: Run,
+    second: Run,
+    first_body: object,
+) -> None:
+    """Drive `first_body` into a blocked `collect`, start `second` on the same
+    project, and prove `second` only launches once the pull has returned."""
+    first_thread, first_errors = _run_in_thread(first_body)
+    assert fake.collect_entered.wait(timeout=30)
+    created_before = len(fake.created)
+
+    second_thread, second_errors = _run_in_thread(lambda: _execute(second))
+    time.sleep(1.5)
+
+    db.expire_all()
+    assert db.get(Run, second.id).status is RunStatus.QUEUED
+    assert len(fake.created) == created_before
+
+    fake.release_collect.set()
+    first_thread.join(timeout=30)
+    second_thread.join(timeout=30)
+    assert not first_thread.is_alive()
+    assert not second_thread.is_alive()
+    assert first_errors == []
+    assert second_errors == []
+
+    db.expire_all()
+    assert db.get(Run, first.id).status is RunStatus.COMPLETED
+    assert db.get(Run, second.id).status is RunStatus.COMPLETED
+    assert len(fake.created) == created_before + 1
+
+
+def test_second_run_on_the_project_stays_queued_until_the_pull_returns(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    first = _queued_run(db, project, backend_row)
+    second = _queued_run(db, project, backend_row)
+    fake = BlockingCollectBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _assert_second_run_waits_for_pull(db, fake, first, second, lambda: _execute(first))
+
+
+def test_second_run_stays_queued_until_an_adopted_runs_pull_returns(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    adopted = _running_run(db, project, backend_row)
+    second = _queued_run(db, project, backend_row)
+    fake = BlockingCollectBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _assert_second_run_waits_for_pull(
+        db, fake, adopted, second, lambda: _adopt(adopted)
+    )
 
 
 def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
