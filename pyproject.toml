@@ -401,7 +401,10 @@ ignore = [
     'ANN',      # flake8-annotations
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
-"src/pypsa_app/backend/api/**" = ['TID251']
+"src/pypsa_app/backend/api/deps.py" = ['TID251']
+"src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
+"src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
+"src/pypsa_app/backend/api/utils/**" = ['TID251']
 "src/pypsa_app/backend/main.py" = ['TID251']
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']
