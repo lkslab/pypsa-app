@@ -89,6 +89,7 @@ const RUN_CO2: RunResponse = {
   has_config_snapshot: false,
   monitored: false,
   networks: [],
+  keep: [],
 }
 
 const RUN_OTHER: RunResponse = {

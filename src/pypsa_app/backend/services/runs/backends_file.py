@@ -94,7 +94,6 @@ class SlurmSshBackendSpec(BaseModel):
     pixi_cache_dir: str | None = None
     profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
-    pull_exclude: list[str] = Field(default_factory=list)
     # The backend a run lands on when the request names none, at most one.
     default: bool = False
 
@@ -114,7 +113,6 @@ class SlurmSshBackendSpec(BaseModel):
             )
         self.profile = _expand_env_refs(self.profile)
         self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
-        self.pull_exclude = [_expand_env_refs(arg) for arg in self.pull_exclude]
         return self
 
 

@@ -5208,6 +5208,11 @@ export interface components {
             /** Jobs Finished */
             jobs_finished?: number | null;
             /**
+             * Keep
+             * @default []
+             */
+            keep: string[];
+            /**
              * Kind
              * @default study
              * @enum {string}
