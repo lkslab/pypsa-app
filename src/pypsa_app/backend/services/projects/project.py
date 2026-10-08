@@ -235,17 +235,25 @@ async def delete_project_cascade(
     then free to race the tail of a delete no longer holding its lock. Left
     as an accepted edge rather than papering over it with `asyncio.shield`,
     since the caller observes the request as failed either way.
-    """
-    contents = project_contents(db, project)
 
-    async with contextlib.AsyncExitStack() as stack:
-        if report_run_registry is not None:
-            for report_id in sorted(report.id for report in contents.reports):
-                await stack.enter_async_context(report_run_registry.lock(report_id))
-                await report_run_registry.cancel(report_id, mark="stopped")
-        await run_in_threadpool(
-            _delete_project_contents_sync, project, db, registry, contents
-        )
+    Deletes commit per object, so a failure leaves the project partly emptied.
+    The session is rolled back, undoing only what is still pending, and the
+    error propagates to the catch-all handler's 500.
+    """
+    try:
+        contents = project_contents(db, project)
+
+        async with contextlib.AsyncExitStack() as stack:
+            if report_run_registry is not None:
+                for report_id in sorted(report.id for report in contents.reports):
+                    await stack.enter_async_context(report_run_registry.lock(report_id))
+                    await report_run_registry.cancel(report_id, mark="stopped")
+            await run_in_threadpool(
+                _delete_project_contents_sync, project, db, registry, contents
+            )
+    except Exception:
+        db.rollback()
+        raise
 
 
 def _build_project_field_map() -> FieldMap:

@@ -4,8 +4,7 @@ from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
@@ -26,11 +25,7 @@ def list_backends(
     admin: Annotated[User, Depends(require_permission(Permission.BACKENDS_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> Sequence[ComputeBackendRow]:
     """List all registered compute backends."""
-    return db.scalars(
-        select(ComputeBackendRow)
-        .options(selectinload(ComputeBackendRow.allowlist_users))
-        .order_by(ComputeBackendRow.name)
-    ).all()
+    return users_service.list_backends(db)
 
 
 @router.get("/backends/{backend_id}", response_model=BackendResponse)

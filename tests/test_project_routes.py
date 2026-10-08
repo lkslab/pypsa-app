@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
 from agent.errors import ErrorCode
@@ -46,6 +46,7 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import FigureMeta, create_bundle
 from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
@@ -850,6 +851,37 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
+
+
+def test_delete_failing_mid_cascade_answers_500_and_leaves_no_pending_state(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, admin_user(db))
+    project_id = project.id
+    seen: list[Session] = []
+
+    def explode(doomed: Project) -> None:
+        session = object_session(doomed)
+        assert session is not None
+        session.delete(doomed)
+        seen.append(session)
+        msg = "disk gone"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(project_service, "delete_project_dir", explode)
+
+    res = TestClient(app, raise_server_exceptions=False).delete(
+        f"/projects/{project_id}"
+    )
+
+    assert res.status_code == 500
+    assert res.json()["detail"] == "An internal server error occurred"
+    (session,) = seen
+    assert not session.deleted
+    assert not session.new
+    assert not session.dirty
+    with new_session() as fresh:
+        assert fresh.get(Project, project_id) is not None
 
 
 def test_delete_of_a_registered_project_still_removes_its_report_files(

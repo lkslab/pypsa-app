@@ -12,24 +12,28 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.kernel.workdir import (
     delete_report_file,
     delete_report_outputs,
     read_report_file,
     write_report_file,
 )
-from pypsa_app.backend.models import Report, utcnow
+from pypsa_app.backend.models import Project, Report, utcnow
+from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.figure_bundles import (
     parse_figure_directives,
     read_bundle_metas,
 )
 from pypsa_app.backend.services.refs import parse_entity_ref_offsets
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -37,7 +41,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, ProjectRole
+    from pypsa_app.backend.models import ProjectRole, User
     from pypsa_app.backend.policy import Access
     from pypsa_app.backend.services.report_runs import ReportRunRegistry
 
@@ -75,6 +79,53 @@ def _role(access: Access) -> ProjectRole:
         msg = "report response built without a resolved role"
         raise AssertionError(msg)
     return role
+
+
+class ReportSaveConflictError(DomainError):
+    """Refused: the report changed since the caller opened it.
+
+    The body carries the current report next to the message, so the client can
+    show what it lost to rather than only that it lost.
+    """
+
+    status_code = 409
+
+    def __init__(self, current: ReportResponse) -> None:
+        super().__init__("This report changed since you opened it.")
+        self.current = current
+
+    def body(self) -> dict[str, Any]:
+        return {
+            "detail": {
+                "message": self.detail,
+                "report": self.current.model_dump(mode="json"),
+            }
+        }
+
+
+def list_visible_reports(
+    db: Session, user: User, filter_q: str | None
+) -> list[ReportListItem]:
+    """Reports the user can see, newest first, optionally filtered. No file
+    reads: a list never carries the markdown body."""
+    visible_enabled = settings.sharing_instance_visible_enabled
+    query = (
+        select(Report)
+        .join(Project, Report.project_id == Project.id)
+        .options(joinedload(Report.project).selectinload(Project.members))
+        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
+    )
+    query = apply_filter_to_query(
+        query, filter_q, {"project": FieldSpec(Report.project_id, project_coercer)}
+    )
+    reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
+    return [
+        report_list_item(
+            r,
+            effective_role(user, r.project, instance_visible_enabled=visible_enabled),
+        )
+        for r in reports
+    ]
 
 
 def report_list_item(report: Report, access: Access) -> ReportListItem:
@@ -216,6 +267,31 @@ def save_report(
         db.rollback()
         raise current
     return _write_locked(db, locked, name=name, markdown=markdown)
+
+
+def save_report_checked(
+    db: Session,
+    report: Report,
+    access: Access,
+    *,
+    expected: datetime | None,
+    name: str | None,
+    markdown: str | None,
+) -> ReportResponse:
+    """`save_report` for the HTTP route: a stale save raises
+    ``ReportSaveConflictError`` carrying the current report, else the saved
+    report's response."""
+    saved = save_report(
+        db,
+        report,
+        expected=expected,
+        name=name,
+        markdown=markdown,
+        conflict=lambda current: ReportSaveConflictError(
+            report_response(current, access)
+        ),
+    )
+    return report_response(saved, access)
 
 
 def edit_report(db: Session, report: Report, old: str, new: str) -> Report:

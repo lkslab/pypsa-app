@@ -78,6 +78,23 @@ def delete_network_and_record(network: Network, db: Session) -> str:
     return f"Network {filename} removed from database (file cleanup may be needed)"
 
 
+def readable_record_path(network: Network) -> Path:
+    """The network's record directory, refused as 404 once it is gone from disk."""
+    if network.record_missing:
+        msg = "Network record not found"
+        raise NotFoundError(msg)
+    return Path(network.record_path)
+
+
+def apply_network_update(db: Session, network: Network, name: str | None) -> Network:
+    """Apply a network update and commit it. A ``None`` field is left alone."""
+    if name is not None:
+        network.name = name
+    db.commit()
+    db.refresh(network)
+    return network
+
+
 def network_response(network: Network, access: Access) -> NetworkResponse:
     """A network's response, stamped with the access it was resolved under.
 

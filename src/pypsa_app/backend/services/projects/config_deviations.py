@@ -8,12 +8,18 @@ then emit only the leaves where the merged tree deviates from the default.
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.schemas.run import ConfigDeviation
+from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.kernel.workdir import has_workflow
+from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
+from pypsa_app.backend.services.projects.git import show_file
+from pypsa_app.backend.settings import settings
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.models import Run
 
 # Distinguishes a key absent from the default from one explicitly set to None.
 _ABSENT = object()
@@ -92,3 +98,34 @@ def _walk(
             out.append(
                 ConfigDeviation(path=dotted, default=default_value, current=value)
             )
+
+
+def run_config_snapshot(run: Run) -> str:
+    """The config file snapshot captured when the run was created, or a 404."""
+    if run.config_snapshot is None:
+        msg = "No config snapshot for this run"
+        raise NotFoundError(msg)
+    return run.config_snapshot
+
+
+def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
+    """How the run's frozen config deviates from the workflow's stock default.
+
+    The user side is the run's frozen snapshot, the default side is read from
+    the project's pinned commit, so the baseline never moves under later edits.
+    """
+    snapshot = run_config_snapshot(run)
+    pin = run.project.workflow_sha
+    if pin is None or not has_workflow(run.project):
+        msg = "Project has no workflow"
+        raise NotFoundError(msg)
+    default_yaml = show_file(run.project, pin, settings.workflow_default_config)
+    if default_yaml is None:
+        msg = "Default config is absent at the pinned commit"
+        raise NotFoundError(msg)
+    return ConfigDeviationsResponse(
+        base_sha=pin,
+        configfile=run.configfile or "",
+        default_config_path=settings.workflow_default_config,
+        deviations=compute_deviations(default_yaml, snapshot),
+    )

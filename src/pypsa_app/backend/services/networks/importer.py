@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import UnsupportedSourceError
+from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
@@ -45,6 +45,14 @@ def check_source_suffix(filename: str) -> str:
         msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
         raise UnsupportedSourceError(msg)
     return suffix
+
+
+def check_source_url(scheme: str, path: str | None) -> None:
+    """Refuse a non-http(s) scheme, then a path whose suffix is no source format."""
+    if scheme not in {"http", "https"}:
+        msg = "URL must use http or https"
+        raise DomainError(msg)
+    check_source_suffix(PurePosixPath(path or "").name)
 
 
 def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:

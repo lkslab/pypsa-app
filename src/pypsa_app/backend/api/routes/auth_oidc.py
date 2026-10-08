@@ -23,6 +23,7 @@ from pypsa_app.backend.auth.oidc import OIDCError, get_oidc_client
 from pypsa_app.backend.auth.session import _cookie_secure, attach_session_cookie
 from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.ratelimit import rate_limit_login
+from pypsa_app.backend.services import auth as auth_service
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 
 logger = logging.getLogger(__name__)
@@ -140,6 +141,5 @@ def callback(
     user, next_path = result
     response = _redirect_with_state_cookie_cleared(_safe_next_path(next_path))
     attach_session_cookie(response, user.id, base_url=settings.base_url)
-    user.update_last_login()
-    db.commit()
+    auth_service.record_login(db, user)
     return response

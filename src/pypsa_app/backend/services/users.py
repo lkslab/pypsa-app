@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
@@ -276,6 +276,17 @@ def get_user_or_raise(db: Session, user_id: UUID) -> User:
     if user is None:
         raise UserAdminError(404, "User not found")
     return user
+
+
+def list_backends(db: Session) -> list[ComputeBackendRow]:
+    """Every registered compute backend by name, allowlists loaded."""
+    return list(
+        db.scalars(
+            select(ComputeBackendRow)
+            .options(selectinload(ComputeBackendRow.allowlist_users))
+            .order_by(ComputeBackendRow.name)
+        )
+    )
 
 
 def set_backend_allowlist(
