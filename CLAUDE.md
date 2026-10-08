@@ -261,23 +261,23 @@ here.
 
 Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
 back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
-`get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
-datarecord (the `only-record-imports-datarecord` import-linter contract); `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. Agent
+`get_turn_context` turn-token dependency; `backend/kernel/record.py` is the only module allowed to import
+datarecord (`only-record-imports-datarecord`); `backend/kernel/workdir.py` is the only module allowed to touch workdir paths. Agent
 tools never write a project path with host Python: writes go through the executor seam
 (`Executor.write_text`, or `stage` for a command's inputs), so under the `microvm` runtime
 the VM mount table stays the one write policy.
 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
-`pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
-pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
-eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
-imports `agent.knowledge` at module scope so citations resolve through the same loaders as
-retrieval; `services/agent/client.py`'s local-mode transport lazily
-imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
-shared figure-script runner with a `LocalExecutor`); `agent/subagents.py` holds the in-process
-subagent primitive (`define`, `register`, `delegate`, and the boot-time `verify_registry` check
-against the context tree). The agent package imports runner only through its control, host,
-image and guest modules (`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
+`pyproject.toml` holds the contracts, enforced by the `lint-imports` pre-commit hook, and
+`docs/architecture.md`'s `## Import contracts` section renders every one with its ignored
+imports (regenerated on any `pyproject.toml` edit), so read it instead of expecting edges here.
+`backend-layers` orders the backend packages and `service-domains` the service packages within
+it; `runner-standalone` and `agent-standalone` keep runner and agent free of the app;
+`runner-toolkit` makes every runner module public except the execution internals the local
+`ComputeBackend` adapter alone reaches (a new runner module is public by default);
+`backend-imports-agent-via-contract` funnels the backend's agent imports through
+`agent/contract.py`. `agent/subagents.py` holds the in-process subagent primitive (`define`,
+`register`, `delegate`, and the boot-time `verify_registry` check against the context tree).
 `agent/runs_tools.py`'s `diagnose_run` is the only model-facing wrapper over a subagent (the
 diagnostician).
 
@@ -344,7 +344,7 @@ specs.yaml) work before any workflow clone; the workflow checkout is cloned lazi
 (`clone_workflow`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
+`backend/kernel/workdir.py` is the only module allowed to touch workdir paths. The app
 hands runner and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
 
@@ -430,7 +430,7 @@ validates every stack shape renders, without starting anything.
 - **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
-- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, runner's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
+- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`.
 - **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.access.get_user_backends`. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
 - **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

@@ -2,6 +2,94 @@
 
 Generated from module docstrings and feature-barrel comments; regenerate with `uv run python scripts/generate_architecture_docs.py`.
 
+## Import contracts
+
+### backend-layers
+
+- Type: `layers`
+- Layers, highest first:
+  1. `pypsa_app.backend.api`
+  2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
+  3. `pypsa_app.backend.kernel`
+  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+- Ignored imports:
+  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
+
+### lower-layers-never-see-fastapi
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### only-record-imports-datarecord
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`, `runner`
+- Forbidden: `datarecord`
+- Ignored imports:
+  - `pypsa_app.backend.kernel.record -> datarecord`
+
+### runner-standalone
+
+- Type: `forbidden`
+- Source: `runner`
+- Forbidden: `pypsa_app`, `agent`
+
+### runner-toolkit
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`
+- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Ignored imports:
+  - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.config`
+
+### backend-imports-agent-via-contract
+
+- Type: `forbidden`
+- Source: `pypsa_app`
+- Forbidden: `agent`
+- Ignored imports:
+  - `pypsa_app.backend.services.agent.client -> agent.loop`
+  - `pypsa_app.backend.services.agent.client -> agent.contract`
+  - `pypsa_app.backend.services.agent.client -> agent.executor`
+  - `pypsa_app.backend.services.agent.client -> agent.figure_run`
+  - `pypsa_app.backend.services.agent.client -> agent.cell_run`
+  - `pypsa_app.backend.services.agent.client -> agent.title`
+  - `pypsa_app.backend.services.agent.client -> agent.decide`
+  - `pypsa_app.backend.services.agent.retitle -> agent.contract`
+  - `pypsa_app.backend.services.agent.skills -> agent.contract`
+  - `pypsa_app.backend.services.agent.turn_spec -> agent.contract`
+  - `pypsa_app.backend.services.agent.turns -> agent.contract`
+  - `pypsa_app.backend.errors -> agent.contract`
+  - `pypsa_app.backend.referee.citations -> agent.knowledge`
+
+### agent-standalone
+
+- Type: `forbidden`
+- Source: `agent`
+- Forbidden: `pypsa_app`
+
+### service-domains
+
+- Type: `layers`
+- Containers: `pypsa_app.backend.services`
+- Layers, highest first:
+  1. `projects | map`
+  2. `runs | networks | statistics`
+- Ignored imports:
+  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
+  - `pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors`
+  - `pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors`
+
 ## src/pypsa_app
 
 ### src/pypsa_app
@@ -215,7 +303,7 @@ The map lens: what is lens-specific and nothing shared.
 
 ### src/pypsa_app/backend/services/networks
 
-Network import, registration, loading and the read-only query door.
+Network import, loading, promotion and the read-only query door.
 
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `importer.py`: Converting a source file into a record and filing the row for it.
@@ -242,7 +330,7 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workflow.
+Project lifecycle: creation, membership, registry, git and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `file_registration.py`: Registering a network file that already lives on the user's own disk.

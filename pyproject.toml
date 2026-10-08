@@ -261,18 +261,17 @@ source_modules = ["runner"]
 forbidden_modules = ["pypsa_app", "agent"]
 
 [[tool.importlinter.contracts]]
-name = "runner-internals-confined"
+name = "runner-toolkit"
 type = "forbidden"
-source_modules = ["pypsa_app"]
+source_modules = ["pypsa_app", "agent"]
 forbidden_modules = [
     "runner.backend",
-    "runner.transports",
     "runner.transport",
+    "runner.transports",
     "runner.config",
 ]
-# The local ComputeBackend adapter is the one module allowed to reach into
-# runner's own internals. Everywhere else speaks runner only through
-# the ComputeBackend protocol.
+# Everything else in runner is public by default; only the local ComputeBackend
+# adapter may reach the execution internals.
 ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> runner.backend",
     "pypsa_app.backend.services.runs.compute.local -> runner.transport",
@@ -284,14 +283,7 @@ name = "backend-imports-agent-via-contract"
 type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
-# The sanctioned backend->agent edges. agent.contract is the one eager import
-# surface (retitle.py, skills.py, turn_spec.py, turns.py, client.py, and errors.py for ErrorCode), client.py's local-mode
-# transport also takes agent.loop lazily (and agent.figure_run/agent.cell_run/
-# agent.executor to drive the shared script/cell runners in-process, and
-# agent.title and agent.decide to drive the session title generator and the
-# decision runner in-process), and
-# referee/citations.py resolves citations through the same knowledge loaders
-# as retrieval.
+# Sanctioned backend->agent edges; agent.contract is the eager surface, phase 2 prunes the rest.
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
@@ -309,22 +301,10 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "agent-imports-runner-public-only"
+name = "agent-standalone"
 type = "forbidden"
 source_modules = ["agent"]
-forbidden_modules = ["runner"]
-ignore_imports = [
-    # APP_DIR, the staging-path vocabulary for `stage_path`.
-    "agent.executor -> runner.control",
-    "agent.vm -> runner.control",
-    "agent.vm -> runner.vmhost",
-    "agent.vm -> runner.vmimage",
-    "agent.vm -> runner.vmguest",
-    "agent.vm -> runner.vmlaunch",
-    "agent.vm -> runner.caching",
-    # VmSettings, the VM host settings shared with the run transport.
-    "agent.* -> runner.settings",
-]
+forbidden_modules = ["pypsa_app"]
 
 [[tool.importlinter.contracts]]
 name = "service-domains"
