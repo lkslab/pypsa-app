@@ -169,7 +169,12 @@ class LocalComputeBackend:
         """
         return cls(build_backend(runner_config_from_settings(settings)))
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self,
+        job_id: str,
+        spec: JobCreate,
+        keep: list[str],  # noqa: ARG002 - the in-process shell has no mirror to protect
+    ) -> JobStatusResponse:
         """Launch `job_id`, starting the shell first if this is its first call.
 
         A fresh `LocalComputeBackend` is built per flow run in the worker

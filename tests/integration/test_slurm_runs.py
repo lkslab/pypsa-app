@@ -44,6 +44,8 @@ def test_round_trip_and_rerun_are_both_clean(
     Snakemake finds every output already present and does nothing; its own
     "Nothing to be done" message in the log is the proof, and since a no-op
     run emits no progress events there is no job-count assertion on it.
+
+    The rerun is a no-op only if the push kept the never-pulled `benchmarks/`.
     """
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
@@ -53,6 +55,9 @@ def test_round_trip_and_rerun_are_both_clean(
     finished = api.get(f"/api/v1/runs/{run['id']}")
     assert finished.status_code == 200, finished.text
     body = finished.json()
+
+    assert body["pull"] == ["/results/**", "/logs/**"], body
+    assert body["keep"] == ["/benchmarks/", "/.snakemake/"], body
 
     # "installing pixi" is not asserted: a warm stack already holds the binary.
     first_logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
@@ -72,6 +77,15 @@ def test_round_trip_and_rerun_are_both_clean(
     paths = [entry["path"] for entry in listing.json()["entries"]]
     assert "results/output.txt" in paths, paths
     assert "results/samples" in paths, paths
+
+    # The narrowed pull brought results and logs back but not the generated
+    # benchmarks tree, which stays on the cluster.
+    root_listing = api.get(f"/api/v1/projects/{project['id']}/workdir")
+    assert root_listing.status_code == 200, root_listing.text
+    root_paths = [entry["path"] for entry in root_listing.json()["entries"]]
+    assert "results" in root_paths, root_paths
+    assert "logs" in root_paths, root_paths
+    assert "benchmarks" not in root_paths, root_paths
 
     # The listing is one level deep, so the samples themselves need their own
     # directory's listing rather than turning up under "results" directly.
@@ -108,6 +122,8 @@ def test_round_trip_and_rerun_are_both_clean(
 
     logs = api.get(f"/api/v1/runs/{second_run['id']}/logs", params={"format": "text"})
     assert logs.status_code == 200, logs.text
+    # Nothing to be done also proves the kept benchmarks/ and .snakemake/
+    # survived the second push's --delete.
     assert "Nothing to be done" in logs.text, logs.text[-2000:]
     # The workdir is already installed, so the rerun skips the install job.
     assert "skipping install" in logs.text, logs.text[-2000:]

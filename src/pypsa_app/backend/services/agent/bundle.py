@@ -45,6 +45,7 @@ from pypsa_app.backend.services.agent.model_profile import (
     run_targets,
     verify_pairs,
 )
+from pypsa_app.backend.services.projects.layout import escape_pattern
 from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     WorkflowNotReadyError,
@@ -231,6 +232,7 @@ async def submit_bundle(
         workflow=workflow,
         configfile=configfile,
         snakemake_args=spec.targets,
+        pull_extra=tuple(f"/{escape_pattern(path)}" for _, path in spec.verify),
         agent_session_id=session.id,
         kind="bundle",
     )

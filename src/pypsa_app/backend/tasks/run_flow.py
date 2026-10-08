@@ -8,9 +8,16 @@ creates the job, ``monitor`` polls its status and tails its console/events
 streams onto ``run_jobs`` rows (``services/runs/record.py``) and the app-side
 console log (``services/runs/storage.py``). Every status write goes through
 the guarded ``transition`` (``services/runs/status.py``), so one writer wins
-and its callback fires once. ``finalize`` is the catch-all for every other way
-the flow ends, such as a forced crash, a preparation failure, a submit-time
-exception or Prefect's own cancellation.
+and its callback fires once. ``launch`` and ``monitor`` only observe: the flow
+computes its ending once as an ``_Outcome`` and ``finalize``, the one
+flow-side terminal writer, pulls the results back to the hub *before* it writes
+the terminal status and fires the callback. That epilogue (stop the job if
+needed, pull, terminal write, callback) runs inside the held concurrency
+lease, for fresh and adopted runs alike, so a terminal status means the hub
+workdir reflects the run and the run reads RUNNING while it is pulled, under a
+heartbeat. A failed pull settles the run FAILED (or appends to a failing run's
+reason). The reconciler and the cancel service are the only other terminal
+writers.
 
 A row settled by anyone else (a cancel, the reconciler) means the job must
 stop, so the flow cancels it instead of writing over the row.
@@ -20,12 +27,12 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import threading
 import time
 import uuid  # noqa: TC003 Prefect resolves adopt_run_flow's parameter hint at runtime
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from prefect import flow, task
@@ -67,6 +74,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
+    REASON_PULL_SKIPPED,
     REASON_SUBMIT_FAILED,
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -78,7 +86,7 @@ from runner.events import parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from prefect.client.schemas import TaskRun
@@ -160,6 +168,8 @@ class RunSpec:
     # everything the backend allows. Only meaningful to a backend that pulls
     # outputs back to the hub, a no-op elsewhere.
     pull: list[str] | None
+    # Workflow-declared cache patterns the backend's push must not delete.
+    keep: list[str]
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -189,6 +199,7 @@ def _spec_from(run: Run) -> RunSpec:
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         pull=run.pull,
+        keep=run.keep or [],
     )
 
 
@@ -277,9 +288,17 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
     Raises `_SettledElsewhereError` for a row already terminal when `create()`
-    returns, so the caller's `finally` cancels the job just created.
+    returns, so the flow's epilogue cancels the job just created. Observes
+    only: a terminal is written by `finalize`, never here.
     """
-    status = _create_with_heartbeat(spec, backend)
+    status = _with_heartbeat(
+        spec.run_id,
+        LAUNCH_HEARTBEAT_INTERVAL,
+        backend.create,
+        str(spec.run_id),
+        _job_create(spec),
+        spec.keep,
+    )
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -287,39 +306,46 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
             raise RunNotFoundError(msg)
         if run.status in TERMINAL_STATUSES:
             raise _SettledElsewhereError
-        pending = apply_backend_status(db, run, status)
+        apply_backend_status(db, run, status)
         db.commit()
-    send_pending(pending)
     return status
 
 
-# Seconds between heartbeat bumps while `create` runs, well inside the
-# reconciler's stale window.
+# Seconds between heartbeat bumps while `create` or the pull runs, well inside
+# the reconciler's stale window.
 LAUNCH_HEARTBEAT_INTERVAL = 30.0
+PULL_HEARTBEAT_INTERVAL = 30.0
 
 
-def _create_with_heartbeat(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
-    """`backend.create` on a worker thread, bumping the heartbeat until it returns.
+def _with_heartbeat[T](
+    run_id: uuid.UUID, interval: float, fn: Callable[..., T], *args: object
+) -> T:
+    """`fn(*args)` on this thread while a worker thread bumps the heartbeat.
 
-    A slurm-ssh `create` mirrors the whole workdir to the cluster first, so a
-    large project keeps it busy for minutes, and the reconciler would read
-    the silent row as a dead worker and crash the run before anything
-    launched.
+    A slurm-ssh `create` mirrors the whole workdir to the cluster and `collect`
+    pulls it back, so a large project keeps either busy for minutes, and the
+    reconciler would read the silent row as a dead worker and crash the run.
+
+    `fn` stays on the calling (flow) thread on purpose: a termination signal
+    then interrupts `subprocess.run`, which kills the child transfer, so no
+    rsync outlives the lease the flow is about to release.
     """
-    job = _job_create(spec)
+    stop = threading.Event()
     context = contextvars.copy_context()
-    pool = ThreadPoolExecutor(max_workers=1)
+
+    def beat() -> None:
+        while not stop.wait(interval):
+            bump_heartbeat(run_id)
+
+    thread = threading.Thread(
+        target=context.run, args=(beat,), name=f"heartbeat-{run_id}", daemon=True
+    )
+    thread.start()
     try:
-        future = pool.submit(context.run, backend.create, str(spec.run_id), job)
-        while True:
-            try:
-                return future.result(timeout=LAUNCH_HEARTBEAT_INTERVAL)
-            except FutureTimeoutError:
-                bump_heartbeat(spec.run_id)
+        return fn(*args)
     finally:
-        # No wait: a termination signal mid-push must propagate at once, the
-        # same as it did when create ran on this thread.
-        pool.shutdown(wait=False)
+        stop.set()
+        thread.join(timeout=5)
 
 
 def _drain(
@@ -357,8 +383,9 @@ def monitor(
 ) -> JobStatusResponse:
     """Poll the job to completion, tailing its console and events streams.
 
-    A row found terminal at the top of a tick was settled by someone else, so
-    the job is asked to stop once and given `_SETTLED_EXIT_TIMEOUT` to exit.
+    Observes only, never writes a terminal. A row found terminal on a tick was
+    settled by someone else, so a job that has not exited is asked to stop
+    once and given `_SETTLED_EXIT_TIMEOUT` to exit.
 
     The offsets are where each backend-side stream is read from: 0 for a
     fresh launch, and for an adopted run the app-side log's size (console)
@@ -414,20 +441,17 @@ def monitor(
             if run is None:
                 msg = f"run {spec.run_id} vanished mid-monitor"
                 raise RunNotFoundError(msg)
-            # Monitor returns right after its own terminal write, so a terminal
-            # row here was settled elsewhere (or by launch, for an instant exit).
-            settled_elsewhere = (
-                run.status in TERMINAL_STATUSES and status.state != "exited"
-            )
+            # Only `finalize` writes a flow-side terminal, after this returns,
+            # so a terminal row here was settled elsewhere.
+            settled_elsewhere = run.status in TERMINAL_STATUSES
             if events_text:
                 failures = apply_events(db, run, parse_events(events_text))
                 enrich_failed_jobs(backend, str(spec.workdir), failures)
             run.heartbeat_at = utcnow()
-            pending = apply_backend_status(db, run, status)
+            apply_backend_status(db, run, status)
             db.commit()
-        send_pending(pending)
 
-        if settled_elsewhere and stop_deadline is None:
+        if settled_elsewhere and status.state != "exited" and stop_deadline is None:
             _best_effort_cancel(spec, backend)
             stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
@@ -576,118 +600,246 @@ def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
         )
 
 
-def _coarse_outcome(
-    status: JobStatusResponse,
-) -> tuple[RunStatus, int | None, str | None]:
-    """The row's terminal status/exit_code/reason for a job that has exited."""
-    if status.exit_code == 0:
-        return RunStatus.COMPLETED, status.exit_code, None
-    if status.exit_code is not None:
-        reason = status.reason or REASON_NONZERO_EXIT.format(code=status.exit_code)
-        return RunStatus.FAILED, status.exit_code, reason
-    return RunStatus.FAILED, None, REASON_PROCESS_DIED
+class _Ending(Enum):
+    """How a flow ending is carried out."""
+
+    SETTLE = auto()
+    # Adoption failed before its lease was held: a job the reconciler just
+    # proved alive is neither stopped nor pulled, and the row is left alone
+    # so its stale heartbeat brings the next reconcile pass back.
+    SKIP_BARE_CRASH = auto()
+    # A fresh run settled before launch created anything to stop or pull.
+    SKIP_NOTHING_CREATED = auto()
+
+
+class _Phase(Enum):
+    """How far the flow got, which decides what an exception means."""
+
+    PREPARE = auto()  # health probe, prepare
+    ACQUIRE = auto()  # limits, slots, lease write, the pre-launch settled check
+    LAUNCH = auto()  # from just before `launch`: a job may exist and be live
+    MONITOR = auto()
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """How the flow ends, computed once and carried out by `_epilogue`."""
+
+    status: RunStatus  # target of the flow's one terminal transition
+    exit_code: int | None = None
+    reason: str | None = None
+    stop_job: bool = False  # the job may still be live, so cancel it before the pull
+    from_job: bool = False  # backend-reported, so `started_at` is backfilled
+    ending: _Ending = _Ending.SETTLE
+    reraise: bool = False  # the caught exception propagates once the row is settled
+    # A push could have happened (a fresh run reached `launch`, or the job was
+    # adopted), so the outputs are pulled back. Only then is a pull due.
+    pull: bool = True
+    # An adoption settled while it waited for fresh slots: the dead flow may
+    # have pushed, but without its lease another run may own the mirror, so
+    # the pull is skipped and `REASON_PULL_SKIPPED` lands on the row.
+    pull_skipped: bool = False
+
+    @classmethod
+    def for_job(cls, status: JobStatusResponse) -> _Outcome:
+        """The outcome for a job that has exited."""
+        if status.exit_code == 0:
+            return cls(RunStatus.COMPLETED, exit_code=0, from_job=True)
+        if status.exit_code is not None:
+            reason = status.reason or REASON_NONZERO_EXIT.format(code=status.exit_code)
+            return cls(
+                RunStatus.FAILED,
+                exit_code=status.exit_code,
+                reason=reason,
+                from_job=True,
+            )
+        return cls(RunStatus.FAILED, reason=REASON_PROCESS_DIED, from_job=True)
+
+
+def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
+    """The ending an exception at `phase` means, and whether it is re-raised.
+
+    The flow settles on `_SettledElsewhereError`, `JobNotFoundError` and
+    `_BackendUnreachableError` and re-raises everything else.
+    """
+    swallowed = isinstance(
+        exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
+    )
+    pushable = phase in (_Phase.LAUNCH, _Phase.MONITOR)
+    return replace(
+        _ending_for(exc, phase=phase, adoption=adoption),
+        reraise=not swallowed,
+        pull=pushable,
+        pull_skipped=adoption and not pushable,
+    )
+
+
+def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
+    exc: BaseException, *, phase: _Phase, adoption: bool
+) -> _Outcome:
+    """The status, reason and cleanup an exception at `phase` means.
+
+    Cancellation arrives as a BaseException Prefect raises inside the flow, so
+    anything that is not an `Exception` is CANCELLED, and the job is stopped
+    only once one may exist (a fresh run from `LAUNCH` on, an adopted run once
+    its lease is held).
+    """
+    adopted_live = adoption and phase is _Phase.MONITOR
+    may_be_live = phase in (_Phase.LAUNCH, _Phase.MONITOR)
+    if isinstance(exc, _SettledElsewhereError):
+        if adoption or may_be_live:
+            return _Outcome(RunStatus.CANCELLED, stop_job=True)
+        return _Outcome(RunStatus.CANCELLED, ending=_Ending.SKIP_NOTHING_CREATED)
+    if adoption and not adopted_live:
+        return _Outcome(RunStatus.CANCELLED, ending=_Ending.SKIP_BARE_CRASH)
+    if isinstance(exc, JobNotFoundError):
+        return _Outcome(RunStatus.CRASHED, reason=REASON_JOB_UNKNOWN)
+    if isinstance(exc, _BackendUnreachableError):
+        return _Outcome(RunStatus.CRASHED, reason=REASON_BACKEND_UNREACHABLE)
+    stop_job = may_be_live or adopted_live
+    if not isinstance(exc, Exception):
+        return _Outcome(RunStatus.CANCELLED, stop_job=stop_job)
+    if isinstance(exc, PreparationError) or phase is _Phase.PREPARE:
+        return _Outcome(RunStatus.FAILED, reason=REASON_PREPARATION_FAILED)
+    if adoption:
+        return _Outcome(
+            RunStatus.FAILED, reason=REASON_ADOPTION_FAILED, stop_job=stop_job
+        )
+    if isinstance(exc, ComputeError) and exc.status_code in _CLIENT_ERROR_STATUSES:
+        # 5xx details may carry paths, so only 4xx details become the reason.
+        return _Outcome(RunStatus.FAILED, reason=exc.detail, stop_job=stop_job)
+    return _Outcome(RunStatus.FAILED, reason=REASON_SUBMIT_FAILED, stop_job=stop_job)
 
 
 @task(cache_policy=NO_CACHE)
 def finalize(
-    spec: RunSpec,
-    backend: ComputeBackend,
-    status: RunStatus,
-    exit_code: int | None,
-    reason: str | None,
+    spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
-    """Pull the run's outputs back and force the terminal snapshot.
+    """Pull the run's outputs back, then write the terminal and fire the callback.
 
-    The catch-all terminal-and-callback site for every path that does not
-    reach one on its own. The write is a guarded `transition`, so a row already
-    settled loses and only the winner's callback fires. Returns the row's
-    settled status, None if it vanished.
+    The one flow-side terminal writer. The write is a guarded `transition`, so
+    a row already settled loses and only the winner's callback fires. Returns
+    the row's settled status, None if it vanished.
 
-    `backend.collect` runs first on every path, since a remote backend must
-    pull whether or not the row already settled. Its `skipped_paths` and a pull
-    failure's reason are written either way, appended to the settled reason
-    with `"; "`.
+    `backend.collect` runs first whenever `outcome.pull` is set, under a
+    heartbeat, since a remote backend must pull whether or not the row already
+    settled, and the run stays RUNNING until it returns. A `ComputeError` from
+    it is a pull failure, folded into the outcome before the one `transition`:
+    a COMPLETED run becomes FAILED, any other status keeps itself and appends
+    the pull failure to its reason. Anything else propagates with no terminal write,
+    leaving the row RUNNING for the reconciler.
     """
-    try:
-        collect_result = backend.collect(str(spec.run_id), str(spec.workdir), spec.pull)
-        pull_failure: str | None = None
-    except ComputeError as exc:
-        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-        collect_result = None
-        pull_failure = exc.detail
+    pull_failure: str | None = None
+    skipped_paths: list[str] | None = None
+    if outcome.pull:
+        try:
+            collect_result = _with_heartbeat(
+                spec.run_id,
+                PULL_HEARTBEAT_INTERVAL,
+                backend.collect,
+                str(spec.run_id),
+                str(spec.workdir),
+                spec.pull,
+            )
+            skipped_paths = collect_result.skipped_paths
+        except ComputeError as exc:
+            logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+            pull_failure = f"pull failed: {exc.detail}"
+            if outcome.status is RunStatus.COMPLETED:
+                outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
+            else:
+                reason = (
+                    f"{outcome.reason}; {pull_failure}"
+                    if outcome.reason
+                    else pull_failure
+                )
+                outcome = replace(outcome, reason=reason)
 
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
             return None
-        won = transition(db, spec.run_id, status, reason=reason, exit_code=exit_code)
-        if collect_result is not None:
-            run.skipped_paths = collect_result.skipped_paths
-        if pull_failure is not None:
-            pull_reason = f"pull failed: {pull_failure}"
+        won = transition(
+            db,
+            spec.run_id,
+            outcome.status,
+            reason=outcome.reason,
+            exit_code=outcome.exit_code,
+            backfill_started=outcome.from_job,
+        )
+        if skipped_paths is not None:
+            run.skipped_paths = skipped_paths
+        if outcome.pull_skipped:
+            note = f"pull {REASON_PULL_SKIPPED}"
             run.status_reason = (
-                f"{run.status_reason}; {pull_reason}"
-                if run.status_reason
-                else pull_reason
+                f"{run.status_reason}; {note}" if run.status_reason else note
             )
         db.commit()
         settled = run.status
         pending = won.callback if won else None
+    if pull_failure is not None and won is None:
+        logger.warning(
+            "Run %s was settled elsewhere; its %s", spec.run_id, pull_failure
+        )
     send_pending(pending)
     return settled
 
 
-def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkeeping in one place
-    spec: RunSpec, backend: ComputeBackend, *, adoption: bool
-) -> None:
+def _epilogue(
+    spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
+) -> RunStatus | None:
+    """Carry out an ending: stop the job if needed, pull, write the terminal.
+
+    The stop runs before the pull, and both run inside the held lease when the
+    flow entered one, since `ComputeBackend.cancel` blocks until the job is
+    terminal and a second run must not wake to find it still live.
+    """
+    if outcome.ending is not _Ending.SETTLE:
+        return None
+    if outcome.stop_job:
+        _best_effort_cancel(spec, backend)
+    return finalize(spec, backend, outcome)
+
+
+def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> None:
     """The whole flow body once the spec is loaded and the backend resolved:
     the union of what `run_workflow_flow` and `adopt_run_flow` each drove
     separately before, keyed on whether this is a fresh launch or a resumed
     monitor over a job the run's own dead flow already created.
 
-    Cancellation arrives as a BaseException Prefect raises inside the flow;
-    it never reaches an `except Exception`, so CANCELLED is the default and
-    the paths below that know better overwrite it.
-
-    `may_still_be_running` is True for adoption from the start and for a fresh
-    run right before `launch`, until the job is gone. The cancel runs inside
-    `_held_slots`, before the project's lease is released, since
-    `ComputeBackend.cancel` blocks until the job is terminal.
+    The ending is computed once, as an `_Outcome`, and `_epilogue` carries it
+    out exactly once. When the flow entered its lease the epilogue runs inside
+    it, so the lease is released only after the terminal write. The leased
+    section never lets an exception escape before then, and what it caught is
+    re-raised once `_held_slots` has exited. An ending before the lease runs
+    the same epilogue unleased.
 
     Raises `WorkflowFailedError` when the row settles FAILED or CRASHED. An
-    adoption failure before the held-slots block propagates untouched, with no
+    adoption failure before the lease is held propagates untouched, with no
     cancel and no terminal write, unless the row was settled elsewhere.
     """
-    status = RunStatus.CANCELLED
-    exit_code: int | None = None
-    reason: str | None = None
-    # Whether a fresh run's exception happened at or after the launch call,
-    # versus still within preparation, is what tells REASON_SUBMIT_FAILED
-    # from REASON_PREPARATION_FAILED apart in the catch-all below. Adoption's
-    # own catch-all never consults this.
-    reached_launch = False
-    may_still_be_running = adoption
-    monitor_started = False
-    settled_elsewhere = False
+    phase = _Phase.PREPARE
     settled: RunStatus | None = None
+    exc: BaseException | None = None
+    epilogue_ran = False
+    outcome: _Outcome | None = None
 
     try:
         # Resolved once, up front, so `_held_slots` reuses this exact reading
-        # instead of probing again. Inside the `try` so a raising `health()`
-        # still reaches the `finally` below and settles the row as FAILED,
-        # rather than leaving it for the reconciler to notice instead.
+        # instead of probing again.
         vm = _backend_runtime(backend) == "microvm"
         if not adoption:
             prepare(spec)
-            reached_launch = True
+        phase = _Phase.ACQUIRE
+        if not adoption:
             ensure_run_limits_sync(
                 slots=settings.run_vm_slots if vm else None,
                 project_id=spec.project_id,
             )
         with _held_slots(spec, adoption=adoption, vm=vm):
-            monitor_started = True
             try:
                 if adoption:
+                    phase = _Phase.MONITOR
                     job_status = monitor(
                         spec,
                         backend,
@@ -696,70 +848,39 @@ def _supervise(  # noqa: PLR0912, PLR0915 one flat body keeps the cancel bookkee
                     )
                 else:
                     if _row_settled(spec.run_id):
-                        raise _SettledElsewhereError
-                    may_still_be_running = True
+                        raise _SettledElsewhereError  # noqa: TRY301 caught just below, mapped by `_outcome_for`
+                    phase = _Phase.LAUNCH
                     launch(spec, backend)
+                    phase = _Phase.MONITOR
                     job_status = monitor(spec, backend)
-            except (JobNotFoundError, _BackendUnreachableError):
-                # Gone or unreachable, so there is nothing left to stop.
-                may_still_be_running = False
-                raise
-            else:
-                may_still_be_running = False
-            finally:
-                if may_still_be_running:
-                    _best_effort_cancel(spec, backend)
-        status, exit_code, reason = _coarse_outcome(job_status)
-        if status is RunStatus.COMPLETED:
-            logger.info(
-                "Run adoption flow completed" if adoption else "Run flow completed",
-                extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
-            )
-    except _SettledElsewhereError:
-        settled_elsewhere = True
-    except PreparationError:
-        status, reason = RunStatus.FAILED, REASON_PREPARATION_FAILED
-        raise
-    except JobNotFoundError:
-        status, reason = RunStatus.CRASHED, REASON_JOB_UNKNOWN
-    except _BackendUnreachableError:
-        status, reason = RunStatus.CRASHED, REASON_BACKEND_UNREACHABLE
-    except ComputeError as exc:
-        status = RunStatus.FAILED
-        if adoption:
-            reason = REASON_ADOPTION_FAILED
-        elif not reached_launch:
-            reason = REASON_PREPARATION_FAILED
-        elif exc.status_code in _CLIENT_ERROR_STATUSES:
-            # 5xx details may carry paths, so only 4xx details become the reason.
-            reason = exc.detail
-        else:
-            reason = REASON_SUBMIT_FAILED
-        raise
-    except Exception:
-        status = RunStatus.FAILED
-        reason = (
-            REASON_ADOPTION_FAILED
-            if adoption
-            else REASON_SUBMIT_FAILED
-            if reached_launch
-            else REASON_PREPARATION_FAILED
-        )
-        raise
-    finally:
-        # Such an adoption failure must not cancel a job the reconciler just
-        # proved alive nor settle the row, so the stale heartbeat brings the
-        # next reconcile pass back. A fresh run settled before launch created
-        # nothing to cancel or pull.
-        crash_bare = adoption and not monitor_started and not settled_elsewhere
-        nothing_created = (
-            settled_elsewhere and not adoption and not may_still_be_running
-        )
-        if not (crash_bare or nothing_created):
-            if may_still_be_running:
-                _best_effort_cancel(spec, backend)
-            settled = finalize(spec, backend, status, exit_code, reason)
+                outcome = _Outcome.for_job(job_status)
+            except BaseException as caught:  # noqa: BLE001 the ending is computed and re-raised below, after the epilogue
+                exc = caught
+                outcome = _outcome_for(caught, phase=phase, adoption=adoption)
+            epilogue_ran = True
+            settled = _epilogue(spec, backend, outcome)
+    except BaseException as caught:
+        if epilogue_ran:
+            raise
+        exc = caught
+        outcome = _outcome_for(caught, phase=phase, adoption=adoption)
+        epilogue_ran = True
+        settled = _epilogue(spec, backend, outcome)
 
+    if exc is not None:
+        if outcome.reraise:
+            raise exc
+        logger.warning(
+            "run %s ending swallowed after settling",
+            spec.run_id,
+            exc_info=exc,
+            extra={"run_id": str(spec.run_id)},
+        )
+    if settled is RunStatus.COMPLETED and exc is None:
+        logger.info(
+            "Run adoption flow completed" if adoption else "Run flow completed",
+            extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
+        )
     if settled in (RunStatus.FAILED, RunStatus.CRASHED):
         msg = f"run {spec.run_id} ended {settled.value}"
         raise WorkflowFailedError(msg)

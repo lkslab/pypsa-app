@@ -240,6 +240,7 @@ Project lifecycle: creation, membership, registry, workdir and workflow.
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `git.py`: Read-only git access to a project's workflow clone.
+- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
@@ -264,7 +265,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
-- `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 

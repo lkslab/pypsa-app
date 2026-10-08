@@ -6,12 +6,10 @@ server mode with code execution off.
 """
 
 import json
-import re
 
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from agent import artifact_tools, tools
@@ -94,15 +92,16 @@ async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_read_artifact_422_raises_model_retry_with_detail(
+async def test_read_artifact_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.get(f"{ARTIFACTS_BACKCHANNEL}/bundle.yaml").mock(
         return_value=refusal(422, "bundle.yaml does not exist yet")
     )
 
-    with pytest.raises(ModelRetry, match=re.escape("bundle.yaml does not exist yet")):
-        await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
+    result = await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
+
+    assert result == {"error": "bundle.yaml does not exist yet"}
 
 
 @respx.mock
@@ -161,15 +160,16 @@ async def test_write_artifact_posts_content_and_returns_verdict(
 
 
 @respx.mock
-async def test_write_artifact_422_raises_model_retry_with_detail(
+async def test_write_artifact_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=refusal(422, "unknown artifact: nope")
     )
 
-    with pytest.raises(ModelRetry, match="unknown artifact: nope"):
-        await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
+
+    assert result == {"error": "unknown artifact: nope"}
 
 
 @respx.mock
@@ -218,17 +218,16 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_edit_artifact_422_raises_model_retry_with_detail(
+async def test_edit_artifact_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=refusal(422, "old_string not found in specs.yaml")
     )
 
-    with pytest.raises(
-        ModelRetry, match=re.escape("old_string not found in specs.yaml")
-    ):
-        await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
+    result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
+
+    assert result == {"error": "old_string not found in specs.yaml"}
 
 
 @respx.mock

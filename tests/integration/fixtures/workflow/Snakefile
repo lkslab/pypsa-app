@@ -33,7 +33,7 @@ rule write_output:
             echo "fixture workflow: failing on purpose" | tee {log} >&2
             exit 1
         fi
-        echo "fixture workflow ok" > {output}
+        echo "fixture workflow ok" | tee {log} > {output}
         """
 
 
