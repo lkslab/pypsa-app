@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, object_session
 
 from agent.errors import ErrorCode
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workflow as agent_workflow_module,
@@ -166,6 +167,7 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
             return session.get(User, stranger.id)
 
     other_app = FastAPI()
+    install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
     # Shares the primary app's turn registry: a live buffer is process-global

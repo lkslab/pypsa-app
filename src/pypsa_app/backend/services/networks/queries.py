@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -37,6 +38,8 @@ from pypsa_app.backend.schemas.network import (
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
@@ -179,3 +182,39 @@ def list_all_networks_page(
     ``PROJECTS_MANAGE_ALL`` permission at the route.
     """
     return _list_networks(db, admin, filters, restrict=False)
+
+
+def list_project_networks(db: Session, project_id: uuid.UUID) -> list[Network]:
+    """Every network row in the project."""
+    return list(db.scalars(select(Network).where(Network.project_id == project_id)))
+
+
+def get_project_network(
+    db: Session, project_id: uuid.UUID, network_id: uuid.UUID
+) -> Network:
+    """A network the project owns whose record is still on disk.
+
+    One 404, same message for an unknown id, another project's network and a
+    record gone from disk, so a caller cannot tell "not mine" from "record gone".
+    """
+    network = db.get(Network, network_id)
+    if network is None or network.project_id != project_id or network.record_missing:
+        msg = "Network not found"
+        raise NotFoundError(msg)
+    return network
+
+
+def require_project_networks(
+    db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
+) -> None:
+    """404 unless every id names a network in the project."""
+    found = set(
+        db.scalars(
+            select(Network.id).where(
+                Network.id.in_(network_ids), Network.project_id == project_id
+            )
+        )
+    )
+    if any(nid not in found for nid in network_ids):
+        msg = "Network not found"
+        raise NotFoundError(msg)

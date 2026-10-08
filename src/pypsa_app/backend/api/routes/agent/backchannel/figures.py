@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, UploadFile
 
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     require_editor,
 )

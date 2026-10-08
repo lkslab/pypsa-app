@@ -119,6 +119,7 @@ PyPSA App
 
 ### src/pypsa_app/backend/api
 
+- `backchannel_deps.py`: Turn-token dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The two exception handlers every deployment answers errors through.
 
@@ -163,7 +164,6 @@ Agent routes (chat sessions and the service back-channel).
 Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
-- `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.

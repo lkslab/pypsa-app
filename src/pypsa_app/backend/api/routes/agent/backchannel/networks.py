@@ -5,17 +5,15 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import (
     AgentNetworkListItem,
     AgentNetworkPromotedResponse,
@@ -24,6 +22,10 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import PromoteRequest
 from pypsa_app.backend.services.networks.promote import promote_project_network
+from pypsa_app.backend.services.networks.queries import (
+    get_project_network,
+    list_project_networks,
+)
 from pypsa_app.backend.services.networks.sql import query_record
 
 logger = logging.getLogger(__name__)
@@ -41,9 +43,7 @@ def list_agent_networks(
     A network whose record has gone from disk is omitted - it would 404 the
     moment a query tried to reach it anyway.
     """
-    networks = db.scalars(
-        select(Network).where(Network.project_id == context.project.id)
-    ).all()
+    networks = list_project_networks(db, context.project.id)
     return [
         AgentNetworkListItem(id=n.id, name=n.name or "", record_path=n.record_path)
         for n in networks
@@ -64,13 +64,7 @@ def query_agent_network(
     project or its record has gone from disk - a listing mismatch should not
     let the model tell "not mine" apart from "record gone".
     """
-    network = db.get(Network, network_id)
-    if (
-        network is None
-        or network.project_id != context.project.id
-        or network.record_missing
-    ):
-        raise HTTPException(404, "Network not found")
+    network = get_project_network(db, context.project.id, network_id)
     result = query_record(Path(network.record_path), body.sql)
     return AgentNetworkQueryResponse(**result)
 

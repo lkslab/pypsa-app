@@ -205,6 +205,15 @@ def arm_by_subject(
     raise MonitorSubjectNotFoundError(msg)
 
 
+def monitor_run_status(db: Session, monitor: AgentMonitor) -> RunStatus | None:
+    """The watched run's current status, None for a task monitor or a run
+    row that is gone."""
+    if monitor.kind != MonitorKind.RUN:
+        return None
+    run = db.get(Run, monitor.subject_id)
+    return run.status if run is not None else None
+
+
 def to_response(monitor: AgentMonitor, run_status: RunStatus | None) -> MonitorResponse:
     """One monitor row as the client-facing shape, ``run_status`` supplied by
     the caller so every caller shares the one run join."""
