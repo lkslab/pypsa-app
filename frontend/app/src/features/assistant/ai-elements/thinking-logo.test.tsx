@@ -1,53 +1,69 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ThinkingLogo } from "./thinking-logo"
 
-const roller = () => screen.getByRole("status", { name: "Thinking" }).lastElementChild!
-const turned = () => roller().firstElementChild as HTMLElement
+const pulse = () => document.querySelector('[data-slot="thinking-pulse"]')
+const spinner = () => document.querySelector('[data-slot="thinking-logo"]')!
 
 describe("ThinkingLogo", () => {
-  it("keeps the dots of the logo showing while it rolls", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("pulses all three dots while thinking", () => {
     render(<ThinkingLogo thinking />)
 
-    expect(document.querySelector('[data-slot="logo-dots"]')).not.toHaveClass("opacity-0")
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
+    expect(pulse()!.querySelectorAll("circle")).toHaveLength(3)
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("carries each completed step's 120 deg into the next loop", () => {
-    render(<ThinkingLogo thinking />)
-    fireEvent.animationEnd(roller())
-    expect(turned().style.transform).toBe("rotate(0deg)")
+  it("mounts a finished reply at rest", () => {
+    render(<ThinkingLogo thinking={false} />)
 
-    fireEvent.animationIteration(roller())
-    fireEvent.animationIteration(roller())
-    expect(turned().style.transform).toBe("rotate(240deg)")
+    expect(pulse()).toBeNull()
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("rolls on until a landing brings the logo back to its own pose", () => {
+  it("turns once as the answer starts, then rests", () => {
     const { rerender } = render(<ThinkingLogo thinking />)
-    fireEvent.animationEnd(roller())
-    fireEvent.animationIteration(roller())
     rerender(<ThinkingLogo thinking={false} />)
 
-    // Two steps done, landing now would rest at 120 deg, so two more steps first.
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-loop")
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-loop")
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-landing")
-    expect(turned().style.transform).toBe("rotate(120deg)")
-
-    fireEvent.animationEnd(roller())
     expect(screen.queryByRole("status")).toBeNull()
+    expect(spinner()).toHaveClass("animate-logo-spin")
+    expect(pulse()).toHaveClass("opacity-0")
+
+    // A dot's own animation event bubbling up does not end the turn early.
+    fireEvent.animationEnd(pulse()!.querySelector("circle")!)
+    expect(spinner()).toHaveClass("animate-logo-spin")
+
+    fireEvent.animationEnd(spinner())
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
+    expect(pulse()).toBeNull()
   })
 
-  it("takes one step before landing when the turn ends during the enter", () => {
+  it("rests instead of spinning when the turn ends under reduced motion", () => {
+    const listeners: (() => void)[] = []
+    let reduce = true
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: (_: string, cb: () => void) => listeners.push(cb),
+      removeEventListener: () => {},
+    }))
     const { rerender } = render(<ThinkingLogo thinking />)
     rerender(<ThinkingLogo thinking={false} />)
 
-    fireEvent.animationEnd(roller())
-    expect(roller().className).toContain("animate-thinking-loop")
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-landing")
+    // Motion coming back later must not replay the long-finished spin.
+    reduce = false
+    act(() => listeners.forEach((notify) => notify()))
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
+  })
+
+  it("pulses again when thinking resumes mid-turn", () => {
+    const { rerender } = render(<ThinkingLogo thinking />)
+    rerender(<ThinkingLogo thinking={false} />)
+    rerender(<ThinkingLogo thinking />)
+
+    expect(spinner()).not.toHaveClass("animate-logo-spin")
+    expect(pulse()).toHaveClass("opacity-100")
   })
 })

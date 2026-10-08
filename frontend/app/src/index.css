@@ -221,13 +221,9 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
   --animate-text-shimmer: text-shimmer 1.8s linear infinite;
-  /* The thinking roll, each triangle phase has a stairs twin that must keep its timing. */
-  --animate-thinking-enter: thinking-enter 450ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
-  --animate-thinking-loop: thinking-loop 600ms cubic-bezier(0.45, 0, 0.85, 0.4) infinite both;
-  --animate-thinking-landing: thinking-landing 750ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
-  --animate-stairs-enter: stairs-enter 450ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
-  --animate-stairs-loop: stairs-loop 600ms cubic-bezier(0.45, 0, 0.85, 0.4) infinite both;
-  --animate-stairs-landing: stairs-landing 750ms cubic-bezier(0.45, 0, 0.85, 0.4) both;
+  /* The reply logo's dots pulse in turn while thinking, and it spins once as the answer starts. */
+  --animate-logo-spin: logo-spin 700ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  --animate-thinking-pulse: thinking-pulse 1.2s ease-in-out infinite both;
   /* Recurring grid templates kept on the scale so they read as tokens, not
      arbitrary-value classes. */
   --grid-template-columns-fields: auto 1fr;
@@ -244,53 +240,20 @@
   }
 }
 
-/* The stairs orbit the turning triangle at radius --tl-r, holding the pivot nose under the pivot corner. */
-@keyframes thinking-enter {
-  from {
-    transform: rotate(0deg);
-  }
+@keyframes logo-spin {
   to {
-    transform: rotate(90deg);
+    transform: rotate(360deg);
   }
 }
-@keyframes thinking-loop {
-  from {
-    transform: rotate(90deg);
+/* One dot's pulse fills the first 40% of the cycle, so the staggered wave rests before it repeats. */
+@keyframes thinking-pulse {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
   }
-  to {
-    transform: rotate(210deg);
-  }
-}
-@keyframes thinking-landing {
-  from {
-    transform: rotate(90deg);
-  }
-  to {
-    transform: rotate(240deg);
-  }
-}
-@keyframes stairs-enter {
-  from {
-    transform: rotate(30deg) translate(var(--tl-r)) rotate(-30deg);
-  }
-  to {
-    transform: rotate(120deg) translate(var(--tl-r)) rotate(-120deg);
-  }
-}
-@keyframes stairs-loop {
-  from {
-    transform: rotate(0deg) translate(var(--tl-r)) rotate(0deg);
-  }
-  to {
-    transform: rotate(120deg) translate(var(--tl-r)) rotate(-120deg);
-  }
-}
-@keyframes stairs-landing {
-  from {
-    transform: rotate(0deg) translate(var(--tl-r)) rotate(0deg);
-  }
-  to {
-    transform: rotate(150deg) translate(var(--tl-r)) rotate(-150deg);
+  20% {
+    transform: scale(1.35);
   }
 }
 

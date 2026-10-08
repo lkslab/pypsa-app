@@ -371,26 +371,24 @@ describe("ChatPane tool calls", () => {
 const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
 
 describe("ChatPane live turn", () => {
-  const roller = () => screen.getByRole("status", { name: "Thinking" }).lastElementChild!
+  const logo = () => document.querySelector('[data-slot="thinking-logo"]')!
 
-  it("rolls the logo until the turn has something to show, then lands it", async () => {
+  it("pulses the logo until the turn has something to show, then spins it once", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
     act(() => ScriptedEventSource.instances[0].emit("text-delta", { delta: "Two networks." }))
-    // The text never waits for the landing.
+    // The text and the spin start together.
     expect(await screen.findByText("Two networks.")).toBeTruthy()
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-
-    fireEvent.animationEnd(roller())
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-landing")
-    fireEvent.animationEnd(roller())
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+    expect(logo()).toHaveClass("animate-logo-spin")
+
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("finishes the landing after the turn hands over to its persisted row", async () => {
+  it("finishes the spin after the turn hands over to its persisted row", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
@@ -408,15 +406,13 @@ describe("ChatPane live turn", () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
 
-    // Still mid-roll, a remount would have snapped it to rest.
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-    fireEvent.animationEnd(roller())
-    fireEvent.animationIteration(roller())
-    fireEvent.animationEnd(roller())
-    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+    // Still mid-spin, a remount would have snapped it to rest.
+    expect(logo()).toHaveClass("animate-logo-spin")
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("keeps rolling through tool calls alone", async () => {
+  it("keeps pulsing through tool calls alone", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
@@ -424,10 +420,9 @@ describe("ChatPane live turn", () => {
       ScriptedEventSource.instances[0].emit("tool-call", { id: "t1", name: "list_networks", args: {} }),
     )
     await screen.findByText("Tools used (1)")
-    fireEvent.animationEnd(roller())
-    expect(roller().className).toContain("animate-thinking-loop")
-    fireEvent.animationIteration(roller())
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+    expect(document.querySelector('[data-slot="thinking-pulse"]')).not.toBeNull()
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
   it("offers a stop control while streaming and cancels the session with it", async () => {
