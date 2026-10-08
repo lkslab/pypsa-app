@@ -130,3 +130,17 @@ def test_no_methods_is_empty_and_clean() -> None:
 
     assert changes == []
     assert verdict.findings == []
+
+
+def test_year_keyed_values_keep_their_int_keys() -> None:
+    """A `{2030: 0.25}` entry folds with int keys: JSON-mode dumping turned
+    them into '2030', which sat beside the default's 2030 in the merged
+    config and broke Snakemake's cache hashing on z3 (sorting int vs str)."""
+    changes, verdict = method_config_changes(_bundle(["year-keyed"]), KNOWLEDGE_ROOT)
+
+    assert not verdict.failed
+    (addr, change) = changes[0]
+    assert addr == "methods/year-keyed/0"
+    assert change.payload.key == "sector.district_heating.progress"
+    assert change.payload.value == {2030: 0.25, 2050: 1.0}
+    assert all(isinstance(year, int) for year in change.payload.value)

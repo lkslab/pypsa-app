@@ -75,7 +75,11 @@ def method_config_changes(
     for method in bundle.methods:
         try:
             card = load_method(knowledge_root, method)
-            section = card.section(bundle.model).model_dump(mode="json")
+            # Python mode, never JSON: a year-keyed value (`{2030: 0.25}`)
+            # must keep its int keys, or the folded config carries '2030'
+            # beside the default's 2030 and Snakemake's cache hashing dies
+            # sorting int against str.
+            section = card.section(bundle.model).model_dump()
         except KnowledgeError as e:
             verdict.fail("citation-unresolvable", f"methods/{method}: {e}")
             continue
@@ -152,7 +156,7 @@ def method_payload_specs(
     for method in bundle.methods:
         try:
             card = load_method(knowledge_root, method)
-            section = card.section(bundle.model).model_dump(mode="json")
+            section = card.section(bundle.model).model_dump()
         except KnowledgeError:
             continue
         for idx, entry in enumerate(_entries(section)):

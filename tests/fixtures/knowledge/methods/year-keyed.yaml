@@ -1,0 +1,25 @@
+id: year-keyed
+title: year-keyed — a config value whose keys are years
+family: sector-coupling
+what: >-
+  A method whose config entry is a year-keyed dict, as the sector cards carry.
+when_to_use:
+- a trajectory per planning horizon
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: config
+    key: sector.district_heating.progress
+    value:
+      2030: 0.25
+      2050: 1.0
+    note: the share of the gap closed per horizon.
+  invalidates:
+  - compose_network
+  budget:
+    jobs: 1
+    class: minutes
+  success_metric: []
