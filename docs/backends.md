@@ -103,8 +103,10 @@ A profile found nowhere refuses the run with 422 before the push, with the reaso
 `Snakemake profile 'slurm' not found on <host>: create ~/.config/snakemake/slurm/config.yaml
 under the cluster account, for example:` followed by a starter profile like the one above.
 
-The CLI beats the profile: Snakemake lets a run's `--set-resources` shadow the profile's
-`set-resources` for the same key. The app does not reach into profile files.
+The CLI beats the profile, and per flag rather than per key: Snakemake turns profile entries
+into argparse defaults, so a run's `--set-resources` replaces the profile's `set-resources`
+list entirely, including its other keys. The app merges only its own two layers (the backend's
+`snakemake_args` and the run's), never the profile's.
 
 ### Environment bootstrap
 

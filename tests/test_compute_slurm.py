@@ -1380,9 +1380,26 @@ def test_run_sh_merges_sticky_args_per_key(
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     script = _run_sh(backend, workdir)
-    assert "--profile slurm" in script
+    assert "--profile slurm --set-resources a:mem_mb=1 b:mem_mb=9" in script
     assert script.count("--set-resources") == 1
-    assert "--set-resources a:mem_mb=1 b:mem_mb=9" in script
+
+
+def test_denied_snakemake_arg_fails_before_any_push(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+) -> None:
+    backend = make_backend()
+
+    with pytest.raises(ComputeError) as excinfo:
+        backend.create(
+            JOB_ID,
+            JobCreate(workdir_path=str(workdir), snakemake_args=["--unlock"]),
+            [],
+        )
+
+    assert excinfo.value.status_code == 422
+    assert not Path(backend.mirror(str(workdir))).exists()
+    assert not Path(control.control_dir(str(workdir), JOB_ID)).exists()
 
 
 def test_status_carries_the_reason_file(

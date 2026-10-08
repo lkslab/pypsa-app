@@ -161,6 +161,16 @@ class ShellBackend:
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
+        try:
+            snakemake_args = render(
+                merge(
+                    parse(self._config.default_snakemake_args),
+                    parse(spec.snakemake_args),
+                )
+            )
+        except SnakemakeArgsError as exc:
+            raise LaunchError(str(exc)) from exc
+
         await self._transport.write_file(
             str(control.control_file(workdir, job_id, control.GIT_FILE)),
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
@@ -174,15 +184,6 @@ class ShellBackend:
         await self._transport.write_file(plugin_path, plugin_source())
 
         control_dir = str(control.control_dir(workdir, job_id))
-        try:
-            snakemake_args = render(
-                merge(
-                    parse(self._config.default_snakemake_args),
-                    parse(spec.snakemake_args),
-                )
-            )
-        except SnakemakeArgsError as exc:
-            raise LaunchError(str(exc)) from exc
         script = build_wrapper_script(
             pixi_path=self._config.pixi_path,
             control_dir=control_dir,
