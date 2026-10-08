@@ -23,6 +23,9 @@ exclude-newer-span = "P7D"
 [options.exclude-newer-package]
 microsandbox = "2026-09-15T00:00:00Z"
 
+[manifest]
+overrides = [{ name = "datarecord", git = "https://github.com/lkslab/datarecord?rev=8d90e97fee6629009a368efb22643f9beee96047" }]
+
 [[package]]
 name = "aiosqlite"
 version = "0.22.1"
@@ -850,7 +853,7 @@ wheels = [
 [[package]]
 name = "datarecord"
 version = "0.0.0"
-source = { git = "https://github.com/lkstrp/datarecord?branch=dev-lkstrp#8d90e97fee6629009a368efb22643f9beee96047" }
+source = { git = "https://github.com/lkslab/datarecord?rev=8d90e97fee6629009a368efb22643f9beee96047#8d90e97fee6629009a368efb22643f9beee96047" }
 dependencies = [
     { name = "duckdb" },
     { name = "narwhals" },
@@ -3256,7 +3259,7 @@ wheels = [
 [[package]]
 name = "pypsa"
 version = "0.35.1.post1.dev448+g0627ed820"
-source = { git = "https://github.com/lkstrp/PyPSA?rev=0627ed820a6389ca071c7171660c760da9a1bf1c#0627ed820a6389ca071c7171660c760da9a1bf1c" }
+source = { git = "https://github.com/lkslab/PyPSA?rev=0627ed820a6389ca071c7171660c760da9a1bf1c#0627ed820a6389ca071c7171660c760da9a1bf1c" }
 dependencies = [
     { name = "deprecation" },
     { name = "geopandas" },
@@ -3359,7 +3362,7 @@ requires-dist = [
     { name = "authlib", marker = "extra == 'server'", specifier = ">=1.6,<1.8" },
     { name = "click", specifier = ">=8.4.1,<9" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.14.1,<8" },
-    { name = "datarecord", git = "https://github.com/lkstrp/datarecord?rev=8d90e97fee6629009a368efb22643f9beee96047" },
+    { name = "datarecord", git = "https://github.com/lkslab/datarecord?rev=8d90e97fee6629009a368efb22643f9beee96047" },
     { name = "duckdb", specifier = ">=1.2,<2" },
     { name = "fastapi", specifier = ">=0.137.2,<0.142" },
     { name = "httpx", specifier = ">=0.28,<1" },
@@ -3383,7 +3386,7 @@ requires-dist = [
     { name = "pydantic", extras = ["email"], specifier = ">=2.13.4,<3" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2,<3" },
     { name = "pydantic-settings", specifier = ">=2.14.2,<3" },
-    { name = "pypsa", extras = ["datarecord", "excel", "hdf5"], git = "https://github.com/lkstrp/PyPSA?rev=0627ed820a6389ca071c7171660c760da9a1bf1c" },
+    { name = "pypsa", extras = ["datarecord", "excel", "hdf5"], git = "https://github.com/lkslab/PyPSA?rev=0627ed820a6389ca071c7171660c760da9a1bf1c" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-alembic", marker = "extra == 'dev'", specifier = ">=0.12,<0.13" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4.0,<2" },
