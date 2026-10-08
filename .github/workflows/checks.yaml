@@ -133,7 +133,9 @@ jobs:
   pytest:
     name: Pytest (${{ matrix.backend }})
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 30
+    # The suite takes ~20 minutes on a nominal runner; a slow one stretches
+    # that past 30, so the cap leaves room for runner variance, not a hang.
+    timeout-minutes: 45
 
     strategy:
       fail-fast: false

@@ -1,13 +1,9 @@
-"""Status mapping tables from external vocabularies to the app's coarse RunStatus.
+"""Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 
-Two systems report status in their own terms, both collapsed onto the six
-RunStatus members here rather than in the callers that read them:
-
-- The backend's job state (``queued``/``running``/``exited``), read by the
-  one run flow (``tasks/run_flow.py``) at launch and on every monitor tick.
-- Prefect's StateType, for ``services/runs/reconcile.py``'s crash-net poller,
-  which reads every run as a Prefect flow run. Forward-only: a terminal row
-  is never re-derived from a state read after the fact.
+Prefect's StateType is collapsed onto the six RunStatus members here, for
+``services/runs/reconcile.py``'s crash-net poller, which reads every run as a
+Prefect flow run. Forward-only: a terminal row is never re-derived from a
+state read after the fact.
 
 The Prefect table is exhaustive over its source enum. An unmapped Prefect
 state cannot happen since ``StateType`` is a closed enum, covered member for
@@ -15,8 +11,10 @@ member below.
 
 ``transition`` is the one writer of an existing row's status: a guarded
 conditional UPDATE, so one writer wins and one callback fires.
-``apply_backend_status`` maps the backend's ``JobStatusResponse`` onto it, used
-by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. Job counts
+``apply_backend_status`` copies the backend's git fields and moves QUEUED to
+RUNNING through it, used
+by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. It
+never writes a terminal, the flow's ``finalize`` does after the pull. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
 (``services/runs/record.py``), projected off the same events tail the flow
 already drains, so there is no separate progress-application entry point here.
@@ -122,26 +120,6 @@ def coarse_from_prefect_state(
 
 # --- backend status application ---------------------------------------------
 
-_STATE_TO_NON_TERMINAL = {
-    "queued": RunStatus.QUEUED,
-    "running": RunStatus.RUNNING,
-}
-
-
-def _coarse_from_backend_state(status: JobStatusResponse) -> RunStatus | None:
-    """Map one backend ``JobStatusResponse`` to a coarse RunStatus.
-
-    ``exited`` needs the exit code alongside the state to tell COMPLETED from
-    FAILED. None means an unrecognized state, a backend-side bug rather than
-    something worth crashing the caller over — unreachable today since
-    ``JobState`` is a closed Literal, but kept as a defensive fallback.
-    """
-    if status.state in _STATE_TO_NON_TERMINAL:
-        return _STATE_TO_NON_TERMINAL[status.state]
-    if status.state == "exited":
-        return RunStatus.COMPLETED if status.exit_code == 0 else RunStatus.FAILED
-    return None
-
 
 class Transitioned(NamedTuple):
     """The guard matched, so this writer won."""
@@ -208,49 +186,25 @@ def transition(
     return Transitioned(pending_callback(run_id, to, row[0]))
 
 
-def apply_backend_status(
-    db: Session, run: Run, status: JobStatusResponse
-) -> PendingCallback | None:
-    """Apply a backend ``JobStatusResponse`` onto a Run row.
+def apply_backend_status(db: Session, run: Run, status: JobStatusResponse) -> None:
+    """Apply a backend ``JobStatusResponse`` onto a Run row, never a terminal.
 
-    Copies the git fields onto ``run`` and writes any status move through
-    ``transition``. The caller commits. A ``queued`` report never writes.
-    Returns the callback when this call won a terminal move.
+    Copies the git fields onto ``run`` and moves QUEUED to RUNNING through
+    ``transition`` on a ``running`` or ``exited`` report (the job did start, and
+    the pull-back that follows an exit runs as RUNNING). The caller commits. A
+    ``queued`` report writes no status, and none writes a terminal. The run
+    flow's ``finalize`` is the one terminal writer, after the results are pulled
+    back.
     """
-    new_status = _coarse_from_backend_state(status)
-    if new_status is None:
-        logger.warning(
-            "Unrecognized backend status %r for run %s, ignoring", status, run.id
-        )
-
     if status.git_sha is not None:
         run.git_sha = status.git_sha
     if status.git_dirty is not None:
         run.git_dirty = status.git_dirty
 
-    if new_status is RunStatus.RUNNING and run.status is RunStatus.QUEUED:
+    if status.state in ("running", "exited") and run.status is RunStatus.QUEUED:
         transition(db, run.id, RunStatus.RUNNING)
-        return None
-    if new_status in TERMINAL_STATUSES and run.status not in TERMINAL_STATUSES:
-        exit_code = status.exit_code
-        reason = None
-        if new_status is RunStatus.FAILED:
-            reason = (
-                REASON_PROCESS_DIED
-                if exit_code is None
-                else status.reason or REASON_NONZERO_EXIT.format(code=exit_code)
-            )
-        won = transition(
-            db,
-            run.id,
-            new_status,
-            reason=reason,
-            exit_code=exit_code,
-            backfill_started=True,
-        )
-        return won.callback if won else None
+        return
     db.flush()
-    return None
 
 
 __all__ = [

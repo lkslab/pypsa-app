@@ -265,7 +265,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
-- `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 

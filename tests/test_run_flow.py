@@ -986,7 +986,20 @@ def test_row_settled_reads_failing_count_as_not_settled(
     )
 
 
-def test_fresh_terminal_fires_the_callback_exactly_once(
+def _row_at_collect(run_id: uuid.UUID, seen: list[dict[str, object]]) -> None:
+    """Snapshot the row (status, completed_at, lease) as `collect` sees it."""
+    with new_session() as peek:
+        row = peek.get(Run, run_id)
+        seen.append(
+            {
+                "status": row.status,
+                "completed_at": row.completed_at,
+                "lease": row.concurrency_lease_id,
+            }
+        )
+
+
+def test_fresh_terminal_fires_the_callback_exactly_once_after_the_pull(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(db)
@@ -999,18 +1012,210 @@ def test_fresh_terminal_fires_the_callback_exactly_once(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
     install_fake_backend(monkeypatch, fake)
+    order: list[str] = []
+    seen: list[dict[str, object]] = []
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        run_flow,
-        "send_pending",
-        lambda p: (
-            p is not None and calls.append((p.payload["run_id"], p.payload["status"]))
-        ),
-    )
+
+    def _on_collect() -> None:
+        order.append("collect")
+        _row_at_collect(run.id, seen)
+
+    fake.on_collect = _on_collect
+
+    def _send(p: object) -> None:
+        if p is not None:
+            order.append("callback")
+            calls.append((p.payload["run_id"], p.payload["status"]))  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(run_flow, "send_pending", _send)
 
     _execute(run)
 
     assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+    assert order == ["collect", "callback"]
+    assert seen[0]["status"] is RunStatus.RUNNING
+    assert seen[0]["completed_at"] is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.completed_at is not None
+
+
+def test_failed_run_is_still_running_during_the_pull_and_calls_back_after(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=2),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+    order: list[str] = []
+    seen: list[dict[str, object]] = []
+    calls: list[str] = []
+
+    def _on_collect() -> None:
+        order.append("collect")
+        _row_at_collect(run.id, seen)
+
+    fake.on_collect = _on_collect
+
+    def _send(p: object) -> None:
+        if p is not None:
+            order.append("callback")
+            calls.append(p.payload["status"])  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(run_flow, "send_pending", _send)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    assert order == ["collect", "callback"]
+    assert calls == [RunStatus.FAILED.value]
+    assert seen[0]["status"] is RunStatus.RUNNING
+    assert seen[0]["completed_at"] is None
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 2
+
+
+def test_instant_exit_at_launch_completes_with_started_at_backfilled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and calls.append(p.payload["status"]),
+    )
+
+    _execute(run)
+
+    assert calls == [RunStatus.COMPLETED.value]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.started_at is not None
+    assert row.completed_at is not None
+
+
+def test_lease_is_held_during_the_pull_and_released_after_the_terminal_write(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    order: list[str] = []
+    seen: list[dict[str, object]] = []
+
+    def _on_collect() -> None:
+        order.append("collect")
+        _row_at_collect(run.id, seen)
+
+    fake.on_collect = _on_collect
+
+    real_release = limits_module.release_lease
+
+    def _spy_release(lease_id: uuid.UUID) -> None:
+        with new_session() as peek:
+            terminal = peek.get(Run, run.id).status is RunStatus.COMPLETED
+        order.append("release+terminal" if terminal else "release")
+        real_release(lease_id)
+
+    monkeypatch.setattr(limits_module, "release_lease", _spy_release)
+
+    _execute(run)
+
+    assert seen[0]["lease"] is not None
+    assert order == ["collect", "release+terminal"]
+
+
+def test_adoption_of_an_exited_job_pulls_while_running_then_settles_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    order: list[str] = []
+    seen: list[dict[str, object]] = []
+
+    def _on_collect() -> None:
+        order.append("collect")
+        _row_at_collect(run.id, seen)
+
+    fake.on_collect = _on_collect
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and order.append("callback"),
+    )
+
+    _adopt(run)
+
+    assert order == ["collect", "callback"]
+    assert seen[0]["status"] is RunStatus.RUNNING
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
+
+
+def test_row_cancelled_by_route_mid_monitor_still_pulls_and_keeps_cancelled(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = _RouteCancelsAfterFirstTick(
+        [
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
+        run.id,
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[object] = []
+    monkeypatch.setattr(
+        run_flow, "send_pending", lambda p: p is not None and calls.append(p)
+    )
+
+    _execute(run)
+
+    assert len(fake.collected) == 1
+    assert calls == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
 # --- collect / pull -----------------------------------------------------
@@ -1028,11 +1233,15 @@ def test_finalize_calls_collect_once_with_the_runs_pull_patterns(
     )
     install_fake_backend(monkeypatch, fake)
 
+    seen: list[dict[str, object]] = []
+    fake.on_collect = lambda: _row_at_collect(run.id, seen)
+
     _execute(run)
 
     assert fake.collected == [
         (str(run.id), str(project_dir(project)), ["results/**", "logs/**"])
     ]
+    assert [s["status"] for s in seen] == [RunStatus.RUNNING]
 
 
 def test_collect_results_skipped_paths_land_on_the_row(
@@ -1055,13 +1264,11 @@ def test_collect_results_skipped_paths_land_on_the_row(
     assert row.skipped_paths == ["results/kept.nc"]
 
 
-def test_collect_compute_error_lands_in_status_reason_leaving_status_untouched(
+def test_pull_error_on_a_row_settled_elsewhere_leaves_it_as_the_other_writer_set_it(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A row settled mid-flight (a route cancel) must keep its settled
-    status even though `finalize`'s catch-all still runs `collect` on it.
-    Only `status_reason` picks up the pull failure, joined onto the
-    existing reason.
+    """A row settled mid-flight (a route cancel) keeps its status and its
+    reason even though `finalize` still pulls and the pull fails.
     """
     project = _project(db)
     _make_clone_dir(project)
@@ -1091,10 +1298,42 @@ def test_collect_compute_error_lands_in_status_reason_leaving_status_untouched(
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
-    assert row.status_reason == "already settled; pull failed: backend unreachable"
+    assert row.status_reason == "already settled"
 
 
-def test_completed_run_pull_failure_status_reason_is_pull_failed_alone(
+def test_pull_failure_after_a_clean_exit_settles_failed_with_the_pull_reason(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        collect_result=ComputeError(502, "backend unreachable"),
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: p is not None and calls.append(p.payload["status"]),
+    )
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    assert calls == [RunStatus.FAILED.value]
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 0
+    assert row.status_reason == "pull failed: backend unreachable"
+
+
+def test_pull_failure_after_a_nonzero_exit_appends_to_the_exit_reason(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(db)
@@ -1102,17 +1341,77 @@ def test_completed_run_pull_failure_status_reason_is_pull_failed_alone(
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=2)],
+        collect_result=ComputeError(502, "backend unreachable"),
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 2
+    assert row.status_reason == (
+        f"{REASON_NONZERO_EXIT.format(code=2)}; pull failed: backend unreachable"
+    )
+
+
+def test_adoption_with_a_failing_pull_settles_failed_with_the_pull_reason(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         collect_result=ComputeError(502, "backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
 
-    _execute(run)
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _adopt(run)
 
     db.expire_all()
     row = db.get(Run, run.id)
-    assert row.status is RunStatus.COMPLETED
+    assert row.status is RunStatus.FAILED
     assert row.status_reason == "pull failed: backend unreachable"
+
+
+def test_a_long_pull_keeps_bumping_the_heartbeat_while_the_run_stays_running(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(run_flow, "PULL_HEARTBEAT_INTERVAL", 0.05)
+    beats: list[object] = []
+    statuses: list[RunStatus] = []
+
+    def _heartbeat() -> None:
+        with new_session() as peek:
+            row = peek.get(Run, run.id)
+            beats.append(row.heartbeat_at)
+            statuses.append(row.status)
+
+    def _on_collect() -> None:
+        _heartbeat()
+        time.sleep(0.3)
+        _heartbeat()
+
+    fake.on_collect = _on_collect
+
+    _execute(run)
+
+    assert beats[1] > beats[0]
+    assert statuses == [RunStatus.RUNNING, RunStatus.RUNNING]
 
 
 class _CancellingFake(FakeComputeBackend):

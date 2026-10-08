@@ -17,6 +17,8 @@ from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pytest
 
     from runner.control import Stream
@@ -62,7 +64,9 @@ class FakeComputeBackend:
     ``collect()`` returns ``collect_result`` verbatim (default: an empty
     ``CollectResult``), mutable on the instance after construction the same
     way ``health_response`` is. An ``Exception`` instance is raised instead
-    of returned, same as a ``statuses`` entry.
+    of returned, same as a ``statuses`` entry. ``on_collect``, when set, is
+    called inside ``collect`` after the call is recorded and before it returns
+    or raises, so a test can sleep or inspect the database mid-pull.
     """
 
     def __init__(
@@ -78,6 +82,7 @@ class FakeComputeBackend:
         self._events = list(events)
         self.health_response = health_response
         self.collect_result = collect_result
+        self.on_collect: Callable[[], None] | None = None
         self._position = 0
         self._console_calls = 0
         self._events_calls = 0
@@ -175,6 +180,8 @@ class FakeComputeBackend:
         self, job_id: str, workdir: str, pull: list[str] | None
     ) -> CollectResult:
         self.collected.append((job_id, workdir, pull))
+        if self.on_collect is not None:
+            self.on_collect()
         if isinstance(self.collect_result, Exception):
             raise self.collect_result
         return self.collect_result
