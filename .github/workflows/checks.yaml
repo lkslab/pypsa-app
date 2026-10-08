@@ -132,8 +132,7 @@ jobs:
 
   pytest:
     name: Pytest (${{ matrix.backend }})
-    # 4 vCPU for the xdist workers below: serially the suite took ~20 minutes
-    # and was the longest job of every run.
+    # 4 vCPU so the xdist workers below run in parallel.
     runs-on: blacksmith-4vcpu-ubuntu-2404
     # The cap leaves room for runner variance, not a hang.
     timeout-minutes: 45
@@ -198,9 +197,7 @@ jobs:
         echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
         for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs "$CID"; exit 1
-    # --dist loadgroup keeps tests sharing one external resource (the
-    # postgres database, via xdist_group) on a single worker. pytest-cov
-    # combines the workers' coverage itself.
+    # loadgroup keeps each xdist_group, such as the postgres database, on one worker.
     - name: Run pytest
       run: >
         uv run --no-sync pytest -n auto --dist loadgroup -v
@@ -227,9 +224,8 @@ jobs:
 
   kvm:
     name: Sandbox (KVM)
-    # Blacksmith x64 runners of any size expose /dev/kvm (Firecracker microVMs
-    # with nested virt), so the microvm suite needs no special runner. 2 vCPU is
-    # enough here: the job boots no stack and is never on the critical path.
+    # Blacksmith x64 runners of any size expose /dev/kvm, and this job boots no
+    # stack, so 2 vCPU suffices.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
@@ -282,13 +278,9 @@ jobs:
 
   integration:
     name: Integration
-    # Boots the compose stack once and runs both black-box suites against it:
-    # the Playwright journeys, then the integration suite. Needs a Docker daemon;
-    # 4 vCPU, like every stack-booting job, to cut the image build and boot.
+    # Boots the stack once for both black-box suites, Playwright first.
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    # A cold stack builds the app image (the fixture ships a pixi.lock, so its
-    # first Snakemake run installs from the lock instead of a full conda solve),
-    # then both suites run, with room for one Playwright retry.
+    # Budgets a cold image build, both suites and one Playwright retry.
     timeout-minutes: 60
     steps:
     - name: Checkout repository
@@ -363,10 +355,8 @@ jobs:
       id: stack
       run: make test-stack-up
 
-    # Both suites run whenever the stack came up, so a red first suite still
-    # lets the second one report, and the failing step names the suite. Both
-    # are warm-stack re-runnable: whichever logs in second falls through from
-    # /auth/setup to /auth/login with the shared bootstrap credentials.
+    # Each suite runs whenever the stack came up, so a red first suite does not
+    # hide the second.
     - name: Run browser journeys
       if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
       working-directory: e2e
@@ -391,7 +381,7 @@ jobs:
 
   integration-kvm:
     name: Integration (KVM)
-    # A 4-vCPU Blacksmith x64 runner, KVM-capable like the `kvm` job above. This is the
+    # KVM-capable like the `kvm` job above. This is the
     # confined shape of the integration suite; the `integration` job above is
     # the unsafe-process shape, where the microvm-only tests skip.
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -490,7 +480,6 @@ jobs:
     name: Integration (Slurm)
     # This job boots the compose stack plus the slurm fixture container, so it
     # needs a runner with a Docker daemon, same as the `integration` job above.
-    # 4 vCPU, like every stack-booting job, to cut the image build and boot.
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 45
     steps:

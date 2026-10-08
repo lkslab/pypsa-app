@@ -263,8 +263,7 @@ def _no_developer_dotenv():
 def _engine_params() -> list:
     params = [pytest.param("sqlite", id="sqlite")]
     if os.environ.get("TEST_POSTGRES_URL"):
-        # One shared database, reset per test: under `--dist loadgroup` the
-        # group keeps every postgres leg on a single xdist worker.
+        # One shared database, so every postgres leg runs on a single xdist worker.
         params.append(
             pytest.param(
                 "postgres", id="postgres", marks=pytest.mark.xdist_group("postgres")
