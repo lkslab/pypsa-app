@@ -5,12 +5,12 @@ A method card's model section carries an `execution` list. Its `config`
 entries (a dotted key and a value) are what the method needs set, and the
 fold applies them so the consultant never transcribes a card. A `payload`
 entry names a pre-tested asset tree, `payload/<model>/` beside the card
-(or beside the card `source` names, when several methods share one), that
-the overlay stitches onto the workflow checkout: `new/**` verbatim,
-`edits/*.patch` applied to the pinned commit. `invocation` entries are
-notes for a reader. `code` and `data` entries are prose instructions no
-harness can apply, so a method carrying one is not executable here until
-the card ships the change as a payload.
+(or beside the card `source` names, when several methods share one), shaped
+as a `config.yaml` fragment (one top-level key), `new/rules/*.smk` and
+optional `new/scripts/*.py`; a tree still shipping `edits/` is stale.
+`invocation` entries are notes for a reader. `code` and `data` entries are
+prose instructions no harness can apply, so a method carrying one is not
+executable here until the card ships the change as a payload.
 
 Pure over a knowledge root: bundle in, the derived changes plus a Verdict
 out. Findings are client-facing and path-free.
@@ -177,6 +177,30 @@ def method_payload_specs(
                     "payload-missing",
                     f"{addr}: method '{source}' ships no payload tree for "
                     f"{bundle.model}; the method is not executable here",
+                )
+                continue
+            if (payload_dir / "edits").is_dir():
+                verdict.fail(
+                    "payload-stale-format",
+                    f"{addr}: method '{source}' payload for {bundle.model} still "
+                    "ships edits/; the card has to reshape it to config.yaml "
+                    "plus new/rules",
+                )
+                continue
+            missing = [
+                name
+                for name, ok in (
+                    ("config.yaml", (payload_dir / "config.yaml").is_file()),
+                    ("new/rules", (payload_dir / "new" / "rules").is_dir()),
+                )
+                if not ok
+            ]
+            if missing:
+                verdict.fail(
+                    "payload-missing",
+                    f"{addr}: method '{source}' payload for {bundle.model} "
+                    f"lacks {' and '.join(missing)}; the method is not "
+                    "executable here",
                 )
                 continue
             resolved = payload_dir.resolve()

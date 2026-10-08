@@ -4,9 +4,9 @@ Each artifact is read, written, and edited through the back-channel. Every
 write runs the matching referee check, so the returned Verdict tells the
 caller whether the file it just wrote passes -- the write itself always
 persists, even on a failing verdict, so the agent can fix the file in a
-follow-up edit. A bundle write also stages the overlay the bundle needs
-(`services/agent/overlay.py`), so a stale payload patch or a missing data
-source surfaces here, at write time, not at submit.
+follow-up edit. A bundle write also stages the files the bundle needs
+(`services/agent/staging.py`), so a malformed payload, a core-file change or
+a missing data source surfaces here, at write time, not at submit.
 """
 
 from __future__ import annotations
@@ -17,10 +17,10 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.specs import check_specs, runs_rewrite, specs_scaffold
-from pypsa_app.backend.services.agent.overlay import (
-    empty_overlay,
-    needs_overlay,
-    stage_overlay,
+from pypsa_app.backend.services.agent.staging import (
+    empty_staging,
+    needs_staging,
+    stage_submission,
 )
 from pypsa_app.backend.services.projects.workdir import (
     project_dir,
@@ -128,29 +128,27 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
     sdir = session_dir(project, session.id)
     if name == "specs.yaml":
         return check_specs(sdir, stage)
-    # The overlay (method payloads, code/rule/data changes) is staged
-    # against the checkout first, so the config surface the static check
-    # reads includes what the submission would stitch in. A config-only
-    # bundle never touches git.
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
         return parse_verdict
-    if needs_overlay(parsed):
-        overlay, overlay_verdict = stage_overlay(
+    # Staged first: the static check reads the payload layers and rule texts.
+    if needs_staging(parsed):
+        staging, staging_verdict = stage_submission(
             project, session.id, parsed, settings.knowledge_path
         )
     else:
-        overlay, overlay_verdict = empty_overlay(""), None
+        staging, staging_verdict = empty_staging(""), None
     _bundle, verdict = check_bundle_static(
         text,
         peek_session_artifact(project, session.id, SPECS) or "",
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
-        overlay=overlay.texts(),
+        layers=staging.layers,
+        consumers=staging.texts(),
     )
-    if overlay_verdict is not None:
-        verdict.merge(overlay_verdict)
+    if staging_verdict is not None:
+        verdict.merge(staging_verdict)
     return verdict
 
 

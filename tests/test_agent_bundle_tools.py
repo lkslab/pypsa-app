@@ -43,7 +43,7 @@ SUCCESS_BODY = {
         "unshared_keys": [],
     },
     "manifest_path": "runs/1/manifest.json",
-    "overlay_files": [],
+    "staged_files": [],
     "monitor_id": "mon-1",
 }
 
@@ -128,13 +128,13 @@ async def test_submit_bundle_422_returns_the_detail_as_an_error(
 ) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml: [FAIL] overlay-registered-project"}
+            422, json={"detail": "bundle.yaml: [FAIL] core-file-change"}
         )
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
-    assert result == {"error": "bundle.yaml: [FAIL] overlay-registered-project"}
+    assert result == {"error": "bundle.yaml: [FAIL] core-file-change"}
 
 
 @respx.mock

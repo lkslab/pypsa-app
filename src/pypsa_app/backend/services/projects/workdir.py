@@ -175,6 +175,26 @@ def has_workflow(project: Project) -> bool:
     )
 
 
+def is_plain_relative(rel: str) -> bool:
+    """The one path rule for caller-supplied relative keys: non-empty, not
+    absolute, no `..` and no dot-prefixed segment."""
+    pure = PurePosixPath(rel)
+    if not pure.parts or pure.is_absolute():
+        return False
+    return not any(part == ".." or part.startswith(".") for part in pure.parts)
+
+
+def workflow_has_file(project: Project, rel: str) -> bool:
+    """Whether the workflow checkout holds `rel` (a checkout-relative path).
+
+    `rel` is validated like a submission file: no absolute path, `..` or
+    dot-prefixed segment; an invalid one is simply not a file of the checkout.
+    """
+    if not is_plain_relative(rel):
+        return False
+    return (project_dir(project) / PurePosixPath(rel)).exists()
+
+
 def _is_empty_dir(path: Path) -> bool:
     return path.is_dir() and not any(path.iterdir())
 
@@ -276,9 +296,8 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 SESSION_RUNS_DIR = "runs"
 
 # Files a session's agents author for the workflow to read: the sources of a
-# bundle's `data` changes, copied onto their model-relative targets when the
-# submission's overlay is applied. Session-relative, never visible through
-# the workdir file API (the session dir sits under the dot-prefixed app dir).
+# bundle's `data` changes, staged into the submission's dir at submit.
+# Hidden from the workdir file API (under the dot-prefixed app dir).
 SESSION_FILES_DIR = "files"
 
 
@@ -294,10 +313,7 @@ def session_file_path(project: Project, session_id: uuid.UUID, rel_path: str) ->
     resolved parent has to sit inside the files dir (a symlink planted there
     cannot point out). Existence is the caller's question.
     """
-    parts = PurePosixPath(rel_path).parts
-    if not parts or PurePosixPath(rel_path).is_absolute():
-        raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
-    if any(part == ".." or part.startswith(".") for part in parts):
+    if not is_plain_relative(rel_path):
         raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
     files = session_files_dir(project, session_id)
     candidate = files / rel_path
@@ -310,11 +326,17 @@ def session_file_path(project: Project, session_id: uuid.UUID, rel_path: str) ->
 # names under run.scenarios.file, both workdir-relative.
 SUBMISSION_CONFIG = "config.yaml"
 SUBMISSION_SCENARIOS = "scenarios.yaml"
+MANIFEST_NAME = "manifest.json"
 
 
 def submission_reldir(session_id: uuid.UUID, submission: int) -> str:
     """The workdir-relative dir one bundle submission's files live under."""
     return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
+
+
+def submission_prefix(session_id: uuid.UUID, submission: int) -> str:
+    """The `run.prefix` namespacing one submission's outputs and resources."""
+    return f"sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
 
 
 def submission_file_relpath(session_id: uuid.UUID, submission: int, name: str) -> str:
@@ -357,6 +379,31 @@ def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> 
     path = sdir / SESSION_RUNS_DIR / str(submission)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def write_submission_file(
+    project: Project,
+    session_id: uuid.UUID,
+    submission: int,
+    rel: str,
+    content: str,
+) -> Path:
+    """Write one staged file into a submission's dir, creating parents.
+
+    `rel` is validated like a session file key: no absolute path, `..` or
+    dot-prefixed segment, and the resolved parent stays inside the dir.
+    """
+    if not is_plain_relative(rel):
+        raise InvalidPathError(422, f"not a submission-relative file: {rel!r}")
+    base = session_dir(project, session_id) / SESSION_RUNS_DIR / str(submission)
+    target = base / rel
+    # Validate the unresolved parent first, so a symlink planted in the dir
+    # is refused before mkdir creates anything through it.
+    validate_path(target.parent, base_dir=base, must_exist=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    validate_path(target.parent, base_dir=base, must_exist=False)
+    target.write_text(content)
+    return target
 
 
 def next_submission_index(project: Project, session_id: uuid.UUID) -> int:

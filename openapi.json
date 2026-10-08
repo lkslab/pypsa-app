@@ -555,13 +555,6 @@
       ],
       "title": "Model"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "passed": {
       "title": "Passed",
       "type": "boolean"
@@ -599,6 +592,13 @@
        "type": "string"
       },
       "title": "Snakemake Args",
+      "type": "array"
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
       "type": "array"
      },
      "submission": {
@@ -682,13 +682,6 @@
       "title": "Name",
       "type": "string"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "ref": {
       "readOnly": true,
       "title": "Ref",
@@ -712,6 +705,13 @@
      },
      "shared_resources": {
       "$ref": "#/components/schemas/AgentSharedResources"
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
+      "type": "array"
      },
      "status": {
       "$ref": "#/components/schemas/RunStatus"
@@ -2338,30 +2338,6 @@
     "title": "AgentNetworkStatisticsResponse",
     "type": "object"
    },
-   "AgentOverlayFile": {
-    "description": "One file a submission stitches onto the checkout: a method payload's\nrule or script, or the bundle's own code, rule or data change.",
-    "properties": {
-     "mode": {
-      "title": "Mode",
-      "type": "string"
-     },
-     "origin": {
-      "title": "Origin",
-      "type": "string"
-     },
-     "path": {
-      "title": "Path",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "mode",
-     "origin"
-    ],
-    "title": "AgentOverlayFile",
-    "type": "object"
-   },
    "AgentPlotRenderResponse": {
     "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
     "properties": {
@@ -2879,13 +2855,6 @@
       ],
       "title": "Model"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "recent_jobs": {
       "items": {
        "$ref": "#/components/schemas/AgentRunJob"
@@ -2937,6 +2906,13 @@
         "type": "null"
        }
       ]
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
+      "type": "array"
      },
      "status": {
       "title": "Status",
@@ -3310,6 +3286,30 @@
      "policy"
     ],
     "title": "AgentSharedResources",
+    "type": "object"
+   },
+   "AgentStagedFile": {
+    "description": "One file a submission stages in its own directory: a method payload's\nrule or script, or the bundle's own code, rule or data change.",
+    "properties": {
+     "origin": {
+      "title": "Origin",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "role",
+     "origin"
+    ],
+    "title": "AgentStagedFile",
     "type": "object"
    },
    "AgentStatisticSpec": {

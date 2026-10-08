@@ -69,10 +69,15 @@ from tests.test_agent_bundle import (
 from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+
+
 # The profile's prepared target for the study's single scenario: run.name
-# "study", planning horizon 2040 from the specs. The solved half matches
-# RENDERED_TARGET in test_agent_bundle.py.
-PREPARED_PATH = "resources/study/networks/composed_2040.nc"
+# "study", planning horizon 2040 from the specs, under the submission's run
+# prefix (the shim copies the network to whichever target names it).
+def prepared_path(session_id: object) -> str:
+    return f"resources/sessions/{session_id}/runs/1/study/networks/composed_2040.nc"
+
+
 COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
 
@@ -96,8 +101,14 @@ _PIXI_SHIM = f"""#!/bin/bash
 if [ "$2" = "python" ]; then
   exit 0
 fi
-mkdir -p "$(dirname "{PREPARED_PATH}")"
-cp "{FIXTURE_NETWORK}" "{PREPARED_PATH}"
+for target in "$@"; do
+  case "$target" in
+    *composed_2040.nc)
+      mkdir -p "$(dirname "$target")"
+      cp "{FIXTURE_NETWORK}" "$target"
+      ;;
+  esac
+done
 echo "snakemake starting"
 echo "snakemake done"
 exit 0
@@ -243,13 +254,13 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             assert settled_run is not None
             resume_text = monitors_module._run_fired_text(fresh, settled_run)
         assert "Bundle verdict: pass (submission 1)" in resume_text
-        assert f"Scenarios: study pass ({PREPARED_PATH})" in resume_text
+        assert f"Scenarios: study pass ({prepared_path(session.id)})" in resume_text
 
         # The run status the analyst reads names every scenario's network.
         status = await get_run_status_impl(deps, str(run_id))
         assert status["submission"] == 1
         assert [(s["name"], s["network_path"]) for s in status["scenarios"]] == [
-            ("study", PREPARED_PATH)
+            ("study", prepared_path(session.id))
         ]
         assert status["verdict"] == "pass"
 

@@ -2802,7 +2802,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "status_reason": None,
         "error": None,
         "failed_job": None,
-        "overlay_files": [],
+        "staged_files": [],
         "failed_jobs": [],
         "running_jobs": [],
         "recent_jobs": [],

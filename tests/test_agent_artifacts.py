@@ -193,6 +193,37 @@ def test_put_bundle_runs_bundle_and_config_static_checks(
     assert "dead-key" in codes
 
 
+def test_put_bundle_surfaces_staging_findings_at_write_time(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    staged = (
+        _BUNDLE_TEXT
+        + """\
+      - kind: code
+        payload:
+          file: scripts/x.py
+          content: "--- a/x\\n+++ b/x\\n"
+        justified_by:
+          book: generation_conversion
+          card: some-carrier
+          rung: L2
+"""
+    )
+    staged = staged.replace("problem:", "methods: [patched]\nproblem:", 1)
+
+    r = _put(agent_client, token, "bundle.yaml", staged)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    # staging.py: a diff where a whole file belongs, the payload staged, and
+    # no checkout to compare new paths against.
+    assert {"diff-payload", "submission-staged", "no-model-checkout"} <= codes
+
+
 def test_edit_ambiguous_old_string_is_422(
     agent_client: TestClient, db: Session
 ) -> None:

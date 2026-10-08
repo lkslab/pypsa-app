@@ -13,6 +13,7 @@ from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
     effective_config,
     load_profile,
+    prefixed,
     render_templates,
     run_targets,
     verify_pairs,
@@ -213,3 +214,14 @@ def test_verify_pairs_replaces_wholesale_then_appends() -> None:
         ("solved", "results/only.nc"),
         ("collected", "results/extra.nc"),
     ]
+
+
+def test_prefixed_injects_after_the_results_and_resources_roots() -> None:
+    got = prefixed("results/a/b", "sessions/s/runs/1")
+    assert got == "results/sessions/s/runs/1/a/b"
+    assert prefixed("resources/x.nc", "p") == "resources/p/x.nc"
+
+
+def test_prefixed_is_identity_for_empty_prefix_and_other_roots() -> None:
+    assert prefixed("results/a/b", "") == "results/a/b"
+    assert prefixed("logs/x", "p") == "logs/x"

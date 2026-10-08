@@ -1,7 +1,0 @@
---- a/Snakefile
-+++ b/Snakefile
-@@ -1,2 +1,4 @@
- rule all:
-     shell: 'true'
-+
-+include: "rules/patched.smk"

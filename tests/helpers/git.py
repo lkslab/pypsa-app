@@ -3,6 +3,7 @@ repos the workdir and bundle tests execute against."""
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -25,8 +26,7 @@ def git(*args: str, cwd: Path) -> str:
     return result.stdout.strip()
 
 
-# The Snakefile the fixture knowledge tree's `patched` payload patches
-# (tests/fixtures/knowledge/methods/patched/payload/pypsa-eur/edits).
+# The workflow's Snakefile in the fixture repos.
 MODEL_SNAKEFILE = "rule all:\n    shell: 'true'\n"
 
 
@@ -65,3 +65,15 @@ def mark_checkout(path: Path) -> None:
     """Leave what a clone leaves, as far as `is_checkout` cares: `.git/HEAD`."""
     (path / ".git").mkdir(parents=True, exist_ok=True)
     (path / ".git" / "HEAD").touch()
+
+
+def tree_digest(root: Path, skip: tuple[str, ...] = ()) -> str:
+    """One hash over every file under ``root`` (path and bytes), ``.git`` and
+    the top-level names in ``skip`` left out: proves a tree is byte-identical."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if rel.parts[0] in (".git", *skip) or not path.is_file():
+            continue
+        digest.update(rel.as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
