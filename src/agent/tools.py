@@ -528,6 +528,10 @@ async def snakemake(
     With execute False it runs a local dry-run and returns stdout, stderr and
     exit code. With execute True it dispatches the run through the app and
     returns a run reference immediately while the run continues in the background.
+    extra_args are extra snakemake CLI args. Repeated --set-resources,
+    --set-threads, --set-scatter, --set-resource-scopes and --config merge per
+    key, the last value per key wins, and the backend's defaults apply
+    underneath. --unlock and --delete-all-output are refused.
     backend is a name from the backends listed in the context, used only with
     execute True. Left out, the run uses the default.
     """
