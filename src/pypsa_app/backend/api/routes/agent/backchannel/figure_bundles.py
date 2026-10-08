@@ -71,8 +71,7 @@ def create_project_figure_bundle(
                 for e in exc.errors(include_url=False)
             ]
         ) from exc
-    # An empty list is the "custom" sentinel a script-authored figure with no
-    # source network uses. Otherwise every id must belong to the caller's project.
+    # An empty list is the "custom" sentinel for a figure with no source network.
     networks: list[uuid.UUID] | str = body.networks or "custom"
     if body.networks:
         require_project_networks(db, context.project.id, body.networks)

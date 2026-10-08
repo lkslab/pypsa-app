@@ -238,8 +238,7 @@ def live_message_ids(
 def get_own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
     """The session, 404 unless the caller created it.
 
-    Ownership is private even to an admin. Admin listing and delete go through
-    ``get_session_for_admin`` instead.
+    Private even to an admin, who goes through ``get_session_for_admin``.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.user_id != user.id:
@@ -249,8 +248,7 @@ def get_own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSess
 
 
 def get_session_for_admin(db: Session, session_id: uuid.UUID) -> AgentSession:
-    """Any session with its project's membership rows eager-loaded for policy
-    checks, 404 when it does not exist."""
+    """Any session with its project's members eager-loaded, or a 404."""
     session = db.scalars(
         select(AgentSession)
         .options(joinedload(AgentSession.project).selectinload(Project.members))
@@ -325,16 +323,12 @@ def update_session(
     db: Session, session: AgentSession, body: AgentSessionUpdate
 ) -> AgentSession:
     """Apply a patch. Only the fields the body actually carries are touched."""
-    # A null name means nothing here, so only a real value renames.
     if "name" in body.model_fields_set and body.name is not None:
         session.name = body.name
         session.title_source = TitleSource.USER
-    # Presence, not the value. A null model resets to the default, but an
-    # omitted one must survive a patch that only renames or edits instructions.
+    # Null resets the model to the default, an omitted field must survive.
     if "model" in body.model_fields_set:
         session.model = validated_model(db, body.model)
-    # Presence, not the value, mirroring model. Omitted leaves it alone, null
-    # or blank clears it.
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
     db.commit()

@@ -82,11 +82,7 @@ def _role(access: Access) -> ProjectRole:
 
 
 class ReportSaveConflictError(DomainError):
-    """Refused: the report changed since the caller opened it.
-
-    The body carries the current report next to the message, so the client can
-    show what it lost to rather than only that it lost.
-    """
+    """The report changed since the caller opened it."""
 
     status_code = 409
 
@@ -106,8 +102,7 @@ class ReportSaveConflictError(DomainError):
 def list_visible_reports(
     db: Session, user: User, filter_q: str | None
 ) -> list[ReportListItem]:
-    """Reports the user can see, newest first, optionally filtered. No file
-    reads: a list never carries the markdown body."""
+    """Reports the user can see, newest first, optionally filtered."""
     visible_enabled = settings.sharing_instance_visible_enabled
     query = (
         select(Report)
@@ -278,9 +273,7 @@ def save_report_checked(
     name: str | None,
     markdown: str | None,
 ) -> ReportResponse:
-    """`save_report` for the HTTP route: a stale save raises
-    ``ReportSaveConflictError`` carrying the current report, else the saved
-    report's response."""
+    """`save_report` for the HTTP route, returning the saved report's response."""
     saved = save_report(
         db,
         report,

@@ -111,8 +111,7 @@ def run_config_snapshot(run: Run) -> str:
 def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
     """How the run's frozen config deviates from the workflow's stock default.
 
-    The user side is the run's frozen snapshot, the default side is read from
-    the project's pinned commit, so the baseline never moves under later edits.
+    The default side is read from the project's pinned commit.
     """
     snapshot = run_config_snapshot(run)
     pin = run.project.workflow_sha

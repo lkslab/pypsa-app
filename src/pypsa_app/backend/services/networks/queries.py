@@ -209,11 +209,7 @@ def list_project_networks(db: Session, project_id: uuid.UUID) -> list[Network]:
 def get_project_network(
     db: Session, project_id: uuid.UUID, network_id: uuid.UUID
 ) -> Network:
-    """A network the project owns whose record is still on disk.
-
-    One 404, same message for an unknown id, another project's network and a
-    record gone from disk, so a caller cannot tell "not mine" from "record gone".
-    """
+    """A network the project owns whose record is still on disk."""
     network = db.get(Network, network_id)
     if network is None or network.project_id != project_id or network.record_missing:
         msg = "Network not found"

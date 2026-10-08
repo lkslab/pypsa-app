@@ -13,8 +13,7 @@
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
 
     // React Compiler purity checks, default-on since oxlint 1.81. The app does not run
-    // the compiler and every flagged site is a deliberate idiom (latest-ref writes,
-    // lazy-init refs, reset-on-change effects, registry lookups), so they stay off.
+    // the compiler and every flagged site is a deliberate idiom, so they stay off.
     "react/refs": "off",
     "react/static-components": "off",
     "react/set-state-in-effect": "off",

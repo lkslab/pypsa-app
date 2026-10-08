@@ -38,11 +38,7 @@ class DomainError(Exception):
 
 
 class NotFoundError(DomainError):
-    """A looked-up resource does not exist, or is not the caller's to see.
-
-    The message names the resource ("Session not found"), so a refusal for
-    "missing" and "not yours" reads identically on the wire.
-    """
+    """A looked-up resource does not exist, or is not the caller's to see."""
 
     status_code = 404
 

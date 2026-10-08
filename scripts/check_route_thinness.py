@@ -1,16 +1,8 @@
 """Fail when a route module does ORM or session work.
 
-Routes are thin HTTP adapters over services. This AST gate flags, per
-``path:line: rule``:
-
-* ``sqlalchemy-import``: any sqlalchemy import except
-  ``from sqlalchemy.orm import Session`` (the type of the injected dependency).
-* ``session-call``: any attribute call on a function parameter annotated
-  ``Session`` or ``Annotated[Session, ...]``. Passing the parameter on as an
-  argument stays legal.
-
-With no arguments it scans ``src/pypsa_app/backend/api/routes/**/*.py``.
-Stdlib only, so it runs without the project environment.
+Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
+``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
+on a ``Session`` parameter). Scans ``api/routes`` by default. Stdlib only.
 """
 
 import ast
@@ -94,8 +86,7 @@ def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
 def check(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(), filename=str(path))
     return [
-        f"{path}:{line}: {rule}"
-        for line, rule in sorted(set(_walk(tree, frozenset())))
+        f"{path}:{line}: {rule}" for line, rule in sorted(set(_walk(tree, frozenset())))
     ]
 
 
