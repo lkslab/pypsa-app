@@ -67,6 +67,7 @@ from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
 from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.snakemake_args import merge, parse, render
 from runner.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -491,12 +492,18 @@ class SlurmSshComputeBackend:
                 pixi_path=self.pixi_path,
                 control_dir=str(rctl),
                 configfile=spec.configfile,
-                snakemake_args=[
-                    "--profile",
-                    self._spec.profile,
-                    *self._spec.snakemake_args,
-                    *(spec.snakemake_args or []),
-                ],
+                snakemake_args=render(
+                    merge(
+                        parse(
+                            [
+                                "--profile",
+                                self._spec.profile,
+                                *self._spec.snakemake_args,
+                            ]
+                        ),
+                        parse(spec.snakemake_args),
+                    )
+                ),
                 job_id=job_id,
                 cache_dir=f"{self.remote_root}/.cache",
                 heartbeat_interval=HEARTBEAT_INTERVAL,

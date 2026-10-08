@@ -1360,6 +1360,31 @@ def test_run_sh_uses_the_profile_and_the_derived_pixi(
     assert backend.pixi_path in script
 
 
+def test_run_sh_merges_sticky_args_per_key(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+) -> None:
+    backend = make_backend()
+    backend._spec = backend._spec.model_copy(
+        update={"snakemake_args": ["--set-resources", "a:mem_mb=1", "b:mem_mb=1"]}
+    )
+
+    backend.create(
+        JOB_ID,
+        JobCreate(
+            workdir_path=str(workdir),
+            snakemake_args=["--set-resources", "b:mem_mb=9"],
+        ),
+        [],
+    )
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    script = _run_sh(backend, workdir)
+    assert "--profile slurm" in script
+    assert script.count("--set-resources") == 1
+    assert "--set-resources a:mem_mb=1 b:mem_mb=9" in script
+
+
 def test_status_carries_the_reason_file(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
