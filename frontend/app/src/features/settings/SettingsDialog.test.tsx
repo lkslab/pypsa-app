@@ -37,7 +37,7 @@ function Ready({ children }: { children: ReactNode }) {
 async function setup(version: typeof VERSION) {
   http.route("/api/v1/version/", version)
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/settings/agent-llm", { base_url: "https://api.openai.com/v1", has_api_key: true, configured: true })
+  http.route("/api/v1/settings/agent-llm", { base_url: "https://api.openai.com/v1", has_api_key: true, configured: true, decision_model: null })
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
   const Wrapper = wrapper(testQueryClient())
   render(
