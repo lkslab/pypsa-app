@@ -65,6 +65,8 @@ def _denied(arg: str) -> str | None:
     if not arg.startswith("--") or arg == "--":
         return None
     head = arg.split("=", 1)[0]
+    if head == "--":
+        return None
     for flag in DENIED_FLAGS:
         if flag.startswith(head):
             return flag

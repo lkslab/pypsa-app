@@ -119,6 +119,15 @@ def test_abbreviated_denied_flags_are_refused(token: str, flag: str) -> None:
     assert token in str(exc.value)
 
 
+def test_denied_flag_longer_than_token_head_is_not_matched() -> None:
+    argv = ["--until", "x", "--delete-temp-output"]
+    assert list(parse(argv).tail) == argv
+
+
+def test_empty_name_with_value_is_opaque_not_denied() -> None:
+    assert list(parse(["--=x"]).tail) == ["--=x"]
+
+
 def test_abbreviated_denied_flag_after_double_dash_is_a_positional() -> None:
     assert parse(["--", "--unl"]).positionals == ("--unl",)
 
