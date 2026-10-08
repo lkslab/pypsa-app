@@ -132,9 +132,10 @@ jobs:
 
   pytest:
     name: Pytest (${{ matrix.backend }})
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    # The suite takes ~20 minutes on a nominal runner; a slow one stretches
-    # that past 30, so the cap leaves room for runner variance, not a hang.
+    # 4 vCPU for the xdist workers below: serially the suite took ~20 minutes
+    # and was the longest job of every run.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # The cap leaves room for runner variance, not a hang.
     timeout-minutes: 45
 
     strategy:
@@ -197,9 +198,12 @@ jobs:
         echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
         for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs "$CID"; exit 1
+    # --dist loadgroup keeps tests sharing one external resource (the
+    # postgres database, via xdist_group) on a single worker. pytest-cov
+    # combines the workers' coverage itself.
     - name: Run pytest
       run: >
-        uv run --no-sync pytest -v
+        uv run --no-sync pytest -n auto --dist loadgroup -v
         --cov --junitxml=junit.xml -o junit_family=legacy
         && uv run --no-sync coverage xml
 
