@@ -55,7 +55,7 @@ def check_source_url(scheme: str, path: str | None) -> None:
     check_source_suffix(PurePosixPath(path or "").name)
 
 
-def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
+def apply_network_info(network: Network, info: NetworkDbInfo) -> None:
     """Copy extracted metadata onto a row and stamp the update history."""
     network.name = info["name"]
     network.dimensions = info["dimensions"]
@@ -96,7 +96,7 @@ def import_network_file(  # noqa: PLR0913
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(path_key)
-    dest = _write_record(n, target_dir, network_id)
+    dest = write_record(n, target_dir, network_id)
 
     try:
         network = Network(
@@ -108,7 +108,7 @@ def import_network_file(  # noqa: PLR0913
             record_size=record_size(dest),
             source_path=source_path,
         )
-        _apply_network_info(network, extract_network_info(n))
+        apply_network_info(network, extract_network_info(n))
         db.add(network)
         db.flush()
     except Exception:
@@ -133,7 +133,7 @@ def commit_imported_network(db: Session, network: Network) -> None:
         raise
 
 
-def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
+def write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
     """Write ``n`` as the record directory `target_dir/network_id`."""
     target_dir.mkdir(parents=True, exist_ok=True)
     dest = target_dir / str(network_id)

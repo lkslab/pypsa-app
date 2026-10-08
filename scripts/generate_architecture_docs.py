@@ -148,7 +148,7 @@ def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
         return None
     children = set()
     for entry in parent_dir.iterdir():
-        if entry.name == "__pycache__" or entry.name.startswith("_"):
+        if entry.name == "__pycache__" or entry.name.startswith("__init__"):
             continue
         if entry.suffix == ".py":
             children.add(f"{parent}.{entry.stem}")
@@ -158,7 +158,7 @@ def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
 
 
 def _contract_shape(root: Path, contract: dict) -> list[str]:
-    kind = contract.get("type")
+    kind = contract["type"]
     lines: list[str] = []
     if kind == "layers":
         if containers := contract.get("containers"):
@@ -173,15 +173,17 @@ def _contract_shape(root: Path, contract: dict) -> list[str]:
         if surface is not None:
             lines.append(f"- Open surface: {_code_list(surface)}")
     else:
-        for key in ("modules", "source_modules", "forbidden_modules"):
-            if key in contract:
-                lines.append(f"- {key}: {_code_list(contract[key])}")
+        msg = f"unknown import-linter contract type {kind!r} in {contract['name']!r}"
+        raise ValueError(msg)
     return lines
 
 
 def _contracts_section(root: Path) -> list[str]:
     config = tomllib.loads((root / "pyproject.toml").read_text())
-    contracts = config.get("tool", {}).get("importlinter", {}).get("contracts", [])
+    contracts = config.get("tool", {}).get("importlinter", {}).get("contracts")
+    if not contracts:
+        msg = "pyproject.toml has no [tool.importlinter] contracts to render"
+        raise ValueError(msg)
     lines = ["## Import contracts", ""]
     for contract in contracts:
         lines += [f"### {contract['name']}", "", f"- Type: `{contract['type']}`"]

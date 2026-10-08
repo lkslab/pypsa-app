@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sqlalchemy import exists, or_, select
+from sqlalchemy.orm import selectinload
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import ComputeBackendRow, User, backend_allowlist
@@ -27,6 +28,17 @@ class RunRequestError(DomainError):
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)
+
+
+def list_backends(db: Session) -> list[ComputeBackendRow]:
+    """Every registered compute backend by name, allowlists loaded."""
+    return list(
+        db.scalars(
+            select(ComputeBackendRow)
+            .options(selectinload(ComputeBackendRow.allowlist_users))
+            .order_by(ComputeBackendRow.name)
+        )
+    )
 
 
 def get_user_backends(user: User, db: Session) -> Sequence[ComputeBackendRow]:

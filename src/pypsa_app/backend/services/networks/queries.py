@@ -202,8 +202,9 @@ def list_all_networks_page(
 
 
 def list_project_networks(db: Session, project_id: uuid.UUID) -> list[Network]:
-    """Every network row in the project."""
-    return list(db.scalars(select(Network).where(Network.project_id == project_id)))
+    """The project's networks whose record is still on disk."""
+    rows = db.scalars(select(Network).where(Network.project_id == project_id))
+    return [n for n in rows if not n.record_missing]
 
 
 def get_project_network(
@@ -215,6 +216,20 @@ def get_project_network(
         msg = "Network not found"
         raise NotFoundError(msg)
     return network
+
+
+def resolve_figure_networks(
+    db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
+) -> list[uuid.UUID] | str:
+    """The networks a figure bundle cites, checked against the project.
+
+    An empty list is the "custom" sentinel for a figure with no source
+    network; otherwise 404 unless every id names a network in the project.
+    """
+    if not network_ids:
+        return "custom"
+    require_project_networks(db, project_id, network_ids)
+    return network_ids
 
 
 def require_project_networks(

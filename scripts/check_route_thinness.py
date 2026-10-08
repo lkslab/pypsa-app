@@ -2,13 +2,20 @@
 
 Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
 ``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
-on a ``Session`` parameter). Scans ``api/routes`` by default. Stdlib only.
+on a ``Session`` parameter, or any attribute access on one, which also catches
+bound methods like ``db.add`` and aliases like ``s = db``). Scans
+``api/routes`` by default. Stdlib only.
 """
+
+from __future__ import annotations
 
 import ast
 import sys
-from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 ROUTES_DIR = (
     Path(__file__).resolve().parent.parent
@@ -53,6 +60,36 @@ def _session_params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return {a.arg for a in every if _is_session(a.annotation)}
 
 
+def _arg_names(args: ast.arguments) -> set[str]:
+    every = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg:
+        every.append(args.vararg)
+    if args.kwarg:
+        every.append(args.kwarg)
+    return {a.arg for a in every}
+
+
+def _with_aliases(body: ast.AST, sessions: frozenset[str]) -> frozenset[str]:
+    """Add names bound by plain ``name = <session name>`` assignments in ``body``."""
+    found = set(sessions)
+    changed = True
+    while changed:
+        changed = False
+        for sub in ast.walk(body):
+            if isinstance(sub, ast.Assign):
+                targets, value = sub.targets, sub.value
+            elif isinstance(sub, (ast.AnnAssign, ast.NamedExpr)) and sub.value:
+                targets, value = [sub.target], sub.value
+            else:
+                continue
+            if isinstance(value, ast.Name) and value.id in found:
+                for target in targets:
+                    if isinstance(target, ast.Name) and target.id not in found:
+                        found.add(target.id)
+                        changed = True
+    return frozenset(found)
+
+
 def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
     """Yield violations, carrying session parameter names into nested scopes."""
     if isinstance(node, ast.Import):
@@ -67,16 +104,14 @@ def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
             yield node.lineno, "sqlalchemy-import"
     elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         # A parameter shadows an outer session name unless it is one itself.
-        own = {
-            a.arg
-            for a in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
-        }
-        sessions = frozenset((sessions - own) | _session_params(node))
+        sessions = frozenset((sessions - _arg_names(node.args)) | _session_params(node))
+        sessions = _with_aliases(node, sessions)
+    elif isinstance(node, ast.Lambda):
+        sessions = sessions - _arg_names(node.args)
     elif (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id in sessions
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id in sessions
     ):
         yield node.lineno, "session-call"
     for child in ast.iter_child_nodes(node):

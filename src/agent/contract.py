@@ -1,9 +1,8 @@
 """The one eager backend-to-agent import surface.
 
-`pypsa_app.backend` imports the agent package eagerly only through this
-module; the `backend-imports-agent-via-contract` contract in pyproject.toml
-(rendered in docs/architecture.md) enforces it, and this module is what makes
-it true.
+`pypsa_app.backend` imports the agent package eagerly through this module,
+bar the sanctioned edges the `backend-imports-agent-via-contract` contract in
+pyproject.toml (rendered in docs/architecture.md) lists as ignores.
 """
 
 from __future__ import annotations

@@ -47,7 +47,6 @@ def list_agent_networks(
     return [
         AgentNetworkListItem(id=n.id, name=n.name or "", record_path=n.record_path)
         for n in networks
-        if not n.record_missing
     ]
 
 

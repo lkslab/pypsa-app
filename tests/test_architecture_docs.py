@@ -27,7 +27,18 @@ def _write_module(path: Path, docstring: str | None) -> None:
     path.write_text(body)
 
 
-def _scaffold(tmp_path: Path, pyproject: str = "") -> None:
+_MINIMAL_PYPROJECT = """
+[tool.importlinter]
+root_packages = ["pkg"]
+
+[[tool.importlinter.contracts]]
+name = "layered"
+type = "layers"
+layers = ["pkg.a", "pkg.b"]
+"""
+
+
+def _scaffold(tmp_path: Path, pyproject: str = _MINIMAL_PYPROJECT) -> None:
     """A minimal tmp tree: the Python roots, the features root and a pyproject."""
     (tmp_path / "pyproject.toml").write_text(pyproject)
     for py_root in PY_ROOTS:
@@ -152,10 +163,28 @@ def test_forbidden_contract_under_one_parent_renders_open_surface(
     doc = generate_architecture_docs(root=tmp_path)
     assert "pkg.lib.open_one" in doc
     assert "pkg.lib.sub" in doc
-    surface = doc.split("pkg.lib.open_one")[0].rsplit("Open surface", 1)[-1]
+    (surface,) = [ln for ln in doc.splitlines() if ln.startswith("- Open surface:")]
     assert "pkg.lib.secret" not in surface
+    assert "pkg.lib.hidden" not in surface
 
 
 def test_real_runner_toolkit_open_surface_lists_public_modules() -> None:
     doc = generate_architecture_docs(root=REPO_ROOT)
-    assert "runner.control" in doc.split("runner-toolkit", 1)[1]
+    section = doc.split("### runner-toolkit", 1)[1].split("\n### ", 1)[0]
+    (surface,) = [ln for ln in section.splitlines() if ln.startswith("- Open surface:")]
+    assert "`runner.control`" in surface
+
+
+def test_unknown_contract_type_fails_fast(tmp_path: Path) -> None:
+    _scaffold(
+        tmp_path,
+        _FORBIDDEN_PYPROJECT.replace('type = "forbidden"', 'type = "independence"'),
+    )
+    with pytest.raises(ValueError, match="independence"):
+        generate_architecture_docs(root=tmp_path)
+
+
+def test_missing_contracts_section_fails_fast(tmp_path: Path) -> None:
+    _scaffold(tmp_path, "[project]\nname = 'x'\n")
+    with pytest.raises(ValueError, match="importlinter"):
+        generate_architecture_docs(root=tmp_path)

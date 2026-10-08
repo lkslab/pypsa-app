@@ -5,7 +5,7 @@ project route (`api/routes/projects.py`) and here alike.
 VM script runner is what runs it.
 """
 
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -33,10 +33,7 @@ from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
     replace_figure_json,
 )
-from pypsa_app.backend.services.networks.queries import require_project_networks
-
-if TYPE_CHECKING:
-    import uuid
+from pypsa_app.backend.services.networks.queries import resolve_figure_networks
 
 router = APIRouter()
 
@@ -71,10 +68,7 @@ def create_project_figure_bundle(
                 for e in exc.errors(include_url=False)
             ]
         ) from exc
-    # An empty list is the "custom" sentinel for a figure with no source network.
-    networks: list[uuid.UUID] | str = body.networks or "custom"
-    if body.networks:
-        require_project_networks(db, context.project.id, body.networks)
+    networks = resolve_figure_networks(db, context.project.id, body.networks)
     figure_json = file.file.read(FIGURE_JSON_MAX_BYTES + 1)
     figure_id = create_bundle(
         context.project,

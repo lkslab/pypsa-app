@@ -250,9 +250,7 @@ def require_network(
         db: Session = Depends(get_db),
         user: User = Depends(get_active_user),
     ) -> Authorized[Network]:
-        network = load_network(db, network_id)
-        if network is None:
-            raise HTTPException(404, "Network not found")
+        network = get_network_or_404(db, network_id)
         access = resolve_access(
             user,
             network.project,
@@ -426,9 +424,7 @@ def require_run(
         db: Session = Depends(get_db),
         user: User = Depends(get_active_user),
     ) -> Authorized[Run]:
-        run = load_run(db, run_id)
-        if run is None:
-            raise HTTPException(404, "Run not found")
+        run = get_run_or_404(db, run_id)
         access = resolve_access(
             user, run.project, minimum, not_found="Run not found", request=request
         )

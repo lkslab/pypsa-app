@@ -9,7 +9,7 @@ SCRIPT = ROOT / "scripts" / "check_route_thinness.py"
 
 
 def _run(*paths: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
+    return subprocess.run(
         [sys.executable, str(SCRIPT), *map(str, paths)],
         capture_output=True,
         text=True,
@@ -32,14 +32,14 @@ def test_commit_in_route_is_flagged(tmp_path: Path) -> None:
     )
     result = _run(path)
     assert result.returncode == 1
-    assert f"{path}:3:" in result.stdout
+    assert f"{path}:3: session-call" in result.stdout
 
 
 def test_sqlalchemy_import_is_flagged(tmp_path: Path) -> None:
     path = _route(tmp_path, "from sqlalchemy import select\n")
     result = _run(path)
     assert result.returncode == 1
-    assert f"{path}:1:" in result.stdout
+    assert f"{path}:1: sqlalchemy-import" in result.stdout
 
 
 def test_get_in_helper_is_flagged(tmp_path: Path) -> None:
@@ -53,7 +53,7 @@ def test_get_in_helper_is_flagged(tmp_path: Path) -> None:
     )
     result = _run(path)
     assert result.returncode == 1
-    assert f"{path}:5:" in result.stdout
+    assert f"{path}:5: session-call" in result.stdout
 
 
 def test_passing_db_to_service_is_clean(tmp_path: Path) -> None:
@@ -62,6 +62,42 @@ def test_passing_db_to_service_is_clean(tmp_path: Path) -> None:
         "from sqlalchemy.orm import Session\n"
         "def handler(db: Session = Depends(get_db)) -> None:\n"
         "    service.do(db)\n",
+    )
+    result = _run(path)
+    assert result.returncode == 0, result.stdout
+
+
+def test_aliased_session_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "from sqlalchemy.orm import Session\n"
+        "def handler(db: Session) -> None:\n"
+        "    s = db\n"
+        "    s.commit()\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:4: session-call" in result.stdout
+
+
+def test_uncalled_bound_method_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "from sqlalchemy.orm import Session\n"
+        "def handler(db: Session, items: list) -> None:\n"
+        "    list(map(db.add, items))\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: session-call" in result.stdout
+
+
+def test_lambda_parameter_shadows_session(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "from sqlalchemy.orm import Session\n"
+        "def handler(db: Session) -> None:\n"
+        "    f = lambda db: db.thing\n",
     )
     result = _run(path)
     assert result.returncode == 0, result.stdout
