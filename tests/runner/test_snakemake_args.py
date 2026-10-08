@@ -93,9 +93,41 @@ def test_unknown_flags_round_trip_in_order() -> None:
         "x.yaml",
     ]
     parsed = parse(argv)
-    assert parsed.sticky == {} or not any(parsed.sticky.values())
+    assert parsed.sticky == {}
     assert list(parsed.tail) == argv
     assert render(parsed) == argv
+
+
+@pytest.mark.parametrize(
+    ("token", "flag"),
+    [
+        ("--unl", "--unlock"),
+        ("--unlo", "--unlock"),
+        ("--u", "--unlock"),
+        ("--unlock=x", "--unlock"),
+        ("--unl=x", "--unlock"),
+        ("--delete-all", "--delete-all-output"),
+        ("--delete-a", "--delete-all-output"),
+        ("--delete-all-output=1", "--delete-all-output"),
+        ("--delete-all=1", "--delete-all-output"),
+    ],
+)
+def test_abbreviated_denied_flags_are_refused(token: str, flag: str) -> None:
+    with pytest.raises(DeniedFlagError) as exc:
+        parse(["--cores", "1", token])
+    assert exc.value.flag == flag
+    assert token in str(exc.value)
+
+
+def test_abbreviated_denied_flag_after_double_dash_is_a_positional() -> None:
+    assert parse(["--", "--unl"]).positionals == ("--unl",)
+
+
+def test_fused_short_config_parses_as_config() -> None:
+    parsed = parse(["-Ck=v", "-C=a=1", "-C", "b=2"])
+    assert parsed.sticky["--config"] == {"k": "v", "a": "1", "b": "2"}
+    assert parsed.tail == ()
+    assert render(parsed) == ["--config", "k=v", "a=1", "b=2"]
 
 
 def test_configfile_is_not_config() -> None:

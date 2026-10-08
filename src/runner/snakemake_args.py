@@ -34,8 +34,9 @@ class SnakemakeArgsError(ValueError):
 class DeniedFlagError(SnakemakeArgsError):
     """A deny-listed flag appeared before `--`."""
 
-    def __init__(self, flag: str) -> None:
-        super().__init__(flag, f"snakemake flag {flag} is not allowed")
+    def __init__(self, flag: str, token: str | None = None) -> None:
+        shown = flag if token in (None, flag) else f"{token} (resolves to {flag})"
+        super().__init__(flag, f"snakemake flag {shown} is not allowed")
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,18 @@ def _match(token: str, names: Sequence[str]) -> tuple[str, str | None] | None:
             return name, None
         if token.startswith(name + "="):
             return name, token[len(name) + 1 :]
+    return None
+
+
+def _denied(arg: str) -> str | None:
+    """Return the denied flag `arg` is, or abbreviates (argparse accepts any
+    unique long-option prefix), with or without an `=value` suffix."""
+    if not arg.startswith("--") or arg == "--":
+        return None
+    head = arg.split("=", 1)[0]
+    for flag in DENIED_FLAGS:
+        if flag.startswith(head):
+            return flag
     return None
 
 
@@ -79,10 +92,14 @@ def parse(args: Sequence[str] | None) -> SnakemakeArgs:
         if arg == "--":
             positionals = tuple(tokens[i:])
             break
-        denied = _match(arg, DENIED_FLAGS)
+        denied = _denied(arg)
         if denied:
-            raise DeniedFlagError(denied[0])
-        hit = _match(arg, names)
+            raise DeniedFlagError(denied, arg)
+        if arg.startswith("-C") and arg != "-C" and not arg.startswith("-C="):
+            # argparse's attached short form: `-Ck=v` is `--config k=v`.
+            hit: tuple[str, str | None] | None = ("-C", arg[2:])
+        else:
+            hit = _match(arg, names)
         if hit is None:
             tail.append(arg)
             continue
