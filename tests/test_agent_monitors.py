@@ -237,8 +237,11 @@ def test_arm_monitor_run_without_timeout_has_no_deadline(
 
 
 # --- evaluate_monitors: run kind ---------------------------------------------
+# A run monitor reads its subject's flow run too (to hold a settled row back
+# until the flow has finalized), so these go through the Prefect harness.
 
 
+@pytest.mark.prefect
 @pytest.mark.parametrize(
     "status", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED]
 )
@@ -267,6 +270,40 @@ async def test_evaluate_monitors_run_fires_on_terminal_status(
     assert monitor.settled_at is not None
 
 
+@pytest.mark.prefect
+async def test_evaluate_monitors_run_waits_for_the_flow_to_finalize(
+    app: FastAPI, db: Session
+) -> None:
+    """The row goes COMPLETED when the job exits; on a remote backend the
+    outputs arrive with `finalize`, the flow's last task. The monitor holds
+    until the flow run has ended, so the settlement reads pulled files."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    flow_run_id = new_flow_run(_noop_task_flow).id
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, project=project, run_id=flow_run_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+    await _set_state(flow_run_id, StateType.COMPLETED)
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == "COMPLETED"
+
+
+@pytest.mark.prefect
 async def test_evaluate_monitors_run_clears_on_cancelled(
     app: FastAPI, db: Session
 ) -> None:
@@ -290,6 +327,7 @@ async def test_evaluate_monitors_run_clears_on_cancelled(
     assert monitor.outcome == {"status": "CANCELLED"}
 
 
+@pytest.mark.prefect
 async def test_evaluate_monitors_run_clears_on_deleted_run(
     app: FastAPI, db: Session
 ) -> None:
@@ -312,6 +350,7 @@ async def test_evaluate_monitors_run_clears_on_deleted_run(
     assert monitor.outcome == {"status": "deleted"}
 
 
+@pytest.mark.prefect
 async def test_evaluate_monitors_run_without_deadline_never_expires(
     app: FastAPI, db: Session
 ) -> None:

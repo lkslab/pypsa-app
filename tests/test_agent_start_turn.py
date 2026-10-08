@@ -230,6 +230,7 @@ async def test_a_turn_that_fails_to_open_leaves_nothing_behind(
     assert _status(message_id) is None
 
 
+@pytest.mark.prefect
 async def test_a_resume_turn_streams_to_a_stream_opened_at_once(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
+from prefect.client.schemas.objects import StateType
 from sqlalchemy import and_, func, or_, select, update
 
 if TYPE_CHECKING:
@@ -72,6 +73,15 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
+)
+# The flow-run states after which a run's outputs are on the hub: the run
+# flow's `finalize` pulls a remote backend's results and is its last task,
+# so the row's terminal status (written by `monitor` the moment the job
+# exits) runs ahead of the files the settlement reads. A run monitor fires
+# only once the flow run itself has ended; an unknown flow run (Prefect no
+# longer has it) cannot be waited on and fires as the row says.
+_FLOW_FINAL_STATES = frozenset(
+    {StateType.COMPLETED, StateType.FAILED, StateType.CRASHED, StateType.CANCELLED}
 )
 
 # read_flow_runs is capped by the server's own default page limit, chunking
@@ -406,13 +416,27 @@ async def _decide_task_monitor(
     return "armed", {"state": status.state}
 
 
-def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
+def _outputs_pulled(flow_run: FlowRun | None) -> bool:
+    """Whether a run's flow has ended, so `finalize` has pulled its outputs.
+
+    Unknown to Prefect means nothing to wait on.
+    """
+    return flow_run is None or flow_run.state_type in _FLOW_FINAL_STATES
+
+
+def _apply_run_decision(
+    db: Session, monitor: AgentMonitor, now: datetime, *, outputs_pulled: bool = True
+) -> None:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         _clear(monitor, {"status": "deleted"}, now)
         return
     if run.status is RunStatus.CANCELLED:
         _clear(monitor, {"status": "CANCELLED"}, now)
+        return
+    if run.status in RUN_FIRE_STATUSES and not outputs_pulled:
+        # The row settled, the files are still in flight: next pass.
+        _maybe_expire(monitor, {"status": run.status.value, "pulling": True}, now)
         return
     if run.status in RUN_FIRE_STATUSES:
         _fire(
@@ -479,14 +503,17 @@ def _apply_task_decision(
 
 
 def _apply_monitor_updates(
-    ids: list[uuid.UUID], task_decisions: dict[uuid.UUID, _TaskDecision]
+    ids: list[uuid.UUID],
+    task_decisions: dict[uuid.UUID, _TaskDecision],
+    pulling: frozenset[uuid.UUID] = frozenset(),
 ) -> None:
     """Write every row's transition, run off the event loop by the caller.
 
     Re-selects the rows fresh and re-checks each is still armed, since a row
     another writer settled between the select and this write must be left
     alone. One monitor's evaluation raising is isolated from the rest of the
-    batch, logged at WARNING with the monitor id.
+    batch, logged at WARNING with the monitor id. `pulling` names the run
+    subjects whose flow is still finalizing, held back from firing.
     """
     now = utcnow()
     with new_session() as db:
@@ -498,7 +525,12 @@ def _apply_monitor_updates(
         for monitor in monitors:
             try:
                 if monitor.kind == MonitorKind.RUN:
-                    _apply_run_decision(db, monitor, now)
+                    _apply_run_decision(
+                        db,
+                        monitor,
+                        now,
+                        outputs_pulled=monitor.subject_id not in pulling,
+                    )
                     continue
                 decision = task_decisions.get(monitor.id)
                 if decision is not None:
@@ -529,13 +561,21 @@ async def evaluate_monitors() -> None:
     if not armed:
         return
 
-    # Only a task's subject is a flow-run id, a run monitor decides
-    # from its own table, so filtering on TASK alone already excludes it.
+    # A task's subject is its flow-run id; a run's subject is its row id,
+    # which is its flow-run id too (the run flow loads its own row), read
+    # here to hold a settled row back until its flow has finalized.
     task_subject_ids = [
         subject_id for _id, kind, subject_id in armed if kind == MonitorKind.TASK
     ]
-    flow_runs_by_id = (
-        await _read_flow_runs(task_subject_ids) if task_subject_ids else {}
+    run_subject_ids = [
+        subject_id for _id, kind, subject_id in armed if kind == MonitorKind.RUN
+    ]
+    subject_ids = task_subject_ids + run_subject_ids
+    flow_runs_by_id = await _read_flow_runs(subject_ids) if subject_ids else {}
+    pulling = frozenset(
+        subject_id
+        for subject_id in run_subject_ids
+        if not _outputs_pulled(flow_runs_by_id.get(subject_id))
     )
 
     task_decisions: dict[uuid.UUID, _TaskDecision] = {}
@@ -554,7 +594,7 @@ async def evaluate_monitors() -> None:
             )
 
     await asyncio.to_thread(
-        _apply_monitor_updates, [entry[0] for entry in armed], task_decisions
+        _apply_monitor_updates, [entry[0] for entry in armed], task_decisions, pulling
     )
 
 
