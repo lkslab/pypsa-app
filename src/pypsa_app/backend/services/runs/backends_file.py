@@ -19,6 +19,8 @@ from pydantic import (
 )
 
 from pypsa_app.backend.errors import DomainError
+from runner.snakemake_args import SnakemakeArgsError
+from runner.snakemake_args import parse as parse_snakemake_args
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +115,10 @@ class SlurmSshBackendSpec(BaseModel):
             )
         self.profile = _expand_env_refs(self.profile)
         self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
+        try:
+            parse_snakemake_args(self.snakemake_args)
+        except SnakemakeArgsError as e:
+            raise ValueError(str(e)) from e
         return self
 
 
