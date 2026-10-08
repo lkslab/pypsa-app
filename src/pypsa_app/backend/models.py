@@ -39,7 +39,9 @@ def utcnow() -> datetime:
 
     Stamped in Python rather than by the server, because a report's updated_at is
     its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one.
+    second resolution — two saves in the same second would look like one. Also
+    Prefect's server import recompiles SQLite's ``func.now()`` with
+    literal-execute binds, which a multi-row flush cannot carry.
     """
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -82,18 +84,6 @@ class BackendType(enum.StrEnum):
 
     LOCAL = "local"
     SLURM_SSH = "slurm-ssh"
-
-
-def utcnow() -> datetime:
-    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
-
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one. Also
-    Prefect's server import recompiles SQLite's ``func.now()`` with
-    literal-execute binds, which a multi-row flush cannot carry.
-    """
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class ComputeBackendRow(Base):
