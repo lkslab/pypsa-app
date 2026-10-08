@@ -154,7 +154,7 @@ def test_export_of_a_non_ascii_named_network_uses_an_ascii_filename(
 
 
 def test_export_leaves_no_temp_file_behind_after_a_successful_response(
-    app: FastAPI, uploaded: dict
+    app: FastAPI, uploaded: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The temp file export writes to is gone once the response has streamed.
 
@@ -162,6 +162,8 @@ def test_export_leaves_no_temp_file_behind_after_a_successful_response(
     the export route schedules has already happened by the time this
     assertion runs.
     """
+    # A private temp dir, so exports on other xdist workers can't show up here.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     client = TestClient(app)
     before = _temp_nc_files()
 
