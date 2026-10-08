@@ -21,9 +21,11 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
+from agent import telemetry
 from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
 from agent.events import TreeBudgetExceeded, stream_nodes
+from agent.llm import build_model
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -172,49 +174,56 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     )
     child_deps = SubagentDeps(turn=deps, input=input)
     usage = RunUsage()
+    role = deps.roles.get(f"subagent:{spec.name}")
     result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
-        async with deps.slots:
-            history: list[ModelMessage] | None = None
-            try:
-                async with spec.agent.iter(
-                    render_prompt(input),
-                    deps=child_deps,
-                    model=ctx.model,
-                    usage=usage,
-                    usage_limits=UsageLimits(request_limit=spec.request_limit),
-                ) as run:
-                    async for event in stream_nodes(run, budget=deps.budget, tag=tag):
-                        await deps.events.put(event)
-            except TreeBudgetExceeded:
-                raise  # the turn's budget is spent, nothing is left to salvage with
-            except UsageLimitExceeded:
-                history = run.all_messages()
-            if history is not None:
-                # A fresh usage: the exhausted one would trip the salvage limit.
-                salvage_usage = RunUsage()
+        model = build_model(role) if role is not None else ctx.model
+        with telemetry.role_span(f"subagent:{spec.name}"):
+            async with deps.slots:
+                history: list[ModelMessage] | None = None
                 try:
-                    async with spec.salvage_agent.iter(
-                        SALVAGE_PROMPT,
-                        message_history=history,
+                    async with spec.agent.iter(
+                        render_prompt(input),
                         deps=child_deps,
-                        model=ctx.model,
-                        usage=salvage_usage,
-                        usage_limits=UsageLimits(request_limit=SALVAGE_REQUEST_LIMIT),
+                        model=model,
+                        usage=usage,
+                        usage_limits=UsageLimits(request_limit=spec.request_limit),
                     ) as run:
                         async for event in stream_nodes(
                             run, budget=deps.budget, tag=tag
                         ):
                             await deps.events.put(event)
-                finally:
-                    usage.incr(salvage_usage)
-            if run.result is None:
-                failure = DelegationFailure(
-                    reason="the subagent ended without an output"
-                )
-            else:
-                result = Delegated(run.result.output, partial=history is not None)
+                except TreeBudgetExceeded:
+                    raise  # the turn's budget is spent, nothing is left to salvage with
+                except UsageLimitExceeded:
+                    history = run.all_messages()
+                if history is not None:
+                    # A fresh usage: the exhausted one would trip the salvage limit.
+                    salvage_usage = RunUsage()
+                    try:
+                        async with spec.salvage_agent.iter(
+                            SALVAGE_PROMPT,
+                            message_history=history,
+                            deps=child_deps,
+                            model=model,
+                            usage=salvage_usage,
+                            usage_limits=UsageLimits(
+                                request_limit=SALVAGE_REQUEST_LIMIT
+                            ),
+                        ) as run:
+                            async for event in stream_nodes(
+                                run, budget=deps.budget, tag=tag
+                            ):
+                                await deps.events.put(event)
+                    finally:
+                        usage.incr(salvage_usage)
+                if run.result is None:
+                    failure = DelegationFailure(
+                        reason="the subagent ended without an output"
+                    )
+                else:
+                    result = Delegated(run.result.output, partial=history is not None)
     except (
         Exception
     ) as e:  # fault isolation; cancellation is a BaseException and propagates

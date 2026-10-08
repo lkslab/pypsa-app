@@ -94,7 +94,7 @@ async def test_closing_the_turn_stream_cancels_a_running_tool(
         user_id="u",
         prompt="hi",
         history=[],
-        model=ModelConfig(model="x", api_key="k", base_url="http://x/"),
+        roles={"chat": ModelConfig(model="x", api_key="k", base_url="http://x/")},
         app=AppConfig(base_url="http://app:8000", turn_token="t"),
     )
     stream = loop.turn_events(request)

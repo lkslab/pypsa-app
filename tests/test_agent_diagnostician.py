@@ -180,7 +180,11 @@ def _request(workdir: Path) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="why did my run fail",
-        model=ModelConfig(model="claude-sonnet-4-5", api_key="k", base_url="http://x/"),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=_exec_config(),
         project=ProjectDirInfo(

@@ -502,6 +502,17 @@
       "title": "Configured",
       "type": "boolean"
      },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
+     },
      "has_api_key": {
       "title": "Has Api Key",
       "type": "boolean"
@@ -521,6 +532,7 @@
      "base_url",
      "has_api_key",
      "configured",
+     "decision_model",
      "test"
     ],
     "title": "AgentLLMSaveResponse",
@@ -536,6 +548,17 @@
       "title": "Configured",
       "type": "boolean"
      },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
+     },
      "has_api_key": {
       "title": "Has Api Key",
       "type": "boolean"
@@ -544,7 +567,8 @@
     "required": [
      "base_url",
      "has_api_key",
-     "configured"
+     "configured",
+     "decision_model"
     ],
     "title": "AgentLLMSettingsResponse",
     "type": "object"
@@ -572,6 +596,17 @@
        }
       ],
       "title": "Base Url"
+     },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
      }
     },
     "title": "AgentLLMSettingsUpdate",
@@ -15470,7 +15505,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
+    "description": "Set or clear each override. A null field clears it back to env.\nThe decision model has no env default; clearing it unsets it.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {

@@ -13,13 +13,15 @@ from __future__ import annotations
 
 from agent.context import LOAD_TOOL_NAME, STUDY_SKILL, TREE
 from agent.errors import ErrorCode
-from agent.schemas import TurnRequest
+from agent.schemas import ModelConfig, TurnRequest, role_config
 
 __all__ = [
     "LOAD_TOOL_NAME",
     "STUDY_SKILL",
     "ErrorCode",
+    "ModelConfig",
     "TurnRequest",
+    "role_config",
     "skill_names",
 ]
 

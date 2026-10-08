@@ -73,11 +73,13 @@ def _request(
         instructions=instructions,
         skills=skills or [],
         monitors=monitors,
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 
@@ -91,11 +93,13 @@ def _exec_request(
         user_id="u1",
         prompt="run the workflow",
         skills=skills or [],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -970,11 +974,13 @@ async def test_run_config_available_without_exec_config() -> None:
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
     )
@@ -1165,11 +1171,13 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="attach the chart",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -1234,11 +1242,13 @@ async def test_render_plot_emits_plot_event() -> None:
         message_id="m1",
         user_id="u1",
         prompt="show me the capacity mix",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
     )
@@ -1293,11 +1303,13 @@ async def test_create_figure_emits_custom_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="chart the capacity mix",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -1387,7 +1399,7 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
         user_id="u1",
         prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
-        model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
+        roles={"chat": ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1")},
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
     events = [e async for e in turn_events(request)]

@@ -70,6 +70,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),
+    "decision-emulation": frozenset(),
     "backends": frozenset({"fallback", "list"}),
     "backends-default": frozenset({"name"}),
     "backends-no-default": frozenset(),

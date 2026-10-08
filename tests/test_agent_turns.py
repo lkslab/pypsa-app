@@ -18,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
-from agent.contract import TurnRequest
+from agent.contract import TurnRequest, role_config
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -36,6 +36,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
+    TitleSource,
     User,
     UserRole,
     UserStatus,
@@ -43,6 +44,10 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.session import (
+    apply_generated_title,
+    first_exchange,
+)
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_open import open_spec
@@ -535,16 +540,16 @@ def test_build_turn_request_model_resolution(
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch, "default-model", "other-model")
     assert (
-        build_turn_request(db, make_turn_spec(model=None)).model.model
+        build_turn_request(db, make_turn_spec(model=None)).roles["chat"].model
         == "default-model"
     )
     assert (
-        build_turn_request(db, make_turn_spec(model="other-model")).model.model
+        build_turn_request(db, make_turn_spec(model="other-model")).roles["chat"].model
         == "other-model"
     )
     # A model removed from the allowlist degrades to the default.
     stale = build_turn_request(db, make_turn_spec(model="retired-model"))
-    assert stale.model.model == "default-model"
+    assert stale.roles["chat"].model == "default-model"
 
 
 def test_build_turn_request_model_resolves_an_enabled_but_unlisted_model(
@@ -561,7 +566,7 @@ def test_build_turn_request_model_resolves_an_enabled_but_unlisted_model(
 
     request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert request.model.model == "other-model"
+    assert request.roles["chat"].model == "other-model"
 
 
 def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(
@@ -576,7 +581,61 @@ def test_build_turn_request_model_resolves_a_curated_model_when_the_fetch_fails(
 
     request = build_turn_request(db, make_turn_spec(model="other-model"))
 
-    assert request.model.model == "other-model"
+    assert request.roles["chat"].model == "other-model"
+
+
+def test_build_turn_request_roles_carry_only_chat_without_a_decision_model(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+
+    request = build_turn_request(db, make_turn_spec())
+
+    assert list(request.roles) == ["chat"]
+    assert request.roles["chat"].kind == "chat"
+    # No title role is assigned, so titling reuses the chat block.
+    assert role_config(request.roles, "title") == request.roles["chat"]
+
+
+def test_build_turn_request_roles_add_the_decision_model_on_the_connection(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+
+    request = build_turn_request(db, make_turn_spec())
+
+    decision = request.roles["decision"]
+    assert decision.kind == "decision"
+    assert decision.model == "jev/decide"
+    assert decision.api_key == "sk-test"
+    assert decision.base_url == request.roles["chat"].base_url
+
+
+def test_save_connection_clears_the_decision_model_on_a_base_url_change(
+    db: Session,
+) -> None:
+    runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://a/v1")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+
+    llm.save_connection(db, {"api_key": "k"})
+    assert llm.decision_model(db) == "jev/decide"
+
+    llm.save_connection(db, {"base_url": "http://b/v1"})
+    assert llm.decision_model(db) is None
+
+
+def test_save_connection_strips_the_decision_model(db: Session) -> None:
+    llm.save_connection(db, {"decision_model": "  jev/decide \n"})
+    assert llm.decision_model(db) == "jev/decide"
+
+
+def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
+    from agent.decide import JEV_TIMEOUT_SECONDS
+
+    assert JEV_TIMEOUT_SECONDS < turns.TITLE_TIMEOUT / 2
 
 
 def test_build_turn_request_instructions_none_by_default(
@@ -657,7 +716,7 @@ def test_turn_request_requires_message_id() -> None:
     payload = {
         "session_id": "s1",
         "prompt": "hi",
-        "model": {"model": "m", "base_url": "http://model"},
+        "roles": {"chat": {"model": "m", "base_url": "http://model"}},
         "app": {"base_url": "http://app", "turn_token": "tok"},
     }
     with pytest.raises(ValidationError):
@@ -2720,6 +2779,7 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     with new_session() as renaming:
         renamed_session = renaming.get(AgentSession, session.id)
         renamed_session.name = "My study"
+        renamed_session.title_source = TitleSource.USER
         renaming.commit()
     renamed.set()
 
@@ -2845,3 +2905,58 @@ async def test_run_turn_folds_two_edit_report_calls_into_one_report_ref_part(
     assert [p for p in saved.parts["parts"] if p["type"] == "report-ref"] == [
         {"type": "report-ref", "report_id": report_id, "name": "Findings"}
     ]
+
+
+def test_generated_title_stamps_source_and_title_set_at(db: Session) -> None:
+    _, session, _ = seed_first_exchange_session(db)
+    assert session.title_source == TitleSource.DERIVED
+    assert session.title_set_at is None
+    before = session.updated_at
+
+    assert apply_generated_title(db, session.id, "Peak load") == "Peak load"
+
+    db.refresh(session)
+    assert session.name == "Peak load"
+    assert session.title_source == TitleSource.GENERATED
+    assert session.title_set_at is not None
+    assert session.updated_at == before
+
+
+def test_user_title_source_is_refused_forever(db: Session) -> None:
+    _, session, _ = seed_first_exchange_session(db)
+    session.name = "My study"
+    session.title_source = TitleSource.USER
+    db.commit()
+
+    assert apply_generated_title(db, session.id, "Peak load") is None
+    assert apply_generated_title(db, session.id, "Another") is None
+    db.refresh(session)
+    assert session.name == "My study"
+    assert session.title_set_at is None
+
+
+def test_custom_named_session_is_user_sourced_and_never_auto_titled(
+    db: Session,
+) -> None:
+    _, session, msg = seed_first_exchange_session(db)
+    session.name = "Chosen at creation"
+    session.title_source = TitleSource.USER
+    msg.status = MessageStatus.COMPLETE
+    msg.parts = {"version": 1, "parts": [{"type": "text", "text": "ok"}]}
+    db.commit()
+
+    assert first_exchange(db, session.id) is None
+    assert apply_generated_title(db, session.id, "Peak load") is None
+
+
+def test_derived_session_is_first_exchange_eligible_until_generated(
+    db: Session,
+) -> None:
+    _, session, msg = seed_first_exchange_session(db)
+    msg.status = MessageStatus.COMPLETE
+    msg.parts = {"version": 1, "parts": [{"type": "text", "text": "ok"}]}
+    db.commit()
+    assert first_exchange(db, session.id) is not None
+
+    apply_generated_title(db, session.id, "Peak load")
+    assert first_exchange(db, session.id) is None

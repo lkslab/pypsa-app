@@ -187,6 +187,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
@@ -321,6 +322,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
+- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.

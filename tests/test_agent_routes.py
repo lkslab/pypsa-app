@@ -42,6 +42,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     TaskOwner,
+    TitleSource,
     User,
     UserRole,
     UserStatus,
@@ -3821,3 +3822,34 @@ def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
         "cancelled": False,
     }
     assert stopped_runs == []
+
+
+def test_session_title_source_follows_how_the_name_was_set(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    pid = str(project.id)
+
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"project_id": pid})
+    default_id = uuid.UUID(r.json()["id"])
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "project_id": pid}
+    )
+    named_id = uuid.UUID(r.json()["id"])
+
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+    assert db.get(AgentSession, named_id).title_source == TitleSource.USER
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"instructions": "x"}
+    )
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"name": "Renamed"}
+    )
+    assert r.status_code == 200
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.USER

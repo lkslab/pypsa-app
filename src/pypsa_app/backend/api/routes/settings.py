@@ -31,7 +31,10 @@ router = APIRouter()
 def _llm_response(db: Session) -> AgentLLMSettingsResponse:
     base_url, has_api_key, configured = llm.connection_settings(db)
     return AgentLLMSettingsResponse(
-        base_url=base_url, has_api_key=has_api_key, configured=configured
+        base_url=base_url,
+        has_api_key=has_api_key,
+        configured=configured,
+        decision_model=llm.decision_model(db),
     )
 
 
@@ -88,6 +91,7 @@ def update_agent_llm_settings(
     admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSaveResponse:
     """Set or clear each override. A null field clears it back to env.
+    The decision model has no env default; clearing it unsets it.
 
     A base URL change drops every curated model, since the enabled set only
     ever describes one provider. A failing connection test never refuses the save.

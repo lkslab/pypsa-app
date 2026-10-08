@@ -30,7 +30,7 @@ def _turn_request(**overrides: object) -> TurnRequest:
         "message_id": "m",
         "user_id": "u1",
         "prompt": "hi",
-        "model": {"model": "claude", "base_url": "http://llm"},
+        "roles": {"chat": {"model": "claude", "base_url": "http://llm"}},
         "app": {"base_url": "http://app", "turn_token": "t"},
         **overrides,
     }

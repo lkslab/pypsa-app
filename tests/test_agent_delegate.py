@@ -171,13 +171,18 @@ def _reset() -> None:
     PROBE = _Probe()
 
 
-def _request() -> TurnRequest:
+def _request(roles: dict[str, ModelConfig] | None = None) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="delegate please",
-        model=ModelConfig(model="claude-sonnet-4-5", api_key="k", base_url="http://x/"),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
+            ),
+            **(roles or {}),
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 
@@ -189,12 +194,14 @@ def _model() -> Any:
 
 
 async def _run(
-    parent: str = "call_helper", child: str = "answer"
+    parent: str = "call_helper",
+    child: str = "answer",
+    roles: dict[str, ModelConfig] | None = None,
 ) -> list[tuple[str, dict]]:
     PROBE.parent = parent
     PROBE.child = child
     with _model():
-        return [e async for e in turn_events(_request())]
+        return [e async for e in turn_events(_request(roles))]
 
 
 def _named(events: list[tuple[str, dict]], name: str) -> list[dict]:
@@ -419,3 +426,43 @@ async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -
     assert [d["name"] for n, d in events if n == "tool-result"].count("ping") == 1
     assert len(_named(events, "done")) == 1
     assert not _named(events, "error")
+
+
+@respx.mock
+async def test_an_assigned_subagent_role_builds_the_childs_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[ModelConfig] = []
+
+    async def child_only(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        yield {0: DeltaToolCall(name="final_result", json_args='{"answer": "role"}')}
+
+    def fake_build(config: ModelConfig) -> FunctionModel:
+        built.append(config)
+        return FunctionModel(stream_function=child_only)
+
+    monkeypatch.setattr("agent.subagents.build_model", fake_build)
+    role = ModelConfig(model="child-model", api_key="k", base_url="http://child/")
+
+    events = await _run(roles={"subagent:helper": role})
+
+    assert built == [role]
+    (end,) = _named(events, "delegation-end")
+    assert end["output"] == {"answer": "role"}
+
+
+@respx.mock
+async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(config: ModelConfig) -> FunctionModel:
+        raise AssertionError(config)
+
+    monkeypatch.setattr("agent.subagents.build_model", refuse)
+
+    events = await _run(roles={"title": ModelConfig(model="t", base_url="http://t/")})
+
+    (end,) = _named(events, "delegation-end")
+    assert end["output"] == {"answer": "found"}
