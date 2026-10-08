@@ -166,6 +166,10 @@ and `tests/integration/conftest.py` auto-marks everything under the directory, s
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
+In CI the two stack suites share one stack boot: the `Integration` job brings the stack up once,
+then runs the Playwright journeys and the integration suite back to back against it, e2e first,
+each as its own step that runs whenever the stack came up, so a failure still names its suite.
+
 The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
 `unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
@@ -189,9 +193,10 @@ extend those instead of redefining per-file `_git`-style helpers.
 
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
 locally without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns that skip
-into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on the same Blacksmith
-runner class as every other job (`blacksmith-2vcpu-ubuntu-2404`, whose Firecracker microVMs expose
-`/dev/kvm`) with that env var set, so a collection bug that silently drops every `kvm` test fails
+into a failure. `.github/workflows/checks.yaml`'s KVM jobs run on Blacksmith x64 runners
+(`blacksmith-2vcpu-ubuntu-2404` for `Sandbox (KVM)`, `blacksmith-4vcpu-ubuntu-2404` for the
+stack-booting jobs), whose Firecracker microVMs all expose `/dev/kvm`. `Sandbox (KVM)` sets that
+env var, so a collection bug that silently drops every `kvm` test fails
 the job instead of passing green — pytest exits 5 when a marker selects nothing. The udev-rule step
 is shared with `Integration (KVM)` through the `.github/actions/enable-kvm` composite action, which
 fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither required check can
@@ -211,7 +216,9 @@ the job instead of quietly skipping every slurm test back to green. The fixture 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
-to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack.
+to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack,
+and the `Integration` CI job, where the integration suite runs second on the e2e suite's stack,
+catches it on every PR.
 
 Runs are exercised against a fixture Snakemake workflow in `tests/integration/fixtures/workflow/`.
 `scripts/build_fixture_repo.sh` packs it into a bare repo under `data/fixture-repo/`, which the
