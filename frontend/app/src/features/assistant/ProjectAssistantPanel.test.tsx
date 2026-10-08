@@ -17,6 +17,7 @@ import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
@@ -273,6 +274,24 @@ describe("ProjectAssistantPanel", () => {
 
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
+  })
+
+  it("keeps a session's unsent draft across picking another session and back", async () => {
+    routes({ sessions: TWO })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Unsent thought")
+
+    await openHistory()
+    await userEvent.click(await screen.findByText("Cost curve"))
+    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+
+    await openHistory()
+    await userEvent.click(await screen.findByText("Grid capacity"))
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Unsent thought")
   })
 
   it("falls back to the first session when the remembered one is gone", async () => {
@@ -841,6 +860,42 @@ describe("shell header chat toggle", () => {
 
     await userEvent.click(toggle)
     expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
+  })
+
+  it("closes the live stream while hidden and reattaches to the same message on reveal", async () => {
+    vi.stubGlobal("EventSource", ScriptedEventSource)
+    ScriptedEventSource.instances = []
+    ScriptedEventSource.script = [["text-delta", { delta: "Replayed answer." }]]
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1", {
+      ...session("s1", "Grid capacity", ALPHA),
+      monitors: [],
+      live_message_id: "m-live",
+    })
+    http.route("/api/v1/agent/sessions/s1/messages", [
+      {
+        id: "m-live",
+        role: "assistant",
+        parts: { version: 1, parts: [] },
+        status: "streaming",
+        created_at: "2025-01-01T00:00:00Z",
+      },
+    ])
+    renderShell(`/projects/${ALPHA}`)
+
+    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
+    expect(await screen.findByText("Replayed answer.")).toBeInTheDocument()
+    const first = ScriptedEventSource.instances[0]
+    expect(first.url).toContain("message=m-live")
+
+    await userEvent.click(await screen.findByRole("button", { name: /hide chat/i }))
+    await waitFor(() => expect(first.closed).toBe(true))
+
+    await userEvent.click(await screen.findByRole("button", { name: /show chat/i }))
+    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(2))
+    expect(ScriptedEventSource.instances[1].url).toContain("message=m-live")
+    expect(ScriptedEventSource.instances[1].closed).toBe(false)
+    expect(await screen.findByText("Replayed answer.")).toBeVisible()
   })
 
   it("stays off non-workspace routes", async () => {

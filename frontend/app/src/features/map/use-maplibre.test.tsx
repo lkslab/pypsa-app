@@ -9,6 +9,7 @@ import type { ReactElement } from "react"
 import { act, render } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { VERSION } from "@/test/query-harness"
+import type { MapGeoResponse } from "@/lib/api/client"
 import { useMaplibre } from "./use-maplibre"
 
 const fake = vi.hoisted(() => {
@@ -16,6 +17,8 @@ const fake = vi.hoisted(() => {
   return {
     handlers,
     zoom: 4,
+    fits: 0,
+    calls: [] as string[],
     on(event: string, fn: () => void) {
       const set = handlers.get(event) ?? new Set<() => void>()
       set.add(fn)
@@ -48,10 +51,13 @@ vi.mock("maplibre-gl", () => {
       return this
     }
     resize() {
+      fake.calls.push("resize")
       return this
     }
     remove() {}
     fitBounds() {
+      fake.fits += 1
+      fake.calls.push("fit")
       return this
     }
     getZoom() {
@@ -87,6 +93,8 @@ const published = (): number[] => zoomLog.filter((z, i) => i === 0 || z !== zoom
 beforeEach(() => {
   fake.handlers.clear()
   fake.zoom = 4
+  fake.fits = 0
+  fake.calls.length = 0
   zoomLog.length = 0
   frames = new Map()
   nextFrame = 1
@@ -160,5 +168,71 @@ describe("useMaplibre zoom publishing", () => {
     expect(fake.handlers.get("move")?.size ?? 0).toBe(0)
     expect(fake.handlers.get("moveend")?.size ?? 0).toBe(0)
     expect(frames.size).toBe(0)
+  })
+})
+
+describe("useMaplibre first fit", () => {
+  const geo = {
+    locations: { name: ["A", "B"], bus: ["A", "B"], x: [0, 10], y: [0, 5], country: [null, null], v_nom: [null, null] },
+  } as unknown as MapGeoResponse
+
+  function FitProbe(): ReactElement {
+    const map = useMaplibre({ version: VERSION, style: "https://tiles.test/style.json", mode: "pan", geo })
+    return <div ref={map.containerRef} data-testid="c" />
+  }
+
+  it("waits for a sized container, then fits once on resize", () => {
+    let notify: () => void = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          notify = cb
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    let size = 0
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => size)
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => size)
+    try {
+      render(<FitProbe />)
+      expect(fake.fits).toBe(0)
+      act(() => notify())
+      expect(fake.fits).toBe(0)
+      size = 400
+      act(() => notify())
+      expect(fake.fits).toBe(1)
+      // the transform is synced to the container before the fit computes
+      expect(fake.calls.indexOf("resize")).toBeLessThan(fake.calls.indexOf("fit"))
+      act(() => notify())
+      expect(fake.fits).toBe(1)
+    } finally {
+      width.mockRestore()
+      height.mockRestore()
+    }
+  })
+  it("fits immediately for a container sized at mount, and again for a recreated map", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const generations: number[] = []
+    function GenProbe({ version }: { version: typeof VERSION }): ReactElement {
+      const map = useMaplibre({ version, style: "https://tiles.test/style.json", mode: "pan", geo })
+      generations.push(map.mapGeneration)
+      return <div ref={map.containerRef} />
+    }
+    try {
+      const { rerender } = render(<GenProbe version={VERSION} />)
+      expect(fake.fits).toBe(1)
+      const first = generations.at(-1)!
+      rerender(<GenProbe version={{ ...VERSION }} />)
+      expect(generations.at(-1)).toBeGreaterThan(first)
+      expect(fake.fits).toBe(2)
+    } finally {
+      width.mockRestore()
+      height.mockRestore()
+    }
   })
 })

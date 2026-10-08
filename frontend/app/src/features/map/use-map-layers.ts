@@ -47,11 +47,12 @@ export function useMapLayers(args: {
   pathGeometry: boolean
   zoom: number
   viewBounds: Maplibre["viewBounds"]
+  mapGeneration: number // a recreated map gets freshly built deck layers
   isDark: boolean
   colorFor(c: string): string
   nameFor(c: string): string
 }): MapLayers {
-  const { geo, tables, encoding, selection, mode, pathGeometry, zoom, viewBounds, isDark, colorFor, nameFor } = args
+  const { geo, tables, encoding, selection, mode, pathGeometry, zoom, viewBounds, mapGeneration, isDark, colorFor, nameFor } = args
   const { busTable, busColorTable, branchTable, branchColorTable, flowTable } = tables
   const { resolutions, scale, grouped, mono, splitActive, busColormap, branchColormap } = encoding
   const { selection: sel, selectedBranch, hidden, hiddenCarriers } = selection
@@ -119,10 +120,11 @@ export function useMapLayers(args: {
 
   // The base memo deliberately omits zoom from its deps, so edges, dots and
   // the selection ring keep their data identity through a zoom gesture and
-  // only the glyph memo rebuilds per 0.1 step.
+  // only the glyph memo rebuilds per 0.1 step. Both key on mapGeneration: no
+  // layers before a map exists, and fresh instances for each recreated one.
   const baseLayers = useMemo(
     () =>
-      geo
+      geo && mapGeneration > 0
         ? buildBaseLayers({
             geo,
             glyphs,
@@ -155,11 +157,12 @@ export function useMapLayers(args: {
       busColorRgb,
       edgeColorRgb,
       pathGeometry,
+      mapGeneration,
     ],
   )
   const glyphLayers = useMemo(
     () =>
-      geo
+      geo && mapGeneration > 0
         ? buildGlyphLayers({
             geo,
             glyphs,
@@ -196,6 +199,7 @@ export function useMapLayers(args: {
       mono,
       busColorRgb,
       edgeColorRgb,
+      mapGeneration,
     ],
   )
   const layers = useMemo(

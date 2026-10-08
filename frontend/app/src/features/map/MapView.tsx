@@ -118,6 +118,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     pathGeometry: mapState.geometry,
     zoom: map.zoom,
     viewBounds: map.viewBounds,
+    mapGeneration: map.mapGeneration,
     isDark,
     colorFor,
     nameFor,
