@@ -96,7 +96,7 @@ def parse(args: Sequence[str] | None) -> SnakemakeArgs:
         if denied:
             raise DeniedFlagError(denied, arg)
         if arg.startswith("-C") and arg != "-C" and not arg.startswith("-C="):
-            # argparse's attached short form: `-Ck=v` is `--config k=v`.
+            # argparse's attached short form, `-Ck=v` is `--config k=v`.
             hit: tuple[str, str | None] | None = ("-C", arg[2:])
         else:
             hit = _match(arg, names)

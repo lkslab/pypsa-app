@@ -100,9 +100,9 @@ async def snakemake_impl(
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app.
 
-    A dry run always executes locally, so it ignores ``backend``. ``extra_args``
-    is validated on both paths; the dry run renders it through the shared parser
-    and a real run sends it raw, for launch to merge.
+    A dry run always executes locally, so it ignores ``backend``.
+
+    ``extra_args`` is validated on both paths, but only a dry run renders it.
     """
     try:
         parsed = parse(extra_args)
@@ -111,8 +111,7 @@ async def snakemake_impl(
     if not execute:
         exec_config, root = await _require_project_dir(deps)
         # -n is prepended so a dry-run call can never become a real run. Targets
-        # join the parsed positionals as the one "--" group, which keeps them out
-        # of a preceding nargs flag such as --configfile.
+        # join the positionals in one "--" group, clear of any preceding nargs flag.
         parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
         argv = (
             ["pixi", "run", "snakemake", "-n"]
