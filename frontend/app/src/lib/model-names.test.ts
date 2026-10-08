@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { modelsPath, shortNames, splitModelId } from "./model-names"
+import { modelsTarget, shortNames, splitModelId } from "./model-names"
 
 describe("splitModelId", () => {
   it("splits on the last slash", () => {
@@ -49,12 +49,12 @@ describe("shortNames", () => {
   })
 })
 
-describe("modelsPath", () => {
-  it("sends a local-mode admin to Settings, which has no Admin section", () => {
-    expect(modelsPath("local")).toBe("/settings")
+describe("modelsTarget", () => {
+  it("opens the Settings dialog at Assistant model in local mode, which has no Admin section", () => {
+    expect(modelsTarget("local")).toEqual({ kind: "dialog", section: "assistant-model" })
   })
 
-  it("sends a server admin to the Admin > Models tab", () => {
-    expect(modelsPath("server")).toBe("/admin/models")
+  it("links a server admin to the Admin > Models tab", () => {
+    expect(modelsTarget("server")).toEqual({ kind: "link", to: "/admin/models" })
   })
 })

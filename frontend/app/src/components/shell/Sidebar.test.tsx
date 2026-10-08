@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testQueryClient } from "@/test/query-harness"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { Sidebar } from "./Sidebar"
 import { shortVersion } from "./version"
@@ -72,6 +73,7 @@ beforeEach(() => {
   useActiveRunCount.mockReset()
   useActiveRunCount.mockImplementation(() => activeRunCount)
   localStorage.removeItem("pypsa-version-cache")
+  useDialogStore.setState({ open: null })
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
 })
 
@@ -107,7 +109,7 @@ describe("Sidebar blocks", () => {
     const logo = screen.getByRole("link", { name: "PyPSA App" })
     const switcher = screen.getByRole("button", { name: "Open a project" })
     const search = screen.getByRole("button", { name: "Search commands" })
-    const settings = screen.getByRole("link", { name: "Settings" })
+    const settings = screen.getByRole("button", { name: "Settings" })
     const admin = screen.getByRole("link", { name: "Admin" })
     const account = screen.getByRole("button", { name: "Account" })
 
@@ -141,6 +143,19 @@ describe("Sidebar blocks", () => {
     expect(screen.queryByRole("button", { name: "Tasks" })).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "Tasks" })).not.toBeInTheDocument()
     expect(screen.queryByText("Tasks")).not.toBeInTheDocument()
+  })
+})
+
+describe("Sidebar Settings", () => {
+  it("opens the Settings dialog in place, a button never marked active", async () => {
+    renderSidebar("/projects/A")
+    const settings = screen.getByRole("button", { name: "Settings" })
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull()
+
+    await userEvent.click(settings)
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: undefined })
+    expect(screen.getByTestId("sidebar-test-path")).toHaveTextContent("/projects/A")
+    expect(settings).not.toHaveAttribute("data-active")
   })
 })
 

@@ -7,6 +7,7 @@ import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { useDialogStore } from "@/stores/dialogs"
 import { ModelPicker } from "./ModelPicker"
 
 let agentModels: string[] = []
@@ -25,6 +26,7 @@ const renderPicker = (props: Partial<React.ComponentProps<typeof ModelPicker>> =
   )
 
 afterEach(() => {
+  useDialogStore.setState({ open: null })
   agentModels = []
   canConfigureModels = false
   deploymentMode = "server"
@@ -131,8 +133,9 @@ describe("ModelPicker", () => {
     renderPicker({ value: "model-a" })
 
     await userEvent.click(screen.getByRole("button"))
-    const link = await screen.findByRole("link", { name: "Manage models…" })
-    expect(link).toHaveAttribute("href", "/settings")
+    expect(screen.queryByRole("link", { name: "Manage models…" })).toBeNull()
+    await userEvent.click(await screen.findByRole("button", { name: "Manage models…" }))
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
   })
 
   it("hides the footer for a non-admin on a server", async () => {

@@ -589,23 +589,16 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
-  it("renders the unconfigured gate through Empty for a local-mode user with no sessions, linking to Settings", async () => {
+  it("renders the unconfigured gate through Empty for a local-mode user with no sessions, opening Settings", async () => {
     routes({ agent: "unconfigured", mode: "local" })
-    renderUi(
-      <>
-        <ProjectAssistantPanel projectId={ALPHA} />
-        <Routes>
-          <Route path="/settings" element={<div>SETTINGS PAGE</div>} />
-        </Routes>
-      </>,
-    )
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     expect(await screen.findByText("Configure a model")).toBeInTheDocument()
     expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
-    expect(await screen.findByText("SETTINGS PAGE")).toBeInTheDocument()
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
   })
 
   it("keeps an existing session readable with a disabled composer when unconfigured", async () => {

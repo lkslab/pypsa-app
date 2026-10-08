@@ -46,9 +46,9 @@ import {
   useProject,
   useUpdateAgentSession,
 } from "@/lib/api/queries"
-import { modelsPath } from "@/lib/model-names"
+import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
-import { showDialog } from "@/stores/dialogs"
+import { openSettings, showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -183,7 +183,14 @@ export default function ProjectAssistantPanel({
           </EmptyHeader>
           {agent === "unconfigured" && canConfigureModels && (
             <EmptyContent>
-              <Button size="sm" onClick={() => navigate(modelsPath(deploymentMode))}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const target = modelsTarget(deploymentMode)
+                  if (target.kind === "dialog") openSettings(target.section)
+                  else navigate(target.to)
+                }}
+              >
                 Manage models
               </Button>
             </EmptyContent>

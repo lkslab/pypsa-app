@@ -528,6 +528,29 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
     max-width: 40rem;
   }
 }
+/* xl has a fixed height so switching its content never resizes it, full-screen below md. */
+[data-slot="dialog-content"][data-size="xl"] {
+  top: 0;
+  left: 0;
+  translate: none;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+}
+@media (min-width: 48rem) {
+  [data-slot="dialog-content"][data-size="xl"] {
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: calc(100% - 2rem);
+    max-width: 56rem;
+    height: 80vh;
+    max-height: calc(100dvh - 2rem);
+    border-radius: calc(var(--radius) + 2px);
+  }
+}
 /* Outside the media query, so a 416-640px viewport doesn't squeeze the viewer
    to the sm width. width still bounds it on phones. */
 [data-slot="dialog-content"][data-size="full"] {

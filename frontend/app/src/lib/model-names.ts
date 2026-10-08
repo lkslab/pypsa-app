@@ -34,7 +34,14 @@ export function shortNames(ids: readonly string[]): Record<string, string> {
   return result
 }
 
-/** Local mode has no Admin section, so "Manage models…" sends an admin to Settings instead. */
-export function modelsPath(deploymentMode: DeploymentMode): string {
-  return deploymentMode === "local" ? "/settings" : "/admin/models"
+export type ModelsTarget = { kind: "dialog"; section: "assistant-model" } | { kind: "link"; to: "/admin/models" }
+
+/**
+ * Where "Manage models…" goes. Local mode has no Admin section, so it opens the
+ * Settings dialog at Assistant model instead of the admin models page.
+ */
+export function modelsTarget(deploymentMode: DeploymentMode): ModelsTarget {
+  return deploymentMode === "local"
+    ? { kind: "dialog", section: "assistant-model" }
+    : { kind: "link", to: "/admin/models" }
 }

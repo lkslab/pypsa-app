@@ -1,11 +1,12 @@
 import { Link } from "react-router"
 import { buttonVariants } from "@/components/ui/button-variants"
 import { cn } from "@/lib/utils"
-import { modelsPath } from "@/lib/model-names"
+import { modelsTarget } from "@/lib/model-names"
 import { useAuth } from "@/stores/auth"
+import { openSettings } from "@/stores/dialogs"
 
 /**
- * Links to the model settings for a user who may change them, else tells them
+ * Points a user who may change the model settings at them, else tells them
  * to ask an admin. `className` is layout only: the link carries its own underline,
  * or, as `variant="button"`, the small outline button look of a sibling action.
  */
@@ -22,13 +23,22 @@ export function ModelSettingsHint({
 }) {
   const { canConfigureModels, deploymentMode } = useAuth()
   if (canConfigureModels) {
+    const target = modelsTarget(deploymentMode)
+    const classes = cn(
+      variant === "button"
+        ? buttonVariants({ variant: "outline", size: "xs" })
+        : "underline underline-offset-2",
+      className,
+    )
+    if (target.kind === "dialog") {
+      return (
+        <button type="button" className={classes} onClick={() => openSettings(target.section)}>
+          {link}
+        </button>
+      )
+    }
     return (
-      <Link to={modelsPath(deploymentMode)} className={cn(
-          variant === "button"
-            ? buttonVariants({ variant: "outline", size: "xs" })
-            : "underline underline-offset-2",
-          className,
-        )}>
+      <Link to={target.to} className={classes}>
         {link}
       </Link>
     )

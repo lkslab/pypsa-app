@@ -64,6 +64,9 @@ const BackendAllowlistDialog = lazy(() =>
 const FeedbackDialog = lazy(() =>
   import("@/features/feedback/FeedbackDialog").then((m) => ({ default: m.FeedbackDialog })),
 )
+const SettingsDialog = lazy(() =>
+  import("@/features/settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
+)
 
 /** Every app dialog and confirm, mounted once. */
 export function AppDialogs() {
@@ -136,6 +139,9 @@ export function AppDialogs() {
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "feedback" && <FeedbackDialog open onOpenChange={onOpenChange} />}
+      {open?.kind === "settings" && (
+        <SettingsDialog section={open.section} open onOpenChange={onOpenChange} />
+      )}
     </Suspense>
   )
 }

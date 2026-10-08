@@ -267,6 +267,15 @@ describe("Project-scoped palette", () => {
     }
   })
 
+  it("opens the Settings dialog in place from the Settings command", async () => {
+    setupScoped()
+
+    const user = await search("Settings")
+    await user.click(await screen.findByRole("option", { name: "Settings" }))
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: undefined })
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
+  })
+
   it("opens a picked report at its project report path", async () => {
     setupScoped()
     useTabStore.setState({ activeProjectId: "A" })
