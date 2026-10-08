@@ -1,0 +1,65 @@
+schema_version: "1"
+keys:
+  question:
+    value: "Does the 2035 Great Britain plan keep the lights on under interconnector loss and 2010 weather, and what would shortfall cost?"
+    why: "This is the adequacy question the user asked."
+  model:
+    value: pypsa-eur
+    why: "Great Britain is covered by the European workflow."
+  countries:
+    value: [GB]
+    why: "The user restricted the study to Great Britain."
+  sectors:
+    value: [electricity]
+    why: "The user requested a power-sector-only study."
+  carriers:
+    value: [hvdc-interconnectors, electricity-load]
+    why: "Interconnector availability and electricity demand define the adequacy stress."
+  topic_card:
+    value: security-of-supply
+    why: "The study tests whether supply meets demand under stress."
+  planning_horizons:
+    value: [2035]
+    why: "The user specified the 2035 plan."
+  foresight:
+    value: overnight
+    why: "The user requested one independently optimised planning year."
+  spatial_resolution:
+    value: 10
+    why: "The user requested about ten nodes for Great Britain."
+  temporal_resolution:
+    value: 3h
+    why: "The user chose three-hour averaging to limit runtime."
+  emissions_target:
+    value:
+      2035: 0.05
+    why: "Five percent of 1990 power emissions operationalises the requested near-zero 2035 system."
+  extraction:
+    value:
+      - "unserved electricity energy"
+      - "hours with unserved electricity"
+      - "cost of unserved electricity at 10,000 EUR/MWh"
+      - "total system-cost change against the reference"
+    why: "These metrics directly answer adequacy and shortfall cost."
+  scenarios:
+    value:
+      - name: reference-2013
+        varies: "Uses 2013 weather with interconnectors intact."
+      - name: no-interconnectors-2013
+        varies: "Uses 2013 weather and removes all interconnector capacity for the full year."
+      - name: weather-2010
+        varies: "Uses 2010 weather with interconnectors intact."
+    why: "The reference and two stresses isolate interconnector loss and adverse weather."
+  policy:
+    value: "Near-zero Great Britain power-sector CO2 emissions in 2035."
+    why: "The requested emissions target is the policy constraint driving the plan."
+  methods:
+    value: [load-shedding, weather-year, co2-budget]
+    why: "These methods price shortages, swap weather, and cap emissions; the outage uses a native scenario adjustment."
+  notes:
+    value:
+      - "Re-optimise capacity independently in every scenario."
+      - "Enable electricity load shedding in every scenario at 10,000 EUR per MWh."
+      - "The interconnector outage applies by carrier for the full model year."
+      - "Report unserved energy and shedding hours as deterministic lower-bound adequacy metrics."
+    why: "These confirmed requirements must govern execution and interpretation."

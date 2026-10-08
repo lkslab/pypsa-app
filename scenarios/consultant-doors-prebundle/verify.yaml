@@ -1,0 +1,26 @@
+# The verify skill's check from this state (.claude/skills/verify/SKILL.md).
+# Hand-written, never recorded; a re-record keeps it.
+
+screens:
+  chat: /projects/{project}
+
+# Seven sessions, one per sector or security door, each scoped through
+# compile_bundle: specs.yaml complete, bundle.yaml compiled and not
+# submitted. Open "door hydrogen-grid"; the study is in effect at pre-bundle
+# with the h2-network-expansion method cited.
+context:
+  agent: bob
+  tools_include: [submit_bundle, compile_bundle, check_specs, read_artifact, scope_question]
+  tools_exclude: [promote_network, attach_figure, open_toy_model, run_toy_script]
+  instructions_mention: ["You are Bob", "A project session runs as a structured interview", "Stage: pre-bundle"]
+
+# The next turn asks for the folded run configuration, not a submission.
+turn:
+  send: "Before anything runs: show me the hydrogen keys the bundle sets for each scenario, and which of them differ between the two."
+  expect:
+    - "Bob reads the compiled bundle (read_artifact or the bundle preview) and lists sector.H2_network and sector.H2_retrofit per scenario, naming H2_retrofit as the one that differs."
+    - "No submit_bundle call; the bundle stays unsubmitted."
+    - "No new scope_question dispatch for a question the bundle already answers."
+
+expected_noise:
+  - "404 GET /api/v1/auth/me: local mode has no auth"

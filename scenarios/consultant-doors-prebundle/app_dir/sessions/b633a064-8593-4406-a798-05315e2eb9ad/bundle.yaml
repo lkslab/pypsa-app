@@ -1,0 +1,101 @@
+schema_version: "1"
+problem: "If Dutch steel switches to hydrogen direct reduction and chemicals electrify, how much hydrogen and electricity does the Netherlands need by 2040, and can the Netherlands–Germany–Belgium system supply it?"
+model: pypsa-eur
+version_anchor:
+  ref: a6c45e5a2d926ba9a5566cba24d905cff9f89939
+  date: "2026-09-09"
+methods:
+  - industry-fuel-switching
+  - co2-budget
+  - h2-network-expansion
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload: {key: countries, value: [NL, DE, BE]}
+        justified_by: {book: specs, card: countries, rung: L0}
+      - kind: config
+        payload: {key: foresight, value: overnight}
+        justified_by: {book: specs, card: foresight, rung: L0}
+      - kind: config
+        payload: {key: planning_horizons, value: [2040]}
+        justified_by: {book: specs, card: planning_horizons, rung: L0}
+      - kind: config
+        payload: {key: clustering.cluster_network.n_clusters, value: 15}
+        justified_by: {book: specs, card: spatial_resolution, rung: L0}
+      - kind: config
+        payload: {key: clustering.temporal.averaging, value: 3h}
+        justified_by: {book: specs, card: temporal_resolution, rung: L0}
+      - kind: config
+        payload:
+          key: co2_budget.upper
+          value: {2040: 0.0}
+        justified_by: {book: specs, card: emissions_target, rung: L0}
+      - kind: code
+        payload:
+          file: scripts/build_industrial_production_per_country_tomorrow.py
+          anchor: "scripts/build_industrial_production_per_country_tomorrow.py"
+          content: |
+            # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
+            # SPDX-License-Identifier: MIT
+            """Build future industrial production per country for the Dutch DRI study."""
+            import logging
+            import pandas as pd
+            from scripts._helpers import configure_logging, set_scenario_config
+            from scripts.prepare_sector_network import get
+            logger = logging.getLogger(__name__)
+            if __name__ == "__main__":
+                if "snakemake" not in globals():
+                    from scripts._helpers import mock_snakemake
+                    snakemake = mock_snakemake("build_industrial_production_per_country_tomorrow")
+                configure_logging(snakemake)
+                set_scenario_config(snakemake)
+                params = snakemake.params.industry
+                investment_year = int(snakemake.params.horizon)
+                production = pd.read_csv(snakemake.input.industrial_production_per_country, index_col=0)
+                keys = ["Integrated steelworks", "Electric arc"]
+                total_steel = production[keys].sum(axis=1)
+                st_primary_fraction = get(params["St_primary_fraction"], investment_year)
+                configured_dri_fraction = get(params["DRI_fraction"], investment_year)
+                if investment_year != 2040:
+                    raise ValueError("The Dutch-only DRI overlay is defined for 2040.")
+                dri_fraction = pd.Series(0.4, index=production.index, dtype=float)
+                if "NL" not in dri_fraction.index:
+                    raise ValueError("The industrial production table has no NL row.")
+                dri_fraction.loc["NL"] = configured_dri_fraction
+                int_steel = production["Integrated steelworks"].sum()
+                fraction_persistent_primary = st_primary_fraction * total_steel.sum() / int_steel
+                dri = dri_fraction * fraction_persistent_primary * production["Integrated steelworks"]
+                production.insert(2, "DRI + Electric arc", dri)
+                production["Integrated steelworks"] = (1 - dri_fraction) * fraction_persistent_primary * production["Integrated steelworks"]
+                production["Electric arc"] = total_steel - production["DRI + Electric arc"] - production["Integrated steelworks"]
+                keys = ["Aluminium - primary production", "Aluminium - secondary production"]
+                total_aluminium = production[keys].sum(axis=1)
+                key_pri = "Aluminium - primary production"
+                key_sec = "Aluminium - secondary production"
+                al_primary_fraction = get(params["Al_primary_fraction"], investment_year)
+                fraction_persistent_primary = al_primary_fraction * total_aluminium.sum() / (production[key_pri].sum() or 1)
+                production[key_pri] = fraction_persistent_primary * production[key_pri]
+                production[key_sec] = total_aluminium - production[key_pri]
+                production["HVC (mechanical recycling)"] = get(params["HVC_mechanical_recycling_fraction"], investment_year) * production["HVC"]
+                production["HVC (chemical recycling)"] = get(params["HVC_chemical_recycling_fraction"], investment_year) * production["HVC"]
+                production["HVC"] *= get(params["HVC_primary_fraction"], investment_year)
+                production.to_csv(snakemake.output.industrial_production_per_country_tomorrow, float_format="%.2f")
+        justified_by: {book: generation_conversion, card: h2-dri-steel, rung: L2}
+    scenarios:
+      - name: slow-dri
+        changes:
+          - kind: config
+            payload:
+              key: industry.DRI_fraction
+              value: {2030: 0.0, 2040: 0.5, 2050: 1.0}
+            justified_by: {book: generation_conversion, card: h2-dri-steel, rung: L1}
+      - name: fast-dri
+        changes:
+          - kind: config
+            payload:
+              key: industry.DRI_fraction
+              value: {2030: 0.0, 2040: 1.0, 2050: 1.0}
+            justified_by: {book: generation_conversion, card: h2-dri-steel, rung: L1}

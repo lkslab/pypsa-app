@@ -1,0 +1,61 @@
+schema_version: "1"
+keys:
+  question:
+    value: "Which gas-pipeline corridors should become hydrogen pipelines by 2040, and does repurposing beat a new hydrogen grid?"
+    why: "This is the user's infrastructure-planning question."
+  model:
+    value: pypsa-eur
+    why: "All five modelled countries are European."
+  countries:
+    value: [DE, NL, DK, PL, AT]
+    why: "The user requires Germany and four neighbours to capture cross-border flows."
+  sectors:
+    value: all
+    why: "Industry and fuel synthesis create the hydrogen demand the backbone serves."
+  carriers:
+    value: [hydrogen-pipelines, hydrogen-pipeline-retrofitting, hydrogen-storage-salt-caverns]
+    why: "These represent new pipes, gas-pipe conversion, and backbone balancing."
+  topic_card:
+    value: hydrogen-grid
+    why: "The study asks where a hydrogen backbone and repurposing pay off."
+  planning_horizons:
+    value: [2040]
+    why: "The user requested one target year."
+  foresight:
+    value: overnight
+    why: "A single 2040 end-state is required rather than an investment pathway."
+  spatial_resolution:
+    value: 20
+    why: "The requested cluster count balances corridor detail against solve time."
+  temporal_resolution:
+    value: 3h
+    why: "The user accepts faster solving with less detail in peaks and storage cycling."
+  emissions_target:
+    value: {2040: 0.0}
+    why: "Net zero in 2040 means zero modelled CO2 relative to 1990."
+  extraction:
+    value:
+      - "Annual system cost by scenario"
+      - "Hydrogen transported and utilised capacity by corridor"
+      - "Retrofitted versus greenfield hydrogen-pipeline capacity"
+      - "Hydrogen storage capacity and operation"
+      - "Hydrogen imports and cross-border flows"
+    why: "These outputs answer corridor choice, retrofit value, storage needs, and import reliance."
+  scenarios:
+    value:
+      - name: new-build-only
+        varies: "Reference case permits greenfield hydrogen pipelines but disables gas-pipeline retrofitting."
+      - name: repurposing-allowed
+        varies: "Intervention case adds conversion of existing gas corridors while retaining greenfield candidates."
+    why: "The pair isolates the system value and routing effect of repurposing."
+  policy:
+    value: "Economy-wide net-zero CO2 cap in 2040"
+    why: "The cap is the only policy mechanism driving the study."
+  methods:
+    value: [h2-network-expansion, co2-budget]
+    why: "These methods define hydrogen corridor expansion and the emissions constraint."
+  notes:
+    value:
+      - "Use the 2013 weather year."
+      - "Treat clustered corridors as planning signals, not named physical pipeline assets."
+    why: "These confirmed constraints must carry into compilation."

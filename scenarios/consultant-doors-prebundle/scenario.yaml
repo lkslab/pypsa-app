@@ -1,0 +1,13 @@
+name: consultant-doors-prebundle
+title: Seven doors at pre-bundle
+description: One session per new topic card, each scoped through compile_bundle (bundle
+  compiled, not submitted); the hydrogen-grid session is the one to open.
+open: /projects/{project}
+recorded_at: '2026-10-08T07:34:52Z'
+recorded_from:
+  data_dir: /tmp/claude-1001/-home-lukas-Desktop-pypsa-app/2c46fa90-9fe6-4414-9ecd-dc1d50f52a9a/scratchpad/landing-data
+  user_id: 95e30fd9-a041-4078-b565-89dc29d86d15
+  app_version: 2026.9.0a0.post1.dev376+g88479f46d
+  project_id: b402d66d-5987-4ea5-9ee0-b6f6cd0971d5
+workflow_sha: 2cfbd493a3425e2a6cbce9292493e7ed4500831b
+notes: null

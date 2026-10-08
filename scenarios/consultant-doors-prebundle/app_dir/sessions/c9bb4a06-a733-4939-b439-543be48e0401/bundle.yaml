@@ -1,0 +1,232 @@
+schema_version: "1"
+problem: "Does the 2035 Great Britain plan keep the lights on under interconnector loss and 2010 weather, and what would shortfall cost?"
+model: pypsa-eur
+version_anchor:
+  ref: a6c45e5a2d926ba9a5566cba24d905cff9f89939
+  date: "2026-09-09"
+methods:
+  - load-shedding
+  - weather-year
+  - co2-budget
+invocation:
+  extra_targets:
+    - "results/{run.name}/csvs/adequacy_metrics_{planning_horizons}.csv"
+  verify_networks:
+    - stage: solved
+      path: "results/{run.name}/networks/solved_{planning_horizons}.nc"
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload: {key: countries, value: [GB]}
+        justified_by: {book: specs, card: countries, rung: L0}
+      - kind: config
+        payload: {key: foresight, value: overnight}
+        justified_by: {book: specs, card: foresight, rung: L0}
+      - kind: config
+        payload: {key: planning_horizons, value: [2035]}
+        justified_by: {book: specs, card: planning_horizons, rung: L0}
+      - kind: config
+        payload: {key: clustering.cluster_network.n_clusters, value: 10}
+        justified_by: {book: specs, card: spatial_resolution, rung: L0}
+      - kind: config
+        payload: {key: clustering.temporal.averaging, value: 3h}
+        justified_by: {book: specs, card: temporal_resolution, rung: L0}
+      - kind: config
+        payload:
+          key: co2_budget.upper
+          value: {2035: 0.05}
+        justified_by: {book: specs, card: emissions_target, rung: L0}
+      - kind: config
+        payload: {key: sector.enabled, value: false}
+        justified_by: {book: specs, card: sectors, rung: L0}
+      - kind: config
+        payload: {key: sector.transport, value: false}
+        justified_by: {book: specs, card: sectors, rung: L0}
+      - kind: config
+        payload: {key: sector.heating, value: false}
+        justified_by: {book: specs, card: sectors, rung: L0}
+      - kind: config
+        payload: {key: sector.industry, value: false}
+        justified_by: {book: specs, card: sectors, rung: L0}
+      - kind: config
+        payload: {key: sector.agriculture, value: false}
+        justified_by: {book: specs, card: sectors, rung: L0}
+      - kind: config
+        payload: {key: solving.options.load_shedding.enable, value: true}
+        justified_by: {book: methods, card: load-shedding, rung: L0}
+      - kind: config
+        payload: {key: solving.options.load_shedding.default_cost, value: 10000}
+        justified_by: {book: methods, card: load-shedding, rung: L0}
+      - kind: config
+        payload: {key: solving.options.load_shedding.all_carriers, value: false}
+        justified_by: {book: methods, card: load-shedding, rung: L0}
+      - kind: config
+        payload:
+          key: solving.options.load_shedding.carriers
+          value: {AC: 10000}
+        justified_by: {book: methods, card: load-shedding, rung: L0}
+    scenarios:
+      - name: reference-2013
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2013-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2014-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2013-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+      - name: no-interconnectors-2013
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2013-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2014-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2013-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom_min, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom_max, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+      - name: weather-2010
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2010-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2011-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2010-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+  - id: 2
+    trigger:
+      kind: user-request
+    changes:
+      - kind: rule
+        payload:
+          file: rules/adequacy_metrics.smk
+          rule_name: extract_adequacy_metrics
+          content: |
+            # SPDX-License-Identifier: MIT
+            from pathlib import Path
+
+            def reference_solved_network(w):
+                prefix = config["run"].get("prefix", "")
+                root = "results/" + (prefix.rstrip("/") + "/" if prefix else "")
+                return root + f"reference-2013/networks/solved_{w.horizon}.nc"
+
+
+            rule extract_adequacy_metrics:
+                input:
+                    network=RESULTS + "networks/solved_{horizon}.nc",
+                    reference=reference_solved_network,
+                output:
+                    RESULTS + "csvs/adequacy_metrics_{horizon}.csv",
+                run:
+                    import pandas as pd
+                    import pypsa
+
+                    voll = 10000.0
+                    tolerance_mw = 1e-6
+
+                    def metrics(path):
+                        n = pypsa.Network(path)
+                        shedding_i = n.generators.index[n.generators.carrier.eq("load")]
+                        if shedding_i.empty:
+                            raise RuntimeError(f"No electricity load-shedding generators in {path}")
+                        shedding = n.generators_t.p.reindex(columns=shedding_i, fill_value=0.0).sum(axis=1)
+                        weights = n.snapshot_weightings.generators.reindex(shedding.index)
+                        energy_mwh = float((shedding.clip(lower=0.0) * weights).sum())
+                        positive_snapshots = int((shedding > tolerance_mw).sum())
+                        objective = float(n.objective)
+                        return energy_mwh, positive_snapshots, objective
+
+                    energy_mwh, positive_snapshots, total_cost = metrics(input.network)
+                    _, _, reference_cost = metrics(input.reference)
+                    frame = pd.DataFrame([{
+                        "scenario": str(wildcards.run),
+                        "planning_horizon": int(wildcards.horizon),
+                        "electricity_load_shedding_mwh": energy_mwh,
+                        "positive_shedding_snapshot_count": positive_snapshots,
+                        "voll_eur_per_mwh": voll,
+                        "shedding_cost_eur": energy_mwh * voll,
+                        "total_system_cost_eur": total_cost,
+                        "cost_delta_from_reference_2013_eur": total_cost - reference_cost,
+                    }])
+                    Path(output[0]).parent.mkdir(parents=True, exist_ok=True)
+                    frame.to_csv(output[0], index=False)
+        justified_by: {book: methods, card: load-shedding, rung: L4}
+    scenarios:
+      - name: reference-2013
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2013-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2014-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2013-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+      - name: no-interconnectors-2013
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2013-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2014-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2013-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom_min, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+          - kind: config
+            payload: {key: adjustments.electricity.absolute.Link.DC.p_nom_max, value: 0}
+            justified_by: {book: methods, card: component-outage, rung: L1}
+      - name: weather-2010
+        changes:
+          - kind: config
+            payload: {key: snapshots.start, value: "2010-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: snapshots.end, value: "2011-01-01"}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: atlite.default_cutout, value: europe-2010-sarah3-era5}
+            justified_by: {book: methods, card: weather-year, rung: L0}
+          - kind: config
+            payload: {key: load.fixed_year, value: false}
+            justified_by: {book: methods, card: weather-year, rung: L0}

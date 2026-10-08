@@ -1,0 +1,60 @@
+schema_version: "1"
+keys:
+  question:
+    value: "What does 70% EV uptake do to France's power system by 2035, and is smart charging or V2G worth mandating?"
+    why: "This is the ministry's stated decision question."
+  model:
+    value: pypsa-eur
+    why: "France is covered by the European model."
+  countries:
+    value: [FR]
+    why: "The requested scope is France only."
+  sectors:
+    value: all
+    why: "All sectors let EV flexibility compete with other flexibility."
+  carriers:
+    value: [battery-electric-cars, vehicle-to-grid, land-transport-demand]
+    why: "The study hinges on EV demand, flexible charging, and bidirectional discharge."
+  topic_card:
+    value: transport-electrification
+    why: "The question concerns EV uptake and charging flexibility."
+  planning_horizons:
+    value: [2035]
+    why: "The requested decision year is 2035."
+  foresight:
+    value: overnight
+    why: "A single 2035 end-state comparison was requested."
+  spatial_resolution:
+    value: 10
+    why: "Ten nodes retain regional diversity while limiting runtime."
+  temporal_resolution:
+    value: 3h
+    why: "Three-hour averaging balances runtime against representation of charging peaks."
+  emissions_target:
+    value:
+      2035: 0.45
+    why: "A 55% reduction means a cap at 45% of 1990 emissions."
+  extraction:
+    value: ["total annual system cost", "capacity built by technology"]
+    why: "These outputs directly value smart charging and V2G."
+  scenarios:
+    value:
+      - name: reference-lower-ev
+        varies: "Uses the workflow's shipped 2035 EV share with smart charging and no V2G."
+      - name: ev70-smart
+        varies: "Raises battery-electric land transport to 70%, keeps 30% ICE, enables smart charging, and disables V2G."
+      - name: ev70-smart-v2g
+        varies: "Matches ev70-smart but enables vehicle-to-grid discharge."
+    why: "The reference identifies EV-uptake effects; the two 70% cases isolate V2G value."
+  policy:
+    value: "Whether France should mandate smart EV charging or vehicle-to-grid capability by 2035."
+    why: "The requested comparison is intended to inform a charging mandate."
+  methods:
+    value: [transport-shares, co2-budget]
+    why: "These methods implement the drivetrain split, charging controls, and emissions cap."
+  notes:
+    value:
+      - "Use 2013 weather for every scenario."
+      - "At 70% EV energy share, assign the residual 30% of land transport to internal combustion and zero to fuel cells."
+      - "Do not infer charger siting or local distribution-grid effects from the aggregate regional fleet representation."
+    why: "These are confirmed run requirements not represented by other keys."

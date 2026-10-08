@@ -1,0 +1,87 @@
+schema_version: "1"
+problem: "How much CO2 sequestration does a net-zero system need by 2050, and what is one more tonne of storage capacity worth?"
+model: pypsa-eur
+version_anchor:
+  ref: a6c45e5a2d926ba9a5566cba24d905cff9f89939
+  date: "2026-09-09"
+methods:
+  - co2-management
+  - co2-budget
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload: {key: countries, value: ["NO", "DE", "NL", "DK", "GB"]}
+        justified_by: {book: specs, card: countries, rung: L0}
+      - kind: config
+        payload: {key: foresight, value: overnight}
+        justified_by: {book: specs, card: foresight, rung: L0}
+      - kind: config
+        payload: {key: planning_horizons, value: [2050]}
+        justified_by: {book: specs, card: planning_horizons, rung: L0}
+      - kind: config
+        payload: {key: clustering.cluster_network.n_clusters, value: 15}
+        justified_by: {book: specs, card: spatial_resolution, rung: L0}
+      - kind: config
+        payload: {key: clustering.temporal.averaging, value: 3h}
+        justified_by: {book: specs, card: temporal_resolution, rung: L0}
+      - kind: config
+        payload: {key: co2_budget.upper, value: {2050: 0.0}}
+        justified_by: {book: specs, card: emissions_target, rung: L0}
+      - kind: config
+        payload: {key: atlite.default_cutout, value: europe-2013-sarah3-era5}
+        justified_by: {book: generation_conversion, card: onshore-wind, rung: L1}
+      - kind: config
+        payload: {key: snapshots.start, value: "2013-01-01"}
+        justified_by: {book: generation_conversion, card: onshore-wind, rung: L1}
+      - kind: config
+        payload: {key: snapshots.end, value: "2014-01-01"}
+        justified_by: {book: generation_conversion, card: onshore-wind, rung: L1}
+      - kind: config
+        payload: {key: sector.dac, value: true}
+        justified_by: {book: generation_conversion, card: direct-air-capture, rung: L0}
+      - kind: config
+        payload: {key: solving.options.custom_extra_functionality, value: data/custom_extra_functionality.py}
+        justified_by: {book: generation_conversion, card: co2-transport-and-sequestration, rung: L1}
+      - kind: code
+        payload:
+          file: data/custom_extra_functionality.py
+          anchor: custom_extra_functionality
+          content: |
+            # SPDX-FileCopyrightText: : 2023- The PyPSA-Eur Authors
+            #
+            # SPDX-License-Identifier: MIT
+
+
+            def custom_extra_functionality(n, snapshots, snakemake):
+                """Allow geological CO2 sequestration capacity only in Norway."""
+                stores = n.stores.index[n.stores.carrier.eq("co2 sequestered")]
+                if stores.empty:
+                    return
+
+                bus_country = n.stores.loc[stores, "bus"].map(n.buses.country)
+                outside_norway = stores[bus_country.ne("NO")]
+                if outside_norway.empty:
+                    return
+
+                capacity = n.model.variables["Store-e_nom"].loc[
+                    {"Store-ext": outside_norway}
+                ]
+                n.model.add_constraints(
+                    capacity == 0,
+                    name="Norway-only-CO2-sequestration",
+                )
+        justified_by: {book: generation_conversion, card: co2-transport-and-sequestration, rung: L2}
+    scenarios:
+      - name: default-storage-potential
+        changes:
+          - kind: config
+            payload: {key: sector.co2_sequestration_potential, value: {2050: 250}}
+            justified_by: {book: generation_conversion, card: co2-transport-and-sequestration, rung: L1}
+      - name: half-storage-potential
+        changes:
+          - kind: config
+            payload: {key: sector.co2_sequestration_potential, value: {2050: 125}}
+            justified_by: {book: generation_conversion, card: co2-transport-and-sequestration, rung: L1}

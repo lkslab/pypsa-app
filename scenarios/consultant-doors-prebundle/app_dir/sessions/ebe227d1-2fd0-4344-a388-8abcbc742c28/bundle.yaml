@@ -1,0 +1,55 @@
+schema_version: "1"
+problem: "Should Denmark expand district heating or let outer districts use individual heat pumps, and what should the network run on?"
+model: pypsa-eur
+version_anchor:
+  ref: a6c45e5a2d926ba9a5566cba24d905cff9f89939
+  date: "2026-09-09"
+methods:
+  - district-heating-expansion
+  - co2-budget
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload: {key: countries, value: [DK]}
+        justified_by: {book: specs, card: countries, rung: L0}
+      - kind: config
+        payload: {key: foresight, value: overnight}
+        justified_by: {book: specs, card: foresight, rung: L0}
+      - kind: config
+        payload: {key: planning_horizons, value: [2035]}
+        justified_by: {book: specs, card: planning_horizons, rung: L0}
+      - kind: config
+        payload: {key: clustering.cluster_network.n_clusters, value: 8}
+        justified_by: {book: specs, card: spatial_resolution, rung: L0}
+      - kind: config
+        payload: {key: clustering.temporal.averaging, value: 3h}
+        justified_by: {book: specs, card: temporal_resolution, rung: L0}
+      - kind: config
+        payload:
+          key: co2_budget.upper
+          value: {2035: 0.30}
+        justified_by: {book: specs, card: emissions_target, rung: L0}
+      - kind: config
+        payload: {key: snapshots.start, value: "2013-01-01"}
+        justified_by: {book: demand, card: demand-temporal-profiles, rung: L0}
+      - kind: config
+        payload: {key: snapshots.end, value: "2013-12-31"}
+        justified_by: {book: demand, card: demand-temporal-profiles, rung: L0}
+    scenarios:
+      - name: hold-todays-dh-share
+        changes:
+          - kind: config
+            payload:
+              key: sector.district_heating.progress
+              value: {2035: 0.0}
+            justified_by: {book: generation_conversion, card: district-heating, rung: L1}
+      - name: expand-dh-to-full-potential
+        changes:
+          - kind: config
+            payload:
+              key: sector.district_heating.progress
+              value: {2035: 1.0}
+            justified_by: {book: generation_conversion, card: district-heating, rung: L1}

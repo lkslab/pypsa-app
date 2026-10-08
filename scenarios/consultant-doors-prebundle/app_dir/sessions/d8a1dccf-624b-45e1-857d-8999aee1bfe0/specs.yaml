@@ -1,0 +1,63 @@
+schema_version: "1"
+keys:
+  question:
+    value: "What does switching our fleet from oil to e-methanol cost the energy system, where would synthesis sit, and should fuel be imported or made in Europe?"
+    why: "Preserves the shipping line's cost, siting, and import decision."
+  model:
+    value: pypsa-eur
+    why: "All four countries are within the European model."
+  countries:
+    value: ["DE", "NL", "DK", "NO"]
+    why: "The user limited domestic production and system effects to these four countries."
+  sectors:
+    value: all
+    why: "Hydrogen and CO2 supply require the fully coupled energy system."
+  carriers:
+    value: [shipping-demand, e-methanol, green-energy-imports]
+    why: "The study fixes shipping fuel and compares regional synthesis with finished-fuel imports."
+  topic_card:
+    value: e-fuels
+    why: "The question concerns synthetic shipping fuel costs, production, siting, and imports."
+  planning_horizons:
+    value: [2040]
+    why: "The user requested a single 2040 planning year."
+  foresight:
+    value: overnight
+    why: "A single-year greenfield comparison isolates the 2040 system choices."
+  spatial_resolution:
+    value: 15
+    why: "Fifteen nodes retain some siting detail while keeping the coupled run manageable."
+  temporal_resolution:
+    value: 3h
+    why: "Three-hour averaging reduces runtime while retaining more variability than daily averaging."
+  emissions_target:
+    value: {2040: 0.0}
+    why: "Net zero by 2040 means zero net CO2 relative to 1990."
+  extraction:
+    value:
+      - "Total annual system cost and change versus the oil baseline"
+      - "Methanol synthesis capacity, annual output, and location by cluster"
+      - "Imported methanol volume and domestic production displaced"
+      - "Cost comparison of domestic-only and EUR 120/MWh import cases"
+    why: "These outputs directly answer cost, synthesis siting, and make-or-import decisions."
+  scenarios:
+    value:
+      - name: oil-baseline
+        varies: "Shipping remains fully oil-fuelled and finished methanol imports are disabled."
+      - name: domestic-e-methanol
+        varies: "Shipping is fully methanol-fuelled and methanol must be produced within DE, NL, DK, and NO."
+      - name: imported-e-methanol-120
+        varies: "Shipping is fully methanol-fuelled and finished methanol imports are available at EUR 120/MWh."
+    why: "The oil reference separates fuel-switch cost from the additional effect of allowing imports."
+  policy:
+    value: null
+    why: "No specific mandate, subsidy, or phase-out drives the analysis."
+  methods:
+    value: [fuel-switch-shares, co2-budget, h2-network-expansion, co2-management]
+    why: "These methods implement the fuel split, net-zero cap, and hydrogen and CO2 siting drivers."
+  notes:
+    value:
+      - "Use 2013 weather data."
+      - "Domestic production means production within DE, NL, DK, and NO."
+      - "Do not introduce ammonia shipping, which is outside the represented shipping split."
+    why: "These confirmed requirements must hold across every scenario."

@@ -1,0 +1,65 @@
+schema_version: "1"
+keys:
+  question:
+    value: "If Dutch steel switches to hydrogen direct reduction and chemicals electrify, how much hydrogen and electricity does the Netherlands need by 2040, and can the Netherlands–Germany–Belgium system supply it?"
+    why: "This is the user's stated strategic question."
+  model:
+    value: pypsa-eur
+    why: "The Netherlands, Germany and Belgium are covered by the European model."
+  countries:
+    value: [NL, DE, BE]
+    why: "The user fixed the study to the Netherlands, Germany and Belgium."
+  sectors:
+    value: all
+    why: "The user requested all sectors so industrial changes interact with the whole energy system."
+  carriers:
+    value: [h2-dri-steel, electrolytic-chemicals]
+    why: "Hydrogen DRI and electricity-based chemicals are the study's core route changes."
+  topic_card:
+    value: industrial-decarbonisation
+    why: "The study asks how steel and chemicals can move off fossil fuels."
+  planning_horizons:
+    value: [2040]
+    why: "The user requested a 2040 end-state study."
+  foresight:
+    value: overnight
+    why: "The user requested a single-year overnight optimisation."
+  spatial_resolution:
+    value: 15
+    why: "The user accepted about 15 nodes and regional, not plant-level, results."
+  temporal_resolution:
+    value: 3h
+    why: "The user chose three-hour averaging to control runtime while retaining major system variability."
+  emissions_target:
+    value: {2040: 0.0}
+    why: "Net zero by 2040 means a zero economy-wide CO2 cap in the modelled year."
+  extraction:
+    value:
+      - "Netherlands annual hydrogen demand, including hydrogen for industry"
+      - "Netherlands annual electricity demand, including industrial electricity"
+      - "Hydrogen supply by technology and location"
+      - "Electricity supply by technology and location"
+      - "Hydrogen and electricity network expansion serving Dutch demand"
+      - "Total annual system cost and the difference between scenarios"
+      - "Whether the CO2 cap and energy balances are feasible and binding"
+    why: "These outputs answer demand magnitude, supply adequacy, infrastructure and cost."
+  scenarios:
+    value:
+      - name: slow-dri
+        varies: "Reference case: 50% of Dutch primary steel uses H2-DRI in 2040; chemicals electrify."
+      - name: fast-dri
+        varies: "Intervention case: 100% of Dutch primary steel uses H2-DRI in 2040; chemicals electrify identically."
+    why: "The user requested a direct slow-versus-fast route-switch comparison."
+  policy:
+    value: "Economy-wide net-zero CO2 by 2040"
+    why: "The user specified net zero as the governing system constraint."
+  methods:
+    value: [industry-fuel-switching, co2-budget, h2-network-expansion]
+    why: "These methods implement industrial routes, net zero and endogenous hydrogen supply infrastructure."
+  notes:
+    value:
+      - "Apply the DRI route shares to Dutch primary steel only; retain workflow defaults for German and Belgian steel."
+      - "Use the same recommended electricity-based chemicals route assumptions in both scenarios."
+      - "Use 2013 weather data."
+      - "Report national totals distributed to model regions; do not imply plant-level precision."
+    why: "These confirmed requirements must be preserved by the compiled run configuration."

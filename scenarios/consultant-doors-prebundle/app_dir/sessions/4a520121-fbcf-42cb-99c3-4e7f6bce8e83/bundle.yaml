@@ -1,0 +1,104 @@
+schema_version: "1"
+problem: "What does 70% EV uptake do to France's power system by 2035, and is smart charging or V2G worth mandating?"
+model: pypsa-eur
+version_anchor:
+  ref: a6c45e5a2d926ba9a5566cba24d905cff9f89939
+  date: "2026-09-09"
+methods:
+  - transport-shares
+  - co2-budget
+iterations:
+  - id: 1
+    trigger:
+      kind: initial
+    changes:
+      - kind: config
+        payload: {key: countries, value: [FR]}
+        justified_by: {book: specs, card: countries, rung: L0}
+      - kind: config
+        payload: {key: foresight, value: overnight}
+        justified_by: {book: specs, card: foresight, rung: L0}
+      - kind: config
+        payload: {key: planning_horizons, value: [2035]}
+        justified_by: {book: specs, card: planning_horizons, rung: L0}
+      - kind: config
+        payload: {key: clustering.cluster_network.n_clusters, value: 10}
+        justified_by: {book: specs, card: spatial_resolution, rung: L0}
+      - kind: config
+        payload: {key: clustering.temporal.averaging, value: 3h}
+        justified_by: {book: specs, card: temporal_resolution, rung: L0}
+      - kind: config
+        payload:
+          key: co2_budget.upper
+          value: {2035: 0.45}
+        justified_by: {book: specs, card: emissions_target, rung: L0}
+    scenarios:
+      - name: reference-lower-ev
+        changes:
+          - kind: config
+            payload:
+              key: sector.land_transport_electric_share
+              value: {2035: 0.45}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_fuel_cell_share
+              value: {2035: 0.0}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_ice_share
+              value: {2035: 0.55}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload: {key: sector.bev_dsm, value: true}
+            justified_by: {book: generation_conversion, card: smart-ev-chargers, rung: L0}
+          - kind: config
+            payload: {key: sector.v2g, value: false}
+            justified_by: {book: generation_conversion, card: vehicle-to-grid, rung: L0}
+      - name: ev70-smart
+        changes:
+          - kind: config
+            payload:
+              key: sector.land_transport_electric_share
+              value: {2035: 0.7}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_fuel_cell_share
+              value: {2035: 0.0}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_ice_share
+              value: {2035: 0.3}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload: {key: sector.bev_dsm, value: true}
+            justified_by: {book: generation_conversion, card: smart-ev-chargers, rung: L0}
+          - kind: config
+            payload: {key: sector.v2g, value: false}
+            justified_by: {book: generation_conversion, card: vehicle-to-grid, rung: L0}
+      - name: ev70-smart-v2g
+        changes:
+          - kind: config
+            payload:
+              key: sector.land_transport_electric_share
+              value: {2035: 0.7}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_fuel_cell_share
+              value: {2035: 0.0}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload:
+              key: sector.land_transport_ice_share
+              value: {2035: 0.3}
+            justified_by: {book: demand, card: land-transport-demand, rung: L0}
+          - kind: config
+            payload: {key: sector.bev_dsm, value: true}
+            justified_by: {book: generation_conversion, card: smart-ev-chargers, rung: L0}
+          - kind: config
+            payload: {key: sector.v2g, value: true}
+            justified_by: {book: generation_conversion, card: vehicle-to-grid, rung: L0}

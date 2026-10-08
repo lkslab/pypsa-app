@@ -1,0 +1,58 @@
+schema_version: "1"
+keys:
+  question:
+    value: "Should Denmark expand district heating or let outer districts use individual heat pumps, and what should the network run on?"
+    why: "This is the municipality's statutory heat-planning decision."
+  model:
+    value: pypsa-eur
+    why: "Denmark is covered by the European model."
+  countries:
+    value: [DK]
+    why: "The requested scope is Denmark only."
+  sectors:
+    value: all
+    why: "All sectors retain power-system and cross-sector interactions behind heat supply."
+  carriers:
+    value: [district-heating, air-source-heat-pumps, geothermal-conventional]
+    why: "The comparison hinges on district heating, individual heat pumps, and geothermal network heat."
+  topic_card:
+    value: municipal-heat
+    why: "Municipal heat compares clustered district and individual building heat supply."
+  planning_horizons:
+    value: [2035]
+    why: "The statutory heat-plan target year is 2035."
+  foresight:
+    value: overnight
+    why: "A single 2035 end-state is requested rather than an investment pathway."
+  spatial_resolution:
+    value: 8
+    why: "Eight Danish clusters balance regional detail against solve time."
+  temporal_resolution:
+    value: 3h
+    why: "Three-hour averaging protects seasonal heat patterns while reducing solve time."
+  emissions_target:
+    value:
+      2035: 0.30
+    why: "This represents 70 percent below 1990 CO2 emissions in 2035."
+  extraction:
+    value: ["total annual system cost by scenario", "heat supply mix by scenario", "urban central district-heating supply by carrier", "decentral heat-pump build"]
+    why: "These outputs compare cost and explain how heat is supplied."
+  scenarios:
+    value:
+      - name: hold-todays-dh-share
+        varies: "Reference: hold district heating at today's share and enable geothermal as a network heat source."
+      - name: expand-dh-to-full-potential
+        varies: "Expand district heating to its full modelled potential and enable geothermal as a network heat source."
+    why: "The pair isolates the system effect of district-heating expansion."
+  methods:
+    value: [district-heating-expansion, co2-budget]
+    why: "These methods define the exogenous heat-share comparison and economy-wide CO2 cap."
+  notes:
+    value:
+      - "Use the 2013 weather year."
+      - "Interpret results at the Danish cluster scale, not as street-level municipal zoning."
+      - "Enable geothermal as an eligible urban-central heat source in both scenarios."
+    why: "These confirmed run requirements do not fit another study key."
+  policy:
+    value: "Treat Denmark's statutory 70 percent economy-wide greenhouse-gas reduction from 1990 by 2030 as binding in 2035."
+    why: "The Climate Act target applies before the study year and drives the comparison."

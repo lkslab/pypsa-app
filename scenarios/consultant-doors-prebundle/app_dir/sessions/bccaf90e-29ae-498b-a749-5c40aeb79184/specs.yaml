@@ -1,0 +1,63 @@
+schema_version: "1"
+keys:
+  question:
+    value: "How much CO2 sequestration does a net-zero system need by 2050, and what is one more tonne of storage capacity worth?"
+    why: "This is the user's stated investment question."
+  model:
+    value: pypsa-eur
+    why: "All five countries are within the European model."
+  countries:
+    value: ["NO", "DE", "NL", "DK", "GB"]
+    why: "Norway is the storage operator; the other four countries are customers."
+  sectors:
+    value: all
+    why: "Removal competes with emissions avoidance across the full coupled system."
+  carriers:
+    value: [co2-transport-and-sequestration, direct-air-capture, beccs]
+    why: "The study compares geological storage, DAC and biomass-based removal alongside point-source capture."
+  topic_card:
+    value: carbon-management
+    why: "The question concerns capture, removal, transport and geological sequestration."
+  planning_horizons:
+    value: [2050]
+    why: "The user requested a 2050 end-state study."
+  foresight:
+    value: overnight
+    why: "A single 2050 system is optimized without an investment pathway."
+  spatial_resolution:
+    value: 15
+    why: "This preserves regional routing while keeping the requested study compact."
+  temporal_resolution:
+    value: 3h
+    why: "The requested averaging reduces runtime while retaining major variability."
+  emissions_target:
+    value:
+      2050: 0.0
+    why: "Net zero means zero economy-wide modeled CO2 emissions relative to 1990."
+  extraction:
+    value:
+      - "annual CO2 sequestered in MtCO2/year"
+      - "DAC, BECCS and point-source capture/removal built by route"
+      - "total annual system cost and scenario difference"
+      - "system-cost difference per constrained tonne in EUR/tCO2"
+      - "sequestration-cap shadow price in EUR/tCO2"
+    why: "These quantities answer required volume, technology mix and marginal storage value."
+  scenarios:
+    value:
+      - name: default-storage-potential
+        varies: "Uses the shipped 2050 sequestration ceiling of 250 MtCO2 per year."
+      - name: half-storage-potential
+        varies: "Halves the reference sequestration ceiling to 125 MtCO2 per year."
+    why: "The pair isolates the system impact of tighter annual sequestration capacity."
+  policy:
+    value: "Economy-wide net-zero CO2 in 2050"
+    why: "The net-zero target drives capture, removal and storage demand."
+  methods:
+    value: [co2-management, co2-budget]
+    why: "These methods implement carbon flows, storage limits and the economy-wide cap."
+  notes:
+    value:
+      - "Use 2013 weather data."
+      - "Allow geological CO2 sequestration only in Norway while all five countries may supply captured CO2."
+      - "Keep direct air capture available as a competitor to point-source capture."
+    why: "These are confirmed run requirements not represented by another framing key."
