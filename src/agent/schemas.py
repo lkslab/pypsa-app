@@ -1,9 +1,12 @@
 """Wire schemas between pypsa-app and the agent service."""
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+ModelKind = Literal["chat", "decision"]
 
 
 class ModelConfig(BaseModel):
@@ -12,6 +15,13 @@ class ModelConfig(BaseModel):
     model: str
     api_key: str | None = None
     base_url: str
+    # A `decision` kind is legal only on the `decision` role.
+    kind: ModelKind = "chat"
+
+
+def role_config(roles: Mapping[str, ModelConfig], role: str) -> ModelConfig:
+    """The model assigned to `role`, falling back to the primary chat model."""
+    return roles.get(role, roles["chat"])
 
 
 class AppConfig(BaseModel):
@@ -176,7 +186,8 @@ class TurnRequest(BaseModel):
     skills: list[str] = Field(default_factory=list)
     study_type: str | None = None
     monitors: MonitorContext | None = None
-    model: ModelConfig
+    # A role left out falls back to `chat`, which is required.
+    roles: dict[str, ModelConfig]
     app: AppConfig
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
@@ -184,3 +195,18 @@ class TurnRequest(BaseModel):
     backends: list[BackendInfo] = Field(default_factory=list)
     # True in local mode, where the user may register backends from chat.
     local_mode: bool = False
+
+    @model_validator(mode="after")
+    def _check_roles(self) -> Self:
+        chat = self.roles.get("chat")
+        if chat is None:
+            msg = "roles must carry a 'chat' model"
+            raise ValueError(msg)
+        if chat.kind != "chat":
+            msg = "the 'chat' role must be a chat model"
+            raise ValueError(msg)
+        for name, config in self.roles.items():
+            if config.kind == "decision" and name != "decision":
+                msg = f"role {name!r} cannot use a decision model"
+                raise ValueError(msg)
+        return self

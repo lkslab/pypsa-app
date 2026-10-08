@@ -86,11 +86,13 @@ def _request(
         skills=skills if skills is not None else ([skill] if skill else []),
         study_type=study_type,
         monitors=monitors,
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 
@@ -109,11 +111,13 @@ def _exec_request(
         user_id="u1",
         prompt="run the workflow",
         skills=skills if skills is not None else ([skill] if skill else []),
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -983,11 +987,13 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         user_id="u1",
         prompt="attach the chart",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -1052,11 +1058,13 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
         user_id="u1",
         prompt="show me the assumptions",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
@@ -1151,7 +1159,7 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
         user_id="u1",
         prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
-        model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
+        roles={"chat": ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1")},
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
     events = [e async for e in turn_events(request)]

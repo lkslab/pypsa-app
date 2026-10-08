@@ -97,6 +97,7 @@ from pypsa_app.backend.services.agent.staging import (
     needs_staging,
     stage_submission,
 )
+from pypsa_app.backend.services.projects.layout import escape_pattern
 from pypsa_app.backend.services.projects.workdir import (
     MANIFEST_NAME,
     SESSION_RUNS_DIR,
@@ -118,7 +119,6 @@ from pypsa_app.backend.services.runs.backend_registry import (
     is_local_backend,
 )
 from pypsa_app.backend.services.runs.dispatch import (
-    DEFAULT_PULL,
     RunCreateParams,
     dispatch_run,
     resolve_run_target,
@@ -653,13 +653,16 @@ async def submit_bundle(
         configfile=submission.configfile,
         snakemake_args=submission.snakemake_args,
         # The settlement reads every scenario's verify paths on the hub, and
-        # the prepared network lives outside the default pull.
-        pull=[
-            *DEFAULT_PULL,
-            *_dedupe(
-                [f"/{path}" for spec in submission.scenarios for _, path in spec.verify]
-            ),
-        ],
+        # the prepared network lives outside the declared pull.
+        pull_extra=tuple(
+            _dedupe(
+                [
+                    f"/{escape_pattern(path)}"
+                    for spec in submission.scenarios
+                    for _, path in spec.verify
+                ]
+            )
+        ),
         agent_session_id=session.id,
         kind="bundle",
     )

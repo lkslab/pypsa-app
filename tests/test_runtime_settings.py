@@ -206,6 +206,58 @@ def test_put_blank_base_url_is_cleared_like_null(local_app: TestClient) -> None:
         assert runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL) is None
 
 
+def test_decision_model_round_trips_set_get_clear(local_app: TestClient) -> None:
+    url = f"{API}/settings/agent-llm"
+    assert local_app.get(url).json()["decision_model"] is None
+
+    res = local_app.put(url, json={"decision_model": "jev-1"})
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] == "jev-1"
+    assert local_app.get(url).json()["decision_model"] == "jev-1"
+    with new_session() as db:
+        assert llm.decision_model(db) == "jev-1"
+
+    res = local_app.put(url, json={"decision_model": None})
+    assert res.json()["decision_model"] is None
+    assert local_app.get(url).json()["decision_model"] is None
+
+    local_app.put(url, json={"decision_model": "jev-1"})
+    local_app.put(url, json={"decision_model": "  "})
+    assert local_app.get(url).json()["decision_model"] is None
+
+
+def test_connection_only_put_leaves_the_decision_model(local_app: TestClient) -> None:
+    url = f"{API}/settings/agent-llm"
+    local_app.put(url, json={"decision_model": "jev-1"})
+
+    res = local_app.put(url, json={"api_key": "sk-2"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] == "jev-1"
+
+
+def test_base_url_change_clears_the_decision_model(local_app: TestClient) -> None:
+    url = f"{API}/settings/agent-llm"
+    local_app.put(url, json={"decision_model": "jev-1"})
+
+    res = local_app.put(url, json={"base_url": "http://new-proxy/v1"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] is None
+
+
+def test_decision_model_set_alongside_a_base_url_change_is_kept(
+    local_app: TestClient,
+) -> None:
+    res = local_app.put(
+        f"{API}/settings/agent-llm",
+        json={"base_url": "http://new-proxy/v1", "decision_model": "jev-2"},
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] == "jev-2"
+
+
 # --- catalogue GET (env-only connection, bootstrap, refresh) ----------------
 
 

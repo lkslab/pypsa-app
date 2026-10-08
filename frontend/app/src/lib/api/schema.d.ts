@@ -2759,6 +2759,7 @@ export interface paths {
         /**
          * Update Agent Llm Settings
          * @description Set or clear each override. A null field clears it back to env.
+         *     The decision model has no env default; clearing it unsets it.
          *
          *     A base URL change drops every curated model, since the enabled set only
          *     ever describes one provider. A failing connection test never refuses the save.
@@ -3438,6 +3439,8 @@ export interface components {
             base_url: string;
             /** Configured */
             configured: boolean;
+            /** Decision Model */
+            decision_model: string | null;
             /** Has Api Key */
             has_api_key: boolean;
             test: components["schemas"]["AgentConnectionTestResult"] | null;
@@ -3448,6 +3451,8 @@ export interface components {
             base_url: string;
             /** Configured */
             configured: boolean;
+            /** Decision Model */
+            decision_model: string | null;
             /** Has Api Key */
             has_api_key: boolean;
         };
@@ -3457,6 +3462,8 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
+            /** Decision Model */
+            decision_model?: string | null;
         };
         /**
          * AgentLiveRunResponse
@@ -6192,6 +6199,11 @@ export interface components {
             id: string;
             /** Jobs Finished */
             jobs_finished?: number | null;
+            /**
+             * Keep
+             * @default []
+             */
+            keep: string[];
             /**
              * Kind
              * @default study

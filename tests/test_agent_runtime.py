@@ -153,7 +153,7 @@ def _turn_body(*, with_exec: bool = True) -> dict:
         "user_id": "u1",
         "prompt": "hi",
         "skills": ["study"],
-        "model": {"model": "claude", "base_url": "http://llm"},
+        "roles": {"chat": {"model": "claude", "base_url": "http://llm"}},
         "app": {"base_url": "http://app", "turn_token": "t"},
     }
     if with_exec:

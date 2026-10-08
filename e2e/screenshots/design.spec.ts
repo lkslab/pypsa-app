@@ -55,6 +55,8 @@ test("capture design reference screenshots", async ({ page }) => {
       await page.emulateMedia({ colorScheme })
       await page.goto(route)
       await page.waitForLoadState("networkidle")
+      // /settings lands on home with the Settings dialog over it.
+      if (stem === "settings") await page.getByRole("dialog", { name: "Settings" }).waitFor()
       await page.screenshot({
         path: path.join(OUTPUT_DIR, `${stem}-${colorScheme}.png`),
         fullPage: false,

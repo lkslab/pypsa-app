@@ -12,6 +12,8 @@ class AgentLLMSettingsResponse(BaseModel):
     has_api_key: bool
     # True when a connection resolves and at least one model is allowed.
     configured: bool
+    # The model id assigned to the decision role, None while unset.
+    decision_model: str | None
 
 
 class AgentLLMSettingsUpdate(BaseModel):
@@ -19,6 +21,8 @@ class AgentLLMSettingsUpdate(BaseModel):
     # override back to the env default.
     base_url: str | None = None
     api_key: str | None = None
+    # Not validated against the endpoint's model list.
+    decision_model: str | None = None
 
 
 class AgentConnectionTestRequest(BaseModel):

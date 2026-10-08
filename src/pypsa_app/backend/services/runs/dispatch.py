@@ -15,7 +15,7 @@ here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import httpx
@@ -29,6 +29,7 @@ from pypsa_app.backend.services.projects.config_snapshot import run_config_snaps
 from pypsa_app.backend.services.projects.workdir import (
     WorkflowNotReadyError,
     has_workflow,
+    read_workflow_layout,
 )
 from pypsa_app.backend.services.runs.access import (
     RunRequestError,
@@ -64,6 +65,8 @@ class RunCreateParams:
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
+    # Appended to the layout file's `pull` when it declares one (bundle verify paths).
+    pull_extra: tuple[str, ...] = ()
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
     kind: RunKind = "study"
@@ -114,6 +117,7 @@ def _insert_run(
     backend: ComputeBackendRow,
     params: RunCreateParams,
     config_snapshot: str | None,
+    keep: list[str],
 ) -> Run:
     """Blocking insert of the row the flow will load by its own id.
 
@@ -128,7 +132,8 @@ def _insert_run(
         workflow=params.workflow,
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
-        pull=list(DEFAULT_PULL) if params.pull is None else params.pull,
+        pull=params.pull,
+        keep=keep,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
@@ -149,6 +154,13 @@ async def dispatch_run(
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
+    # Read before any flow run exists, so a malformed file refuses the create.
+    layout = await run_in_threadpool(read_workflow_layout, project)
+    pull = params.pull
+    if pull is None and layout is not None and layout.pull is not None:
+        pull = [*layout.pull, *params.pull_extra]
+    keep = layout.keep if layout is not None else []
+
     # Captured before submission: the flow's own _load_spec retries for the
     # committed row for only ~5s, and the snapshot fetch can itself take up to
     # 5s, so fetching it after the flow is already running risks losing that
@@ -180,8 +192,9 @@ async def dispatch_run(
         flow_run_id=flow_run.id,
         project=project,
         backend=backend,
-        params=params,
+        params=replace(params, pull=pull),
         config_snapshot=config_snapshot,
+        keep=keep,
     )
 
     logger.info(

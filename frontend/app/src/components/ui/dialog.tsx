@@ -45,7 +45,7 @@ function DialogContent({
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
-  size?: "sm" | "md" | "lg" | "full"
+  size?: "sm" | "md" | "lg" | "xl" | "full"
 }) {
   return (
     <DialogPortal>

@@ -11,6 +11,7 @@ import httpx
 from pydantic import ValidationError
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.agent.errors import DecisionError
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -237,3 +238,56 @@ async def request_title(payload: dict[str, Any]) -> str:
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
         raise AgentServiceError(504, "Agent service request timed out") from e
+
+
+async def _request_decision_local(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drive `decide` in-process, the local-mode counterpart of
+    `_request_title_local` above."""
+    # Lazy so the agent package is only required when actually running local.
+    # Sanctioned backend->agent import, alongside agent.title.
+    from agent import decide as decide_module  # noqa: PLC0415
+
+    try:
+        request = decide_module.DecisionRequest.model_validate(payload)
+    except ValidationError as e:
+        # Field locations only: pydantic's own text echoes `input_value`, which
+        # for a `model` block is the api key.
+        fields = sorted({".".join(str(p) for p in err["loc"]) for err in e.errors()})
+        msg = f"Invalid decision request: bad fields {', '.join(fields)}"
+        raise DecisionError(msg) from None
+    try:
+        response = await decide_module.decide(request)
+    except decide_module.DecisionError as e:
+        raise DecisionError(str(e)) from e
+    return response.model_dump(mode="json")
+
+
+async def request_decision(payload: dict[str, Any]) -> dict[str, Any]:
+    """Answer a decision request, in-process in local mode, else POST to the
+    agent service's `/decisions` route. Failures raise `DecisionError`."""
+    if settings.is_local:
+        return await _request_decision_local(payload)
+    url = f"{(settings.agent_service_url or '').rstrip('/')}/decisions"
+    timeout = httpx.Timeout(10.0, read=None)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as http_client:
+            response = await http_client.post(url, json=payload)
+    except httpx.HTTPError as e:
+        msg = "Agent service request failed"
+        raise DecisionError(msg) from e
+    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
+        # FastAPI's 422 detail echoes each error's `input`, the api key included.
+        msg = "Invalid decision request"
+        raise DecisionError(msg)
+    if response.status_code >= HTTPStatus.BAD_REQUEST:
+        try:
+            detail = str(response.json()["detail"])
+        except (ValueError, KeyError, TypeError):
+            detail = response.text
+        msg = f"Agent service error: {detail[:500]}"
+        raise DecisionError(msg)
+    try:
+        return cast("dict[str, Any]", response.json())
+    except ValueError as e:
+        msg = "Agent service sent a malformed response"
+        raise DecisionError(msg) from e

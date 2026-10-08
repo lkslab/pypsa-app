@@ -6,7 +6,8 @@
  * editor and the full-frame chat, opening a tab brings the editor forward, and
  * the persisted desktop chat preference is never read or written.
  */
-import { act, render, screen, within } from "@testing-library/react"
+import { useState } from "react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -29,18 +30,49 @@ import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
 
-let isMobile = false
+// A store, so a test can flip the breakpoint and re-render the frame.
+const mobileFlag = vi.hoisted(() => {
+  let value = false
+  const listeners = new Set<() => void>()
+  return {
+    get: () => value,
+    set: (v: boolean) => {
+      value = v
+      listeners.forEach((l) => l())
+    },
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+  }
+})
 
-vi.mock("@/hooks/use-mobile", () => ({
-  useIsMobile: () => isMobile,
-}))
+vi.mock("@/hooks/use-mobile", async () => {
+  const { useSyncExternalStore } = await import("react")
+  return { useIsMobile: () => useSyncExternalStore(mobileFlag.subscribe, mobileFlag.get) }
+})
+
+const setMobile = (v: boolean) => act(() => mobileFlag.set(v))
+
+let onLayoutChanged: ((l: Record<string, number>) => void) | undefined
 
 vi.mock("@/components/ui/resizable", () => ({
-  ResizablePanelGroup: ({ defaultLayout, children }: { defaultLayout?: unknown; children?: React.ReactNode }) => (
-    <div data-testid="panel-group" data-default-layout={JSON.stringify(defaultLayout)}>
-      {children}
-    </div>
-  ),
+  ResizablePanelGroup: ({
+    defaultLayout,
+    onLayoutChanged: onChanged,
+    children,
+  }: {
+    defaultLayout?: unknown
+    onLayoutChanged?: (l: Record<string, number>) => void
+    children?: React.ReactNode
+  }) => {
+    onLayoutChanged = onChanged
+    return (
+      <div data-testid="panel-group" data-default-layout={JSON.stringify(defaultLayout)}>
+        {children}
+      </div>
+    )
+  },
   ResizablePanel: ({
     id,
     defaultSize,
@@ -66,7 +98,8 @@ vi.mock("@/components/ui/resizable", () => ({
 let fetchStub: FetchStub
 
 beforeEach(() => {
-  isMobile = false
+  mobileFlag.set(false)
+  onLayoutChanged = undefined
   fetchStub = stubFetch()
   fetchStub.route("/api/v1/projects/A", {
     id: "A",
@@ -90,6 +123,16 @@ beforeEach(() => {
   useMobileView.setState({ view: "editor" })
 })
 
+/** A chat with state of its own, standing in for the draft a remount would lose. */
+function ChatStub({ fill }: { fill: boolean }) {
+  const [draft, setDraft] = useState("")
+  return (
+    <div data-testid="chat-pane" data-fill={String(fill)}>
+      <input aria-label="draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
+    </div>
+  )
+}
+
 /** Visible once auth has resolved with the agent ready, so absence checks can wait. */
 function AgentProbe() {
   const { agent } = useAuth()
@@ -111,7 +154,7 @@ const renderFrame = ({
         <AuthProvider>
           <AgentProbe />
           <WorkspaceFrame
-            chat={chat ? ({ fill }) => <div data-testid="chat-pane" data-fill={String(fill)}>chat</div> : undefined}
+            chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}
           >
             <EditorArea />
           </WorkspaceFrame>
@@ -132,7 +175,7 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
           <AgentProbe />
           <ChatToggle />
           <WorkspaceFrame
-            chat={chat ? ({ fill }) => <div data-testid="chat-pane" data-fill={String(fill)}>chat</div> : undefined}
+            chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}
           >
             <EditorArea />
           </WorkspaceFrame>
@@ -143,6 +186,8 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 }
 
 const chat = () => screen.queryByTestId("chat-pane")
+/** The chat's DOM node, in the document whether or not it is showing. */
+const draftBox = () => screen.getByLabelText("draft") as HTMLInputElement
 const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
 const openSecondTab = () => useTabStore.getState().open({ kind: "network", networkId: "n2" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
@@ -218,10 +263,10 @@ describe("WorkspaceFrame", () => {
     await within(editorTabStrip()).findByRole("tab")
 
     press(true)
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
 
     press(false)
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
   })
 
   it("shows the chat with no tab open even when the store has it closed, and hides it once a tab opens", async () => {
@@ -233,7 +278,7 @@ describe("WorkspaceFrame", () => {
     act(() => openTab())
     await within(editorTabStrip()).findByRole("tab")
 
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     expect(useWorkspaceLayout.getState().chat).toBe(false)
   })
 
@@ -243,7 +288,7 @@ describe("WorkspaceFrame", () => {
     await screen.findByTestId("chat-pane")
     act(() => openTab())
     await within(editorTabStrip()).findByRole("tab")
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
 
     act(() => closeTab())
 
@@ -306,20 +351,107 @@ describe("WorkspaceFrame", () => {
 
     expect(await screen.findByTestId("panel-group")).toHaveAttribute("data-default-layout", JSON.stringify(layout))
   })
+})
 
-  it("re-reads the store on remount, so a freshly dragged width survives the last tab closing", async () => {
+describe("layout changes keep the chat mounted", () => {
+  /** Type a draft and return the node holding it, to compare after a layout change. */
+  const typeDraft = async () => {
+    const box = draftBox()
+    await userEvent.type(box, "half-typed")
+    return box
+  }
+  const expectKept = (box: HTMLInputElement) => {
+    expect(draftBox()).toBe(box)
+    expect(box).toHaveValue("half-typed")
+  }
+
+  it("survives the desktop chat toggle closing and reopening", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+    const box = await typeDraft()
+
+    await userEvent.click(screen.getByRole("button", { name: /hide chat/i }))
+    expect(chat()).not.toBeVisible()
+    expectKept(box)
+
+    await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
+    expect(chat()).toBeVisible()
+    expectKept(box)
+  })
+
+  it("survives the first tab opening and the last one closing", async () => {
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    const box = await typeDraft()
+
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+    expectKept(box)
+
+    act(() => closeTab())
+    await waitFor(() => expect(chat()).toHaveAttribute("data-fill", "true"))
+    expectKept(box)
+  })
+
+  it("survives the mobile chat and editor swap both ways", async () => {
+    mobileFlag.set(true)
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+    const box = await typeDraft()
+
+    await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
+    expect(chat()).toBeVisible()
+    expectKept(box)
+
+    await userEvent.click(screen.getByRole("button", { name: /hide chat/i }))
+    expect(chat()).not.toBeVisible()
+    expectKept(box)
+  })
+
+  it("survives the breakpoint flipping to mobile and back", async () => {
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
-    await screen.findByTestId("panel-group")
+    await within(editorTabStrip()).findByRole("tab")
+    const box = await typeDraft()
 
-    const layout = { sizes: [35, 65] }
-    act(() => useWorkspaceLayout.getState().setSizes("workspace-split", layout))
-    act(() => closeTab())
+    setMobile(true)
+    expect(chat()).not.toBeVisible()
+    expectKept(box)
+
+    setMobile(false)
+    expect(chat()).toBeVisible()
+    expectKept(box)
+  })
+
+  it("keeps a hidden chat in the document, out of sight", async () => {
+    useWorkspaceLayout.setState({ chat: false })
+    renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
 
-    expect(await screen.findByTestId("panel-group")).toHaveAttribute("data-default-layout", JSON.stringify(layout))
+    expect(chat()).toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
+  })
+
+  it("persists a split layout but never a lone panel's", async () => {
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await within(editorTabStrip()).findByRole("tab")
+
+    const split = { "editor-area": 40, chat: 60 }
+    act(() => onLayoutChanged?.(split))
+    expect(useWorkspaceLayout.getState().sizes["workspace-split"]).toEqual(split)
+
+    act(() => onLayoutChanged?.({ "editor-area": 100 }))
+    act(() => onLayoutChanged?.({ chat: 100 }))
+    expect(useWorkspaceLayout.getState().sizes["workspace-split"]).toEqual(split)
   })
 })
 
@@ -365,7 +497,7 @@ describe("ChatToggle", () => {
     expect(toggle).not.toHaveAttribute("aria-disabled")
 
     await userEvent.click(toggle)
-    expect(screen.queryByTestId("chat-pane")).not.toBeInTheDocument()
+    expect(screen.getByTestId("chat-pane")).not.toBeVisible()
   })
 
   it("shows the hint on hover while disabled", async () => {
@@ -381,7 +513,7 @@ describe("ChatToggle", () => {
 
 describe("on mobile", () => {
   beforeEach(() => {
-    isMobile = true
+    mobileFlag.set(true)
   })
 
   /** The selected tab's index in the strip, the identity the swap must preserve. */
@@ -408,7 +540,7 @@ describe("on mobile", () => {
     act(() => openTab())
     act(() => openSecondTab())
     expect(await within(editorTabStrip()).findAllByRole("tab")).toHaveLength(2)
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     const selectedBefore = selectedTabIndex()
 
     const toggle = screen.getByRole("button", { name: /show chat/i })
@@ -424,7 +556,7 @@ describe("on mobile", () => {
     expect(pressed).not.toHaveAttribute("aria-disabled")
     await userEvent.click(pressed)
 
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
     expect(selectedTabIndex()).toBe(selectedBefore)
     expect(useWorkspaceLayout.getState().chat).toBe(true)
@@ -440,7 +572,7 @@ describe("on mobile", () => {
 
     act(() => openSecondTab())
 
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
     expect(useWorkspaceLayout.getState().chat).toBe(true)
   })
@@ -464,14 +596,14 @@ describe("on mobile", () => {
     act(() => openTab())
     await within(editorTabStrip()).findByRole("tab")
 
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
 
     await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
     expect(useWorkspaceLayout.getState().chat).toBe(false)
 
     await userEvent.click(screen.getByRole("button", { name: /hide chat/i }))
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     expect(useWorkspaceLayout.getState().chat).toBe(false)
   })
 
@@ -485,7 +617,7 @@ describe("on mobile", () => {
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
 
     press(true)
-    expect(chat()).not.toBeInTheDocument()
+    expect(chat()).not.toBeVisible()
     expect(useWorkspaceLayout.getState().chat).toBe(true)
   })
 })

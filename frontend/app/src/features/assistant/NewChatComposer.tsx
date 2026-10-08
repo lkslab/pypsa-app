@@ -4,6 +4,7 @@ import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
 import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
+import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
 import { useFocusedReportId } from "@/stores/tabs"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
@@ -36,7 +37,13 @@ export function NewChatComposer({
 }) {
   const { agentModels, agent } = useAuth()
   const noWorkingModel = agent === "unconfigured"
-  const [input, setInput] = useState("")
+  // The zero-projects landing has no project to key a draft under, so it keeps none.
+  const draftKey = projectId ? newChatDraftKey(projectId) : undefined
+  const [input, setInput] = useState(() => (draftKey && peekChatDraft(draftKey)) || "")
+  const changeInput = (text: string) => {
+    setInput(text)
+    if (draftKey) stashChatDraft(draftKey, text)
+  }
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [studyType, setStudyType] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -69,6 +76,7 @@ export function NewChatComposer({
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
       const session = await createAgentSession(resolvedProjectId, model, studyType, boundReportId)
       setInput("")
+      if (draftKey) clearChatDraft(draftKey)
       onStarted(session.id, text, resolvedProjectId)
     } catch (error) {
       // A failed project create is already reported by that mutation's own
@@ -102,7 +110,7 @@ export function NewChatComposer({
         <PromptInput
           className="mx-auto w-full max-w-3xl"
           value={input}
-          onChange={setInput}
+          onChange={changeInput}
           onSubmit={submit}
           status="ready"
           onStop={() => {}}

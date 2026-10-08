@@ -25,6 +25,7 @@ const settings = {
   base_url: "https://api.openai.com/v1",
   has_api_key: true,
   configured: true,
+  decision_model: "openai/gpt-4o-mini" as string | null,
 }
 
 /** A naive-UTC timestamp (no trailing Z), the shape the backend serializes. */
@@ -108,6 +109,19 @@ describe("AgentModelsPanel connection form", () => {
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
     const put = http.requests.find((r) => r.method === "PUT")
     expect(put?.body).toEqual({ api_key: "sk-new" })
+  })
+})
+
+describe("AgentModelsPanel decision model", () => {
+  it("renders the saved value and a blank save clears it with null", async () => {
+    setup()
+    const field = (await screen.findByLabelText("Decision model (optional)")) as HTMLInputElement
+    await waitFor(() => expect(field.value).toBe("openai/gpt-4o-mini"))
+    await userEvent.clear(field)
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_model: null })
   })
 })
 

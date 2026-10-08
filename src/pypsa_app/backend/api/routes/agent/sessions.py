@@ -25,9 +25,11 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
     ProjectRole,
+    TitleSource,
     User,
 )
 from pypsa_app.backend.referee.verdict import Stage
@@ -188,6 +190,11 @@ def create_session(
     session = AgentSession(
         user_id=user.id,
         name=body.name,
+        title_source=(
+            TitleSource.DERIVED
+            if body.name == DEFAULT_SESSION_NAME
+            else TitleSource.USER
+        ),
         model=_validated_model(db, body.model),
         project_id=project.id,
         instructions=body.instructions or None,
@@ -215,6 +222,7 @@ def update_session(
     # A null name means nothing here, so only a real value renames.
     if "name" in body.model_fields_set and body.name is not None:
         session.name = body.name
+        session.title_source = TitleSource.USER
     # Presence, not the value. A null model resets to the default, but an
     # omitted one must survive a patch that only renames or edits instructions.
     if "model" in body.model_fields_set:

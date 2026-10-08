@@ -56,11 +56,13 @@ def _full_request(stage: Stage) -> TurnRequest:
         user_id="u1",
         prompt="hello",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",

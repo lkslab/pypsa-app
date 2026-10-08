@@ -1,0 +1,165 @@
+/** The Settings dialog as AppDialogs mounts it, its sections per mode, the section it opens at, and dismissal. */
+import { act, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { ReactNode } from "react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AppDialogs } from "@/components/shell/AppDialogs"
+import { useAuth } from "@/stores/auth"
+import { AuthProvider } from "@/stores/auth-provider"
+import { openSettings, useDialogStore } from "@/stores/dialogs"
+import { ME, stubFetch, testQueryClient, VERSION, wrapper, type FetchStub } from "@/test/query-harness"
+import { useLastSettingsSection } from "./sections"
+import "@/test/jsdom-shims"
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+const LOCAL = { ...VERSION, mode: "local" as const, auth: { ...VERSION.auth, enabled: false } }
+const SERVER_AUTH = VERSION
+const SERVER_NO_AUTH = { ...VERSION, auth: { ...VERSION.auth, enabled: false } }
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+  useDialogStore.setState({ open: null })
+  useLastSettingsSection.setState({ last: null })
+})
+
+/** Mounts the dialogs only once auth settles, as the shell does. */
+function Ready({ children }: { children: ReactNode }) {
+  const { mode } = useAuth()
+  if (mode === "loading") return null
+  return <div data-testid="ready">{children}</div>
+}
+
+async function setup(version: typeof VERSION) {
+  http.route("/api/v1/version/", version)
+  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/settings/agent-llm", { base_url: "https://api.openai.com/v1", has_api_key: true, configured: true, decision_model: null })
+  http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
+  const Wrapper = wrapper(testQueryClient())
+  render(
+    <Wrapper>
+      <AuthProvider>
+        <Ready>
+          <AppDialogs />
+        </Ready>
+      </AuthProvider>
+    </Wrapper>,
+  )
+  await screen.findByTestId("ready")
+}
+
+async function open(section?: Parameters<typeof openSettings>[0]) {
+  act(() => openSettings(section))
+  return screen.findByRole("dialog", { name: "Settings" })
+}
+
+const sectionLabels = (dialog: HTMLElement) =>
+  within(within(dialog).getByRole("navigation", { name: "Settings sections" }))
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+
+const currentSection = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { current: "page" }).textContent
+
+describe("SettingsDialog sections", () => {
+  it("lists General, Assistant model and About in local mode", async () => {
+    await setup(LOCAL)
+    expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "About"])
+  })
+
+  it("lists General, Account and About in server mode with auth on", async () => {
+    await setup(SERVER_AUTH)
+    expect(sectionLabels(await open())).toEqual(["General", "Account", "About"])
+  })
+
+  it("lists General and About in server mode with auth off", async () => {
+    await setup(SERVER_NO_AUTH)
+    expect(sectionLabels(await open())).toEqual(["General", "About"])
+  })
+
+  it("swaps the pane to the assistant model panel in local mode", async () => {
+    await setup(LOCAL)
+    const dialog = await open()
+    expect(within(dialog).getByRole("group", { name: "Theme" })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole("button", { name: "Assistant model" }))
+    expect(await within(dialog).findByLabelText("Base URL")).toBeInTheDocument()
+    expect(within(dialog).queryByRole("group", { name: "Theme" })).toBeNull()
+  })
+
+  it("swaps the pane to the change-password form", async () => {
+    await setup(SERVER_AUTH)
+    const dialog = await open()
+    await userEvent.click(within(dialog).getByRole("button", { name: "Account" }))
+    expect(within(dialog).getByLabelText("Current password")).toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Confirm new password")).toBeInTheDocument()
+  })
+
+  it("never offers the assistant model panel in server mode", async () => {
+    await setup(SERVER_NO_AUTH)
+    const dialog = await open()
+    expect(within(dialog).queryByRole("button", { name: "Assistant model" })).toBeNull()
+    expect(within(dialog).queryByLabelText("Base URL")).toBeNull()
+  })
+})
+
+describe("SettingsDialog account section", () => {
+  it("confirms a password change inline, staying open, and clears it on the next edit", async () => {
+    await setup(SERVER_AUTH)
+    http.route("/api/v1/auth/password", () => new Response(null, { status: 204 }))
+    const dialog = await open("account")
+    await userEvent.type(within(dialog).getByLabelText("Current password"), "old-password")
+    await userEvent.type(within(dialog).getByLabelText("New password"), "new-password-1")
+    await userEvent.type(within(dialog).getByLabelText("Confirm new password"), "new-password-1")
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change password" }))
+
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("Password changed.")
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText("Current password"), "x")
+    expect(within(dialog).queryByRole("status")).toBeNull()
+  })
+})
+
+describe("SettingsDialog opening section", () => {
+  it("opens at General the first time", async () => {
+    await setup(LOCAL)
+    expect(currentSection(await open())).toBe("General")
+  })
+
+  it("reopens at the last section used", async () => {
+    await setup(LOCAL)
+    const dialog = await open()
+    await userEvent.click(within(dialog).getByRole("button", { name: "About" }))
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    expect(currentSection(await open())).toBe("About")
+  })
+
+  it("opens at an explicit section over the last one", async () => {
+    await setup(LOCAL)
+    useLastSettingsSection.setState({ last: "about" })
+    const dialog = await open("assistant-model")
+    expect(currentSection(dialog)).toBe("Assistant model")
+    expect(await within(dialog).findByLabelText("Base URL")).toBeInTheDocument()
+  })
+
+  it("falls back to General for a section this mode doesn't offer", async () => {
+    await setup(SERVER_AUTH)
+    useLastSettingsSection.setState({ last: "about" })
+    expect(currentSection(await open("assistant-model"))).toBe("General")
+  })
+})
+
+describe("SettingsDialog dismissal", () => {
+  it("closes on Esc", async () => {
+    await setup(SERVER_AUTH)
+    await open()
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(useDialogStore.getState().open).toBeNull()
+  })
+})

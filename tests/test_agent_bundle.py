@@ -1040,11 +1040,10 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     prefix = _prefix(session)
     assert f"results/{prefix}/reference/networks/solved_2040.nc" in args
     assert f"results/{prefix}/tight/networks/solved_2040.nc" in args
-    # Results and logs by default, plus the verify paths the settlement reads.
-    pull = run.pull or []
-    assert pull[:2] == ["/results/**", "/logs/**"]
-    assert f"/resources/{prefix}/reference/networks/composed_2040.nc" in pull
-    assert f"/resources/{prefix}/tight/networks/composed_2040.nc" in pull
+    # No pypsa-app.yaml in the fixture repo, so no declared pull to extend
+    # with the verify paths: the run pulls the backend's default.
+    assert run.pull is None
+    assert run.keep == []
     workdir = project_dir(project)
     cfg = yaml.safe_load((workdir / run.configfile).read_text())
     assert cfg["run"]["name"] == ["reference", "tight"]
@@ -1091,6 +1090,37 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     assert second.run.configfile == (
         f".pypsa-app/sessions/{session.id}/runs/2/config.yaml"
     )
+
+
+@pytest.mark.prefect
+async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    (project_dir(project) / "pypsa-app.yaml").write_text(
+        "pull: [logs/**]\nkeep: [/resources/]\n"
+    )
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(app, db)
+
+    submitted = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+    )
+
+    run = submitted.run
+    verify = [
+        e["path"]
+        for scenario in read_manifest(project, session.id, 1)["scenarios"]
+        for e in scenario["verify"]
+    ]
+    assert verify
+    assert run.pull == ["logs/**", *dict.fromkeys(f"/{p}" for p in verify)]
+    assert run.keep == ["/resources/"]
 
 
 async def _submit(app: FastAPI, db: Session, user: User, session: AgentSession):

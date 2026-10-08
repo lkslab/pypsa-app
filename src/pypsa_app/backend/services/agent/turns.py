@@ -16,6 +16,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from agent.contract import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -23,6 +24,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     Project,
+    TitleSource,
     utcnow,
 )
 from pypsa_app.backend.services.agent.client import (
@@ -31,6 +33,7 @@ from pypsa_app.backend.services.agent.client import (
     request_title,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.retitle import maybe_retitle
 from pypsa_app.backend.services.agent.session import (
     FirstExchange,
     apply_generated_title,
@@ -398,7 +401,7 @@ async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) 
             # client's refetch on done already finds its streaming row.
             titling = await _titling_snapshot(spec, request, acc)
             await buffer.append(TurnEvent("done", {}))
-            await _title_then_close(spec, request, titling, buffer)
+            await _title_then_close(spec, request, titling, acc, buffer)
         finally:
             registry._buffers.pop(spec.message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
@@ -437,6 +440,7 @@ async def _title_then_close(
     spec: TurnSpec,
     request: TurnRequest | None,
     titling: tuple[FirstExchange, bool] | None,
+    acc: _PartsAccumulator,
     buffer: TurnBuffer,
 ) -> None:
     """Title an answered turn from its snapshot, then close the buffer.
@@ -445,16 +449,64 @@ async def _title_then_close(
     The close survives a cancellation mid-titling.
     """
     try:
-        if request is not None and titling is not None:
-            await _title_turn(
-                spec.session_id,
-                spec.project_id,
-                request.model.model_dump(),
-                titling,
-                buffer,
-            )
+        if (
+            request is not None
+            and acc.status is MessageStatus.COMPLETE
+            and any(p["type"] == "text" and p["text"] for p in acc.parts)
+        ):
+            await _title_by_source(spec, request, titling, acc, buffer)
     finally:
         await buffer.close()
+
+
+def _title_source(session_id: uuid.UUID) -> TitleSource | None:
+    with new_session() as db:
+        session = db.get(AgentSession, session_id)
+        return None if session is None else session.title_source
+
+
+async def _title_by_source(
+    spec: TurnSpec,
+    request: TurnRequest,
+    titling: tuple[FirstExchange, bool] | None,
+    acc: _PartsAccumulator,
+    buffer: TurnBuffer,
+) -> None:
+    """Dispatch the answered turn on how the session was last named: a
+    DERIVED name gets its first generated title (from the exchange snapshot
+    read before `done`), a GENERATED one a staleness check, a user-set one
+    nothing."""
+    try:
+        source = await asyncio.to_thread(_title_source, spec.session_id)
+    except Exception:
+        logger.warning(
+            "Titling failed",
+            extra={"session_id": str(spec.session_id)},
+            exc_info=True,
+        )
+        return
+    if source == TitleSource.DERIVED:
+        if titling is None:
+            return
+        await _title_turn(
+            spec.session_id,
+            spec.project_id,
+            role_config(request.roles, "title").model_dump(),
+            titling,
+            buffer,
+        )
+    elif source == TitleSource.GENERATED:
+        assistant_text = "".join(
+            p["text"] for p in acc.parts if p["type"] == "text" and p["text"]
+        )
+        await maybe_retitle(
+            spec.session_id,
+            spec.project_id,
+            request.roles,
+            assistant_text,
+            buffer,
+            TITLE_TIMEOUT,
+        )
 
 
 async def _emit_snapshot(

@@ -785,24 +785,6 @@ def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) ->
     assert res.json()["effective_role"] == "editor"
 
 
-def test_create_defaults_pull_to_results_and_logs(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
-    owner = add_user(db)
-    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(app, db)
-    editor = add_user(db)
-    add_member(db, project, editor, ProjectRole.EDITOR)
-    authenticate_as(app, editor)
-
-    res = TestClient(app).post(
-        "/runs/", headers=JSON, json={"project_id": str(project.id)}
-    )
-
-    assert res.status_code == 201, res.text
-    assert res.json()["pull"] == ["/results/**", "/logs/**"]
-
-
 def test_create_stores_and_echoes_pull(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -827,6 +809,100 @@ def test_create_stores_and_echoes_pull(
         row = session.get(Run, uuid.UUID(body["id"]))
         assert row is not None
         assert row.pull == ["results/**", "logs/**"]
+
+
+def _layout_project(
+    app: FastAPI, db: Session, tmp_path: Path, layout: str | None
+) -> tuple[Project, TestClient]:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    if layout is not None:
+        (project_dir(project) / "pypsa-app.yaml").write_text(layout)
+    add_local_backend(app, db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+    return project, TestClient(app)
+
+
+def _stored_run(run_id: str) -> Run:
+    with new_session() as session:
+        row = session.get(Run, uuid.UUID(run_id))
+        assert row is not None
+        session.expunge(row)
+        return row
+
+
+def test_create_stores_the_workflows_declared_layout(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, client = _layout_project(
+        app, db, tmp_path, "pull: [results/**]\nkeep: [/resources/]\n"
+    )
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["pull"] == ["results/**"]
+    assert body["keep"] == ["/resources/"]
+    row = _stored_run(body["id"])
+    assert row.pull == ["results/**"]
+    assert row.keep == ["/resources/"]
+
+
+def test_request_pull_overrides_the_file_but_keep_still_comes_from_it(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, client = _layout_project(
+        app, db, tmp_path, "pull: [results/**]\nkeep: [/resources/]\n"
+    )
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "pull": ["logs/**"]},
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["pull"] == ["logs/**"]
+    assert res.json()["keep"] == ["/resources/"]
+
+
+def test_create_without_a_layout_file_pulls_everything_and_keeps_nothing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, client = _layout_project(app, db, tmp_path, None)
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["pull"] is None
+    assert res.json()["keep"] == []
+    assert _stored_run(res.json()["id"]).pull is None
+
+
+@pytest.mark.parametrize(
+    ("layout", "fragment"),
+    [
+        ("pull: [unclosed", "not valid YAML"),
+        ("pul: [a]\n", "unknown key 'pul'"),
+        ("keep: results\n", "'keep' must be a list of strings"),
+    ],
+)
+def test_malformed_layout_is_422_and_leaves_no_run_behind(
+    app: FastAPI, db: Session, tmp_path: Path, layout: str, fragment: str
+) -> None:
+    project, client = _layout_project(app, db, tmp_path, layout)
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"].startswith("pypsa-app.yaml")
+    assert fragment in res.json()["detail"]
+    assert str(tmp_path) not in res.json()["detail"]
+    db.expire_all()
+    assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
 
 
 def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
@@ -991,10 +1067,12 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
         cannot race the flow's own background thread.
         """
 
-        def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        def create(
+            self, job_id: str, spec: JobCreate, keep: list[str]
+        ) -> JobStatusResponse:
             submitted.set()
             release.wait(timeout=5)
-            return super().create(job_id, spec)
+            return super().create(job_id, spec, keep)
 
     blocking_client = _BlockingClient(
         statuses=[

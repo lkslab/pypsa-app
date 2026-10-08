@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -16,8 +17,10 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
+    TitleSource,
     User,
 )
+from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
@@ -327,6 +330,7 @@ def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
     open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
     session.name = "My own title"
+    session.title_source = TitleSource.USER
     db.commit()
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
@@ -334,6 +338,34 @@ def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
     assert result is None
     db.refresh(session)
     assert session.name == "My own title"
+
+
+def test_apply_generated_title_loses_to_a_rename_between_read_and_write(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
+    real_derive = session_service.derive_title
+
+    def derive_then_rename(title: str) -> str:
+        # Runs after the fresh read, before the UPDATE.
+        with new_session() as renaming:
+            row = renaming.get(AgentSession, session.id)
+            row.name = "My own title"
+            row.title_source = TitleSource.USER
+            renaming.commit()
+        return real_derive(title)
+
+    monkeypatch.setattr(session_service, "derive_title", derive_then_rename)
+
+    result = apply_generated_title(db, session.id, "Peak load analysis")
+
+    assert result is None
+    db.expire_all()
+    refreshed = db.get(AgentSession, session.id)
+    assert refreshed.name == "My own title"
+    assert refreshed.title_source == TitleSource.USER
 
 
 def test_apply_generated_title_returns_false_on_an_empty_title(db: Session) -> None:

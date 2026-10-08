@@ -42,7 +42,7 @@ async def test_turn_request_flag_reaches_the_deps(*, local_mode: bool) -> None:
         message_id="m",
         user_id="u",
         prompt="hi",
-        model=ModelConfig(model="test", base_url="http://llm"),
+        roles={"chat": ModelConfig(model="test", base_url="http://llm")},
         app=AppConfig(base_url="http://app:8000/", turn_token="tok"),
         local_mode=local_mode,
     )

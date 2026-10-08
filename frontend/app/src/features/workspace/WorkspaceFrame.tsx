@@ -1,6 +1,7 @@
 /**
- * The workspace frame, one of three states depending on whether the editor has
- * anything open and whether the chat is showing. An empty editor in an untouched
+ * The workspace frame, one of three layouts depending on whether the editor has
+ * anything open and whether the chat is showing, all rendered from one stable
+ * tree so switching layouts never remounts the chat. An empty editor in an untouched
  * project hands the whole frame to the chat, full width - there is nothing else
  * to look at yet. Once a tab is open, or the project has any content, the frame
  * splits the editor and the chat side by side (draggable, remembered per
@@ -10,7 +11,7 @@
  * the desktop preference, and opening a tab brings the editor forward. The
  * project tree lives in the app sidebar, not here.
  */
-import { Suspense, useEffect, useState, type ReactNode } from "react"
+import { Activity, Suspense, useEffect, useState, type ReactNode } from "react"
 import { PanelRight } from "lucide-react"
 import {
   ResizableHandle,
@@ -76,36 +77,6 @@ export function ChatToggle() {
   )
 }
 
-/** The editor and the chat, side by side, draggable and remembered per session. */
-function WorkspaceSplit({
-  chat,
-  children,
-}: {
-  chat: (opts: { fill: boolean }) => ReactNode
-  children: ReactNode
-}) {
-  // Read at mount so a remount (last tab closed, a new one opened) snaps to the
-  // latest dragged width instead of a stale closure.
-  const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
-
-  return (
-    <ResizablePanelGroup
-      orientation="horizontal"
-      className="min-h-0 flex-1"
-      defaultLayout={layout}
-      onLayoutChanged={(l) => useWorkspaceLayout.getState().setSizes(SURFACE, l)}
-    >
-      <ResizablePanel id="editor-area" minSize="30%">
-        {children}
-      </ResizablePanel>
-      <ResizableHandle />
-      <ResizablePanel id="chat" defaultSize="50%" minSize="220px" collapsible>
-        <Suspense fallback={<Spinner />}>{chat({ fill: false })}</Suspense>
-      </ResizablePanel>
-    </ResizablePanelGroup>
-  )
-}
-
 export function WorkspaceFrame({
   chat,
   children,
@@ -118,6 +89,8 @@ export function WorkspaceFrame({
   const chatOpen = useWorkspaceLayout((s) => s.chat)
   const isMobile = useIsMobile()
   const mobileChat = useMobileView((s) => s.view === "chat")
+  // Read once at mount, the group keeps its own layout afterwards.
+  const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
 
   // mod+alt+B toggles the chat, mirroring VS Code. The sidebar owns mod+B. A
   // no-op in the chat-fill state - the chat already fills the frame there. On
@@ -135,27 +108,35 @@ export function WorkspaceFrame({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [chatFill, isMobile])
 
-  if (chat && chatFill) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <Suspense fallback={<Spinner />}>{chat({ fill: true })}</Suspense>
-      </div>
-    )
-  }
+  // One tree for every layout so a layout change never remounts the chat or editor.
+  // A hidden pane is an Activity, which closes its effects (the live stream) but keeps state and DOM.
+  const split = !!chat && !chatFill && chatOpen && !isMobile
+  const chatVisible = chatFill || (isMobile ? mobileChat : chatOpen)
+  const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat))
 
-  // The toggled-on mobile chat takes the whole frame, the tabs staying in the
-  // store for the swap back.
-  if (chat && isMobile && mobileChat) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <Suspense fallback={<Spinner />}>{chat({ fill: true })}</Suspense>
-      </div>
-    )
-  }
-
-  if (chat && !chatFill && chatOpen && !isMobile) {
-    return <WorkspaceSplit chat={chat}>{children}</WorkspaceSplit>
-  }
-
-  return <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+  return (
+    <ResizablePanelGroup
+      orientation="horizontal"
+      className="min-h-0 flex-1"
+      defaultLayout={layout}
+      onLayoutChanged={(l) => {
+        // A lone panel's 100% layout must not overwrite the saved split.
+        if ("editor-area" in l && "chat" in l) useWorkspaceLayout.getState().setSizes(SURFACE, l)
+      }}
+    >
+      <Activity key="editor" mode={editorVisible ? "visible" : "hidden"}>
+        <ResizablePanel id="editor-area" minSize="30%">
+          {children}
+        </ResizablePanel>
+      </Activity>
+      {split && <ResizableHandle key="handle" />}
+      {chat && (
+        <Activity key="chat" mode={chatVisible ? "visible" : "hidden"}>
+          <ResizablePanel id="chat" defaultSize="50%" minSize="220px" collapsible>
+            <Suspense fallback={<Spinner />}>{chat({ fill: !split })}</Suspense>
+          </ResizablePanel>
+        </Activity>
+      )}
+    </ResizablePanelGroup>
+  )
 }

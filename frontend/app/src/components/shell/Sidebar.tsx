@@ -36,7 +36,7 @@ import {
 import { isMac, KEYS } from "@/lib/keys"
 import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
-import { showDialog } from "@/stores/dialogs"
+import { openSettings, showDialog } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ProjectSwitcher } from "./ProjectSwitcher"
@@ -227,7 +227,12 @@ export function Sidebar() {
               <span>Send feedback</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <NavItem to="/settings" icon={Settings} label="Settings" />
+          <SidebarMenuItem>
+            <SidebarMenuButton aria-label="Settings" tooltip="Settings" onClick={() => openSettings()}>
+              <Settings className="size-4" />
+              <span>Settings</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />
         </SidebarMenu>

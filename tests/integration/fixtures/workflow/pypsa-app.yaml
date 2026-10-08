@@ -1,0 +1,7 @@
+# `benchmarks/` is never pulled, so only `keep` stops the next push deleting it.
+pull:
+- /results/**
+- /logs/**
+keep:
+- /benchmarks/
+- /.snakemake/

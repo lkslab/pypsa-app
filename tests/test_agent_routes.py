@@ -45,6 +45,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     TaskOwner,
+    TitleSource,
     User,
     UserRole,
     UserStatus,
@@ -79,13 +80,14 @@ from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
+from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
-from runner.models import JobStatusResponse
+from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -2370,9 +2372,20 @@ def _mock_client(
     it back.
     """
     client = Mock()
-    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+    client.create.side_effect = lambda job_id, _spec, _keep: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
+    # monitor polls status and tails both streams before finalize pulls and
+    # writes the terminal, so all three need real responses from the mock.
+    client.status.side_effect = lambda job_id, _wd: JobStatusResponse(
+        job_id=job_id, state=state, exit_code=exit_code
+    )
+    client.tail.side_effect = lambda _job_id, _wd, stream, offset, limit=65536: (
+        TailResponse(
+            stream=stream, offset=offset, next_offset=offset, data="", exited=True
+        )
+    )
+    client.collect.return_value = CollectResult()
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
     return client
 
@@ -4750,3 +4763,34 @@ def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     assert r.json()["study_type"] == "playground"
     session = db.get(AgentSession, uuid.UUID(r.json()["id"]))
     assert session.skills == ["playground"]
+
+
+def test_session_title_source_follows_how_the_name_was_set(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    pid = str(project.id)
+
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"project_id": pid})
+    default_id = uuid.UUID(r.json()["id"])
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "project_id": pid}
+    )
+    named_id = uuid.UUID(r.json()["id"])
+
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+    assert db.get(AgentSession, named_id).title_source == TitleSource.USER
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"instructions": "x"}
+    )
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"name": "Renamed"}
+    )
+    assert r.status_code == 200
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.USER

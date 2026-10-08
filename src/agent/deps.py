@@ -19,6 +19,7 @@ from agent.schemas import (
     BackendInfo,
     ExecConfig,
     KnowledgeConfig,
+    ModelConfig,
     MonitorContext,
     ProjectDirInfo,
 )
@@ -39,6 +40,7 @@ class TurnDeps:
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
+    roles: dict[str, ModelConfig] = field(default_factory=dict)
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False

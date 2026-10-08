@@ -57,7 +57,6 @@ def test_one_slurm_ssh_entry_parses_with_defaults_filled(tmp_path: Path) -> None
             pixi_cache_dir=None,
             profile="slurm",
             snakemake_args=[],
-            pull_exclude=[],
             default=False,
         )
     ]
@@ -158,6 +157,26 @@ def test_unknown_field_raises(tmp_path: Path) -> None:
         load_backends_file(path)
 
 
+def test_removed_pull_exclude_field_is_rejected(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        """
+        backends:
+          - name: cluster-a
+            type: slurm-ssh
+            host: hpc.example.com
+            user: runner
+            key_path: /keys/hpc
+            known_hosts: /keys/known_hosts
+            remote_root: /scratch/runner
+            pull_exclude: ["results/tmp"]
+        """,
+    )
+
+    with pytest.raises(BackendsFileError):
+        load_backends_file(path)
+
+
 def test_duplicate_name_raises(tmp_path: Path) -> None:
     path = write(
         tmp_path,
@@ -230,7 +249,6 @@ def test_slurm_ssh_expands_env_references_in_every_field(
     monkeypatch.setenv("SSH_ROOT", "/scratch/runner")
     monkeypatch.setenv("SSH_PROFILE", "cluster-profile")
     monkeypatch.setenv("SSH_ARG", "--cores=4")
-    monkeypatch.setenv("SSH_EXCLUDE", "results/tmp")
 
     path = write(
         tmp_path,
@@ -245,7 +263,6 @@ def test_slurm_ssh_expands_env_references_in_every_field(
             remote_root: ${SSH_ROOT}
             profile: ${SSH_PROFILE}
             snakemake_args: ["${SSH_ARG}", "--jobs=8"]
-            pull_exclude: ["${SSH_EXCLUDE}"]
         """,
     )
 
@@ -258,7 +275,6 @@ def test_slurm_ssh_expands_env_references_in_every_field(
     assert spec.remote_root == "/scratch/runner"
     assert spec.profile == "cluster-profile"
     assert spec.snakemake_args == ["--cores=4", "--jobs=8"]
-    assert spec.pull_exclude == ["results/tmp"]
 
 
 def test_slurm_ssh_unset_env_reference_raises_naming_it(tmp_path: Path) -> None:

@@ -30,10 +30,10 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkstrp/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkstrp/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -142,6 +142,13 @@ where = ["src"]
 version_scheme = "no-guess-dev"
 
 [tool.uv]
+# The pinned pypsa rev's metadata still names the datarecord fork by its
+# pre-lkslab URL; override it so resolution unifies on the direct pin above
+# (mirrors the guest manifest's dependency-overrides). Drop this once the
+# pypsa pin reaches the rebased fork, whose datarecord extra is a bare name.
+override-dependencies = [
+    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+]
 exclude-newer = "7 days"
 # microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
 # cutoff instead of moving the shared one for one package.
@@ -267,10 +274,11 @@ type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
 # The sanctioned backend->agent edges. agent.contract is the one eager import
-# surface (skills.py, turn_spec.py, client.py, and errors.py for ErrorCode), client.py's local-mode
+# surface (retitle.py, skills.py, turn_spec.py, turns.py, client.py, and errors.py for ErrorCode), client.py's local-mode
 # transport also takes agent.loop lazily (and agent.figure_run/agent.cell_run/
 # agent.executor to drive the shared script/cell runners in-process, and
-# agent.title to drive the session title generator in-process), and
+# agent.title and agent.decide to drive the session title generator and the
+# decision runner in-process), and
 # referee/citations.py resolves citations through the same knowledge loaders
 # as retrieval.
 ignore_imports = [
@@ -282,8 +290,11 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.title",
     "pypsa_app.backend.services.agent.session -> agent.contract",
     "pypsa_app.backend.api.routes.agent.sessions -> agent.contract",
+    "pypsa_app.backend.services.agent.client -> agent.decide",
+    "pypsa_app.backend.services.agent.retitle -> agent.contract",
     "pypsa_app.backend.services.agent.skills -> agent.contract",
     "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
+    "pypsa_app.backend.services.agent.turns -> agent.contract",
     "pypsa_app.backend.errors -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",
     # The method and network-assert checks resolve cards through the same
@@ -354,6 +365,7 @@ ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.failures -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.config_snapshot",
+    "pypsa_app.backend.services.runs.compute.slurm_ssh -> pypsa_app.backend.services.projects.layout",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.metrics",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.time",
     "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.sources",
