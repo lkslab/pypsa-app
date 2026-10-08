@@ -28,6 +28,7 @@ uv run pypsa-app --reload            # Run dev server in local mode (API at :800
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
 uv run pytest                        # Run tests
+uv run pytest -n auto --dist loadgroup  # Same, across xdist workers (what CI and `make check` run)
 uv run pytest tests/test_foo.py::test_bar  # Run single test
 uv run ruff check src/               # Lint Python
 uv run ruff format src/              # Format Python
@@ -190,6 +191,11 @@ flows (or read flow-run state through the API) carry `pytest.mark.prefect` (usua
 any flow submission from one raises a RuntimeError telling you to add the marker. Shared test
 helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
 extend those instead of redefining per-file `_git`-style helpers.
+
+CI and `make check` run the unit suite under pytest-xdist (`-n auto --dist loadgroup`); `addopts`
+carries no `-n`, so a single-test run stays serial. Every worker collects on its own, so parametrize
+ids must be deterministic (no `uuid4()` in a param), and tests sharing one external resource carry
+the same `pytest.mark.xdist_group` (the `db_engine` fixture's postgres leg is group `postgres`).
 
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
 locally without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns that skip
