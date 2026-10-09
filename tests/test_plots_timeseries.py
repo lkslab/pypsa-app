@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pandas as pd
-import pypsa
 import pytest
 from fastapi.testclient import TestClient
 from pypsa.statistics.expressions import get_transmission_carriers
@@ -28,6 +27,7 @@ from pypsa_app.backend.services.plots.base import automatic_step
 from pypsa_app.backend.services.statistics.time import MapHorizon
 from tests.helpers.networks import (
     dispatch_network,
+    example_network,
     solved,
     two_period_network,
     with_weightings,
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     import uuid
 
     import httpx
+    import pypsa
     from fastapi import FastAPI
 
 
@@ -644,7 +645,7 @@ def test_render_plot_refuses_a_record_with_a_second_axis(
     network = (
         two_period_network()
         if shape == "multi-period"
-        else pypsa.examples.stochastic_network()
+        else example_network("stochastic_network")
     )
     plots = PlotsClient(TestClient(app), write_record_network(network, tmp_path))
 

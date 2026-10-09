@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.error import HTTPError
+from urllib.request import urlretrieve
 
 import duckdb
 import pandas as pd
 import pypsa
+import pypsa.examples
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Project
@@ -15,10 +21,36 @@ from pypsa_app.backend.services.record import write_network_record
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
+
+
+def example_network(name: str) -> pypsa.Network:
+    """`pypsa.examples.<name>()`, safe to call from concurrent xdist workers.
+
+    pypsa downloads straight into its cache path and trusts any file there, so
+    a second worker can open a half-written download. Fetch into a temp file
+    and rename it into place first, so the cache only ever holds whole files.
+    """
+    examples = pypsa.examples
+    version = f"v{examples.__version_base__}"
+    cache = examples._cache_root() / version / f"{name}.nc"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=cache.parent, suffix=".part")
+        os.close(fd)
+        try:
+            try:
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/{version}/{name}.nc", tmp)
+            except HTTPError as err:
+                if err.code != 404:
+                    raise
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/latest/{name}.nc", tmp)
+            Path(tmp).replace(cache)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    return getattr(examples, name)()
 
 
 def sited_network() -> pypsa.Network:

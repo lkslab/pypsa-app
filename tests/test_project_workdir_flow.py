@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import time
 import uuid
 from typing import TYPE_CHECKING
 
@@ -43,6 +42,7 @@ from tests.helpers.compute import (
 )
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -252,15 +252,14 @@ def _submit(client: TestClient, project_id: str) -> str:
 
 
 def _poll(client: TestClient, run_id: str, target: str) -> str:
-    status = ""
-    for _ in range(100):
+    def reached() -> str | None:
         res = client.get(f"{API}/runs/{run_id}", headers=JSON)
         assert res.status_code == 200, res.text
-        status = res.json()["status"]
-        if status == target:
-            return status
-        time.sleep(0.05)
-    return status
+        return target if res.json()["status"] == target else None
+
+    return wait_for(
+        reached, timeout=30, interval=0.05, message=f"run {run_id} never {target}"
+    )
 
 
 def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
