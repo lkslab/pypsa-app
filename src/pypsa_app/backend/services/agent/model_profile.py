@@ -68,7 +68,11 @@ class ModelProfile(BaseModel):
 
 # pypsa-eur a6c45e5a, re-checked at the fork's d31ad9fa (endogenous industry
 # heat: build_industry_sector_ratios_endogenous, horizon-free, reads
-# sector.industry_t.endogenise_sectors, covered by the "sector" prefix):
+# sector.industry_t.endogenise_sectors, covered by the "sector" prefix) and at
+# the steel/cement, temporal-load, shipping and waste ports (build_industry_plants,
+# horizon-free, reads countries; retrieve_ffe_industry_load_profiles reads nothing;
+# build_industrial_energy_demand_per_node reads sector.endogenous_sectors and the
+# snapshots but carries the horizon, so it is per scenario anyway):
 # every config key some rule with a horizon-free output reads through
 # config_provider. Derived from rules/build_electricity.smk,
 # rules/build_sector.smk, rules/retrieve.smk and rules/common.smk; the rule

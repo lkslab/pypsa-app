@@ -19,6 +19,10 @@
     "niceName": "BEV charger",
     "color": "#baf238"
   },
+  "BOF": {
+    "niceName": "BOF",
+    "color": "#0A0908"
+  },
   "BioSNG": {
     "niceName": "BioSNG",
     "color": "#123456"
@@ -54,6 +58,10 @@
   "CCS": {
     "niceName": "CCS",
     "color": "#f29dae"
+  },
+  "CH4 liquefaction": {
+    "niceName": "CH4 liquefaction",
+    "color": "#c7521a"
   },
   "CHP": {
     "niceName": "CHP",
@@ -103,6 +111,18 @@
     "niceName": "DC-DC",
     "color": "#8a1caf"
   },
+  "DRI": {
+    "niceName": "DRI",
+    "color": "#8E7C93"
+  },
+  "DRI reduction agent": {
+    "niceName": "DRI reduction agent",
+    "color": "#3A86A8"
+  },
+  "EAF": {
+    "niceName": "EAF",
+    "color": "#586357"
+  },
   "EV battery": {
     "niceName": "EV battery",
     "color": "#baf238"
@@ -118,6 +138,10 @@
   "H2": {
     "niceName": "Hydrogen Storage",
     "color": "#bf13a0"
+  },
+  "H2 DRI": {
+    "niceName": "H2 DRI",
+    "color": "#618AB0"
   },
   "H2 Electrolysis": {
     "niceName": "H2 Electrolysis",
@@ -175,10 +199,6 @@
     "niceName": "H2 turbine",
     "color": "#991f83"
   },
-  "HVC to air": {
-    "niceName": "HVC to air",
-    "color": "#000000"
-  },
   "HVDC links": {
     "niceName": "HVDC links",
     "color": "#8a1caf"
@@ -190,6 +210,10 @@
   "Heat load": {
     "niceName": "Heat load",
     "color": "#cc1f1f"
+  },
+  "LNG": {
+    "niceName": "LNG",
+    "color": "#f08a4b"
   },
   "Lignite": {
     "niceName": "Lignite",
@@ -383,6 +407,42 @@
     "niceName": "Building retrofitting",
     "color": "#8487e8"
   },
+  "cement": {
+    "niceName": "Cement",
+    "color": "#C98349"
+  },
+  "cement emission": {
+    "niceName": "Cement emission",
+    "color": "#119DA4"
+  },
+  "cement emission CC": {
+    "niceName": "Cement emission CC",
+    "color": "#0C7489"
+  },
+  "cement finishing": {
+    "niceName": "Cement finishing",
+    "color": "#820263"
+  },
+  "cement heat": {
+    "niceName": "Cement heat",
+    "color": "#F4A261"
+  },
+  "cement heat biomass": {
+    "niceName": "Cement heat biomass",
+    "color": "#6A994E"
+  },
+  "cement heat gas": {
+    "niceName": "Cement heat gas",
+    "color": "#E9C46A"
+  },
+  "cement heat waste": {
+    "niceName": "Cement heat waste",
+    "color": "#9B5DE5"
+  },
+  "cement kiln": {
+    "niceName": "Cement kiln",
+    "color": "#D90368"
+  },
   "central air-sourced heat pump": {
     "niceName": "Air heat pump (district)",
     "color": "#36eb41"
@@ -394,6 +454,10 @@
   "central water tank storage": {
     "niceName": "Water tank (district heat)",
     "color": "#e69487"
+  },
+  "clinker": {
+    "niceName": "Clinker",
+    "color": "#F5FDC6"
   },
   "co2": {
     "niceName": "Co2",
@@ -507,6 +571,10 @@
     "niceName": "Gas",
     "color": "#e05b09"
   },
+  "gas DRI": {
+    "niceName": "Gas DRI",
+    "color": "#BAAF68"
+  },
   "gas boiler": {
     "niceName": "Gas boiler",
     "color": "#db6a25"
@@ -571,9 +639,17 @@
     "niceName": "Geothermal organic rankine cycle",
     "color": "#ffbf00"
   },
+  "grey methanol": {
+    "niceName": "Grey methanol",
+    "color": "#7C6C77"
+  },
   "ground heat pump": {
     "niceName": "Ground heat pump",
     "color": "#2fb537"
+  },
+  "hbi": {
+    "niceName": "Hbi",
+    "color": "#CCDBDC"
   },
   "heat": {
     "niceName": "Heat",
@@ -1275,6 +1351,10 @@
     "niceName": "Shipping",
     "color": "#03a2ff"
   },
+  "shipping LNG": {
+    "niceName": "Shipping LNG",
+    "color": "#a3471c"
+  },
   "shipping methanol": {
     "niceName": "Shipping methanol",
     "color": "#468c8b"
@@ -1358,6 +1438,18 @@
   "solid biomass transport": {
     "niceName": "Solid biomass transport",
     "color": "#baa741"
+  },
+  "steel": {
+    "niceName": "Steel",
+    "color": "#22333B"
+  },
+  "steel emission": {
+    "niceName": "Steel emission",
+    "color": "#5E503F"
+  },
+  "steel emission CC": {
+    "niceName": "Steel emission CC",
+    "color": "#A9927D"
   },
   "transmission lines": {
     "niceName": "Transmission lines",
@@ -1469,7 +1561,7 @@
   },
   "waste": {
     "niceName": "Waste",
-    "color": "#e3d37d"
+    "color": "#8f7f6a"
   },
   "waste CHP": {
     "niceName": "Waste CHP",
@@ -1478,6 +1570,14 @@
   "waste CHP CC": {
     "niceName": "Waste CHP CC",
     "color": "#e3d3ff"
+  },
+  "waste to air": {
+    "niceName": "Waste to air",
+    "color": "#000000"
+  },
+  "waste transport": {
+    "niceName": "Waste transport",
+    "color": "#757171"
   },
   "water pits": {
     "niceName": "Water pits",
