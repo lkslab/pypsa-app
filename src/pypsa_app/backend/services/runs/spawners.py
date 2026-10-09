@@ -20,10 +20,7 @@ from pypsa_app.backend.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-# Kept local rather than imported from `agent.runtime.Runtime`: importing the
-# agent package from the backend is not one of the two sanctioned exceptions
-# (see CLAUDE.md), so the app carries its own copy of this vocabulary, the
-# same way `Settings.agent_exec_runtime` already does.
+# Local copy because `runner.percall.runtime.Runtime` lacks `slurm`.
 Runtime = Literal["microvm", "disabled", "unsafe-process", "slurm"]
 
 __all__ = [

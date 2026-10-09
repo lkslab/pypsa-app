@@ -29,9 +29,9 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from agent.executor import ExecResult, Executor, stage_path
-from agent.project_dir import open_verified
-from agent.schemas import ExecConfig, ProjectDirInfo
+from runner.percall.executor import ExecResult, Executor, stage_path
+from runner.percall.files import open_verified
+from runner.percall.models import ExecConfig, ExecProject
 
 
 class ScriptRunResult(BaseModel):
@@ -47,7 +47,7 @@ class ScriptRunResult(BaseModel):
 def oversized_output_error(output_max_bytes: int) -> str:
     """The message `run_script` reports when sys.argv[1] exceeds its cap.
 
-    Exported so a mapping wrapper (`agent.figure_run`) can recognize the
+    Exported so a mapping wrapper (`runner.percall.figure_run`) can recognize the
     generic wording and translate it to a caller-specific message. Rendered in
     KiB below 1 MiB so a sub-MiB cap doesn't floor to "0 MiB".
     """
@@ -116,7 +116,7 @@ async def run_script(
     *,
     script: str,
     exec_config: ExecConfig,
-    project: ProjectDirInfo,
+    project: ExecProject,
     output_max_bytes: int,
     readonly_paths: Sequence[Path] = (),
     workdir_readonly: bool = False,
@@ -163,7 +163,7 @@ async def stream_script(
     script: str,
     input_text: str,
     exec_config: ExecConfig,
-    project: ProjectDirInfo,
+    project: ExecProject,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
     workdir_readonly: bool = False,
 ) -> AsyncIterator[str | ExecResult]:

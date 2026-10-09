@@ -39,7 +39,7 @@ from agent.registry import (
     coverage,
     query,
 )
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
@@ -53,6 +53,7 @@ from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.settings import settings
+from runner.percall.models import ExecConfig
 
 logger = logging.getLogger(__name__)
 

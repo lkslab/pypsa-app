@@ -77,3 +77,44 @@ def test_cache_mount_creates_a_missing_host_dir(tmp_path: Path) -> None:
     vmguest.cache_mount(str(cache), 1024)
 
     assert cache.is_dir()
+
+
+def test_isolated_workdir_mounts_bind_git_readonly_and_the_shadow_writable(
+    tmp_path: Path,
+) -> None:
+    shadow = tmp_path / "shadow"
+    mounts = vmguest.isolated_workdir_mounts(
+        "/work/p", shadow, "/real/git", quota_mib=64
+    )
+
+    assert list(mounts) == ["/work/p", "/work/p/.pypsa-app", "/work/p/.git"]
+    assert mounts["/work/p"].readonly is False
+    assert mounts["/work/p"].quota_mib == 64
+    assert mounts["/work/p/.pypsa-app"].bind == str(shadow)
+    assert mounts["/work/p/.pypsa-app"].readonly is False
+    assert mounts["/work/p/.git"].bind == "/real/git"
+    assert mounts["/work/p/.git"].readonly is True
+
+
+def test_isolated_workdir_mounts_readonly_makes_the_workdir_readonly(
+    tmp_path: Path,
+) -> None:
+    mounts = vmguest.isolated_workdir_mounts(
+        "/work/p", tmp_path / "shadow", "/real/git", quota_mib=64, readonly=True
+    )
+
+    assert mounts["/work/p"].readonly is True
+    assert mounts["/work/p/.pypsa-app"].readonly is False
+
+
+def test_download_cache_mounts_is_empty_when_unset() -> None:
+    assert vmguest.download_cache_mounts(None, 128) == {}
+
+
+def test_download_cache_mounts_binds_the_guest_home_cache(tmp_path: Path) -> None:
+    cache = str(tmp_path / "dl")
+    mounts = vmguest.download_cache_mounts(cache, 128)
+
+    assert list(mounts) == [f"{vmguest.GUEST_HOME}/.cache"]
+    assert mounts[f"{vmguest.GUEST_HOME}/.cache"].bind == cache
+    assert mounts[f"{vmguest.GUEST_HOME}/.cache"].quota_mib == 128

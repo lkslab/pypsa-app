@@ -2,7 +2,7 @@
 oversized/unlinked/symlinked output, timeouts) plus its figure-specific
 messages, plus the POST /figures/run route's disabled-runtime refusal.
 The generic `run_script`/`stream_script` seam it wraps is covered on its
-own in tests/test_agent_script_run.py."""
+own in tests/runner/test_percall_script_run.py."""
 
 import json
 import sys
@@ -13,9 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agent.main as agent_main
-from agent.executor import LocalExecutor, VmBusyError
-from agent.figure_run import FIGURE_JSON_MAX_BYTES, run_figure_script
-from agent.schemas import ExecConfig, ProjectDirInfo
+from runner.percall.executor import LocalExecutor, VmBusyError
+from runner.percall.figure_run import FIGURE_JSON_MAX_BYTES, run_figure_script
+from runner.percall.models import ExecConfig, ExecProject
 
 
 def _exec_config(**overrides: Any) -> ExecConfig:
@@ -31,8 +31,8 @@ def _exec_config(**overrides: Any) -> ExecConfig:
     return ExecConfig(**values)
 
 
-def _project(workdir: Path) -> ProjectDirInfo:
-    return ProjectDirInfo(project_id="p1", workdir=str(workdir))
+def _project(workdir: Path) -> ExecProject:
+    return ExecProject(project_id="p1", workdir=str(workdir))
 
 
 async def test_script_writing_a_spec_returns_ok_with_the_text(tmp_path: Path) -> None:
@@ -158,7 +158,7 @@ async def test_temp_files_are_gone_afterwards(tmp_path: Path) -> None:
         project=_project(tmp_path),
     )
 
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_timed_out_script_reports_the_timeout_message(tmp_path: Path) -> None:
@@ -191,7 +191,6 @@ def _figure_run_body() -> dict[str, Any]:
         },
         "project": {
             "project_id": "11111111-1111-1111-1111-111111111111",
-            "workflow_url": None,
             "workdir": "/nonexistent",
         },
     }
@@ -234,7 +233,7 @@ class _StageRecordingExecutor:
         self.calls: list[dict[str, Any]] = []
 
     async def run(self, argv: list[str], cwd: Path, *args: Any, **kwargs: Any) -> Any:
-        from agent.executor import ExecResult
+        from runner.percall.executor import ExecResult
 
         self.calls.append(
             {"argv": argv, "cwd": cwd, "stage": dict(kwargs.get("stage") or {})}
@@ -262,4 +261,4 @@ async def test_figure_script_is_staged_and_the_workdir_stays_untouched(
     [call] = recorder.calls
     assert list(call["stage"].values()) == ["print('fig')"]
     assert all(rel.startswith(".pypsa-app/") for rel in call["stage"])
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []

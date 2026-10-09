@@ -28,12 +28,14 @@ from pypsa_app.backend.kernel.workdir import (
     write_project_figure_bundle,
 )
 from pypsa_app.backend.models import utcnow
-from pypsa_app.backend.services.agent import client
+from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.figure_spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
+from runner.percall.figure_run import FigureRunRequest
+from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
 logger = logging.getLogger(__name__)
 
@@ -306,27 +308,24 @@ async def regenerate_bundle(
 
     The human pill's path: `create_figure`/`regenerate_figure` run the same
     script through their own executor instead, but both re-validate through
-    `replace_figure_json`. The result dict crosses the backend->agent
-    boundary as plain data (`client.run_figure_script`'s contract), never a
-    pydantic model from the agent package.
+    `replace_figure_json`.
     """
     bundle = require_regenerable(project, figure_id)
     workdir = str(project_dir(project))
-    payload = {
-        "user_id": user_id,
-        "script": bundle.script,
-        "exec": exec_config,
-        "project": {
-            "project_id": str(project.id),
-            "workflow_url": project.workflow_url,
-            "workdir": workdir,
-            "networks": networks,
-            "live_run_id": live_run_id,
-        },
-    }
-    result = await client.run_figure_script(payload)
-    if not result.get("ok"):
-        error = result.get("error") or "The script failed"
+    request = FigureRunRequest(
+        user_id=user_id,
+        script=bundle.script,
+        exec=ExecConfig.model_validate(exec_config),
+        project=ExecProject(
+            project_id=str(project.id),
+            workdir=workdir,
+            networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
+            live_run_id=live_run_id,
+        ),
+    )
+    result = await execution.run_figure_script(request)
+    if not result.ok:
+        error = result.error or "The script failed"
         # The host workdir path and each network's record path are
         # filesystem detail a DomainError detail must not carry (see
         # backend/errors.py). A traceback line naming either is relativised
@@ -334,12 +333,12 @@ async def regenerate_bundle(
         # record lives under the workdir itself (.pypsa-app/networks/<id>),
         # so relativising the workdir first would swallow its prefix and the
         # record_path replace below would never match.
-        stderr = result.get("stderr") or ""
+        stderr = result.stderr
         for net in networks:
             stderr = stderr.replace(net["record_path"], f"<record {net['id']}>")
         stderr = stderr.replace(workdir, ".")
         tail = stderr[-STDERR_TAIL_CHARS:]
         detail = f"{error}\n{tail}"
         raise FigureBundleError(detail)
-    figure_json = (result.get("figure_json") or "").encode()
+    figure_json = (result.figure_json or "").encode()
     return replace_figure_json(project, figure_id, figure_json)

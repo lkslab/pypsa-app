@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.executor import (
+from runner.percall.executor import (
     STREAM_LINE_CAP,
     ExecResult,
     ExecutorError,
@@ -21,7 +21,7 @@ from agent.executor import (
     stage_path,
     workdir_lock,
 )
-from tests.helpers.waiting import wait_for
+from tests.helpers.waiting import async_wait_for, wait_for
 
 
 def test_decode_capped_returns_text_and_truncated_flag() -> None:
@@ -151,14 +151,19 @@ async def test_timeout_kills_process_group_including_grandchild(
     assert result.timed_out
 
     grandchild_pid = int(pid_file.read_text())
-    for _ in range(30):
+
+    def _grandchild_gone() -> bool | None:
         try:
             os.kill(grandchild_pid, 0)
         except ProcessLookupError:
-            break
-        await asyncio.sleep(0.1)
-    else:
-        pytest.fail("grandchild still alive after process-group kill")
+            return True
+        return None
+
+    await async_wait_for(
+        _grandchild_gone,
+        timeout=3,
+        message="grandchild still alive after process-group kill",
+    )
 
 
 async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
@@ -213,10 +218,10 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
             )
     finally:
         sentinel_file.write_text("go")
-        for _ in range(20):
-            if pid_file.exists():
-                break
-            await asyncio.sleep(0.05)
+        with contextlib.suppress(AssertionError):
+            await async_wait_for(
+                lambda: pid_file.exists() or None, timeout=1, interval=0.05
+            )
         if pid_file.exists():
             with contextlib.suppress(ProcessLookupError, ValueError):
                 os.kill(int(pid_file.read_text()), signal.SIGKILL)
@@ -664,7 +669,7 @@ async def test_staged_files_leave_nothing_in_the_workdir_after_run(
         stage={rel: "x = 1"},
     )
 
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []
 
 
 async def test_staged_files_leave_nothing_in_the_workdir_after_stream(
@@ -688,7 +693,7 @@ async def test_staged_files_leave_nothing_in_the_workdir_after_stream(
             lines.append(item)
 
     assert lines == ["ok"]
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []
 
 
 async def test_staging_keeps_a_pre_existing_app_dir(tmp_path: Path) -> None:

@@ -14,15 +14,15 @@ from agent.events import (
     TreeBudget,
     TurnEvent,
 )
-from agent.executor import Executor, LocalExecutor
 from agent.schemas import (
     BackendInfo,
-    ExecConfig,
     KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
 )
+from runner.percall.executor import Executor, LocalExecutor
+from runner.percall.models import ExecConfig
 
 
 @dataclass

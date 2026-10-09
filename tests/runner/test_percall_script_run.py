@@ -1,16 +1,16 @@
 """run_script/stream_script: the generic VM-run script-running seam,
 seamed through LocalExecutor and a real python3 (mirrors
-tests/test_agent_executor.py's seam). run_figure_script's own behavioral
-suite lives in tests/test_agent_figure_run.py."""
+tests/runner/test_percall_executor.py's seam). run_figure_script's own behavioral
+suite lives in tests/runner/test_percall_figure_run.py."""
 
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
-from agent.executor import ExecResult, LocalExecutor, workdir_lock
-from agent.schemas import ExecConfig, ProjectDirInfo
-from agent.script_run import oversized_output_error, run_script, stream_script
+from runner.percall.executor import ExecResult, LocalExecutor, workdir_lock
+from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.script_run import oversized_output_error, run_script, stream_script
 
 
 def _exec_config(**overrides: Any) -> ExecConfig:
@@ -26,8 +26,8 @@ def _exec_config(**overrides: Any) -> ExecConfig:
     return ExecConfig(**values)
 
 
-def _project(workdir: Path) -> ProjectDirInfo:
-    return ProjectDirInfo(project_id="p1", workdir=str(workdir))
+def _project(workdir: Path) -> ExecProject:
+    return ExecProject(project_id="p1", workdir=str(workdir))
 
 
 async def test_script_writing_output_returns_ok_with_the_text(tmp_path: Path) -> None:
@@ -165,7 +165,7 @@ async def test_temp_files_are_gone_afterwards(tmp_path: Path) -> None:
         output_max_bytes=8 * 1024 * 1024,
     )
 
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_timed_out_script_reports_the_timeout_message(tmp_path: Path) -> None:
@@ -212,7 +212,7 @@ async def test_stream_script_yields_lines_reading_input_then_terminal_ok(
     assert isinstance(result, ExecResult)
     assert result.exit_code == 0
     assert not result.timed_out
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_stream_script_early_close_still_unlinks_temp_files(
@@ -232,14 +232,12 @@ async def test_stream_script_early_close_still_unlinks_temp_files(
     assert first == "line1"
     await gen.aclose()
 
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    assert list(tmp_path.iterdir()) == []
     # The inner executor.stream() generator holds the workdir lock for its
     # whole life; if stream_script dropped the explicit aclose() and left it
     # to garbage collection instead, this would still be held (or wedged)
     # here, deadlocking every later call against the same workdir.
-    assert not workdir_lock(
-        tmp_path.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
-    ).locked()
+    assert not workdir_lock(tmp_path.resolve()).locked()
 
 
 class _StageRecordingExecutor:
@@ -328,7 +326,7 @@ async def test_run_script_stages_the_script_and_writes_nothing_itself(
     out_arg = Path(call["argv"][2])
     assert call["writable_paths"] == [out_arg.parent]
     assert not out_arg.parent.is_relative_to(tmp_path)
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []
 
 
 async def test_missing_output_reports_the_wrote_nothing_message(
@@ -377,7 +375,7 @@ async def test_stream_script_stages_script_and_input_and_writes_nothing_itself(
     input_rel = next(rel for rel, v in staged.items() if v == '{"cells": []}')
     assert call["argv"][1] == str(tmp_path / script_rel)
     assert call["argv"][2] == str(tmp_path / input_rel)
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []
 
 
 async def test_run_script_output_round_trips_through_a_scratch_dir_not_the_workdir(
@@ -391,7 +389,7 @@ async def test_run_script_output_round_trips_through_a_scratch_dir_not_the_workd
         async def run(self, argv: list[str], *args: Any, **kw: Any) -> ExecResult:
             seen["scratch"] = Path(argv[2]).parent
             seen["kw"] = kw
-            Path(argv[2]).write_text('{"ok": 1}')  # noqa: ASYNC240 cheap local write
+            Path(argv[2]).write_text('{"ok": 1}')
             return await super().run(argv, *args, **kw)
 
     result = await run_script(
@@ -408,7 +406,7 @@ async def test_run_script_output_round_trips_through_a_scratch_dir_not_the_workd
     assert seen["kw"]["workdir_readonly"] is True
     assert seen["kw"]["writable_paths"] == [seen["scratch"]]
     assert not seen["scratch"].exists()
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 single cheap local-FS listing
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_stream_script_passes_workdir_readonly_to_the_executor(

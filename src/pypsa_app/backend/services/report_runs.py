@@ -1,7 +1,7 @@
 """Report cell runs: the fence extractor, the per-process run registry, and the
 sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
 
-A run drives `client.stream_cell_run` over a document-prefix of a report's
+A run drives `execution.stream_cell_run` over a document-prefix of a report's
 python cells, rewriting the sidecar as each cell reports in. The task itself
 is DB-free: `start_run` snapshots every DB-derived value (the cells, the
 project's networks, the exec config) before scheduling it, so cancelling or
@@ -35,12 +35,15 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
-from pypsa_app.backend.services.agent.client import AgentServiceError, stream_cell_run
+from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
     live_run_id,
     project_networks_payload,
 )
+from pypsa_app.backend.services.execution import ExecutionHostError
+from runner.percall.cell_run import CellRunRequest, CellSpec
+from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
 if TYPE_CHECKING:
     import uuid
@@ -63,8 +66,7 @@ _OUTER_TIMEOUT_SLACK = 30
 # enough that a stuck disk can't hang a cancel indefinitely.
 _PENDING_WRITE_TIMEOUT = 5
 
-# `agent.cell_run.Outcome`'s own values; anything else in an `end` event (a
-# stray None, a value from a future driver version this process predates)
+# `runner.percall.cell_run.Outcome`'s values; anything else in an `end` event
 # maps to "error" rather than landing raw in a Literal-typed sidecar field.
 _TERMINAL_OUTCOMES = frozenset({"done", "error", "timeout"})
 
@@ -133,14 +135,14 @@ _PYTHON_CELL_RE = re.compile(r"^\{python\}")
 
 
 def _cell_hash(code: str) -> str:
-    """SHA-256 hex of `code`, one trailing newline stripped -- the hash rule
-    shared with the agent-side driver (`agent.cell_run`/`agent.cell_driver`)."""
+    """SHA-256 hex of `code` with one trailing newline stripped, the hash rule
+    shared with the per-call driver (`runner.percall.cell_run`/`cell_driver`)."""
     return hashlib.sha256(code.removesuffix("\n").encode()).hexdigest()
 
 
 def extract_cells(markdown: str) -> list[dict[str, Any]]:
     """Every `{python}` fenced cell in `markdown`, in document order, as
-    `{"index", "hash", "code"}` dicts (`agent.cell_run.CellSpec`'s shape).
+    `{"index", "hash", "code"}` dicts (`runner.percall.cell_run.CellSpec`'s shape).
 
     A fence whose info string does not start with `{python}` (a plain
     `python` fence, a bash fence, an info-string tail after it, ...) is not a
@@ -307,7 +309,7 @@ class ReportRunRegistry:
 
 
 def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
-    """Fold one `stream_cell_run` event into `sidecar` in place.
+    """Fold one `execution.stream_cell_run` event into `sidecar` in place.
 
     Returns whether the sidecar actually changed and should be persisted
     right away: a "started" or "cell" event with an in-range index, never an
@@ -344,15 +346,15 @@ async def _consume(
     report_id: uuid.UUID,
     project: Project,
     registry: ReportRunRegistry,
-    payload: dict[str, Any],
+    request: CellRunRequest,
     sidecar: dict[str, Any],
     outer_timeout: float,
 ) -> None:
     """Drive one run to completion, rewriting the sidecar as it goes.
 
-    DB-free: `payload`/`sidecar` already carry everything `start_run` derived
+    DB-free: `request`/`sidecar` already carry everything `start_run` derived
     from the database. Cancelling this task (`registry.cancel`) closes
-    `stream_cell_run`'s stream at whatever await it is suspended on, which
+    `execution.stream_cell_run`'s stream at whatever await it is suspended on, which
     tears down the child process or microVM through the transport's own path.
 
     The per-cell write below is the bulk one (a full `json.dump` of every
@@ -384,7 +386,7 @@ async def _consume(
 
     try:
         async with asyncio.timeout(outer_timeout):
-            async for event in stream_cell_run(payload):
+            async for event in execution.stream_cell_run(request):
                 if _apply_event(sidecar, event):
                     await _write_async()
         # The stream closed without an `end` event (a clean but silent end):
@@ -398,7 +400,7 @@ async def _consume(
     except asyncio.CancelledError:
         sidecar["run"]["state"] = registry._marks.get(report_id, "stopped")  # noqa: SLF001 same-module registry internals
         raise
-    except AgentServiceError as e:
+    except ExecutionHostError as e:
         sidecar["run"]["state"] = "error"
         sidecar["run"]["reason"] = e.detail
     except Exception:
@@ -498,6 +500,20 @@ async def start_run(
             index=0,
             reason=None,
         )
+        request = CellRunRequest(
+            user_id=user_id,
+            cells=[CellSpec.model_validate(c) for c in cells[:total]],
+            exec=ExecConfig.model_validate(payload_exec),
+            project=ExecProject(
+                project_id=str(project.id),
+                workdir=str(project_dir(project)),
+                networks=[
+                    ProjectNetworkInfo.model_validate(n)
+                    for n in project_networks_payload(db, project.id)
+                ],
+                live_run_id=live_run_id(db, project.id),
+            ),
+        )
         sidecar: dict[str, Any] = {
             "run": run.model_dump(mode="json"),
             "cells": [
@@ -506,22 +522,10 @@ async def start_run(
         }
         write_report_outputs(project, report.id, sidecar)
 
-        payload = {
-            "user_id": user_id,
-            "cells": cells[:total],
-            "exec": payload_exec,
-            "project": {
-                "project_id": str(project.id),
-                "workflow_url": project.workflow_url,
-                "workdir": str(project_dir(project)),
-                "networks": project_networks_payload(db, project.id),
-                "live_run_id": live_run_id(db, project.id),
-            },
-        }
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
         registry.schedule(
             report.id,
-            _consume(report.id, project, registry, payload, sidecar, outer_timeout),
+            _consume(report.id, project, registry, request, sidecar, outer_timeout),
         )
     return run
 

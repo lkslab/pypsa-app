@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from runner.percall.models import ExecConfig, ExecProject
+
 ModelKind = Literal["chat", "decision"]
 
 
@@ -49,17 +51,6 @@ class RecordedEntry(BaseModel):
 HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
 
 
-class ExecConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    python: str
-    timeout: int
-    output_cap: int
-    default_repo_url: str
-    dryrun_timeout: int
-    report_run_timeout: int
-
-
 # The referee's stages, mirrored here since agent code never imports the app.
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
@@ -94,23 +85,15 @@ class ProjectNetwork(BaseModel):
     # The record has gone from disk: listed, never readable.
     record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the payload:
-    # the VM mounts it read-only for figure scripts (`agent.vm`).
+    # the VM mounts it read-only for figure scripts (`runner.percall.vm`).
     record_path: str | None = None
     # Added to the project after the session's last completed reply, so the
     # landing block can mark it; False on a session's first turn.
     new_since_reply: bool = False
 
 
-# The name main's sandbox and figure tools know the landing entry by.
-ProjectNetworkInfo = ProjectNetwork
-
-
-class ProjectDirInfo(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    project_id: str
+class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
-    workdir: str
     # Where the project's workflow clone stands at turn start, the backend's
     # `workflow_status`: the instruction text branches on it, so a failed
     # clone is relayed to the user rather than re-queued turn after turn.
@@ -121,16 +104,15 @@ class ProjectDirInfo(BaseModel):
     # artifacts at turn start; picks the instruction block and the tools.
     stage: Stage = "scoping"
     # The landing state Bob reads: the project's networks and the session's
-    # specs.yaml as written (None before anything wrote it).
-    networks: list[ProjectNetwork] = Field(default_factory=list)
+    # specs.yaml as written (None before anything wrote it). Richer entries
+    # than the base `ExecProject` carries; `record_paths` below keeps the
+    # percall seam's contract (every path readable) by filtering the missing.
+    networks: list[ProjectNetwork] = Field(default_factory=list)  # type: ignore[assignment]
     specs: str | None = None
-    # The run live on the project when this was built (turn start, figure or
-    # report job); its presence makes the workdir mount read-only.
-    live_run_id: str | None = None
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's
-        read-only mounts (`agent.vm.tool_volumes`)."""
+        read-only mounts (`runner.percall.vm.tool_volumes`)."""
         return [Path(n.record_path) for n in self.networks if n.record_path]
 
 

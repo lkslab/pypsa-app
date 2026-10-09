@@ -13,13 +13,13 @@ from pydantic_ai import ModelRetry
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.project_dir import live_run_or_error
-from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
 from agent.project_dir import safe_write_path as _safe_write_path
-from agent.schemas import ExecConfig
+from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
+from runner.percall.files import open_verified as _open_verified
+from runner.percall.models import ExecConfig
 from runner.snakemake_args import SnakemakeArgsError, parse, render
 
 

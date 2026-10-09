@@ -13,11 +13,16 @@ from pydantic_ai.models.test import TestModel
 from agent import exec_tools, tools, workdir
 from agent.back_channel import workflow_not_ready
 from agent.errors import ErrorCode
-from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
+from runner.percall.executor import (
+    ExecResult,
+    LocalExecutor,
+    VmBusyError,
+    WriteRefusedError,
+)
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 

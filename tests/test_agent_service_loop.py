@@ -15,7 +15,6 @@ from pydantic_ai.models.test import TestModel
 from agent.context import TREE
 from agent.diagnostician import DIAGNOSTICIAN
 from agent.errors import ErrorCode
-from agent.executor import ExecResult
 from agent.loop import error_text, turn_events, turn_sse
 from agent.results_analyst import results_agent
 from agent.schemas import (
@@ -32,6 +31,7 @@ from agent.schemas import (
 )
 from agent.tools import agent
 from pypsa_app.backend.services.agent.handover import HANDOVER_LINE
+from runner.percall.executor import ExecResult
 from tests.helpers.prompts import (
     BOB_INSTRUCTIONS,
     LANDING_HEADING,
