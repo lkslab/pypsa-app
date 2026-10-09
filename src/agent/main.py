@@ -66,10 +66,7 @@ async def watch_parent(
     grace: float = _ORPHAN_GRACE,
     hard_exit: Callable[[], None] = _hard_exit,
 ) -> None:
-    """Poll `getppid` until it stops answering `parent_pid`, then call
-    `on_orphan` (SIGTERM, so shutdown runs the lifespan teardown) and, if the
-    process is still alive after `grace`, `hard_exit`: the agent never outlives
-    the api that spawned it."""
+    """Shut the agent down once its parent pid changes, hard-exiting after `grace`."""
     while True:
         if getppid() != parent_pid:
             break
@@ -85,9 +82,7 @@ router = APIRouter()
 
 
 def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
-    """Build the agent app. A given `runtime` is used as-is (the caller owns
-    its start/stop); otherwise the lifespan builds and starts one from
-    `AgentSettings`/`VmSettings`."""
+    """Build the agent app, with the lifespan building a runtime unless one is given."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -165,9 +160,7 @@ async def post_figure_run(
             workdir_readonly=body.project.live_run_id is not None,
         )
     except ExecutorError as e:
-        # Mirrors tools._run_exec's own mapping: admission exhaustion or a
-        # VM that failed to start is a retryable service condition, not
-        # a server bug.
+        # Admission exhaustion or a VM that failed to start is retryable, not a bug.
         return JSONResponse(status_code=503, content={"detail": e.detail})
 
 
@@ -258,8 +251,7 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
 async def post_cells_run(
     body: CellRunRequest, request: Request
 ) -> StreamingResponse | JSONResponse:
-    """Run one report's cells, shared by the report run route. Streams one
-    NDJSON line per `run_cells` event."""
+    """Run one report's cells, streaming one NDJSON line per event."""
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         return JSONResponse(

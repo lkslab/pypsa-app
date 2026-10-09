@@ -1,11 +1,8 @@
-"""An in-process agent app for tests: the backend's agent endpoint is pointed at
-`create_app(runtime=<unsafe-process runtime>)` over `StreamingASGITransport`.
+"""An in-process agent app for tests, reached over `StreamingASGITransport`.
 
-Stock `httpx.ASGITransport` buffers the whole response body before returning,
-so a cell run or turn would land as one burst after it ended and a client
-disconnect could never reach the app mid-stream. `StreamingASGITransport`
-hands the body out as the app sends it and tells the app about a disconnect
-when the response is closed."""
+Stock `httpx.ASGITransport` buffers the whole body, so streams arrive in one burst
+and a client disconnect never reaches the app.
+"""
 
 import asyncio
 import contextlib
@@ -53,8 +50,7 @@ class _Body(httpx.AsyncByteStream):
             except TimeoutError:
                 self._task.cancel()
             except asyncio.CancelledError:
-                # Swallow only the app task's own cancellation; a cancel aimed
-                # at the consuming task must propagate.
+                # Swallow only the app task's cancellation, not the consumer's.
                 if current is not None and current.cancelling() > cancelling:
                     self._task.cancel()
                     raise
@@ -128,8 +124,7 @@ class StreamingASGITransport(httpx.AsyncBaseTransport):
         try:
             status, headers = await started
         except BaseException:
-            # Cancelled (or failed) before the response began: nothing owns
-            # the app task yet, so stop it here rather than leave it running.
+            # Nothing owns the app task before the response begins, so stop it here.
             disconnected.set()
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -160,9 +155,7 @@ async def agent_asgi() -> AsyncIterator[None]:
 
 @pytest.fixture
 def agent_asgi_sync() -> Iterator[None]:
-    """`agent_asgi` for sync tests, whose background work runs on loops the
-    fixture does not own: no lifespan, the runtime is set on the app directly
-    (a `ProcessRuntime` holds no loop-bound state)."""
+    """`agent_asgi` for sync tests, setting the runtime directly with no lifespan."""
     runtime = ProcessRuntime()
     app = create_app(runtime=runtime)
     app.state.runtime = runtime
@@ -174,8 +167,7 @@ def agent_asgi_sync() -> Iterator[None]:
 
 
 class AsgiLocalAgent:
-    """Stands in for `LocalAgentProcess` on `app.state.local_agent`: the agent
-    app served in-process, so a lifespan run never spawns a subprocess."""
+    """Stands in for `LocalAgentProcess`, serving the agent app in-process."""
 
     def __init__(self) -> None:
         self._serving = serving_agent()

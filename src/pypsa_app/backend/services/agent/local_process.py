@@ -98,7 +98,7 @@ class LocalAgentProcess:
             assert proc is not None  # noqa: S101 set before the supervisor starts
             started = asyncio.get_running_loop().time()
             returncode = await proc.wait()
-            # A child that lived a while was healthy: restart the backoff.
+            # A child that lived a while was healthy, so reset the backoff.
             if asyncio.get_running_loop().time() - started > _HEALTHY_LIFETIME:
                 backoff = _BACKOFF_START
             logger.warning(
@@ -111,7 +111,7 @@ class LocalAgentProcess:
                 self._proc = await self._spawn()
             except OSError:
                 logger.warning("Local agent respawn failed", exc_info=True)
-                # Keep waiting on the dead child so the loop retries after backoff.
+                # The loop retries after the next backoff.
 
     async def stop(self) -> None:
         if self._supervisor is not None:

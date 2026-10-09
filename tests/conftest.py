@@ -444,9 +444,7 @@ def _prefect_harness() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """A lifespan run in local mode serves the agent app in-process instead of
-    spawning the real subprocess (`tests/test_agent_local_process.py` drives that
-    one directly)."""
+    """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
     import pypsa_app.backend.main as backend_main
     from pypsa_app.backend.services.agent import endpoint
     from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent

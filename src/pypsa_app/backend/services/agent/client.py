@@ -23,7 +23,7 @@ class TurnEvent:
 
 
 async def stream_turn(request: "TurnRequest") -> AsyncIterator[TurnEvent]:
-    """Yield a turn's events as they arrive: SSE over HTTP from the agent."""
+    """Yield a turn's events as the agent streams them."""
     timeout = httpx.Timeout(10.0, read=None)
     payload = request.model_dump(mode="json")
     try:
@@ -58,8 +58,7 @@ async def stream_turn(request: "TurnRequest") -> AsyncIterator[TurnEvent]:
 
 
 async def request_title(payload: dict[str, Any]) -> str:
-    """Generate a session title: POST to the agent's `/titles` route. Same
-    error mapping as `stream_turn`."""
+    """Generate a session title through the agent's `/titles` route."""
     timeout = httpx.Timeout(10.0, read=None)
     try:
         async with endpoint.agent_client(timeout) as http_client:
@@ -74,8 +73,7 @@ async def request_title(payload: dict[str, Any]) -> str:
 
 
 async def request_decision(payload: dict[str, Any]) -> dict[str, Any]:
-    """Answer a decision request: POST to the agent's `/decisions` route.
-    Failures raise `DecisionError`."""
+    """Answer a decision request through the agent's `/decisions` route."""
     timeout = httpx.Timeout(10.0, read=None)
     try:
         async with endpoint.agent_client(timeout) as http_client:

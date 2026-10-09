@@ -177,8 +177,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
 async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
     """Spawn the local agent (local mode) or point at the agent service."""
     if settings.is_local:
-        # The backend signs turn tokens, so mint a secret for this process
-        # rather than sharing one across containers.
+        # The backend signs turn tokens, so it mints the secret for its own child.
         settings.agent_service_secret = secrets.token_urlsafe(32)
         await start_local_agent(app)
         logger.info("Local agent subprocess started")
@@ -236,9 +235,7 @@ def _make_lifespan(
             await _start_agent_endpoint(app, settings)
             await _sync_backend_registry(app, settings)
 
-            # acquire_run_slots' strict=True only enforces the limit once it
-            # exists, so an unreachable Prefect API must fail boot here instead of
-            # letting every microvm run through uncounted.
+            # An unreachable Prefect API must fail boot, or microvm runs go uncounted.
             if not settings.is_local and settings.runs_enabled:
                 try:
                     await ensure_run_limits(slots=settings.run_vm_slots)
@@ -249,16 +246,10 @@ def _make_lifespan(
                     )
                     raise RuntimeError(msg) from exc
 
-            # Refuses to boot on a mismatch between this process's own runtime
-            # setting and what the agent service itself reports (an unreachable
-            # agent only warns; see services/runs/spawners.py), the same RuntimeError
-            # idiom the rate-limit storage check above already uses.
+            # Refuse to boot when the agent reports another runtime than configured.
             await verify_agent_runtime(settings)
 
-            # One tick loop in both modes, always started. Assistant monitors
-            # (a workflow clone, not only a run) settle through it, so a
-            # deployment without compute backends still needs it. Only the run
-            # reconcile phase depends on runs being enabled.
+            # Assistant monitors settle through this loop, so it runs without runs too.
             tick_health = TickHealth()
             app.state.tick_health = tick_health
             app.state.metrics_registry = build_registry(tick_health)

@@ -21,8 +21,7 @@ def configure(
     base_url: str,
     transport_factory: Callable[[], httpx.AsyncBaseTransport] | None = None,
 ) -> None:
-    """Point the backend at the agent at `base_url`, optionally over a custom
-    transport (one fresh transport per client)."""
+    """Point the backend at the agent at `base_url`, with an optional transport."""
     global _base_url, _transport_factory  # noqa: PLW0603 module-level endpoint state
     _base_url = base_url
     _transport_factory = transport_factory
@@ -36,14 +35,12 @@ def reset() -> None:
 
 
 def is_configured() -> bool:
-    """Whether `configure` has been called (the settings fallback does not count)."""
+    """Whether `configure` has been called."""
     return _base_url is not None
 
 
 def agent_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
-    """A client for the agent service, `base_url` set. Raises
-    `AgentServiceError(503)` when no endpoint is configured and
-    `agent_service_url` is unset."""
+    """A client for the agent service, raising 503 when no endpoint is known."""
     base_url = _base_url or settings.agent_service_url
     if not base_url:
         raise AgentServiceError(503, "Agent service is not running")

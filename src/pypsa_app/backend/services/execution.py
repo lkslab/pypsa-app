@@ -37,9 +37,7 @@ def _client() -> httpx.AsyncClient:
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    """A 503 is the host's retryable condition (admission exhaustion, a VM that
-    failed to start, execution disabled) and keeps its own detail; any other
-    error status is a 502."""
+    """Raise for an error status, keeping a 503's detail and mapping the rest to 502."""
     if response.status_code < HTTPStatus.BAD_REQUEST:
         return
     if response.status_code == HTTPStatus.SERVICE_UNAVAILABLE:
@@ -52,8 +50,7 @@ def _raise_for_status(response: httpx.Response) -> None:
 
 
 async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
-    """Run one figure script: POST to the execution host's `/figures/run`
-    route."""
+    """Run one figure script on the execution host."""
     try:
         async with _client() as http_client:
             response = await http_client.post(
@@ -72,8 +69,7 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
 
 
 async def stream_cell_run(request: CellRunRequest) -> AsyncIterator[dict[str, Any]]:
-    """Run one report's cells, streamed event by event: NDJSON POST to the
-    execution host's `/cells/run` route."""
+    """Run one report's cells on the execution host, streaming events."""
     try:
         async with (
             _client() as client,

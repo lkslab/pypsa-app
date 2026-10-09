@@ -158,11 +158,7 @@ def run_git(
 async def spawn_service(
     argv: Sequence[str], *, env: Mapping[str, str]
 ) -> asyncio.subprocess.Process:
-    """Start a long-running child and return it, the caller owning its lifetime.
-
-    stdout and stderr are inherited, so the child logs into this process's
-    streams. `env` overrides are layered over the inherited environment.
-    """
+    """Start a long-running child, inheriting stdio, and return it to the caller."""
     return await asyncio.create_subprocess_exec(
         *argv,
         env={**os.environ, **env},
