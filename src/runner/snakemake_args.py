@@ -19,7 +19,7 @@ STICKY_FLAGS: tuple[str, ...] = (
     "--set-resource-scopes",
     "--config",
 )
-# Destructive or state-faking: refused by `parse`, so everywhere.
+# Destructive or state-faking, refused by `parse` and so everywhere.
 DENIED_FLAGS: tuple[str, ...] = (
     "--delete-all-output",
     "--delete-temp-output",
@@ -30,7 +30,7 @@ DENIED_FLAGS: tuple[str, ...] = (
     "--dry-run",
     "--directory",
 )
-# Composed by the app or the backend: refused only in client args.
+# Composed by the app or the backend, refused only in client args.
 RESERVED_FLAGS: tuple[str, ...] = (
     "--profile",
     "--workflow-profile",
@@ -87,7 +87,7 @@ class DeniedFlagError(SnakemakeArgsError):
 
 
 class ReservedFlagError(SnakemakeArgsError):
-    """A reserved flag appeared before `--` in client args; `owner` says who sets it."""
+    """A reserved flag appeared before `--` in client args, `owner` says who sets it."""
 
     def __init__(self, flag: str, token: str | None = None) -> None:
         self.owner = _OWNERS[flag]
@@ -117,11 +117,8 @@ def _match(token: str, names: Sequence[str]) -> tuple[str, str | None] | None:
 def _resolve(token: str) -> tuple[str, ...]:
     """Return the canonical flags `token` may name.
 
-    A long token (`=value` dropped) that is exactly a known spelling names only
-    that flag, so `--config` never reads as `--configfile`; otherwise it names
-    every flag it abbreviates (argparse takes any unique prefix). A short
-    cluster names each listed alias up to its first value-taking or unknown
-    character, so `-pn` names `--dry-run` while `-c4` names nothing.
+    An exact spelling wins over abbreviation, so `--config` never reads as
+    `--configfile`. A short cluster stops at its first value-taking character.
     """
     if token.startswith("--"):
         head = token.split("=", 1)[0]
