@@ -36,6 +36,7 @@ from pypsa_app.backend.api.routes import (
     projects,
     reports,
     runs,
+    statistics,
     tasks,
     version,
 )
@@ -342,6 +343,9 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         reports.router, prefix=f"{API_V1_PREFIX}/reports", tags=["reports"]
     )
     api.include_router(plots.router, prefix=f"{API_V1_PREFIX}/plots", tags=["plots"])
+    api.include_router(
+        statistics.router, prefix=f"{API_V1_PREFIX}/statistics", tags=["statistics"]
+    )
     api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )

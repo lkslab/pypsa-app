@@ -1,9 +1,10 @@
 """The `transmission` plot kind: capacity (a bar over branch carriers) or flow
 (a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
-Reuses `statistics.metrics.branch_ports`/`member_port_counts` for the transmission
-branch set - members with more than one port on the resolved bus carrier,
-`x_ports > 1` - the same set `statistics.frames`'s own branch table draws from.
+Reads the statistics engine through the map lens' adapter: the transmission
+branches are the members with more than one port on the resolved bus carrier,
+the same set `network_map_metrics` and `network_map_frames` draw their branch
+tables from.
 `value="flow"` needs optimization results even though the kind's own
 `needs_results` is False (`value="capacity"` never does), so an unsolved
 record only fails once a caller actually asks for flow.
@@ -23,6 +24,13 @@ from pydantic import (
     model_validator,
 )
 
+from pypsa_app.backend.services.map.frames import asked, on_steps, step_labels
+from pypsa_app.backend.services.map.metrics import (
+    BRANCH_TYPES,
+    branch_members,
+    engine_frame,
+    resolve_carrier,
+)
 from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
@@ -32,20 +40,8 @@ from pypsa_app.backend.services.plots.base import (
     resolve_step,
 )
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
-from pypsa_app.backend.services.statistics.frames import (
-    FLOW_OUTPUTS,
-    grouped_output_sum,
-)
-from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
-from pypsa_app.backend.services.statistics.metrics import (
-    branch_ports,
-    member_port_counts,
-)
-from pypsa_app.backend.services.statistics.time import (
-    Window,
-    bucketed_axis,
-    steps_metadata,
-)
+from pypsa_app.backend.services.statistics.support import FLOW_OUTPUTS
+from pypsa_app.backend.services.statistics.time import Window
 
 if TYPE_CHECKING:
     from pypsa_app.backend.kernel.record_views import RecordSQL
@@ -103,102 +99,59 @@ class TransmissionParams(BaseModel):
         return chart
 
 
-def _member_ports(sql: RecordSQL, bus_carrier: str | None) -> tuple[pd.DataFrame, bool]:
-    """`(member_ports, buses_present)`.
-
-    `member_ports` is empty when the record has no buses at all.
-    """
-    if "Bus" not in sql.components:
-        return pd.DataFrame(), False
-    buses = sql.query(f"SELECT name, carrier FROM {sql.static('Bus')}")  # noqa: S608
-    names = sorted(buses["carrier"].dropna().unique())
-    if not names:
-        return pd.DataFrame(), False
-    resolved = resolve_bus_carrier(names, bus_carrier)
-    carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-    ports = branch_ports(sql, carrier_of_bus, nyears=1.0)
-    member_ports = member_port_counts(ports, resolved)
-    return member_ports, True
-
-
-def _transmission_members(member_ports: pd.DataFrame) -> pd.DataFrame:
-    if member_ports.empty:
-        return member_ports
-    active = member_ports["active"].astype(bool)
-    transmission = member_ports[(member_ports["x_ports"] > 1) & active].copy()
-    transmission["own_carrier"] = transmission["own_carrier"].fillna(value="")
-    return transmission
-
-
 def _capacity_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
-    member_ports, _buses_present = _member_ports(sql, params.bus_carrier)
-    transmission = _transmission_members(member_ports)
-    if transmission.empty:
+    """Installed first-port capacity of the transmission branches, per carrier."""
+    resolved = resolve_carrier(sql, params.bus_carrier)
+    if resolved is None:
         return pd.DataFrame(columns=_CAPACITY_COLUMNS)
-    grouped = (
-        transmission.groupby("own_carrier", dropna=False)["nom"].sum().reset_index()
+    members = branch_members(sql, resolved)
+    frame, _unit = engine_frame(
+        sql,
+        "installed_capacity",
+        bus_carrier=resolved,
+        groupby=["name", "carrier"],
+        components=BRANCH_TYPES,
+        at_port=0,
     )
-    grouped = grouped[grouped["nom"] != 0].sort_values("nom", ascending=False)
-    return grouped.rename(columns={"own_carrier": "group", "nom": "value"})[
-        _CAPACITY_COLUMNS
-    ].reset_index(drop=True)
+    frame = frame.merge(members, on=["component", "name"], how="inner")
+    grouped = frame.groupby("carrier", dropna=False)["value"].sum().reset_index()
+    grouped = grouped[grouped["value"] != 0].sort_values("value", ascending=False)
+    return grouped.rename(columns={"carrier": "group"})[_CAPACITY_COLUMNS].reset_index(
+        drop=True
+    )
 
 
 def _flow_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
+    """The mean first-port flow of the transmission branches, per carrier and step."""
     if not (sql.outputs & FLOW_OUTPUTS):
         raise ResultsRequiredError
-    member_ports, _buses_present = _member_ports(sql, params.bus_carrier)
-    transmission = _transmission_members(member_ports)
-    if transmission.empty:
-        frame = pd.DataFrame(columns=_FLOW_COLUMNS)
-        frame.attrs["datetime_axis"] = sql.snapshot_is_timestamp
-        return frame
-
     is_datetime = sql.snapshot_is_timestamp
+    resolved = resolve_carrier(sql, params.bus_carrier)
     effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
-    bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
+    steps_meta, labels = step_labels(sql, window)
     steps = steps_meta["start"]
-    if not steps:
+    if resolved is None or not steps:
         frame = pd.DataFrame(columns=_FLOW_COLUMNS)
         frame.attrs["datetime_axis"] = is_datetime
         return frame
 
-    rows = transmission[["name", "own_carrier"]].assign(
-        sign=1.0, weighting="generators"
+    flow, _unit = asked(
+        sql,
+        "transmission",
+        window,
+        bus_carrier=resolved,
+        groupby=["carrier"],
+        components=BRANCH_TYPES,
+        groupby_time="mean",
     )
-    grouped = grouped_output_sum(sql, "p0", rows, ["own_carrier"], window)
-    carriers = sorted(transmission["own_carrier"].unique())
-    index = pd.Index(carriers, name="own_carrier")
-    if grouped.empty:
-        sums = pd.DataFrame(0.0, index=index, columns=steps)
-    else:
-        labelled = grouped.assign(
-            step_label=grouped["step_start"].map(step_start_to_label)
-        ).dropna(subset=["step_label"])
-        if labelled.empty:
-            sums = pd.DataFrame(0.0, index=index, columns=steps)
-        else:
-            sums = (
-                labelled.pivot_table(
-                    index="own_carrier",
-                    columns="step_label",
-                    values="value",
-                    aggfunc="sum",
-                )
-                .reindex(index=index, columns=steps, fill_value=0.0)
-                .fillna(0.0)
-            )
-
-    weights = pd.Series(steps_meta["weight"], index=steps)
-    averaged = sums.div(weights, axis=1)
-    kept = averaged[(averaged != 0.0).any(axis=1)]
+    index = pd.Index(sorted(flow["carrier"].unique()), name="carrier")
+    pivot = on_steps(flow, ["carrier"], index, steps_meta, labels)
+    kept = pivot[(pivot != 0.0).any(axis=1)]
     melted = kept.reset_index().melt(
-        id_vars="own_carrier", value_vars=steps, var_name="step", value_name="value"
+        id_vars="carrier", value_vars=steps, var_name="step", value_name="value"
     )
-    renamed = melted.rename(columns={"own_carrier": "carrier"})
-    frame = renamed[_FLOW_COLUMNS].reset_index(drop=True)
+    frame = melted[_FLOW_COLUMNS].reset_index(drop=True)
     frame.attrs["datetime_axis"] = is_datetime
     return frame
 

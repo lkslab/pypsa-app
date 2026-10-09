@@ -1,13 +1,11 @@
 """The `energy_balance` plot kind: per-step time series, or a per-total bar.
 
-Reuses `statistics.frames`' own contribution machinery (`contributions`,
-`grouped_output_sum`, `energy_unit`) - the same bus-side one-port/branch
-contributions and transmission-carrier exclusion `network_map_frames` builds
-its per-bus energy table from, aggregated to `carrier` alone rather than
-`(bus, carrier)`.
+Reads the statistics engine's `energy_balance` through the map lens' adapter
+(`services.map.metrics`/`frames`): the same bus-side numbers and
+transmission-carrier exclusion `network_map_frames` builds its per-bus energy
+table from, grouped by `carrier` alone rather than `(bus, carrier)`.
 
-`per="total"` sums every contribution over the whole horizon (one bucket, the
-finest "snapshot" step so the query stays a plain `grouped_output_sum` call)
+`per="total"` sums every contribution over the whole horizon (no step)
 into a `["group", "value"]` frame, chart is a `categorical_bar`. `per="step"`
 buckets by the resolved step into a `["step", "carrier", "value"]` frame,
 chart is a `time_series` line/area. The record's true unit (the X buses'
@@ -31,6 +29,13 @@ from pydantic import (
     model_validator,
 )
 
+from pypsa_app.backend.services.map.frames import asked, on_steps, step_labels
+from pypsa_app.backend.services.map.metrics import (
+    bus_energy_unit,
+    engine_frame,
+    resolve_carrier,
+    transmission_carriers,
+)
 from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
@@ -39,21 +44,7 @@ from pypsa_app.backend.services.plots.base import (
     resolve_step,
 )
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
-from pypsa_app.backend.services.statistics.frames import (
-    contributions,
-    energy_unit,
-    grouped_output_sum,
-)
-from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
-from pypsa_app.backend.services.statistics.metrics import (
-    branch_ports,
-    member_port_counts,
-)
-from pypsa_app.backend.services.statistics.time import (
-    Window,
-    bucketed_axis,
-    steps_metadata,
-)
+from pypsa_app.backend.services.statistics.time import Window
 
 if TYPE_CHECKING:
     from pypsa_app.backend.kernel.record_views import RecordSQL
@@ -117,117 +108,71 @@ def _empty_frame(columns: list[str], unit: str) -> pd.DataFrame:
     return frame
 
 
-def _resolved_context(
-    sql: RecordSQL, bus_carrier: str | None
-) -> tuple[str, dict[str, str], pd.DataFrame, list[str], str] | None:
-    """`(resolved, carrier_of_bus, ports, transmission_carriers, unit)`.
-
-    `None` if the record has no buses or no bus carrier at all.
-    """
-    if "Bus" not in sql.components:
-        return None
-    buses = sql.query(f"SELECT name, carrier, unit FROM {sql.static('Bus')}")  # noqa: S608
-    names = sorted(buses["carrier"].dropna().unique())
-    if not names:
-        return None
-    resolved = resolve_bus_carrier(names, bus_carrier)
-    carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-    unit = energy_unit(buses, resolved)
-    ports = branch_ports(sql, carrier_of_bus, nyears=1.0)
-    member_ports = member_port_counts(ports, resolved)
-    transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
-    transmission_carriers = sorted(transmitting.dropna().unique())
-    return resolved, carrier_of_bus, ports, transmission_carriers, unit
-
-
-def _grouped_by_carrier(
-    sql: RecordSQL, contrib: pd.DataFrame, window: Window
-) -> pd.DataFrame:
-    """`(step_start, carrier, value)`, every contributing output view summed."""
-    parts = [
-        grouped_output_sum(sql, str(view_name), rows, ["carrier"], window)
-        for view_name, rows in contrib.groupby("output_view")
-    ]
-    if not parts:
-        return pd.DataFrame(columns=["step_start", "carrier", "value"])
-    return pd.concat(parts, ignore_index=True)
-
-
 def _total_frame(
-    sql: RecordSQL, contrib: pd.DataFrame, *, is_datetime: bool
-) -> pd.DataFrame:
-    window = Window(is_datetime=is_datetime, step="snapshot", start=None, end=None)
-    grouped = _grouped_by_carrier(sql, contrib, window)
-    totals = grouped.groupby("carrier")["value"].sum().reset_index()
-    totals = totals[totals["value"] != 0].sort_values("value", ascending=False)
-    return totals.rename(columns={"carrier": "group"})[_TOTAL_COLUMNS].reset_index(
-        drop=True
+    sql: RecordSQL, resolved: str, carriers: list[str]
+) -> tuple[pd.DataFrame, str]:
+    """`(frame, unit)`: the engine's energy balance per carrier over the horizon."""
+    frame, _unit = engine_frame(
+        sql, "energy_balance", bus_carrier=resolved, groupby=["carrier"]
     )
+    frame = frame[~frame["carrier"].isin(carriers)]
+    totals = frame.groupby("carrier")["value"].sum().reset_index()
+    totals = totals[totals["value"] != 0].sort_values("value", ascending=False)
+    shaped = totals.rename(columns={"carrier": "group"})[_TOTAL_COLUMNS]
+    return shaped.reset_index(drop=True), bus_energy_unit(sql, resolved)
 
 
 def _step_frame(
     sql: RecordSQL,
-    contrib: pd.DataFrame,
+    resolved: str,
+    carriers: list[str],
     params: EnergyBalanceParams,
     *,
     is_datetime: bool,
-) -> pd.DataFrame | None:
+) -> tuple[pd.DataFrame, str] | None:
     """`None` when the horizon has no steps to bucket into."""
     effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
-    bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
+    steps_meta, labels = step_labels(sql, window)
     steps = steps_meta["start"]
     if not steps:
         return None
 
-    grouped = _grouped_by_carrier(sql, contrib, window)
-    carriers = sorted(contrib["carrier"].unique())
-    index = pd.Index(carriers, name="carrier")
-    if grouped.empty:
-        pivot = pd.DataFrame(0.0, index=index, columns=steps)
-    else:
-        labelled = grouped.assign(
-            step_label=grouped["step_start"].map(step_start_to_label)
-        ).dropna(subset=["step_label"])
-        if labelled.empty:
-            pivot = pd.DataFrame(0.0, index=index, columns=steps)
-        else:
-            pivot = (
-                labelled.pivot_table(
-                    index="carrier", columns="step_label", values="value", aggfunc="sum"
-                )
-                .reindex(index=index, columns=steps, fill_value=0.0)
-                .fillna(0.0)
-            )
-
+    frame, _unit = asked(
+        sql, "energy_balance", window, bus_carrier=resolved, groupby=["carrier"]
+    )
+    frame = frame[~frame["carrier"].isin(carriers)]
+    index = pd.Index(sorted(frame["carrier"].unique()), name="carrier")
+    pivot = on_steps(frame, ["carrier"], index, steps_meta, labels)
     kept = pivot[(pivot != 0.0).any(axis=1)]
     melted = kept.reset_index().melt(
         id_vars="carrier", value_vars=steps, var_name="step", value_name="value"
     )
-    frame = melted[_STEP_COLUMNS].reset_index(drop=True)
-    frame.attrs["datetime_axis"] = is_datetime
-    return frame
+    shaped = melted[_STEP_COLUMNS].reset_index(drop=True)
+    shaped.attrs["datetime_axis"] = is_datetime
+    return shaped, bus_energy_unit(sql, resolved)
 
 
 def _energy_balance_frame(sql: RecordSQL, params: EnergyBalanceParams) -> pd.DataFrame:
     columns = _STEP_COLUMNS if params.per == "step" else _TOTAL_COLUMNS
-    context = _resolved_context(sql, params.bus_carrier)
-    if context is None:
+    resolved = resolve_carrier(sql, params.bus_carrier)
+    if resolved is None:
         return _empty_frame(columns, _DEFAULT_UNIT)
-    resolved, carrier_of_bus, ports, transmission_carriers, unit = context
+    carriers = transmission_carriers(sql, resolved)
 
-    contrib = contributions(sql, carrier_of_bus, resolved, transmission_carriers, ports)
-    if contrib.empty:
-        return _empty_frame(columns, unit)
-
-    is_datetime = sql.snapshot_is_timestamp
     if params.per == "total":
-        frame = _total_frame(sql, contrib, is_datetime=is_datetime)
+        frame, unit = _total_frame(sql, resolved, carriers)
     else:
-        frame = _step_frame(sql, contrib, params, is_datetime=is_datetime)
-        if frame is None:
-            return _empty_frame(columns, unit)
+        stepped = _step_frame(
+            sql,
+            resolved,
+            carriers,
+            params,
+            is_datetime=sql.snapshot_is_timestamp,
+        )
+        if stepped is None:
+            return _empty_frame(columns, bus_energy_unit(sql, resolved))
+        frame, unit = stepped
     frame.attrs["unit"] = unit
     return frame
 

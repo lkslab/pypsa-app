@@ -50,6 +50,8 @@ from pypsa_app.backend.services.map.catalog import (
     network_map_sources,
     network_source_values,
 )
+from pypsa_app.backend.services.map.frames import network_map_frames
+from pypsa_app.backend.services.map.metrics import network_map_metrics
 from pypsa_app.backend.services.networks.load import load_network
 from pypsa_app.backend.services.networks.queries import (
     apply_network_update,
@@ -59,9 +61,7 @@ from pypsa_app.backend.services.networks.queries import (
     readable_record_path,
 )
 from pypsa_app.backend.services.projects.file_registration import register_network_path
-from pypsa_app.backend.services.statistics.frames import network_map_frames
 from pypsa_app.backend.services.statistics.geo import network_map
-from pypsa_app.backend.services.statistics.metrics import network_map_metrics
 from pypsa_app.backend.services.statistics.time import Step, network_map_snapshots
 from pypsa_app.backend.settings import settings
 

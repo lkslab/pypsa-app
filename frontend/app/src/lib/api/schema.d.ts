@@ -1488,6 +1488,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agent Statistics
+         * @description The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
+         *
+         *     404, same message either way, when a network is not in the session's
+         *     project or its record has gone from disk, as in `query_agent_network`.
+         */
+        post: operations["agent_statistics_api_v1_agent_statistics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/workdir/live-run": {
         parameters: {
             query?: never;
@@ -2814,6 +2837,29 @@ export interface paths {
          * @description Enable, disable or star one model.
          */
         patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
+        trace?: never;
+    };
+    "/api/v1/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Statistics
+         * @description A statistic computed fresh from the networks' records.
+         *
+         *     404 for an unknown network, one the caller may not view, or one whose
+         *     record has gone from disk.
+         */
+        post: operations["post_statistics_api_v1_statistics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tasks/": {
@@ -4247,6 +4293,24 @@ export interface components {
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
         };
         /**
+         * AgentStatisticsResponse
+         * @description The statistics response for the agent: the first rows and the full count.
+         */
+        AgentStatisticsResponse: {
+            /** Columns */
+            columns: {
+                [key: string]: (string | number | null)[];
+            };
+            /** Dimensions */
+            dimensions: string[];
+            /** Metric */
+            metric: string;
+            /** Total Rows */
+            total_rows: number;
+            /** Unit */
+            unit: string | null;
+        };
+        /**
          * AgentVerifyPath
          * @description One verify network of a scenario, workdir-relative.
          */
@@ -5003,7 +5067,7 @@ export interface components {
          * MapFramesResponse
          * @description Time-varying energy balance and flow for one bus carrier, per step.
          *
-         *     See `services.statistics.frames.network_map_frames`.
+         *     See `services.map.frames.network_map_frames`.
          */
         MapFramesResponse: {
             branches: components["schemas"]["MapFrameBranches"];
@@ -5080,7 +5144,7 @@ export interface components {
          * MapMetricsResponse
          * @description Capacity statistics for one bus carrier.
          *
-         *     See `services.statistics.metrics.network_map_metrics`.
+         *     See `services.map.metrics.network_map_metrics`.
          */
         MapMetricsResponse: {
             branches: components["schemas"]["MapBranchMetrics"];
@@ -6377,6 +6441,18 @@ export interface components {
             member_lookup: boolean;
         };
         /**
+         * SnapshotWindow
+         * @description A snapshot range to restrict a time metric to.
+         *
+         *     An app extension on top of pypsa's statistics, so it is not parity-gated.
+         */
+        SnapshotWindow: {
+            /** End */
+            end?: string | null;
+            /** Start */
+            start?: string | null;
+        };
+        /**
          * SourceEntry
          * @description One selectable map source, catalog metadata only - no values.
          *
@@ -6441,6 +6517,80 @@ export interface components {
             unit: string | null;
             /** Values */
             values: (number | string | null)[][];
+        };
+        /**
+         * StatisticsFilters
+         * @description Which assets a statistic counts.
+         */
+        StatisticsFilters: {
+            /** At Port */
+            at_port?: number | number[] | "all" | null;
+            /** Bus Carrier */
+            bus_carrier?: string | string[] | null;
+            /** Carrier */
+            carrier?: string | string[] | null;
+            /** Components */
+            components?: string[] | null;
+        };
+        /**
+         * StatisticsQuery
+         * @description One statistics request: a metric over one or several networks.
+         */
+        StatisticsQuery: {
+            /** Cost Types */
+            cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
+            /** Direction */
+            direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
+            /**
+             * Drop Zero
+             * @default true
+             */
+            drop_zero: boolean;
+            filters?: components["schemas"]["StatisticsFilters"];
+            /** Groupby */
+            groupby?: string[] | false | null;
+            /** Groupby Time */
+            groupby_time?: ("sum" | "mean" | "none") | null;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
+            /** Networks */
+            networks: string[];
+            /** Step */
+            step?: ("M" | "W" | "D" | "snapshot") | null;
+            /**
+             * Storage
+             * @default false
+             */
+            storage: boolean;
+            /**
+             * Weighting
+             * @default load
+             * @enum {string}
+             */
+            weighting: "load" | "time";
+            window?: components["schemas"]["SnapshotWindow"] | null;
+        };
+        /**
+         * StatisticsResponse
+         * @description A statistic as columns of equal length.
+         *
+         *     `dimensions` names the leading columns, `value` is the last. Snapshots
+         *     and steps are ISO strings, and a NaN or infinite value is null.
+         */
+        StatisticsResponse: {
+            /** Columns */
+            columns: {
+                [key: string]: (string | number | null)[];
+            };
+            /** Dimensions */
+            dimensions: string[];
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string | null;
         };
         /**
          * SubagentSummary
@@ -9432,6 +9582,41 @@ export interface operations {
             };
         };
     };
+    agent_statistics_api_v1_agent_statistics_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatisticsQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStatisticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
         parameters: {
             query?: never;
@@ -11927,6 +12112,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentModelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_statistics_api_v1_statistics_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatisticsQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsResponse"];
                 };
             };
             /** @description Validation Error */

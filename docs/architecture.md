@@ -139,6 +139,7 @@ PyPSA App
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
+- `statistics.py`: The statistics route: one metric over one or several networks.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 
@@ -180,6 +181,7 @@ Endpoints the agent service calls with a turn token.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
+- `statistics.py`: Agent statistics over a turn token, the same table the public route answers.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone and status.
 
@@ -263,7 +265,7 @@ Pydantic schemas for API request/response models.
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
-- `statistics.py`: Request and result shapes of the agent's per-network statistics batch.
+- `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
 - `version.py`: Version response schemas
 
@@ -338,6 +340,8 @@ Figure artifacts: the figure.json spec validator and the project figure bundles.
 The map lens: what is lens-specific and nothing shared.
 
 - `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
+- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -421,11 +425,19 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the plot registry and the map lens.
 
-- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `aggregate.py`: Time and group aggregation, all in DuckDB.
+- `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
+- `capacity.py`: Installed, optimal and expanded capacity.
+- `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
+- `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
+- `market.py`: Market metrics: revenue, market value and bus prices.
+- `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
+- `query.py`: The one query model every statistics consumer passes, and its validation.
+- `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
-- `support.py`: The record shapes the statistics layer can serve, and the refusal for the rest.
+- `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/tasks

@@ -20,9 +20,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.plots import router as plots_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Network, ProjectRole
-from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from tests.helpers.networks import add_network, sited_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 
@@ -279,30 +277,3 @@ def test_a_bad_driving_field_reports_only_its_own_error_not_chart_too(
     assert res.status_code == 422, res.text
     detail = res.json()["detail"]
     assert "chart" not in detail, detail
-
-
-# --- the phase-1 statistics surface never quietly reappears -------------------
-
-
-def test_the_old_statistics_endpoint_stays_gone() -> None:
-    """A7: `/statistics` was deleted wholesale for the plot registry.
-
-    The real app's own SPA fallback (`main._add_spa_routes`) is a GET-only
-    catch-all route matching every path, so a POST to an unmounted `api/`
-    path 405s (path-matched, method-mismatched) rather than 404 - a plain
-    status check on POST alone would not actually pin "no such route". The
-    `openapi()` path list is the direct check: it lists every route FastAPI
-    actually dispatches to, so a re-added statistics router shows up there
-    immediately, regardless of HTTP verb. A GET confirms the same from the
-    HTTP side, hitting the catch-all's own explicit 404 for an `api/`-prefixed
-    path with nothing behind it.
-    """
-    app = create_app(Settings())
-
-    assert not any(
-        path.startswith(f"{API_V1_PREFIX}/statistics")
-        for path in app.openapi()["paths"]
-    )
-
-    res = TestClient(app).get(f"{API_V1_PREFIX}/statistics/")
-    assert res.status_code == 404, res.text

@@ -65,6 +65,7 @@ BOB_PROJECT_TOOLS = {
     "workflow_status",
     "monitor",
     "query_network",
+    "statistics",
     "plot_network",
 }
 NEVER_BOBS = STUDY_TOOLS | {

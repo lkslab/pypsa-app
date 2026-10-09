@@ -30,10 +30,10 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@7149b9e81e87866275d4d5995e86794adf5ec38b",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@bb55cd84dceab9bb8c985f696202a28a28aae28b",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
+    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -149,7 +149,7 @@ version_scheme = "no-guess-dev"
 # guest manifest's dependency-overrides). Drop this once the datarecord
 # changes land upstream and the pypsa fork stops sourcing a branch.
 override-dependencies = [
-    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
+    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
 ]
 exclude-newer = "7 days"
 # microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
@@ -186,12 +186,13 @@ markers = [
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
     "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
     "slurm: needs the Slurm fixture container in the test stack",
+    "scale: statistics over a full-year hourly record, run by the Statistics scale job",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
 # model, so both stay out of a plain run. `pytest tests/integration -m
 # integration` (or tests/evals -m eval) re-selects one, because a
 # command-line -m overrides this one.
-addopts = "-m 'not integration and not eval'"
+addopts = "-m 'not integration and not eval and not scale'"
 
 [tool.coverage.run]
 branch = true
