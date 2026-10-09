@@ -31,13 +31,6 @@ DENIED_FLAGS: tuple[str, ...] = (
     "--directory",
 )
 # Composed by the app or the backend, refused only in client args.
-RESERVED_FLAGS: tuple[str, ...] = (
-    "--profile",
-    "--workflow-profile",
-    "--executor",
-    "--configfile",
-    "--logger",
-)
 _OWNERS = {
     "--profile": "set by the compute backend",
     "--workflow-profile": "set by the compute backend",
@@ -45,6 +38,7 @@ _OWNERS = {
     "--configfile": "set by the run request",
     "--logger": "owned by the runner",
 }
+RESERVED_FLAGS: tuple[str, ...] = tuple(_OWNERS)
 
 # Spelling -> canonical flag, measured against snakemake 9.27's argparse.
 _ALIASES = {
