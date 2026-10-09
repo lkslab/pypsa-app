@@ -25,7 +25,7 @@ ipython = "9.17.1"
 # an app-written record; drop once the dev-lkstrp changes land upstream in
 # PyPSA / datarecord. Keep in step with pyproject.toml.
 [pypi-dependencies]
-pypsa = { git = "https://github.com/lkslab/PyPSA", rev = "231389728a104e373f2842b966b551fd3a9a0195", extras = ["datarecord"] }
+pypsa = { git = "https://github.com/lkslab/PyPSA", rev = "7149b9e81e87866275d4d5995e86794adf5ec38b", extras = ["datarecord"] }
 datarecord = { git = "https://github.com/lkslab/datarecord", rev = "76380ed57d92066978869dc00b751bb799e47802" }
 
 # The PyPSA fork's own `datarecord` extra names the dev-lkstrp branch; pin that
