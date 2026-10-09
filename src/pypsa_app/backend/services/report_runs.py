@@ -66,8 +66,7 @@ _OUTER_TIMEOUT_SLACK = 30
 # enough that a stuck disk can't hang a cancel indefinitely.
 _PENDING_WRITE_TIMEOUT = 5
 
-# `runner.percall.cell_run.Outcome`'s own values; anything else in an `end` event (a
-# stray None, a value from a future driver version this process predates)
+# `runner.percall.cell_run.Outcome`'s values; anything else in an `end` event
 # maps to "error" rather than landing raw in a Literal-typed sidecar field.
 _TERMINAL_OUTCOMES = frozenset({"done", "error", "timeout"})
 
@@ -136,7 +135,7 @@ _PYTHON_CELL_RE = re.compile(r"^\{python\}")
 
 
 def _cell_hash(code: str) -> str:
-    """SHA-256 hex of `code`, one trailing newline stripped -- the hash rule
+    """SHA-256 hex of `code` with one trailing newline stripped, the hash rule
     shared with the per-call driver (`runner.percall.cell_run`/`cell_driver`)."""
     return hashlib.sha256(code.removesuffix("\n").encode()).hexdigest()
 

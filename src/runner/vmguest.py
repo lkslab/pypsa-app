@@ -142,12 +142,8 @@ def isolated_workdir_mounts(
     *,
     readonly: bool = False,
 ) -> dict[str, MountConfig]:
-    """The workdir isolation triple both VM shapes mount: the workdir itself
-    (read-write, or read-only when `readonly`), `<workdir>/.pypsa-app`
-    shadowed by the throwaway `shadow_dir`, and `<workdir>/.git` bound
-    read-only from `git_dir`, so the guest can read history but never plant a
-    hook the host-side git later runs.
-    """
+    """The workdir, `.pypsa-app` shadowed by `shadow_dir` and `.git` read-only
+    from `git_dir`, so the guest can never plant a hook host-side git runs."""
     return {
         workdir: workdir_mount(workdir, quota_mib, readonly=readonly),
         f"{workdir}/{APP_DIR}": app_dir_shadow_mount(shadow_dir),
@@ -158,8 +154,7 @@ def isolated_workdir_mounts(
 def download_cache_mounts(
     download_cache_dir: str | None, quota_mib: int
 ) -> dict[str, MountConfig]:
-    """The `{GUEST_HOME}/.cache` bind of the shared download cache, empty
-    when the cache is unset."""
+    """The shared download cache mount, empty when the cache is unset."""
     if download_cache_dir is None:
         return {}
     return {

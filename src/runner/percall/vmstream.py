@@ -1,14 +1,8 @@
 """The per-call microVM exec event pump: draining a handle's event stream
 into buffers, or into a line queue under a deadline and a backlog cap.
 
-Split out of `runner.percall.vm` so the runtime, mount tables and VM
-lifecycle there stay apart from the stream plumbing `MicroVMExecutor.run` and
-`stream` drive. `_drain_events` collects a whole exec into buffers; the rest
-(`_stream_events`, `_pump_events`, `_stream_events_bounded` and the deadline
-drain) turn the event stream into decoded stdout lines a consumer reads off an
-unbounded queue, with `_StreamOutcome` carrying the exit code and the
-truncated, timed-out and killed flags back out. Like `runner.percall.vm` it
-imports `microsandbox` eagerly, behind the `microvm` extra.
+Split out of `runner.percall.vm`; imports `microsandbox` eagerly, behind the
+`microvm` extra.
 """
 
 import asyncio
@@ -51,58 +45,31 @@ async def _drain_events(
     return -1
 
 
-# Caps the pump's in-flight backlog (bytes of decoded lines it has put but
-# the consumer hasn't yet read) instead of bounding the queue itself: a
-# bounded queue's `put` can block the pump forever if it's cancelled while
-# the queue is full, and short of that it suspends the pump at exactly the
-# moment a slow consumer is most likely to be hiding an EXITED/FAILED event
-# the deadline check needs to see promptly. The queue is unbounded and the
-# pump only ever uses `put_nowait`; once the backlog exceeds this cap the
-# pump kills the exec and stops instead of continuing to buffer output
-# nobody is reading.
+# Bounds the pump's in-flight backlog instead of the queue, since a bounded
+# queue's `put` can block a cancelled pump forever.
 _STREAM_BACKLOG_CAP = STREAM_LINE_CAP
 
-# Per-item accounting the pump adds and every consumer get site subtracts
-# alongside `len(line)`, so an empty or near-empty line still charges
-# something: a bare `len(line)` undercounts real memory (a stripped newline
-# plus the str object's and deque node's own overhead), and a stream of
-# empty lines would otherwise never trip `_STREAM_BACKLOG_CAP` at all. One
-# constant so the put side and the three get sides can't drift apart.
+# Per-item charge on top of `len(line)`, so a stream of empty lines still
+# trips `_STREAM_BACKLOG_CAP`.
 _QUEUE_ITEM_OVERHEAD = 64
 
 
 @dataclass
 class _StreamOutcome:
-    """Out-parameter `_stream_events`, `_pump_events` and
-    `_stream_events_bounded` (together with `_drain_events_after_deadline`,
-    which it calls) fill in, since an async generator can't also return a
-    value the way `_drain_events` does."""
+    """Out-parameter an async generator fills in, since it can't return a value."""
 
     exit_code: int = -1
     truncated: bool = False
     timed_out: bool = False
-    # Set the instant `_stream_events` reads the terminal event off the
-    # stream, ahead of yielding or queuing anything - so the deadline-expiry
-    # check below can tell a finished exec from a running one even when the
-    # corresponding queue item (or the sentinel behind it) hasn't been read
-    # off the queue yet.
+    # Set the instant the terminal event is read, so the deadline check can tell
+    # a finished exec from a running one before the queue drains.
     exited: bool = False
-    # Set when `_pump_events`'s own iteration raises anything other than the
-    # exec's timeout; re-raised by the consumer once it sees the sentinel, the
-    # same way an exception used to propagate straight out of the pre-queue
-    # direct-`anext` read.
+    # A non-timeout failure in the pump, re-raised by the consumer at the sentinel.
     pump_error: Exception | None = None
-    # Bytes of decoded lines the pump has put but the consumer hasn't yet
-    # processed, plus `_QUEUE_ITEM_OVERHEAD` per item: the pump adds
-    # `len(line) + _QUEUE_ITEM_OVERHEAD` on each put, the consumer subtracts
-    # the same on each get it processes off the queue. One event loop, so no
-    # locking needed. The pump compares this against `_STREAM_BACKLOG_CAP` to
-    # decide whether to keep pumping.
+    # Bytes put but not yet consumed, plus `_QUEUE_ITEM_OVERHEAD` per item.
     in_flight: int = 0
-    # Set the moment the pump has killed the exec for a backlog-cap
-    # truncation, so the fallback kill-on-truncated check in `_stream_locked`
-    # - which handles the separate oversized-single-line case `_stream_events`
-    # detects - doesn't fire a second time for a backlog already killed here.
+    # Set once the pump killed the exec for the backlog cap, so `_stream_locked`
+    # does not kill it again.
     killed: bool = False
 
 
@@ -112,16 +79,10 @@ async def _stream_events(
     stderr_buf: bytearray,
     outcome: _StreamOutcome,
 ) -> AsyncIterator[str]:
-    """Consume one exec's event stream, yielding complete decoded stdout
-    lines; stderr collects into `stderr_buf` and the outcome into `outcome`.
+    """Yield complete decoded stdout lines from one exec's event stream.
 
-    Mirrors `_drain_events`'s event handling, split into lines instead of a
-    single buffer. A line growing past `STREAM_LINE_CAP` with no newline in
-    sight sets `outcome.truncated` and stops consuming, discarding the
-    oversized carry. Whatever's left in `stdout_carry` with no trailing
-    newline yet (a final unflushed write) is otherwise flushed as one last
-    line on the way out, matching `LocalExecutor`, whose `readline()` does
-    the same at EOF.
+    Stderr collects into `stderr_buf` and the result into `outcome`. A line
+    past `STREAM_LINE_CAP` with no newline sets `outcome.truncated` and stops.
     """
     stdout_carry = bytearray()
     async for event in handle:
@@ -157,9 +118,7 @@ async def _stream_events(
 
 
 async def _kill_after_truncation(handle: ExecHandle, vm_name: str, reason: str) -> None:
-    """Best-effort kill after a truncation, backlog cap or oversized single
-    line alike; the one call the pump's backlog-cap branch and
-    `_stream_locked`'s fallback share."""
+    """Best-effort kill after a truncation, shared by the pump and `_stream_locked`."""
     try:
         await handle.kill()
     except MicrosandboxError:
@@ -175,28 +134,10 @@ async def _pump_events(
 ) -> None:
     """Drive `_stream_events` into `queue`, `None` marking the stream's end.
 
-    Runs as its own task so the consumer can read through `asyncio.Queue.get`,
-    which is safe to cancel - `asyncio.wait_for(anext(events), ...)` is not:
-    cancelling into the generator on timeout closes it, so every read after
-    that raised `StopAsyncIteration` instead of resuming it (the bug this
-    replaces). `queue` is unbounded and every put here is `put_nowait`, so the
-    pump itself never blocks - including the sentinel in the `finally` below,
-    which would otherwise deadlock forever if the pump were cancelled while
-    blocked on a full queue. Backpressure instead comes from
-    `outcome.in_flight`, the byte counter shared with the consumer: once a put
-    pushes it past `_STREAM_BACKLOG_CAP`, the exec is killed best-effort and
-    the pump stops, the same outcome as a genuinely oversized single line
-    inside `_stream_events`.
-
-    A live VM exec's own timeout (same value as the caller's
-    deadline) can raise `ExecTimeoutError` out of the event iteration; that's
-    as authoritative a "still running" signal as this stream gets, so it sets
-    `outcome.timed_out` directly rather than leaving it to the consumer to
-    infer from an empty queue. Any other exception out of the iteration - a
-    transport failure, say - would otherwise end this task silently, leaving
-    the consumer blocked until its own deadline; instead it's recorded on
-    `outcome.pump_error` for the consumer to re-raise once it reaches the
-    sentinel below, so it's raised exactly once rather than also logged here.
+    Runs as its own task and only ever `put_nowait`s, since cancelling a
+    consumer blocked in `wait_for(anext(...))` closes the generator. Kills the
+    exec once `outcome.in_flight` passes `_STREAM_BACKLOG_CAP`, and records a
+    non-timeout failure on `outcome.pump_error` for the consumer to re-raise.
     """
     try:
         async for line in events:
@@ -220,9 +161,7 @@ async def _pump_events(
 
 
 def _raise_pump_error(outcome: _StreamOutcome) -> None:
-    """Re-raise `_pump_events`'s recorded transport failure, if any, once the
-    consumer reaches the sentinel behind it - the same way such a failure
-    used to propagate straight out of the pre-queue direct-`anext` read."""
+    """Re-raise the transport failure `_pump_events` recorded, if any."""
     if outcome.pump_error is not None:
         raise outcome.pump_error
 
@@ -233,29 +172,8 @@ async def _drain_events_after_deadline(
     outcome: _StreamOutcome,
     vm_name: str,
 ) -> AsyncIterator[str]:
-    """Once the deadline has passed, decide whether the exec is genuinely
-    still running from `outcome.exited` - set by `_stream_events` the instant
-    it reads the terminal event off the stream, not by whether that event (or
-    the sentinel behind it) has made it through the queue yet, so a
-    slow-draining queue can't be mistaken for a still-running exec.
-
-    `outcome.exited` true means an EXITED/FAILED event was already read ahead
-    of the deadline, a normal finish; `outcome.killed` true means the pump
-    already killed the exec for a backlog-cap truncation. Either way
-    `outcome.timed_out` stays false, and the caller's terminal result reads
-    `outcome.exit_code` in the former case. Otherwise the exec is genuinely
-    still running: `outcome.timed_out` is set and it is killed best-effort
-    immediately, before anything is flushed, so a chatty process is silenced
-    up front rather than while the drain below is still running.
-
-    Two flushes follow, both bounded so this can't be held open indefinitely:
-    first exactly what was already queued at the moment the deadline hit -
-    `queue.qsize()` snapshotted once, so a consumer pacing its reads can't
-    have new puts race the drain and extend it - then, for anything still in
-    flight, one absolute `_DRAIN_TIMEOUT` bound, not a fresh window per read,
-    so a process still emitting output at least that often can't hold this
-    open forever.
-    """
+    """After the deadline, kill the exec unless it already exited or was killed
+    (setting `outcome.timed_out`), then flush the queue under a bounded drain."""
     outcome.timed_out = not (outcome.exited or outcome.killed)
     if outcome.timed_out and not outcome.killed:
         try:
@@ -302,21 +220,9 @@ async def _stream_events_bounded(
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
     vm_name: str,
 ) -> AsyncIterator[str]:
-    """Consume the pump's queue, bounded by a fixed deadline applied to each
-    read separately instead of one `asyncio.timeout` spanning every yield.
-
-    The latter arms a timer against whatever task is currently driving the
-    generator, so a slow consumer working between yields would get cancelled
-    instead of the VM's process (`LocalExecutor.stream` has the same
-    fix, readline-by-readline). Time spent between yields still counts
-    against the deadline. `timeout` bounds the exec's wall clock: at expiry
-    it is killed immediately and `timed_out` is true iff it had not already
-    finished; either way, whatever it had already produced is flushed next
-    (`_drain_events_after_deadline`), under its own short absolute bound,
-    before the caller yields the terminal result. On the sentinel, whether
-    seen here or from that drain, a transport failure the pump recorded on
-    `outcome.pump_error` is re-raised rather than silently ending the stream.
-    """
+    """Consume the pump's queue under a per-read deadline, flushing what was
+    already produced at expiry and re-raising a recorded `pump_error` at the
+    sentinel."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     while True:
@@ -343,19 +249,8 @@ async def _stream_events_bounded(
 
 
 async def _cancel_pump(pump: asyncio.Task[None]) -> None:
-    """Cancel and await the event pump task, in the caller's cleanup path
-    alongside the VM destroy it precedes.
-
-    Belt-and-braces, not a guard against some exception reaching here:
-    `_pump_events` catches every exception it can raise internally (recording
-    a transport failure on `outcome.pump_error` for the consumer to re-raise,
-    rather than letting it end the task), so `CancelledError` is the only
-    thing `await pump` can still raise. Swallowing it is what lets
-    `guest.destroy` and the shadow rmtree that follow in the same
-    `finally` still run - the pump's queue is unbounded and every put is
-    `put_nowait`, so this cancellation always completes promptly rather than
-    hanging behind a blocked `put`.
-    """
+    """Cancel and await the pump task, swallowing the cancellation so the
+    caller's VM destroy still runs."""
     pump.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await pump

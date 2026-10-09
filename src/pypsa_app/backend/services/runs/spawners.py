@@ -20,10 +20,7 @@ from pypsa_app.backend.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-# Kept local rather than imported from `runner.percall.runtime.Runtime`: that
-# one names only per-call runtimes, while a run may also land on `slurm`, and
-# importing it would load the per-call executor stack just for a Literal, the
-# same reason `Settings.agent_exec_runtime` carries its own copy.
+# Local copy because `runner.percall.runtime.Runtime` lacks `slurm`.
 Runtime = Literal["microvm", "disabled", "unsafe-process", "slurm"]
 
 __all__ = [

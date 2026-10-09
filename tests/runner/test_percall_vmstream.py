@@ -36,7 +36,7 @@ class _FakeExecHandle:
 
 # The tests below drive the event pump and the deadline-expiry drain
 # directly, with a fake decoded-line iterator standing in for
-# `runner.percall.vmstream._stream_events` - no VM, no handle iteration.
+# `runner.percall.vmstream._stream_events`, no VM, no handle iteration.
 # They cover the pieces of `MicroVMExecutor.stream`'s byte-counter-capped
 # plumbing that don't need a real exec to exercise: everything else in that
 # path is `kvm`-marked in test_percall_vm_executor.py.

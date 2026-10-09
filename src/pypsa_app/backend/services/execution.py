@@ -92,9 +92,7 @@ async def stream_cell_run(request: CellRunRequest) -> AsyncIterator[dict[str, An
                 async for event in events:
                     yield event
         except ExecutorError as e:
-            # Mirrors the agent service's /cells/run mapping: admission
-            # exhaustion or a VM that failed to start is a retryable service
-            # condition, not a run bug.
+            # Admission exhaustion or a failed VM start is retryable, not a run bug.
             raise ExecutionHostError(503, e.detail) from e
         return
     try:
