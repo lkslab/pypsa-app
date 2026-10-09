@@ -176,7 +176,7 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
 def test_reregistering_refreshes_the_rename_note(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
-    """The note describes the file as it is now: set by a clash, cleared once clean."""
+    """The note tracks the file as it is now, set by a clash and cleared once clean."""
     project = _project(db)
     client = TestClient(app)
     body = {"path": str(source_nc), "project_id": str(project.id)}

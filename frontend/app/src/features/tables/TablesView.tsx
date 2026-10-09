@@ -159,7 +159,6 @@ export default function TablesView({ networkId }: { networkId: string }) {
         {isFetching && <Spinner className="h-auto" />}
       </Toolbar>
 
-      {/* Why some names carry a `-Load`-style suffix the user's own file lacks. */}
       {network?.rename_note && (
         <div className="shrink-0 px-3 pt-2">
           <Alert>
