@@ -44,7 +44,8 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent import llm
-from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.client import TurnEvent
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,

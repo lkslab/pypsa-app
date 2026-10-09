@@ -9,21 +9,13 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 from pydantic import ValidationError
 
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.agent.errors import DecisionError
+from pypsa_app.backend.services.agent.errors import AgentServiceError, DecisionError
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     # For typing only. The runtime object comes from `turn_spec.build_turn_request`,
     # .
     from agent_contract.schemas import TurnRequest
-
-
-class AgentServiceError(DomainError):
-    """Error communicating with the agent service."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 @dataclass

@@ -10,11 +10,8 @@ from pydantic_ai.models.test import TestModel
 import pypsa_app.backend.settings as settings_module
 from agent.title import title_agent
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend.services.agent.client import (
-    AgentServiceError,
-    request_title,
-    stream_turn,
-)
+from pypsa_app.backend.services.agent.client import request_title, stream_turn
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 

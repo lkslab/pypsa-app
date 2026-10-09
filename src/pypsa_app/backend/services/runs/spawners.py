@@ -16,6 +16,8 @@ from typing import Literal, NamedTuple
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from pypsa_app.backend.services.agent.endpoint import agent_client
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -56,16 +58,14 @@ class SpawnerMismatchError(RuntimeError):
 
 
 async def probe_agent(
-    settings: Settings,
     *,
     timeout: float = 3.0,  # noqa: ASYNC109 passed to httpx, not a context manager
 ) -> SpawnerProbe:
-    """GET the agent service's `/health`. Never raises."""
-    url = f"{settings.agent_service_url}/health"
+    """GET the agent service's `/health` through the agent endpoint. Never raises."""
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, timeout=timeout)
-    except httpx.HTTPError as exc:
+        async with agent_client(httpx.Timeout(timeout)) as client:
+            response = await client.get("/health")
+    except (httpx.HTTPError, AgentServiceError) as exc:
         return SpawnerProbe(reachable=False, health=None, error=str(exc))
     if not response.is_success:
         return SpawnerProbe(
@@ -95,7 +95,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
     if settings.is_local or not settings.agent_enabled:
         return
 
-    probe = await probe_agent(settings)
+    probe = await probe_agent()
     if not probe.reachable:
         logger.warning(
             "Agent service unreachable at %s: %s",

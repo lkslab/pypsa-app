@@ -169,7 +169,10 @@ def test_post_titles_returns_the_cleaned_title(
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     model = TestModel(custom_output_text='"Grid Expansion Costs."')
-    with title_agent.override(model=model), TestClient(agent_main.app) as client:
+    with (
+        title_agent.override(model=model),
+        TestClient(agent_main.create_app()) as client,
+    ):
         response = client.post("/titles", json=_title_body())
 
     assert response.status_code == 200
@@ -182,7 +185,7 @@ def test_post_titles_missing_assistant_text_is_422(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     body = _title_body()
     del body["assistant_text"]
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.post("/titles", json=body)
 
     assert response.status_code == 422

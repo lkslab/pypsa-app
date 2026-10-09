@@ -29,11 +29,11 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.client import (
-    AgentServiceError,
     TurnEvent,
     request_title,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.retitle import maybe_retitle
 from pypsa_app.backend.services.agent.session import (
     FirstExchange,

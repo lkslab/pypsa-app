@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from agent_contract.schemas import TurnRequest
 from pypsa_app.backend.kernel.workdir import live_run
 from pypsa_app.backend.models import AgentSession, Project, User
-from pypsa_app.backend.services.agent.client import AgentServiceError
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,

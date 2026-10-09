@@ -164,7 +164,7 @@ async def _check_agent(settings: Settings) -> Check:
     if settings.is_local or not settings.agent_enabled:
         return _SKIPPED
 
-    probe = await probe_agent(settings)
+    probe = await probe_agent()
     if not probe.reachable:
         return _unhealthy("agent service unreachable")
     if probe.health is None:

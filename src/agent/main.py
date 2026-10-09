@@ -13,11 +13,13 @@ turns it cannot execute against a working runtime).
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+import logging
+import os
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
@@ -36,35 +38,82 @@ from runner.percall.figure_run import (
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = AgentSettings()
-    vm = VmSettings()
-    admission = VmAdmission(
-        settings.vm_max_vms,
-        settings.vm_max_vms_per_user,
-        settings.vm_admission_wait,
-    )
-    runtime = build_runtime(settings.exec_runtime, vm, admission)
-    await runtime.start()
-    app.state.runtime = runtime
-    try:
-        yield
-    finally:
-        await runtime.stop()
+logger = logging.getLogger(__name__)
 
 
-app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
+_PARENT_POLL_INTERVAL = 2.0
 
 
-@app.get("/health")
+def _exit_orphaned() -> None:
+    os._exit(1)
+
+
+async def watch_parent(
+    parent_pid: int,
+    *,
+    getppid: Callable[[], int] = os.getppid,
+    interval: float = _PARENT_POLL_INTERVAL,
+    on_orphan: Callable[[], None] = _exit_orphaned,
+) -> None:
+    """Poll `getppid` until it stops answering `parent_pid`, then call
+    `on_orphan` (exit the process), so the agent never outlives the api that
+    spawned it."""
+    while True:
+        if getppid() != parent_pid:
+            break
+        await asyncio.sleep(interval)
+    logger.warning("parent process changed, exiting", extra={"parent_pid": parent_pid})
+    on_orphan()
+
+
+router = APIRouter()
+
+
+def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
+    """Build the agent app. A given `runtime` is used as-is (the caller owns
+    its start/stop); otherwise the lifespan builds and starts one from
+    `AgentSettings`/`VmSettings`."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings = AgentSettings()
+        active = runtime
+        if active is None:
+            admission = VmAdmission(
+                settings.vm_max_vms,
+                settings.vm_max_vms_per_user,
+                settings.vm_admission_wait,
+            )
+            active = build_runtime(settings.exec_runtime, VmSettings(), admission)
+            await active.start()
+        app.state.runtime = active
+        watchdog = (
+            asyncio.create_task(watch_parent(settings.parent_pid))
+            if settings.parent_pid is not None
+            else None
+        )
+        try:
+            yield
+        finally:
+            if watchdog is not None:
+                watchdog.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watchdog
+            if runtime is None:
+                await active.stop()
+
+    app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
+    app.include_router(router)
+    return app
+
+
+@router.get("/health")
 def health(request: Request) -> dict[str, Any]:
     runtime: ExecRuntime = request.app.state.runtime
     return {"status": "ok", **runtime.health().model_dump()}
 
 
-@app.post("/turns")
+@router.post("/turns")
 def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     """Run one turn. The SSE stream is the turn."""
     runtime: ExecRuntime = request.app.state.runtime
@@ -79,7 +128,7 @@ def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     )
 
 
-@app.post("/figures/run", response_model=None)
+@router.post("/figures/run", response_model=None)
 async def post_figure_run(
     body: FigureRunRequest, request: Request
 ) -> FigureRunResult | JSONResponse:
@@ -191,7 +240,7 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
             await lines.aclose()
 
 
-@app.post("/cells/run", response_model=None)
+@router.post("/cells/run", response_model=None)
 async def post_cells_run(
     body: CellRunRequest, request: Request
 ) -> StreamingResponse | JSONResponse:
@@ -227,16 +276,19 @@ async def post_cells_run(
     return StreamingResponse(_replay(), media_type="application/x-ndjson")
 
 
-@app.post("/titles")
+@router.post("/titles")
 async def post_title(body: TitleRequest) -> TitleResponse:
     """Generate a session title. Needs no exec runtime."""
     return TitleResponse(title=await generate_title(body))
 
 
-@app.post("/decisions", response_model=DecisionResponse)
+@router.post("/decisions", response_model=DecisionResponse)
 async def post_decisions(body: DecisionRequest) -> DecisionResponse | JSONResponse:
     """Answer a question set over a state. Needs no exec runtime."""
     try:
         return await decide(body)
     except DecisionError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=502)
+
+
+app = create_app()

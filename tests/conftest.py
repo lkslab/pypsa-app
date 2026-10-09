@@ -43,7 +43,7 @@ from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 
 # Shared workdir-store fixtures (workdir and promotion tests).
-pytest_plugins = ["tests.helpers.workdir"]
+pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent

@@ -274,7 +274,10 @@ def _body() -> dict[str, Any]:
 
 def test_post_decisions_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    with decision_agent.override(model=TestModel()), TestClient(agent_main.app) as c:
+    with (
+        decision_agent.override(model=TestModel()),
+        TestClient(agent_main.create_app()) as c,
+    ):
         response = c.post("/decisions", json=_body())
 
     assert response.status_code == 200
@@ -294,7 +297,7 @@ def test_post_decisions_maps_decision_error_to_502(
 
     with (
         decision_agent.override(model=FunctionModel(boom)),
-        TestClient(agent_main.app) as c,
+        TestClient(agent_main.create_app()) as c,
     ):
         response = c.post("/decisions", json=_body())
 

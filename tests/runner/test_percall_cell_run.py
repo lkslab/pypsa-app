@@ -518,7 +518,7 @@ def test_cells_run_streams_ndjson(
     body = _cells_run_body()
     body["project"]["workdir"] = str(tmp_path)
 
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.post("/cells/run", json=body)
 
     assert response.status_code == 200
@@ -534,7 +534,7 @@ def test_cells_run_returns_503_when_runtime_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.post("/cells/run", json=_cells_run_body())
 
     assert response.status_code == 503
@@ -552,7 +552,7 @@ def test_cells_run_maps_executor_error_to_503(
 
     monkeypatch.setattr(agent_main, "run_cells", failing_run_cells)
 
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.post("/cells/run", json=_cells_run_body())
 
     assert response.status_code == 503
