@@ -66,8 +66,11 @@ class ModelProfile(BaseModel):
     base_shared_key_prefixes: tuple[str, ...] = ()
 
 
-# pypsa-eur a6c45e5a: every config key some rule with a horizon-free output
-# reads through config_provider. Derived from rules/build_electricity.smk,
+# pypsa-eur a6c45e5a, re-checked at the fork's d31ad9fa (endogenous industry
+# heat: build_industry_sector_ratios_endogenous, horizon-free, reads
+# sector.industry_t.endogenise_sectors, covered by the "sector" prefix):
+# every config key some rule with a horizon-free output reads through
+# config_provider. Derived from rules/build_electricity.smk,
 # rules/build_sector.smk, rules/retrieve.smk and rules/common.smk; the rule
 # named is the first reader, not the only one.
 _EUR_BASE_SHARED_KEYS: tuple[str, ...] = (

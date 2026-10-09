@@ -599,6 +599,78 @@
     "niceName": "Heat vent",
     "color": "#aa3344"
   },
+  "heat100-200 industry": {
+    "niceName": "Heat100-200 industry",
+    "color": "#8f2828"
+  },
+  "heat100-200 industry electric boiler steam": {
+    "niceName": "Heat100-200 industry electric boiler steam",
+    "color": "#2d2a66"
+  },
+  "heat100-200 industry gas": {
+    "niceName": "Heat100-200 industry gas",
+    "color": "#853403"
+  },
+  "heat100-200 industry gas CC": {
+    "niceName": "Heat100-200 industry gas CC",
+    "color": "#692e0a"
+  },
+  "heat100-200 industry hydrogen": {
+    "niceName": "Heat100-200 industry hydrogen",
+    "color": "#991f83"
+  },
+  "heat100-200 industry industrial heat pump high temperature": {
+    "niceName": "Heat100-200 industry industrial heat pump high temperature",
+    "color": "#2fb537"
+  },
+  "heat100-200 industry solid biomass": {
+    "niceName": "Heat100-200 industry solid biomass",
+    "color": "#7a6d26"
+  },
+  "heat100-200 industry solid biomass CC": {
+    "niceName": "Heat100-200 industry solid biomass CC",
+    "color": "#47411c"
+  },
+  "heat200-500 industry": {
+    "niceName": "Heat200-500 industry",
+    "color": "#c72020"
+  },
+  "heat200-500 industry gas": {
+    "niceName": "Heat200-500 industry gas",
+    "color": "#853403"
+  },
+  "heat200-500 industry gas CC": {
+    "niceName": "Heat200-500 industry gas CC",
+    "color": "#692e0a"
+  },
+  "heat200-500 industry hydrogen": {
+    "niceName": "Heat200-500 industry hydrogen",
+    "color": "#991f83"
+  },
+  "heat200-500 industry solid biomass": {
+    "niceName": "Heat200-500 industry solid biomass",
+    "color": "#7a6d26"
+  },
+  "heat200-500 industry solid biomass CC": {
+    "niceName": "Heat200-500 industry solid biomass CC",
+    "color": "#47411c"
+  },
+  "heat500+ industry": {
+    "niceName": "Heat500+ industry",
+    "color": "#ff0000"
+  },
+  "heat500+ industry gas": {
+    "niceName": "Heat500+ industry gas",
+    "color": "#853403"
+  },
+  "heat500+ industry gas CC": {
+    "niceName": "Heat500+ industry gas CC",
+    "color": "#692e0a"
+  },
+  "heat500+ industry hydrogen": {
+    "niceName": "Heat500+ industry hydrogen",
+    "color": "#991f83"
+  },
   "home battery": {
     "niceName": "Home battery",
     "color": "#80c944"
@@ -805,7 +877,7 @@
   },
   "low-temperature heat for industry": {
     "niceName": "Low-temperature heat for industry",
-    "color": "#8f2727"
+    "color": "#8f2626"
   },
   "methanation": {
     "niceName": "Methanation",
