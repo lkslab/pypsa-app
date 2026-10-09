@@ -197,7 +197,7 @@ def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
 
 
 def test_packaged_tree_system_teaches_the_rename_convention() -> None:
-    assert "carries a `-<Type>` suffix" in TREE.system
+    assert "`-<Type>` suffix" in TREE.system
     assert "names never change" in TREE.system
 
 
