@@ -31,9 +31,9 @@ from pypsa_app.backend.schemas.report import (
     ReportRunStart,
     ReportUpdate,
 )
-from pypsa_app.backend.services import report as report_service
-from pypsa_app.backend.services import report_runs
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports import cell_runs as report_runs
+from pypsa_app.backend.services.reports import report as report_service
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

@@ -28,12 +28,12 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     parse_figure_directives,
     read_bundle_metas,
 )
-from pypsa_app.backend.services.refs import parse_entity_ref_offsets
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import ProjectRole, User
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.services.report_runs import ReportRunRegistry
+    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
 

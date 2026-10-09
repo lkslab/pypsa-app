@@ -20,7 +20,7 @@ from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
     ReportNotInProjectError,
 )
-from pypsa_app.backend.services.report import (
+from pypsa_app.backend.services.reports.report import (
     ReportSnippetNotFoundError,
     edit_report,
     save_report,

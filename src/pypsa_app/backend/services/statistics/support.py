@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import DomainError
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = [
     "FLOW_OUTPUTS",

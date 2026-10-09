@@ -2,7 +2,7 @@
 
 Never emits a `title` key - the client owns the chart's heading (from
 `FrameDefaults`/the render response), matching the assistant's own figure
-contract (`services.figure_spec`).
+contract (`services.figures.spec`).
 """
 
 from __future__ import annotations

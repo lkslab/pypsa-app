@@ -25,7 +25,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
-from pypsa_app.backend.services import users as users_service
+from pypsa_app.backend.services.accounts import users as users_service
 from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import add_member, add_project
 

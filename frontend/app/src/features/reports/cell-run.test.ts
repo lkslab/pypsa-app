@@ -45,7 +45,7 @@ describe("cellHash", () => {
   })
 
   // Pinned against the backend's own hash (`_cell_hash` in
-  // `services/report_runs.py`): `hashlib.sha256("x = 1".encode()).hexdigest()`
+  // `services/reports/cell_runs.py`): `hashlib.sha256("x = 1".encode()).hexdigest()`
   // and `hashlib.sha256("π = 3.14".encode()).hexdigest()`, both computed with
   // `uv run python -c ...` in this repo, not hand-derived.
   it("matches the backend's SHA-256 hex for a known ASCII vector", async () => {

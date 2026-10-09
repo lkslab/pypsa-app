@@ -24,7 +24,7 @@ from pypsa_app.backend.api.deps import (
     require_network,
     resolve_body_project,
 )
-from pypsa_app.backend.kernel.record import component_page
+from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.models import Network, ProjectRole, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,

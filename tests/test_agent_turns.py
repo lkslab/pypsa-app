@@ -21,6 +21,7 @@ import pypsa_app.backend.services.agent.turns as turns
 from agent.contract import TurnRequest, role_config
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
@@ -42,7 +43,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
 from pypsa_app.backend.services.agent.session import (

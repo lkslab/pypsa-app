@@ -44,7 +44,7 @@ from pypsa_app.backend.services.statistics.support import FLOW_OUTPUTS
 from pypsa_app.backend.services.statistics.time import Window
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = ["TransmissionKind"]
 

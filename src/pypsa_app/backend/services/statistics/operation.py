@@ -45,7 +45,7 @@ from pypsa_app.backend.services.statistics.query import StatisticsQueryError
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
     from pypsa_app.backend.services.statistics.aggregate import TimeMode, Weighting
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import StatisticsQuery

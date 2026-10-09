@@ -55,7 +55,7 @@ from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
 from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.report_runs import (
+from pypsa_app.backend.services.reports.cell_runs import (
     ReportRunRegistry,
     mark_orphaned_report_runs,
 )

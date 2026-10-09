@@ -135,7 +135,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
-"pypsa_app.backend.services" = ["echarts_function_keys.json"]
+"pypsa_app.backend.services.figures" = ["echarts_function_keys.json"]
 "agent" = ["context/**/*"]
 
 [tool.setuptools_scm]
@@ -222,16 +222,6 @@ layers = [
     "pypsa_app.backend.kernel",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
-]
 
 [[tool.importlinter.contracts]]
 name = "lower-layers-never-see-fastapi"
@@ -245,6 +235,7 @@ source_modules = [
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
+    "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
 
@@ -317,20 +308,6 @@ name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "runs | networks | statistics"]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",
-]
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves

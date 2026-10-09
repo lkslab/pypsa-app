@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from pypsa_app.backend.models import AgentMessage, AgentSession
-from pypsa_app.backend.services.feedback import (
+from pypsa_app.backend.services.agent.feedback import (
     PART_STRING_MAX,
     SNAPSHOT_MAX_BYTES,
     build_snapshot,

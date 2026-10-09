@@ -8,7 +8,8 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import record_sql, write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.assets import (
     prepare,
     transmission_branches,
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 COMPONENTS = [
     "Generator",

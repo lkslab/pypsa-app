@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.figure_spec import (
+from pypsa_app.backend.services.figures.spec import (
     SERIES_TYPES,
     FigureSpecError,
     Finding,

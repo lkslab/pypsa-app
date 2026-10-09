@@ -17,7 +17,7 @@ from sqlalchemy import select
 from pypsa_app.backend.models import TaskOwner, utcnow
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.task import TaskListItem, TaskListResponse, TaskState
-from pypsa_app.backend.services.agent.monitors import (
+from pypsa_app.backend.services.agent.monitor_subjects import (
     armed_subject_ids,
     clear_subject_monitors,
 )

@@ -15,12 +15,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
+from pypsa_app.backend.errors import PayloadTooLargeError
+from pypsa_app.backend.kernel.guest_stat import guest_symlink_target
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
     SNAKEMAKE_CACHE_DIR,
@@ -38,7 +38,6 @@ from pypsa_app.backend.kernel.workdir import (
     live_run,
     next_bundle_run_index,
     project_dir,
-    promote_network,
     require_workdir_writable,
     resolve_workdir_file,
     session_dir,
@@ -46,61 +45,21 @@ from pypsa_app.backend.kernel.workdir import (
     under_projects_root,
     write_workdir_file,
 )
-from pypsa_app.backend.models import Project, Run, RunStatus, User
-from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
+from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.services.networks.promote import promote_network
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
 from tests.helpers.git import mark_checkout
+from tests.helpers.workdir import (
+    add_live_run,
+    link_cached_output,
+    pseudo_link,
+    put_file,
+)
 from tests.helpers.xattr import plant_guest_stat
-
-
-@pytest.fixture
-def store_env(app_factory):
-    """An app, its admin user, and a project whose workspace is materialized."""
-    app_factory()
-    with new_session() as db:
-        user = db.scalars(sa.select(User)).one()
-        project = Project(name="p", workflow_sha="a" * 40)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-        materialize(project)
-        yield db, user, project
-
-
-@pytest.fixture
-def registered_env(app_factory, tmp_path: Path):
-    """A project registered on a directory the user owns, outside projects_path."""
-    app_factory()
-    owned = tmp_path / "my-workflow"
-    mark_checkout(owned)
-    with new_session() as db:
-        user = db.scalars(sa.select(User)).one()
-        project = Project(
-            name="registered",
-            path=str(owned),
-        )
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-        yield db, user, project
-
-
-def materialize(project: Project) -> Path:
-    """What a clone leaves behind, as far as the store cares: a .git marker."""
-    root = project_dir(project)
-    mark_checkout(root)
-    return root
-
-
-def put_file(project: Project, rel_path: str, data: bytes = b"x") -> Path:
-    path = project_dir(project) / rel_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path
 
 
 def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
@@ -108,30 +67,6 @@ def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
     path = snakemake_cache_dir() / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    return path
-
-
-def link_cached_output(project: Project, rel_path: str, cache_file: Path) -> Path:
-    """A symlink in the workdir at rel_path, as snakemake leaves behind a cache hit."""
-    link = project_dir(project) / rel_path
-    link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(cache_file)
-    return link
-
-
-def pseudo_link(project: Project, rel_path: str, target: str) -> Path:
-    """A guest-written pseudo-symlink in the workdir, a regular file whose
-    xattr says S_ISLNK, holding `target` as its text, as a run microVM's file
-    layer leaves behind a guest-created symlink.
-
-    Skips the calling test outright where xattrs aren't available at all (the
-    Darwin dev host has no `os.setxattr`) or where the filesystem under
-    `tmp_path` rejects them (`OSError(ENOTSUP)`).
-    """
-    path = project_dir(project) / rel_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(target)
-    plant_guest_stat(path, uid=os.getuid(), gid=os.getgid(), mode=stat.S_IFLNK | 0o777)
     return path
 
 
@@ -922,154 +857,6 @@ def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
     assert not (project_dir(project) / "data" / "big.bin").exists()
 
 
-# --- promotion ------------------------------------------------------------
-
-
-@pytest.fixture
-def promote_env(store_env, nc_file: Path):
-    """A store with a run output .nc placed inside the workdir."""
-    db, user, project = store_env
-    source = project_dir(project) / "results" / "net.nc"
-    source.parent.mkdir(parents=True)
-    shutil.copy(nc_file, source)
-    return db, user, project, source
-
-
-def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None:
-    db, _user, project, source = promote_env
-
-    network = promote_network(db, project, "results/net.nc")
-
-    record = Path(network.record_path)
-    assert record.parent == app_dir(project) / "networks"
-    assert record.is_dir()
-    assert record.name == str(network.id)
-    assert network.project_id == project.id
-    assert network.source_path == "results/net.nc"
-    assert network.filename == "net.nc"
-    assert source.exists()
-
-
-def test_promotion_of_an_h5_output_works_like_a_netcdf_one(
-    promote_env, sample_network
-) -> None:
-    db, _user, project, _source = promote_env
-    sample_network.export_to_hdf5(project_dir(project) / "results" / "net.h5")
-
-    network = promote_network(db, project, "results/net.h5")
-
-    assert Path(network.record_path).is_dir()
-    assert network.components_count["Bus"] == 1
-
-
-def test_promotion_of_an_xlsx_output_works_like_a_netcdf_one(
-    promote_env, sample_network
-) -> None:
-    db, _user, project, _source = promote_env
-    sample_network.export_to_excel(project_dir(project) / "results" / "net.xlsx")
-
-    network = promote_network(db, project, "results/net.xlsx")
-
-    assert Path(network.record_path).is_dir()
-    assert network.components_count["Bus"] == 1
-
-
-def test_promotion_rejects_files_of_other_types(promote_env) -> None:
-    db, _user, project, _source = promote_env
-    put_file(project, "results/notes.txt")
-
-    with pytest.raises(UnsupportedSourceError, match=r"\.h5, \.nc, \.xlsx"):
-        promote_network(db, project, "results/notes.txt")
-
-
-def test_promoting_the_same_output_twice_makes_two_networks(promote_env) -> None:
-    db, _user, project, _source = promote_env
-
-    first = promote_network(db, project, "results/net.nc")
-    second = promote_network(db, project, "results/net.nc")
-
-    assert second.id != first.id
-    assert Path(first.record_path).is_dir()
-    assert Path(second.record_path).is_dir()
-
-
-def test_promotion_leaves_no_temp_source_behind(promote_env) -> None:
-    db, _user, project, _source = promote_env
-
-    promote_network(db, project, "results/net.nc")
-
-    # promote_network keys its scratch dir on the project, not a user, since a
-    # promotion has no caller to attribute it to.
-    project_dir_ = settings.networks_path / str(project.id)
-    leftovers = list(project_dir_.glob("_upload_*")) if project_dir_.is_dir() else []
-    assert leftovers == []
-
-
-def test_promotion_with_a_run_links_source_run_id(promote_env) -> None:
-    db, _user, project, _source = promote_env
-    run = Run(
-        id=uuid.uuid4(),
-        project_id=project.id,
-        workflow="https://example.com/wf",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
-
-    network = promote_network(db, project, "results/net.nc", run=run)
-
-    assert network.source_run_id == run.id
-
-
-def test_promotion_through_a_cache_symlink_uses_the_key_as_the_display_name(
-    store_env, nc_file: Path
-) -> None:
-    """The cache target's own filename is a scheduler-internal cache key, so
-    the suffix check and the reported filename must come from the request
-    key rather than from `resolve_workdir_file`'s now fully-resolved return.
-    """
-    db, _user, project = store_env
-    cache_file = snakemake_cache_dir() / "output-cache" / "opaque-cache-key"
-    cache_file.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(nc_file, cache_file)
-    link_cached_output(project, "results/cached.nc", cache_file)
-
-    network = promote_network(db, project, "results/cached.nc")
-
-    assert network.filename == "cached.nc"
-    assert network.source_path == "results/cached.nc"
-
-
-def test_promotion_through_a_pseudo_symlink_imports_the_targets_bytes(
-    store_env, nc_file: Path
-) -> None:
-    db, _user, project = store_env
-    cache_file = snakemake_cache_dir() / "output-cache" / "opaque-cache-key"
-    cache_file.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(nc_file, cache_file)
-    pseudo_link(project, "results/cached.nc", str(cache_file))
-
-    network = promote_network(db, project, "results/cached.nc")
-
-    assert network.filename == "cached.nc"
-    assert network.source_path == "results/cached.nc"
-    assert Path(network.record_path).is_dir()
-
-
-def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:
-    db, _user, project = registered_env
-    source = Path(project.path) / "results" / "net.nc"
-    source.parent.mkdir(parents=True)
-    shutil.copy(nc_file, source)
-
-    network = promote_network(db, project, "results/net.nc")
-
-    assert (
-        Path(network.record_path).parent
-        == Path(project.path) / ".pypsa-app" / "networks"
-    )
-
-
 # --- wiring ---------------------------------------------------------------
 
 
@@ -1146,18 +933,11 @@ def test_deleting_a_promoted_network_removes_its_record(promote_env) -> None:
 # --- live-run guard -------------------------------------------------------
 
 
-def _live(db, project, status: RunStatus) -> Run:
-    run = Run(id=uuid.uuid4(), project_id=project.id, workflow="wf", status=status)
-    db.add(run)
-    db.commit()
-    return run
-
-
 def test_live_run_is_none_when_idle_or_terminal(store_env) -> None:
     db, _user, project = store_env
     assert live_run(db, project) is None
 
-    _live(db, project, RunStatus.COMPLETED)
+    add_live_run(db, project, RunStatus.COMPLETED)
 
     assert live_run(db, project) is None
     require_workdir_writable(db, project)
@@ -1165,9 +945,9 @@ def test_live_run_is_none_when_idle_or_terminal(store_env) -> None:
 
 def test_live_run_picks_the_oldest_live_run(store_env) -> None:
     db, _user, project = store_env
-    older = _live(db, project, RunStatus.RUNNING)
+    older = add_live_run(db, project, RunStatus.RUNNING)
     older.created_at = datetime(2020, 1, 1)  # noqa: DTZ001
-    newer = _live(db, project, RunStatus.QUEUED)
+    newer = add_live_run(db, project, RunStatus.QUEUED)
     newer.created_at = datetime(2021, 1, 1)  # noqa: DTZ001
     db.commit()
 
@@ -1178,7 +958,7 @@ def test_write_is_refused_while_live_and_the_detail_names_no_path(
     store_env,
 ) -> None:
     db, _user, project = store_env
-    run = _live(db, project, RunStatus.QUEUED)
+    run = add_live_run(db, project, RunStatus.QUEUED)
 
     with pytest.raises(RunInProgressError) as exc:
         write_workdir_file(db, project, "a.txt", [b"x"], max_bytes=10)
@@ -1208,11 +988,3 @@ def test_live_run_detail_hides_an_absolute_workflow_path(store_env) -> None:
 
     assert "/home/me" not in exc.value.detail
     assert f"run {run.id} (workflow) is RUNNING" in exc.value.detail
-
-
-def test_promotion_is_refused_while_live(promote_env) -> None:
-    db, _user, project, _source = promote_env
-    _live(db, project, RunStatus.RUNNING)
-
-    with pytest.raises(RunInProgressError):
-        promote_network(db, project, "results/net.nc")

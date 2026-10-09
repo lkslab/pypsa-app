@@ -24,7 +24,7 @@ from pypsa_app.backend.schemas.figures import (
     AgentFigureBundleResponse,
     FigureMetaResponse,
 )
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FIGURE_JSON_MAX_BYTES,
     SCRIPT_MAX_CHARS,
     FigureMeta,

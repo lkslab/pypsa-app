@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pytest
 
-from pypsa_app.backend.kernel.record import record_sql, write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.aggregate import (
     group_ports,
     weight_time,

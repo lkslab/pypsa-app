@@ -127,7 +127,7 @@ def rate_message(
     Two concurrent first ratings on the same message both see no row and
     race to insert; the loser's flush trips `uq_feedback_user_message`,
     caught here to fall back onto the update path against the row the winner
-    just committed, same pattern as `services/users.py`'s `create_user`.
+    just committed, same pattern as `services/accounts/users.py`'s `create_user`.
     """
     session = get_own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
