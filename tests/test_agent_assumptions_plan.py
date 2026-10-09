@@ -72,8 +72,12 @@ def test_default_plan_for_all_sectors_adds_every_row_the_data_holds(tables) -> N
     plan = ap.default_plan(CFG, tables, sectors="all")
 
     assert "central air-sourced heat pump" in plan.technologies
-    # The fuels row list names biomass-to-methanol nowhere, so it stays out.
-    assert "biomass-to-methanol" not in plan.technologies
+    # biomass-to-methanol is on by default and named in the biomass rows, its
+    # power and heat outputs read as side products
+    assert "biomass-to-methanol" in plan.technologies
+    assert plan.side_products["biomass-to-methanol"] == ["electricity", "heat"]
+    # a row no sector names stays out
+    assert "solar-utility" not in plan.technologies
 
 
 def test_explicit_plan_groups_what_it_is_given_and_adds_nothing(tables) -> None:

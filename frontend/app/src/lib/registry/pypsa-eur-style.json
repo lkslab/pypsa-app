@@ -383,6 +383,10 @@
     "niceName": "Biogas to gas CC",
     "color": "#e51245"
   },
+  "biogas to methanol": {
+    "niceName": "Biogas to methanol",
+    "color": "#b8a26b"
+  },
   "biomass": {
     "niceName": "Biomass",
     "color": "#baa741"
@@ -395,6 +399,10 @@
     "niceName": "Biomass to liquid",
     "color": "#32CD32"
   },
+  "biomass to liquid CC": {
+    "niceName": "Biomass to liquid CC",
+    "color": "#228B22"
+  },
   "biomass-to-methanol": {
     "niceName": "Biomass-to-methanol",
     "color": "#EAD28A"
@@ -402,6 +410,10 @@
   "biomass-to-methanol CC": {
     "niceName": "Biomass-to-methanol CC",
     "color": "#EADBAD"
+  },
+  "blue methanol": {
+    "niceName": "Blue methanol",
+    "color": "#4f6d8a"
   },
   "building retrofitting": {
     "niceName": "Building retrofitting",
@@ -530,6 +542,18 @@
   "district heating": {
     "niceName": "District heating",
     "color": "#e8beac"
+  },
+  "e-bioSNG": {
+    "niceName": "E-bioSNG",
+    "color": "#8a5a7e"
+  },
+  "e-biogas-methanol": {
+    "niceName": "E-biogas-methanol",
+    "color": "#9f8b4f"
+  },
+  "e-biomethanol": {
+    "niceName": "E-biomethanol",
+    "color": "#c9a86a"
   },
   "electric demand": {
     "niceName": "Electric demand",
@@ -1561,7 +1585,7 @@
   },
   "waste": {
     "niceName": "Waste",
-    "color": "#8f7f6a"
+    "color": "#e3d37d"
   },
   "waste CHP": {
     "niceName": "Waste CHP",

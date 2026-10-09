@@ -61,7 +61,14 @@ SECTOR_TECHNOLOGIES: dict[str, list[str]] = {
     ],
     "transport": _TRANSPORT_FUELS,
     "aviation": _TRANSPORT_FUELS,
-    "biomass": ["BtL", "biogas", "solid biomass", "electrobiofuels"],
+    "biomass": [
+        "BtL",
+        "biogas",
+        "solid biomass",
+        "electrobiofuels",
+        "biomass-to-methanol",
+        "BioSNG",
+    ],
     # The hydrogen grid, the DRI route and carbon management ride the
     # industry toggle: that is the sector whose demand they serve.
     "industry": [
@@ -118,6 +125,7 @@ SECTOR_OF: dict[str, str] = {
             "solid biomass",
             "electrobiofuels",
             "biomass-to-methanol",
+            "BioSNG",
             "CH4 liquefaction",
         ),
         "Fuels",

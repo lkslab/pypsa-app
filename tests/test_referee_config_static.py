@@ -890,13 +890,21 @@ def test_real_pypsa_eur_refuses_the_spain_study_cost_writes() -> None:
         ("industry.temporal_electricity_industry_load", True),
         ("industry.process_emissions_cc", False),
         ("waste.waste_to_energy", True),
+        ("sector.e_biosng", True),
+        ("sector.methanol.e_biomethanol", True),
+        ("sector.methanol.biogas_to_methanol", True),
+        ("sector.methanol.e_biogas_methanol", True),
+        ("sector.methanol.grey_methanol", True),
+        ("sector.methanol.blue_methanol", True),
+        ("sector.use_biofuel_waste_heat", 0.5),
+        ("sector.biogas_methanol.biogas_carbon_intensity", 0.32),
     ],
 )
 def test_real_pypsa_eur_accepts_the_industry_pathway_switches(
     key: str, value: object
 ) -> None:
-    """The fork's endogenous industry, shipping and waste switches are live
-    keys of the pinned checkout: in its schema, of the right type, and read by
+    """The fork's endogenous industry, shipping, waste and biofuel-route switches
+    are live keys of the pinned checkout: in its schema, of the right type, and read by
     a script (no dead key)."""
     verdict = check_config_static(
         _bundle([_config_change(key, value)]), EUR_ROOT, KNOWLEDGE_ROOT
