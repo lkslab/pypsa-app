@@ -905,8 +905,23 @@ def test_malformed_layout_is_422_and_leaves_no_run_behind(
     assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
 
 
-def test_denied_snakemake_arg_is_422_and_leaves_no_run_behind(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("args", "named"),
+    [
+        (["--unlock"], ["--unlock"]),
+        (["-n"], ["--dry-run"]),
+        (["-pn"], ["--dry-run"]),
+        (["--profile", "x"], ["--profile", "compute backend"]),
+        (["--configfile", "x.yaml"], ["--configfile", "set by the run request"]),
+    ],
+)
+def test_refused_snakemake_arg_is_422_and_leaves_no_run_behind(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    named: list[str],
 ) -> None:
     project, client = _layout_project(app, db, tmp_path, "pull: []\n")
     submitted: list[object] = []
@@ -919,21 +934,29 @@ def test_denied_snakemake_arg_is_422_and_leaves_no_run_behind(
     res = client.post(
         "/runs/",
         headers=JSON,
-        json={"project_id": str(project.id), "snakemake_args": ["--unlock"]},
+        json={"project_id": str(project.id), "snakemake_args": args},
     )
 
     assert res.status_code == 422, res.text
-    assert "--unlock" in res.json()["detail"]
+    for fragment in named:
+        assert fragment in res.json()["detail"]
     assert submitted == []
     db.expire_all()
     assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
 
 
-def test_repeated_set_resources_is_accepted_and_stored_raw(
-    app: FastAPI, db: Session, tmp_path: Path
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--set-resources", "a:mem=1", "--set-resources", "b:mem=2"],
+        ["--cores", "2", "--forceall"],
+        ["--config", "a=1", "--cores", "4"],
+    ],
+)
+def test_allowed_snakemake_args_are_accepted_and_stored_raw(
+    app: FastAPI, db: Session, tmp_path: Path, args: list[str]
 ) -> None:
     project, client = _layout_project(app, db, tmp_path, "pull: []\n")
-    args = ["--set-resources", "a:mem=1", "--set-resources", "b:mem=2"]
 
     res = client.post(
         "/runs/",
